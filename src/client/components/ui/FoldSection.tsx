@@ -52,7 +52,7 @@ export function FoldSection({
   }
   return (
     <section className={`card fold-section min-w-0 ${className}`}>
-      <h2>
+      <h2 className="fold-band">
         <button
           type="button"
           className="fold-heading"
@@ -65,15 +65,15 @@ export function FoldSection({
           </span>
           {icon && <AppIcon name={icon} size={18} className="text-muted" />}
           <span className="label-eyebrow">{title}</span>
-          {titleExtra && <span className="ml-auto shrink-0">{titleExtra}</span>}
-          {!open && summary && (
-            <span
-              className={`${titleExtra ? 'ml-3' : 'ml-auto'} min-w-0 text-right text-xs text-muted font-normal`}
-            >
-              {summary}
-            </span>
-          )}
         </button>
+        {titleExtra && <span className="ml-auto shrink-0">{titleExtra}</span>}
+        {!open && summary && (
+          <span
+            className={`${titleExtra ? 'ml-3' : 'ml-auto'} min-w-0 text-right text-xs text-muted font-normal`}
+          >
+            {summary}
+          </span>
+        )}
       </h2>
       <div id={id} hidden={!open} className="fold-body">
         {children}

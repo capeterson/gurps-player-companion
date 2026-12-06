@@ -63,7 +63,7 @@ export const HOUSE_RULE_DEFINITIONS: readonly HouseRuleDefinition[] = [
     key: 'convertDamageAddsToDice',
     label: 'Convert damage adds to dice',
     description:
-      'Use the optional Modifying Dice + Adds rule (B269): each +7 becomes +2d, then a remaining +4 or more becomes +1d with 4 subtracted from the adds. Apply per-die bonuses using the original basic dice first. This changes the roll distribution, rather than merely formatting the same roll.',
+      'Convert damage adds to dice (B269): each +7 becomes +2d, then a remaining +3 or more becomes +1d with 4 subtracted from the adds (so +3 becomes 1d-1). Apply per-die bonuses using the original basic dice first. This changes the roll distribution, rather than merely formatting the same roll.',
     group: 'Combat',
   },
   {

@@ -376,7 +376,7 @@ export function LibrarySection<R extends LibraryListRow>({
                               ) : (
                                 <button
                                   type="button"
-                                  className="flex w-full min-w-0 items-center gap-2 px-1 py-1 text-left"
+                                  className="inline-flex max-w-full min-w-0 items-center gap-2 px-1 py-1 text-left"
                                   aria-expanded={open}
                                   onClick={() => folds.toggle(group.label)}
                                 >

@@ -133,6 +133,8 @@ dist
 /veteran-replication-manifest.json
 
 # Sourcebook content extracted from copyrighted PDFs (personal/local use only)
+/reference/rules/
+/content/
 bootstrap/sourcebook_library.yaml
 bootstrap/_sourcebook_chunks/
 

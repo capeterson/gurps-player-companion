@@ -292,7 +292,7 @@ export function App() {
             >
               <div
                 className={`flex min-w-0 items-center rounded-field transition ${
-                  characterActive ? 'bg-base-200' : ''
+                  characterActive ? 'header-nav-active' : ''
                 }`}
               >
                 <Link
@@ -301,7 +301,7 @@ export function App() {
                   className={`inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-field px-0.5 text-xs font-medium transition sm:h-9 sm:px-3.5 sm:text-sm ${
                     characterActive
                       ? 'text-base-content'
-                      : 'text-muted hover:bg-base-200 hover:text-base-content'
+                      : 'text-muted hover:bg-base-content/10 hover:text-base-content'
                   }`}
                 >
                   <AppIcon name="identity" size={16} className="mr-1.5 hidden sm:inline-block" />
@@ -315,7 +315,7 @@ export function App() {
                     <Link
                       data-header-name
                       to={`/characters/${entityBreadcrumb.id}`}
-                      className="max-w-28 truncate rounded-field px-2 py-2 text-sm font-medium text-base-content transition hover:bg-base-300 sm:max-w-48 lg:max-w-80"
+                      className="max-w-28 truncate rounded-field px-2 py-2 text-sm font-medium text-base-content transition hover:bg-base-content/10 sm:max-w-48 lg:max-w-80"
                       title={entityBreadcrumb.name}
                     >
                       {entityBreadcrumb.name ?? 'Loading…'}
@@ -326,7 +326,7 @@ export function App() {
               <div
                 className={`flex min-w-0 items-center rounded-field transition ${
                   characterDetail ? 'min-[1280px]:shrink-0' : ''
-                } ${campaignActive ? 'bg-base-200' : ''}`}
+                } ${campaignActive ? 'header-nav-active' : ''}`}
               >
                 <Link
                   to={CAMPAIGN_ROOT}
@@ -334,7 +334,7 @@ export function App() {
                   className={`inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-field px-0.5 text-xs font-medium transition sm:h-9 sm:px-3.5 sm:text-sm ${
                     campaignActive
                       ? 'text-base-content'
-                      : 'text-muted hover:bg-base-200 hover:text-base-content'
+                      : 'text-muted hover:bg-base-content/10 hover:text-base-content'
                   }`}
                 >
                   <AppIcon name="campaign" size={16} className="mr-1.5 hidden sm:inline-block" />
@@ -347,7 +347,7 @@ export function App() {
                     </span>
                     <Link
                       to={`/campaigns/${entityBreadcrumb.id}`}
-                      className="max-w-28 truncate rounded-field px-2 py-2 text-sm font-medium text-base-content transition hover:bg-base-300 sm:max-w-48 lg:max-w-80"
+                      className="max-w-28 truncate rounded-field px-2 py-2 text-sm font-medium text-base-content transition hover:bg-base-content/10 sm:max-w-48 lg:max-w-80"
                       title={entityBreadcrumb.name}
                     >
                       {entityBreadcrumb.name ?? 'Loading…'}

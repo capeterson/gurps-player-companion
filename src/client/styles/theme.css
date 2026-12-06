@@ -230,8 +230,8 @@
   pointer-events: none;
   /* The spell is seen through the glass. The reflection goes over the
      drawing, but both sit under the readable header controls. */
-  background: var(--header-reflection), var(--spell-art) calc(var(--sun-x) - 42px)
-    calc(var(--sun-y) - 40px) / 720px 120px no-repeat,
+  background: var(--header-reflection), var(--header-label-veil, none), var(--spell-art)
+    calc(var(--sun-x) - 42px) calc(var(--sun-y) - 40px) / 720px 120px no-repeat,
     radial-gradient(
       ellipse 75px 48px at var(--sun-x) var(--sun-y),
       color-mix(in srgb, var(--spell-glow) 35%, transparent),
@@ -246,6 +246,44 @@
 .app-header .brand-mark {
   box-shadow: 0 0 0 1px var(--glass-rim), 0 0 12px 2px
     color-mix(in srgb, var(--spell-glow) 72%, transparent);
+}
+/* The current destination is marked without a fill, so the spell remains
+   visible behind the navigation: a glass-rim outline from 640px, and an
+   underline below the label on phones, where the labels have no padding. */
+.app-header .header-nav-active {
+  position: relative;
+}
+.app-header .header-nav-active::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  pointer-events: none;
+}
+@media (min-width: 640px) {
+  .app-header .header-nav-active {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--glass-edge) 60%, transparent);
+  }
+  .app-header .header-nav-active::after {
+    content: none;
+  }
+}
+/* On phones the spell crosses the padding-free labels; fade it behind them. */
+@media (max-width: 639px) {
+  .app-header:not(:has(#character-status-header-slot > aside)) {
+    --header-label-veil: linear-gradient(
+      90deg,
+      transparent 44px,
+      color-mix(in srgb, var(--glass-base) 75%, transparent) 56px 180px,
+      transparent 204px
+    );
+  }
+}
+.app-header nav a:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
 
 /* Surface Tailwind utilities for the app-level tokens. */
@@ -408,17 +446,17 @@ body {
   box-shadow: var(--shadow-1);
 }
 .stat-band,
-.fold-heading,
+.fold-band,
 .library-group-heading {
   background: var(--glass-reflection), var(--glass-base);
   box-shadow: var(--glass-trim), inset 0 -1px 0 var(--glass-edge);
 }
 .stat-band,
-.fold-heading {
+.fold-band {
   border-radius: var(--radius-box) var(--radius-box) 0 0;
 }
 .stat-band:only-child,
-.fold-heading[aria-expanded="false"] {
+.fold-band:has(.fold-heading[aria-expanded="false"]) {
   border-radius: var(--radius-box);
 }
 .fold-heading .label-eyebrow {
@@ -443,11 +481,16 @@ body {
 }
 
 /* Folding hides content without unmounting editors or pending local saves. */
+.fold-band {
+  display: flex;
+  align-items: center;
+  padding-right: 1rem;
+}
 .fold-heading {
   display: flex;
   align-items: center;
   gap: .5rem;
-  width: 100%;
+  max-width: 100%;
   min-height: 44px;
   padding: .65rem 1rem;
   text-align: left;
@@ -456,6 +499,11 @@ body {
   outline: 2px solid var(--color-primary);
   outline-offset: -3px;
   border-radius: inherit;
+}
+/* Native daisyUI disclosures keep their behavior; only the title and arrow toggle. */
+.collapse:is(details) > .collapse-title {
+  width: fit-content;
+  max-width: 100%;
 }
 .fold-body {
   padding: 0 1rem 1rem;
