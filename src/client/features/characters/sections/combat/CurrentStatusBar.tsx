@@ -291,17 +291,9 @@ function PoolAdjustmentPanel({
       <p className="mt-2 text-xs text-base-content/70">{recovery}</p>
       <p className="mt-1 text-[10px] text-base-content/45">{footnote}</p>
       {canWrite && (
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          <button type="button" className="btn btn-sm" onClick={() => onDelta(-5)}>
-            −5 {label}
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => onDelta(5)}>
-            +5 {label}
-          </button>
-          <button type="button" className="btn btn-sm" onClick={onReset}>
-            Reset
-          </button>
-        </div>
+        <button type="button" className="btn btn-sm mt-3 w-full" onClick={onReset}>
+          Reset
+        </button>
       )}
       {label === 'HP' && hpCheck && (
         <div className="mt-3 border-t border-base-300 pt-3">

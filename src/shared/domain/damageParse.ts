@@ -116,14 +116,14 @@ export function parseDamageSpec(raw: string): DamageMode[] {
   return modes;
 }
 
-/** B269 optional conversion. Only positive, integral adds are convertible. */
+/** B269-style conversion, including the campaign convention +3 -> 1d-1. */
 export function convertDamageAdds(damage: DamageDice): DamageDice {
-  if (!Number.isSafeInteger(damage.adds) || damage.adds < 4) return damage;
+  if (!Number.isSafeInteger(damage.adds) || damage.adds < 3) return damage;
   const pairs = Math.floor(damage.adds / 7);
   const remainder = damage.adds % 7;
   return {
-    dice: damage.dice + pairs * 2 + (remainder >= 4 ? 1 : 0),
-    adds: remainder >= 4 ? remainder - 4 : remainder,
+    dice: damage.dice + pairs * 2 + (remainder >= 3 ? 1 : 0),
+    adds: remainder >= 3 ? remainder - 4 : remainder,
   };
 }
 

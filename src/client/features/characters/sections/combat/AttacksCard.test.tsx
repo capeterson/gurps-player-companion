@@ -959,6 +959,20 @@ it.each([false, true])(
   },
 );
 
+it('displays and rolls 2d+3 as 3d-1 when conversion is enabled', () => {
+  const character = makeCharacter('sw+2 cut', { name: "Milton's Legacy" });
+  character.derived = { ...character.derived, effectiveSt: 15, swing: '2d+1' };
+  character.houseRules = { ruleSet: 'j_talisar' } as CharacterDetail['houseRules'];
+  const openRoll = vi.fn();
+  render(<AttacksCard character={character} openRoll={openRoll} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '3d-1 cut' }));
+  expect(openRoll.mock.calls.at(-1)?.[0].damage).toMatchObject({
+    dice: { dice: 3, adds: -1 },
+    unconvertedDice: { dice: 2, adds: 3 },
+  });
+});
+
 it('converts fixed dice after weapon bonuses and keeps a fire component separate', () => {
   const character = makeCharacter('2d+3(2) cut / 1d+3 burn');
   character.houseRules = { ruleSet: 'j_talisar' } as CharacterDetail['houseRules'];

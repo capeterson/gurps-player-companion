@@ -272,8 +272,8 @@ test('desktop character header keeps one row, the brand mark and keyboard order 
       (await box(posture)).y + (await box(posture)).height <= ROW_HEIGHT ? 'inline' : 'strip';
     const first = await modeNow();
     for (const [name, steps] of [
-      ['−5 HP', 6],
-      ['+5 HP', 6],
+      ['Decrease HP by 1', 30],
+      ['Increase HP by 1', 30],
     ] as const) {
       for (let step = 0; step < steps; step += 1) {
         await panel.getByRole('button', { name }).click();

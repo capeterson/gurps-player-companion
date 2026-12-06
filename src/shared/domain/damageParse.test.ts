@@ -218,12 +218,27 @@ describe('B269 Modifying Dice + Adds', () => {
     [2, 7, 4, 0],
     [2, 8, 4, 1],
     [2, 11, 5, 0],
-    [2, 3, 2, 3],
+    [2, 2, 2, 2],
+    [2, 3, 3, -1],
+    [2, 4, 3, 0],
+    [2, 10, 5, -1],
     [2, -1, 2, -1],
   ])('converts %id%+i into %id%+i', (dice, adds, finalDice, finalAdds) => {
     const converted = convertDamageAdds({ dice, adds });
     expect(converted).toEqual({ dice: finalDice, adds: finalAdds });
     expect(convertDamageAdds(converted)).toEqual(converted);
+  });
+
+  it('resolves a swing totaling 2d+3 as 3d-1 only with conversion enabled', () => {
+    const [mode] = parseDamageSpec('sw+2 cut');
+    if (!mode) throw new Error('Missing mode');
+    const swing = { dice: 2, adds: 1 };
+    expect(resolveDamage(mode, null, swing)?.dice).toEqual({ dice: 2, adds: 3 });
+    expect(resolveDamage(mode, null, swing, { convertAddsToDice: true })).toMatchObject({
+      dice: { dice: 3, adds: -1 },
+      unconvertedDice: { dice: 2, adds: 3 },
+      type: 'cut',
+    });
   });
 
   it('resolves Raphaël’s ST 15 swing and Pride’s Remedy without changing the source', () => {

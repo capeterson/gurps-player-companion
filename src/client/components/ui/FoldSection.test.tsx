@@ -24,6 +24,23 @@ it('keeps drafts mounted while folded and restores the preference after remount'
   expect(screen.getByRole('button', { name: 'Notes' })).toHaveAttribute('aria-expanded', 'false');
 });
 
+it('folds from the title, not the header background or section content', () => {
+  render(
+    <FoldSection preferenceKey="hero:skills" title="Skills">
+      <p>Skill content</p>
+    </FoldSection>,
+  );
+  const title = screen.getByRole('button', { name: 'Skills' });
+  const heading = screen.getByRole('heading', { name: 'Skills' });
+  fireEvent.click(heading);
+  fireEvent.click(screen.getByText('Skill content'));
+  expect(screen.getByText('Skill content')).toBeVisible();
+  fireEvent.click(title);
+  expect(screen.getByText('Skill content')).not.toBeVisible();
+  fireEvent.click(title);
+  expect(screen.getByText('Skill content')).toBeVisible();
+});
+
 it('isolates preferences and preserves mounted content when the view preference changes', () => {
   const renderSection = (key: string) => (
     <FoldSection preferenceKey={key} title="Overview" defaultOpen={false}>
