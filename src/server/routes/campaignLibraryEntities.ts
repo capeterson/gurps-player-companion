@@ -145,9 +145,9 @@ export interface LibraryEntityConfig<
   // Constraining Input to `T` here would reject every schema with a
   // `.default()`, so only the output shape — the one callers actually see
   // from `.parse()` / `c.req.valid()` — is pinned.
-  readonly createSchema: z.ZodType<TCreate, z.ZodTypeDef, unknown>;
-  readonly updateSchema: z.ZodType<TUpdate, z.ZodTypeDef, unknown>;
-  readonly outSchema: z.ZodType<TOut, z.ZodTypeDef, unknown>;
+  readonly createSchema: z.ZodType<TCreate, unknown>;
+  readonly updateSchema: z.ZodType<TUpdate, unknown>;
+  readonly outSchema: z.ZodType<TOut, unknown>;
   /** Numeric/decimal columns that need `String(...)` before a Drizzle `.set()`. */
   readonly stringifyKeys?: readonly string[];
   readonly summaries: {

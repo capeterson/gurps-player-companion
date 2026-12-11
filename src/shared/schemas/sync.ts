@@ -79,7 +79,8 @@ export const operationEnvelope = z.object({
   entityId: uuid,
   command: operationCommand,
   fieldPath: z.string().max(160).optional(),
-  attemptedValue: z.unknown(),
+  // Deletes carry no value; Zod 4 requires a present key unless it is optional.
+  attemptedValue: z.unknown().optional(),
   prevValue: z.unknown().optional(),
   baseRevision: revision.optional(),
   /**
@@ -146,9 +147,9 @@ export const syncCursorChange = z.object({
 export const syncCursorResponse = z.object({
   changes: z.array(syncCursorChange),
   /** entityClass → has-more flag.  When true, call again with the new cursor. */
-  hasMore: z.record(entityClass, z.boolean()),
+  hasMore: z.partialRecord(entityClass, z.boolean()),
   /** entityClass → highest revision returned in this batch.  Use as the next cursor. */
-  nextCursor: z.record(entityClass, revision),
+  nextCursor: z.partialRecord(entityClass, revision),
   /**
    * Authoritative "what can this viewer see right now" sets, included on
    * every response so the client can prune local rows that fell out of

@@ -127,7 +127,9 @@ describe('EffectsEditor', () => {
     const bonus = screen.getByLabelText('Effect 1 bonus');
     fireEvent.change(bonus, { target: { value: '' } });
     expect(bonus).toHaveValue('');
-    expect(screen.getByLabelText('Effect 1 errors')).toHaveTextContent('Expected number');
+    expect(screen.getByLabelText('Effect 1 errors')).toHaveTextContent(
+      'Invalid input: expected number',
+    );
     expect(onValidityChange).toHaveBeenLastCalledWith(false);
     expect(onChange).not.toHaveBeenCalled();
 

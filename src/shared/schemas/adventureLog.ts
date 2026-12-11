@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isoDate, timestamps, uuid } from './common.ts';
+import { isoDate, patchOf, timestamps, uuid } from './common.ts';
 
 export const visibilityEnum = z.enum(['campaign', 'private']);
 
@@ -63,7 +63,7 @@ export const adventureLogCreate = z.object({
   xpAwards: xpAwardsField.default([]),
 });
 
-export const adventureLogUpdate = adventureLogCreate.partial();
+export const adventureLogUpdate = patchOf(adventureLogCreate);
 
 export type AdventureLogOut = z.infer<typeof adventureLogOut>;
 export type AdventureLogCreate = z.infer<typeof adventureLogCreate>;

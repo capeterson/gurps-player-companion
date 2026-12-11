@@ -388,7 +388,7 @@ export function LibraryEntryFields({
     const fieldBase = unwrapSchema(field.schema);
     if (
       fieldBase instanceof z.ZodArray &&
-      'weaponSelector' in objectShape(fieldBase.element) &&
+      'weaponSelector' in objectShape(fieldBase.element as z.ZodTypeAny) &&
       Array.isArray(current) &&
       current.every((effect) => libraryTraitEffect.safeParse(effect).success)
     )

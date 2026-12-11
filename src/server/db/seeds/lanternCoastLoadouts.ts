@@ -37,7 +37,7 @@ const sheet = z.object({
   inventory: z.array(z.object({ id: z.string(), name: z.string(), equipped: z.boolean() })),
 });
 const loadoutList = z.object({ loadouts: z.array(z.unknown()) });
-const created = z.object({ id: z.string().uuid() });
+const created = z.object({ id: z.guid() });
 
 export async function addLanternLoadouts(
   request: LanternRequest,

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { InventoryItemOut } from '../../../../shared/schemas/inventory.ts';
 import { CATEGORY_LABELS } from './inventory/itemCategories.ts';

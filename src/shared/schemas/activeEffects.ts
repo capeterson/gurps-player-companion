@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { revision, timestamps, uuid } from './common.ts';
+import { patchOf, revision, timestamps, uuid } from './common.ts';
 import { libraryTraitEffect, traitEffect } from './effects.ts';
 import { libraryMetadataShape } from './libraryMetadata.ts';
 
@@ -54,10 +54,9 @@ export const activeEffectDefinitionCreate = z
   })
   .strict()
   .openapi('ActiveEffectDefinitionCreate');
-export const activeEffectDefinitionUpdate = z
-  .object({ ...activeEffectDefinitionCreate.shape })
-  .partial()
-  .openapi('ActiveEffectDefinitionUpdate');
+export const activeEffectDefinitionUpdate = patchOf(
+  z.object({ ...activeEffectDefinitionCreate.shape }),
+).openapi('ActiveEffectDefinitionUpdate');
 export const activeEffectDefinitionOut = z
   .object({
     ...activeEffectDefinitionCreate.shape,

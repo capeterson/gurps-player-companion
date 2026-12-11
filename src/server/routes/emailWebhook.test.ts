@@ -55,12 +55,23 @@ it('rejects forged or unconfigured webhook requests', async () => {
   const app = createApp(config);
   const response = await app.request('/api/v1/webhooks/resend', {
     method: 'POST',
-    headers: { 'svix-id': id, 'svix-timestamp': timestamp, 'svix-signature': 'v1,invalid' },
+    headers: {
+      'content-type': 'application/json',
+      'svix-id': id,
+      'svix-timestamp': timestamp,
+      'svix-signature': 'v1,invalid',
+    },
     body,
   });
   expect(response.status).toBe(400);
   const unconfigured = createApp(integrationTestConfig);
   expect(
-    (await unconfigured.request('/api/v1/webhooks/resend', { method: 'POST', body })).status,
+    (
+      await unconfigured.request('/api/v1/webhooks/resend', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      })
+    ).status,
   ).toBe(503);
 });

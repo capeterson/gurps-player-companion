@@ -58,7 +58,7 @@ export function createEmailWebhookRouter(config: AppConfig) {
         return c.json({ error: 'invalid_webhook' }, 400);
       }
       const parsed = z
-        .object({ type: z.string(), data: z.object({ email_id: z.string().uuid() }) })
+        .object({ type: z.string(), data: z.object({ email_id: z.guid() }) })
         .safeParse(event);
       if (parsed.success && events.has(parsed.data.type)) {
         logTelemetryEvent(

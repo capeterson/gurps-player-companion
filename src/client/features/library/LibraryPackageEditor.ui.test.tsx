@@ -169,7 +169,7 @@ describe('LibraryPackageEditor draft retention', () => {
     expect(openBasePoints()).toHaveValue('not a number');
     fireEvent.click(screen.getByRole('button', { name: 'Review package' }));
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Traits: Night Vision — Base points: Expected number, received string',
+      'Traits: Night Vision — Base points: Invalid input: expected number, received string',
     );
     expect(screen.getByRole('alert')).not.toHaveTextContent('library.traits.0.basePoints');
     expect(onReview).not.toHaveBeenCalled();
@@ -219,7 +219,7 @@ describe('LibraryPackageEditor draft retention', () => {
       'Correct invalid fields before reviewing this package: Items: Iron vest; Items: Mail underlayer.',
     );
     expect(alert).toHaveTextContent(
-      'Traits: Night Vision — Base points: Expected number, received string',
+      'Traits: Night Vision — Base points: Invalid input: expected number, received string',
     );
     expect(screen.getByRole('button', { name: 'Review package' })).toBeDisabled();
     expect(screen.queryByText(/library\.items\.0\.armor/)).not.toBeInTheDocument();

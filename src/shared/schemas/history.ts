@@ -32,8 +32,8 @@ export const historyEventOut = z.object({
   batchSize: z.number().int().nonnegative().optional(),
   summary: z.string(),
   createdAt: isoTimestamp,
-  oldRow: z.record(z.unknown()).nullable().optional(),
-  newRow: z.record(z.unknown()).nullable().optional(),
+  oldRow: z.record(z.string(), z.unknown()).nullable().optional(),
+  newRow: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 export type HistoryEventOut = z.infer<typeof historyEventOut>;
 

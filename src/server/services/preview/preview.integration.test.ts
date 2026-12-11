@@ -7,6 +7,7 @@ import { signAccessToken, signGuestToken } from '../../auth/jwt.ts';
 import { resetConfigCache } from '../../config.ts';
 import { withAudit } from '../../db/auditContext.ts';
 import { closeDb, getDb, runInDbTransaction } from '../../db/client.ts';
+import { driverError } from '../../db/errors.ts';
 import {
   campaignInvitations,
   campaignMemberships,
@@ -272,7 +273,11 @@ describe('preview campaign protection', () => {
     ];
     for (const attempt of attempts) {
       await rolledBack(async () => {
-        await expect(attempt()).rejects.toThrow('the preview campaign is read-only');
+        await expect(
+          attempt().catch((err: unknown) => {
+            throw driverError(err);
+          }),
+        ).rejects.toThrow('the preview campaign is read-only');
       });
     }
   });
@@ -333,7 +338,9 @@ describe('preview campaign protection', () => {
           tx
             .insert(campaignMemberships)
             .values({ campaignId: id, userId: guest.id, role: 'member' }),
-        ),
+        ).catch((err: unknown) => {
+          throw driverError(err);
+        }),
       ).rejects.toThrow('system preview accounts cannot join');
     });
 
