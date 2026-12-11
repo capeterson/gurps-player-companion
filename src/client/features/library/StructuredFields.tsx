@@ -19,8 +19,10 @@ function identityRow(domain: IdentityDomain, path: string) {
   return null;
 }
 import {
+  arrayBound,
   choiceTag,
   editorLabel,
+  isStringSchema,
   matchesChoice,
   objectShape,
   schemaChoices,
@@ -110,8 +112,15 @@ export function StructuredFields(props: StructuredFieldProps) {
     );
   }
   if (base instanceof z.ZodArray)
-    return <ArrayField {...props} element={base.element} maximum={base._def.maxLength?.value} />;
-  if (base instanceof z.ZodRecord) return <RecordField {...props} element={base._def.valueType} />;
+    return (
+      <ArrayField
+        {...props}
+        element={base.element as z.ZodTypeAny}
+        maximum={arrayBound(base, 'maximum')}
+      />
+    );
+  if (base instanceof z.ZodRecord)
+    return <RecordField {...props} element={base.valueType as z.ZodTypeAny} />;
   if (base instanceof z.ZodBoolean)
     return (
       <label className="flex min-w-0 items-center gap-2 text-sm">
@@ -138,9 +147,9 @@ export function StructuredFields(props: StructuredFieldProps) {
           value={String(value ?? base.options[0])}
           onChange={(e) => onChange(e.target.value)}
         >
-          {base.options.map((option: string) => (
-            <option key={option} value={option}>
-              {editorLabel(option)}
+          {base.options.map((option) => (
+            <option key={String(option)} value={String(option)}>
+              {editorLabel(String(option))}
             </option>
           ))}
         </select>
@@ -181,7 +190,7 @@ export function StructuredFields(props: StructuredFieldProps) {
           data-field-path={path}
           rows={3}
           value={String(value ?? '')}
-          maxLength={base instanceof z.ZodString ? (base.maxLength ?? undefined) : undefined}
+          maxLength={isStringSchema(base) ? (base.maxLength ?? undefined) : undefined}
           onChange={(e) => onChange(e.target.value)}
         />
       ) : (
@@ -195,7 +204,7 @@ export function StructuredFields(props: StructuredFieldProps) {
           min={numeric ? (base.minValue ?? undefined) : undefined}
           max={numeric ? (base.maxValue ?? undefined) : undefined}
           step={numeric && base.isInt ? 1 : 'any'}
-          maxLength={base instanceof z.ZodString ? (base.maxLength ?? undefined) : undefined}
+          maxLength={isStringSchema(base) ? (base.maxLength ?? undefined) : undefined}
           value={typeof value === 'object' ? '' : String(value ?? '')}
           onChange={(e) =>
             onChange(
@@ -235,7 +244,7 @@ function OptionalField({
   const present = value != null;
   return (
     <div
-      className={`min-w-0 space-y-2 ${base instanceof z.ZodString || base instanceof z.ZodNumber || base instanceof z.ZodBoolean || base instanceof z.ZodEnum ? '' : 'sm:col-span-2'}`}
+      className={`min-w-0 space-y-2 ${isStringSchema(base) || base instanceof z.ZodNumber || base instanceof z.ZodBoolean || base instanceof z.ZodEnum ? '' : 'sm:col-span-2'}`}
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium break-words">{label}</span>

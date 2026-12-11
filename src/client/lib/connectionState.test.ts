@@ -59,13 +59,17 @@ describe('connectionStore', () => {
   });
 
   it('keeps the previous mode when saving the preference fails', () => {
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    // happy-dom's Storage proxy defeats vi.restoreAllMocks(); restore the spy itself.
+    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('storage full');
     });
-
-    expect(() => connectionStore.setManualOffline(true)).toThrow('storage full');
-    expect(connectionStore.status.manualOffline).toBe(false);
-    expect(localStorage.getItem(OFFLINE_MODE_KEY)).toBeNull();
+    try {
+      expect(() => connectionStore.setManualOffline(true)).toThrow('storage full');
+      expect(connectionStore.status.manualOffline).toBe(false);
+      expect(localStorage.getItem(OFFLINE_MODE_KEY)).toBeNull();
+    } finally {
+      setItem.mockRestore();
+    }
   });
 
   it('continues probing an unreachable origin but not manual or device offline mode', () => {

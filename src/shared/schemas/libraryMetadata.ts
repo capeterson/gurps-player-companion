@@ -1,6 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { calculationDefinition, calculationKey, ruleReference } from './calculation.ts';
-import { timestamps, uuid } from './common.ts';
+import { patchOf, timestamps, uuid } from './common.ts';
 
 export const extractionRecord = z
   .object({
@@ -34,7 +34,7 @@ export const librarySourceCreate = z
   })
   .strict()
   .openapi('LibrarySourceCreate');
-export const librarySourceUpdate = librarySourceCreate.partial().openapi('LibrarySourceUpdate');
+export const librarySourceUpdate = patchOf(librarySourceCreate).openapi('LibrarySourceUpdate');
 export const librarySourceOut = z
   .object({
     ...librarySourceCreate.shape,
@@ -74,9 +74,8 @@ export const libraryModifierCreate = z
   })
   .strict()
   .openapi('LibraryModifierCreate');
-export const libraryModifierUpdate = libraryModifierCreate
-  .partial()
-  .openapi('LibraryModifierUpdate');
+export const libraryModifierUpdate =
+  patchOf(libraryModifierCreate).openapi('LibraryModifierUpdate');
 export const libraryModifierOut = z
   .object({
     ...libraryModifierCreate.shape,

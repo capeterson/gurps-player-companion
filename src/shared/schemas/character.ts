@@ -3,7 +3,7 @@ import { MANA_LEVELS } from '../constants/magic.ts';
 import { activeEffectsField, capabilityEffect } from './activeEffects.ts';
 import { campaignHouseRules } from './campaign.ts';
 import { combatStateOut } from './combat.ts';
-import { isoTimestamp, revision, timestamps, uuid } from './common.ts';
+import { isoTimestamp, patchOf, revision, timestamps, uuid } from './common.ts';
 import { effectTarget, weaponSelector } from './effects.ts';
 import { inventoryItemOut } from './inventory.ts';
 import { languageOut } from './language.ts';
@@ -171,9 +171,9 @@ export const characterCreate = z.object({
   ...characterAttributesShape,
 });
 
-export const characterUpdate = characterCreate
-  .partial()
-  .extend({ portraitAssetId: uuid.nullable().optional() });
+export const characterUpdate = patchOf(characterCreate).extend({
+  portraitAssetId: uuid.nullable().optional(),
+});
 
 /**
  * Schema for the `characters.dismissed_warnings` jsonb column: the set
@@ -330,7 +330,7 @@ export const characterDetail = z.object({
    * fallback and casting should be held rather than trusted. Always
    * true on server-built details (the server joins the campaign). */
   manaLevelKnown: z.boolean().default(true),
-  houseRules: campaignHouseRules.default({}),
+  houseRules: campaignHouseRules.prefault({}),
   houseRulesKnown: z.boolean().default(true),
   /** False when linked owned declarations are missing or unresolved. */
   libraryEffectsKnown: z.boolean().optional(),

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Source guard for the viewport-overlay invariant in AGENTS.md.
  *

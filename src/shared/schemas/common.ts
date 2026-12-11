@@ -1,8 +1,28 @@
 import { z } from 'zod';
 
-/** UUID (any version — server enforces v7 via DB default). */
-export const uuid = z.string().uuid();
+/** UUID-shaped string (any version — server enforces v7 via DB default). */
+export const uuid = z.guid();
 export type Uuid = z.infer<typeof uuid>;
+
+/**
+ * PATCH body for an object schema: every field optional, and an omitted field
+ * stays omitted. Zod's `.partial()` applies a field's `.default()`/`.prefault()`
+ * to omitted keys, which would turn a partial update into a reset of every
+ * defaulted field.
+ */
+export function patchOf<Shape extends z.ZodRawShape, Config extends z.core.$ZodObjectConfig>(
+  schema: z.ZodObject<Shape, Config>,
+) {
+  const partial = schema.partial();
+  const shape: Record<string, z.ZodType> = {};
+  for (const [key, field] of Object.entries(schema.shape)) {
+    if (!(field instanceof z.ZodDefault || field instanceof z.ZodPrefault)) continue;
+    const meta = field.meta();
+    const inner = field.unwrap() as z.ZodType;
+    shape[key] = (meta ? inner.meta(meta) : inner).optional();
+  }
+  return partial.extend(shape) as unknown as typeof partial;
+}
 
 /** ISO 8601 timestamp string with timezone. */
 export const isoTimestamp = z.string().datetime({ offset: true });

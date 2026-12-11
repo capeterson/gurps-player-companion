@@ -1,7 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { MODIFIER_CATEGORIES, MODIFIER_COST_TYPES, TRAIT_KINDS } from '../constants/traits.ts';
 import { calculationDefinition, pricingResolution } from './calculation.ts';
-import { timestamps, uuid } from './common.ts';
+import { patchOf, timestamps, uuid } from './common.ts';
 import { traitEffect } from './effects.ts';
 import { libraryMechanics } from './libraryMechanics.ts';
 
@@ -100,7 +100,7 @@ export const traitCreate = z.object({
     ),
 });
 
-export const traitUpdate = traitCreate.partial();
+export const traitUpdate = patchOf(traitCreate);
 
 export type TraitOut = z.infer<typeof traitOut>;
 export type TraitCreate = z.infer<typeof traitCreate>;

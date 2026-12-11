@@ -147,7 +147,7 @@ export type RuleReference = z.infer<typeof ruleReference>;
 export const pricingResolution = z
   .object({
     reference: ruleReference,
-    definitionId: z.string().uuid(),
+    definitionId: z.guid(),
     localModifier: calculationKey.optional(),
     revision: z.number().int().min(0).nullable(),
     inputs: calculationInputs,

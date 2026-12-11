@@ -1,7 +1,10 @@
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+
 /**
  * Helpers for translating Postgres driver errors into HTTP-meaningful
- * shapes.  Drizzle re-throws the underlying `pg` error, which carries
- * the SQLSTATE on `.code`.
+ * shapes.  Drizzle wraps the underlying `pg` error, which carries the
+ * SQLSTATE on `.code`, in a `DrizzleQueryError` whose message embeds the
+ * failed SQL and its parameters.
  *
  * Reference: https://www.postgresql.org/docs/current/errcodes-appendix.html
  */
@@ -16,9 +19,15 @@ interface PgErrorShape {
   hint?: string;
 }
 
+/** The driver error behind a Drizzle query failure; other errors pass through. */
+export function driverError(err: unknown): unknown {
+  return err instanceof DrizzleQueryError && err.cause !== undefined ? err.cause : err;
+}
+
 function pgError(err: unknown): PgErrorShape | null {
-  if (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string') {
-    return err as PgErrorShape;
+  const cause = driverError(err);
+  if (cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string') {
+    return cause as PgErrorShape;
   }
   return null;
 }

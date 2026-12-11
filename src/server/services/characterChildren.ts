@@ -57,7 +57,7 @@ type ChildTable = (typeof CHARACTER_CHILD_TABLES)[LibraryLinkedChildClass];
 export interface LibraryLinkedChildConfig<TTable extends ChildTable, TCreate> {
   readonly table: TTable;
   readonly referenceKind: ReferenceKind;
-  readonly createSchema: z.ZodType<TCreate, z.ZodTypeDef, unknown>;
+  readonly createSchema: z.ZodType<TCreate, unknown>;
   // Method syntax (bivariant) so a per-class config widens to AnyLibraryLinkedChild.
   insertValues(
     body: TCreate,

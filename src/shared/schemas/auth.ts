@@ -121,7 +121,7 @@ export const passkeyRegistrationRequest = z.object({
   rawId: z.string().min(1),
   type: z.literal('public-key'),
   authenticatorAttachment: z.enum(['platform', 'cross-platform']).optional(),
-  clientExtensionResults: z.record(z.unknown()).default({}),
+  clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
   response: z.object({
     clientDataJSON: z.string().min(1),
     attestationObject: z.string().min(1),
@@ -143,7 +143,7 @@ export const passkeyLoginRequest = z.object({
   rawId: z.string().min(1),
   type: z.literal('public-key'),
   authenticatorAttachment: z.enum(['platform', 'cross-platform']).optional(),
-  clientExtensionResults: z.record(z.unknown()).default({}),
+  clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
   response: z.object({
     clientDataJSON: z.string().min(1),
     authenticatorData: z.string().min(1),

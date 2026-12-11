@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SKILL_ATTRIBUTES, SKILL_DIFFICULTIES } from '../constants/skills.ts';
-import { timestamps, uuid } from './common.ts';
+import { patchOf, timestamps, uuid } from './common.ts';
 import { libraryMechanics } from './libraryMechanics.ts';
 import { skillProcedures } from './skillProcedures.ts';
 import { skillDefaults } from './skillRules.ts';
@@ -37,8 +37,8 @@ export const skillOut = z.object({
   raceGranted: z.boolean().optional(),
   racialTrainingPoints: z.number().int().nonnegative().optional(),
   procedures: skillProcedures.optional(),
-  procedureContext: z.record(z.union([z.number(), z.string(), z.boolean()])).optional(),
-  actionTargets: z.record(z.number().nullable()).optional(),
+  procedureContext: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional(),
+  actionTargets: z.record(z.string(), z.number().nullable()).optional(),
   benefitStatus: z.array(z.object({ id: z.string(), unlocked: z.boolean() })).optional(),
   id: uuid,
   characterId: uuid,
@@ -83,7 +83,7 @@ export const skillCreate = z.object({
   defaults: skillDefaults.optional(),
 });
 
-export const skillUpdate = skillCreate.partial();
+export const skillUpdate = patchOf(skillCreate);
 
 export type SkillOut = z.infer<typeof skillOut>;
 export type SkillCreate = z.infer<typeof skillCreate>;

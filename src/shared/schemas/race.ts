@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import { revision, timestamps, uuid } from './common.ts';
+import { patchOf, revision, timestamps, uuid } from './common.ts';
 import { libraryTraitEffect } from './effects.ts';
 import { libraryMetadataShape } from './libraryMetadata.ts';
 import { skillAttributeEnum, skillDifficultyEnum } from './skill.ts';
@@ -103,7 +103,7 @@ export const libraryRaceCreate = z
   })
   .strict()
   .openapi('LibraryRaceCreate');
-export const libraryRaceUpdate = libraryRaceCreate.partial().openapi('LibraryRaceUpdate');
+export const libraryRaceUpdate = patchOf(libraryRaceCreate).openapi('LibraryRaceUpdate');
 export const libraryRaceOut = z
   .object({ ...libraryRaceCreate.shape, id: uuid, campaignId: uuid, revision, ...timestamps })
   .openapi('LibraryRaceOut');
@@ -153,7 +153,7 @@ export const ownedRaceSnapshot = z
   .openapi('OwnedRaceSnapshot');
 export const characterRace = z
   .object({
-    selection: raceSelection.default({}),
+    selection: raceSelection.prefault({}),
     snapshot: ownedRaceSnapshot.nullable().default(null),
   })
   .strict()

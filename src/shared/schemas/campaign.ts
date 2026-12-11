@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { MANA_LEVELS } from '../constants/magic.ts';
 import { email } from './auth.ts';
-import { isoTimestamp, revision, timestamps, uuid } from './common.ts';
+import { isoTimestamp, patchOf, revision, timestamps, uuid } from './common.ts';
 
 export const houseRuleSet = z.enum(['none', 'j_talisar', 'custom']);
 export type HouseRuleSet = z.infer<typeof houseRuleSet>;
@@ -92,7 +92,7 @@ export const campaignOut = z.object({
   experimentalTurnTracker: z.boolean(),
   /** Experimental active instances and conditional modifiers; opt-in. */
   experimentalActiveEffects: z.boolean(),
-  houseRules: campaignHouseRules.default({}),
+  houseRules: campaignHouseRules.prefault({}),
   members: z.array(campaignMemberOut),
   ...timestamps,
   revision,
@@ -115,9 +115,9 @@ export const campaignCreate = z.object({
   experimentalActiveEffects: z.boolean().optional(),
 });
 
-export const campaignUpdate = campaignCreate
-  .partial()
-  .extend({ coverAssetId: uuid.nullable().optional() });
+export const campaignUpdate = patchOf(campaignCreate).extend({
+  coverAssetId: uuid.nullable().optional(),
+});
 
 export const addMemberRequest = z.object({
   email,
