@@ -1,13 +1,23 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { type MediaTarget, mediaField } from '../../shared/schemas/media.ts';
 import { getLocalDb } from '../db/dexie.ts';
+import { useConnectionStatus } from '../hooks/useConnectionStatus.ts';
 import { useDialogState } from '../hooks/useDialogState.ts';
 import { useFlashState } from '../hooks/useFlashState.ts';
 import { api } from '../lib/api.ts';
+import { connectionStore } from '../lib/connectionState.ts';
 import { useToasts } from '../lib/toast.tsx';
-import { enqueueImage, removeImage, retryImage } from '../sync/mediaUploads.ts';
+import {
+  enqueueImage,
+  isMediaManifestPending,
+  lookupMediaManifest,
+  mediaLookupFailures,
+  removeImage,
+  retryImage,
+} from '../sync/mediaUploads.ts';
+import { MediaLoadingPlaceholder } from './MediaLoadingPlaceholder.tsx';
 import { AppIcon } from './ui/AppIcon.tsx';
 
 interface Props {
@@ -62,16 +72,39 @@ export function MediaImage({
   }, [targetType, targetId, assetId]);
   const [preview, setPreview] = useState<string>();
   const [broken, setBroken] = useState<string[]>([]);
+  const [loadedSrc, setLoadedSrc] = useState<string>();
+  // Once Dexie resolves, an explicit local removal beats a stale prop.
+  const reference = model ? model.current : assetId;
+  const lookupFailed = useSyncExternalStore(
+    mediaLookupFailures.subscribe,
+    mediaLookupFailures.snapshot,
+  ).has(reference ?? '');
+  const connection = useConnectionStatus();
+  const canFetch = connection.deviceOnline && !connection.manualOffline;
+  // Images the cursor never warms (such as a limited view) look up their own URLs.
+  const needsManifest = Boolean(
+    reference &&
+      model &&
+      !model.pending &&
+      (!model.manifest || isMediaManifestPending(model.manifest)),
+  );
   useEffect(() => {
-    if (!broken.length) return;
-    const retry = () => setBroken([]);
+    if (reference && needsManifest && canFetch && !lookupFailed)
+      void lookupMediaManifest(reference, connectionStore.signal);
+  }, [reference, needsManifest, canFetch, lookupFailed]);
+  useEffect(() => {
+    if (!broken.length && !(needsManifest && lookupFailed)) return;
+    const retry = () => {
+      setBroken([]);
+      if (reference && needsManifest) void lookupMediaManifest(reference, connectionStore.signal);
+    };
     const timer = window.setTimeout(retry, 30_000);
     window.addEventListener('online', retry);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('online', retry);
     };
-  }, [broken.length]);
+  }, [broken.length, needsManifest, lookupFailed, reference]);
   const toasts = useToasts();
   const label = targetType === 'character' ? 'Portrait' : 'Campaign cover';
   const flash = useFlashState(`${targetType}:${targetId}:${mediaField(targetType)}`);
@@ -100,8 +133,26 @@ export function MediaImage({
     return () => URL.revokeObjectURL(url);
   }, [blob]);
   const desired = thumbnail ? model?.manifest?.thumbUrl : model?.manifest?.displayUrl;
-  const src = [preview, desired, model?.manifest?.thumbUrl].find(
-    (url): url is string => Boolean(url) && !broken.includes(url as string),
+  const candidates = [preview, desired, model?.manifest?.thumbUrl].filter((url): url is string =>
+    Boolean(url),
+  );
+  const src = candidates.find((url) => !broken.includes(url));
+  const loading =
+    !src &&
+    Boolean(reference) &&
+    !candidates.length &&
+    (!model ||
+      (model.pending
+        ? model.pending.state !== 'failed'
+        : model.manifest
+          ? isMediaManifestPending(model.manifest)
+          : canFetch && !lookupFailed));
+  const placeholder = (
+    <MediaLoadingPlaceholder
+      kind={targetType === 'campaign' ? 'cover' : 'portrait'}
+      compact={thumbnail}
+      label={`Loading ${name} ${targetType === 'character' ? 'portrait' : 'cover'}`}
+    />
   );
   const commit = (fn: () => Promise<unknown>) => {
     writes.current = writes.current
@@ -124,7 +175,8 @@ export function MediaImage({
         ? 'h-14 w-14'
         : 'h-32 w-32 max-w-full sm:h-40 sm:w-40';
   const image = (
-    <div className={`${shape} overflow-hidden rounded-box bg-base-200`}>
+    <div className={`${shape} relative overflow-hidden rounded-box bg-base-200`}>
+      {src && loadedSrc !== src && <span className="absolute inset-0">{placeholder}</span>}
       {src ? (
         <img
           src={src}
@@ -146,7 +198,8 @@ export function MediaImage({
           width={model?.manifest?.width ?? 256}
           height={model?.manifest?.height ?? 256}
           alt={`${name} ${targetType === 'character' ? 'portrait' : 'cover'}`}
-          className="h-full w-full object-cover"
+          className={`relative h-full w-full object-cover transition-opacity duration-300 motion-reduce:transition-none ${loadedSrc === src ? 'opacity-100' : 'opacity-0'}`}
+          onLoad={() => setLoadedSrc(src)}
           loading={thumbnail ? 'lazy' : 'eager'}
           decoding="async"
           referrerPolicy="no-referrer"
@@ -159,6 +212,8 @@ export function MediaImage({
             setBroken((previous) => [...previous, failed]);
           }}
         />
+      ) : loading ? (
+        placeholder
       ) : (
         <span className="flex h-full flex-col items-center justify-center gap-2 p-2 text-center text-xs text-base-content/60">
           {targetType === 'character' && (

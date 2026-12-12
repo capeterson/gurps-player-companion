@@ -51,6 +51,17 @@ back to a cached thumbnail. Browser eviction and images never downloaded can
 still leave a placeholder; this is best-effort offline availability. App-shell
 precaching and authenticated JSON remain separate from these public caches.
 
+While an attached image is still on its way, `MediaImage` shows a blurred,
+breathing silhouette (a bust for portraits, a hill-and-sun landscape for covers)
+with no caption; reduced motion keeps it still. It covers Dexie resolving, a
+local upload preparing, a server manifest still `pending`/`processing`, a manifest
+lookup in flight, and display bytes downloading under a ready URL. A component
+looks up a missing manifest itself, so images the cursor does not warm (limited
+views) resolve too. "Image unavailable" is reserved for a failed matching upload,
+a terminal or URL-less manifest, exhausted image URLs, a failed lookup, or an
+offline device with no local source. Lookup failures are session-scoped and kept
+visible during silent 30-second/`online` retries; logout clears them.
+
 Logout, account switching, membership loss and takedown cannot erase HTTP/CDN
 copies. Logout clears account-scoped URL manifests and pending source blobs, but
 intentionally leaves public image caches. Origin takedown stops future uncached

@@ -1,6 +1,7 @@
 import {
   MEDIA_INPUT_BYTES,
   MEDIA_LOCAL_BYTES,
+  type MediaManifest,
   type MediaTarget,
   mediaField,
   mediaManifest,
@@ -205,6 +206,72 @@ export async function drainOneImage(userId: string, signal: AbortSignal, reject:
 }
 
 const warmedThumbnails = new Set<string>();
+const manifestLookups = new Map<string, Promise<void>>();
+let lookupFailures: ReadonlySet<string> = new Set();
+const lookupListeners = new Set<() => void>();
+
+function markLookupFailed(id: string, failed: boolean) {
+  if (lookupFailures.has(id) === failed) return;
+  const next = new Set(lookupFailures);
+  if (failed) next.add(id);
+  else next.delete(id);
+  lookupFailures = next;
+  for (const listener of lookupListeners) listener();
+}
+
+/**
+ * Asset IDs whose latest manifest lookup failed in this session. A retry keeps
+ * the failure visible until a lookup succeeds, so the image never flickers
+ * between unavailable and loading.
+ */
+export const mediaLookupFailures = {
+  subscribe(listener: () => void): () => void {
+    lookupListeners.add(listener);
+    return () => lookupListeners.delete(listener);
+  },
+  snapshot: (): ReadonlySet<string> => lookupFailures,
+  reset() {
+    if (!lookupFailures.size) return;
+    lookupFailures = new Set();
+    for (const listener of lookupListeners) listener();
+  },
+};
+
+/** Fetches and stores one asset's account-scoped URL manifest; concurrent calls share a request. */
+export function lookupMediaManifest(id: string, signal: AbortSignal): Promise<void> {
+  const existing = manifestLookups.get(id);
+  if (existing) return existing;
+  const userId = readActiveUser();
+  const db = getLocalDb();
+  const lookup = (async () => {
+    try {
+      const manifest = mediaManifest.parse(await api(`/media/uploads/${id}`, { signal }));
+      await db.transaction('rw', db.mediaManifests, async () => {
+        if (!signal.aborted && readActiveUser() === userId) await db.mediaManifests.put(manifest);
+      });
+      if (signal.aborted) return;
+      markLookupFailed(id, false);
+      if (manifest.thumbUrl)
+        void fetch(manifest.thumbUrl, {
+          signal,
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+        }).catch(() => undefined);
+    } catch {
+      /* A missing image must never block the character-data cursor. */
+      if (!signal.aborted) markLookupFailed(id, true);
+    } finally {
+      manifestLookups.delete(id);
+    }
+  })();
+  manifestLookups.set(id, lookup);
+  return lookup;
+}
+
+/** Manifests for images the server is still preparing are fetched again. */
+export function isMediaManifestPending(manifest: MediaManifest): boolean {
+  return manifest.state === 'pending' || manifest.state === 'processing';
+}
 
 /** URL metadata is account-scoped. Image response bodies use native caches. */
 export async function warmMediaManifests(signal: AbortSignal) {
@@ -233,21 +300,8 @@ export async function warmMediaManifests(signal: AbortSignal) {
         })
         .catch(() => warmedThumbnails.delete(url));
     }
-    if (saved || (await db.mediaUploads.get(id))) continue;
+    if ((saved && !isMediaManifestPending(saved)) || (await db.mediaUploads.get(id))) continue;
     count++;
-    try {
-      const manifest = mediaManifest.parse(await api(`/media/uploads/${id}`, { signal }));
-      await db.transaction('rw', db.mediaManifests, async () => {
-        if (!signal.aborted) await db.mediaManifests.put(manifest);
-      });
-      if (manifest.thumbUrl && !signal.aborted)
-        void fetch(manifest.thumbUrl, {
-          signal,
-          credentials: 'omit',
-          referrerPolicy: 'no-referrer',
-        }).catch(() => undefined);
-    } catch {
-      /* A missing image must never block the character-data cursor. */
-    }
+    await lookupMediaManifest(id, signal);
   }
 }

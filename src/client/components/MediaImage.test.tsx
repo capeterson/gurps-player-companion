@@ -5,6 +5,7 @@ import { getLocalDb, resetLocalDb } from '../db/dexie.ts';
 import { api } from '../lib/api.ts';
 import { ToastProvider } from '../lib/toast.tsx';
 import { writeActiveUser } from '../sync/activeUser.ts';
+import { mediaLookupFailures } from '../sync/mediaUploads.ts';
 import { MediaImage } from './MediaImage.tsx';
 
 vi.mock('../lib/api.ts', async (importOriginal) => {
@@ -61,8 +62,19 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.localStorage.removeItem('gpc.activeUser');
+  mediaLookupFailures.reset();
   await resetLocalDb();
 });
+
+/** Each test uses its own asset so a still-running lookup cannot leak between tests. */
+function assetIdFor(n: number) {
+  return `0193b3c0-f1f0-7000-8000-00000000b${String(n).padStart(3, '0')}`;
+}
+
+function mockManifestLookup(result: () => Promise<unknown>) {
+  vi.mocked(api).mockImplementation(((path: string) =>
+    path.startsWith('/media/uploads/') ? result() : Promise.resolve({ enabled: true })) as never);
+}
 
 beforeEach(() => {
   vi.mocked(api).mockResolvedValue({ enabled: true } as never);
@@ -156,6 +168,75 @@ describe('MediaImage', () => {
       'src',
       `/media/${ASSET_ID}/display.webp`,
     );
+  });
+
+  it('shows a loading silhouette while an image URL lookup is in flight, then the image', async () => {
+    const id = assetIdFor(1);
+    const lookup = Promise.withResolvers<unknown>();
+    mockManifestLookup(() => lookup.promise);
+    await seedCharacter(id);
+    mount(false);
+
+    expect(await screen.findByRole('img', { name: 'Loading Ari portrait' })).toBeVisible();
+    expect(screen.queryByText('Image unavailable')).toBeNull();
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith(`/media/uploads/${id}`, expect.anything()),
+    );
+
+    lookup.resolve({
+      id,
+      state: 'ready',
+      thumbUrl: `/media/${id}/thumb.webp`,
+      displayUrl: `/media/${id}/display.webp`,
+      width: 1024,
+      height: 1024,
+      reason: null,
+    });
+    const portrait = await screen.findByRole('img', { name: 'Ari portrait' });
+    expect(portrait).toHaveAttribute('src', `/media/${id}/display.webp`);
+    // The silhouette stays under the image until its bytes arrive.
+    expect(screen.getByRole('img', { name: 'Loading Ari portrait' })).toBeInTheDocument();
+    fireEvent.load(portrait);
+    await waitFor(() =>
+      expect(screen.queryByRole('img', { name: 'Loading Ari portrait' })).toBeNull(),
+    );
+  });
+
+  it('shows the image as unavailable when its URL lookup fails', async () => {
+    mockManifestLookup(() => Promise.reject(new Error('Image not found')));
+    await seedCharacter(assetIdFor(2));
+    mount(false);
+
+    expect(await screen.findByText('Image unavailable')).toBeVisible();
+    expect(screen.queryByRole('img', { name: 'Loading Ari portrait' })).toBeNull();
+  });
+
+  it('shows an image that was never downloaded as unavailable while offline', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await seedCharacter(assetIdFor(3));
+    mount(false);
+
+    expect(await screen.findByText('Image unavailable')).toBeVisible();
+    expect(screen.queryByRole('img', { name: 'Loading Ari portrait' })).toBeNull();
+  });
+
+  it('keeps loading while the server is still processing the image', async () => {
+    const id = assetIdFor(4);
+    mockManifestLookup(() => Promise.withResolvers<unknown>().promise);
+    await seedCharacter(id);
+    await getLocalDb().mediaManifests.put({
+      id,
+      state: 'processing',
+      thumbUrl: null,
+      displayUrl: null,
+      width: null,
+      height: null,
+      reason: null,
+    });
+    mount(false);
+
+    expect(await screen.findByRole('img', { name: 'Loading Ari portrait' })).toBeVisible();
+    expect(screen.queryByText('Image unavailable')).toBeNull();
   });
 
   it('shows the upload control and queued state after retaining selected bytes', async () => {

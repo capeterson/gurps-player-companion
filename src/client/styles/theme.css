@@ -435,6 +435,45 @@ body {
   }
 }
 
+/* Loading image placeholder: a light band sweeps over a breathing blurred
+   silhouette. Reduced motion keeps the still, blurred silhouette. */
+.media-loading {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.media-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    color-mix(in srgb, var(--color-base-100) 55%, transparent) 50%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .media-loading::after {
+    animation: media-loading-sweep 1.8s ease-in-out infinite;
+  }
+  .media-loading > svg {
+    animation: media-loading-breathe 1.8s ease-in-out infinite;
+  }
+}
+@keyframes media-loading-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes media-loading-breathe {
+  50% {
+    opacity: 0.7;
+  }
+}
+
 /* Cards no longer carry a full-surface sheen. A section gets one optical
    band; inputs, rows and nested editors keep their daisyUI surface colors. */
 @layer components {
