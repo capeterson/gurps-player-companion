@@ -4,7 +4,7 @@ import { portableLibraryEntry } from '../yaml/sourceReferences.ts';
 import { activeEffectDefinitionCreate } from './activeEffects.ts';
 import { calculationDefinition } from './calculation.ts';
 import { campaignHouseRules } from './campaign.ts';
-import { timestamps, uuid } from './common.ts';
+import { patchOf, timestamps, uuid } from './common.ts';
 import { libraryTraitEffect } from './effects.ts';
 import {
   armorData,
@@ -106,7 +106,7 @@ export const libraryEnchantmentCreate = z
     stackingPolicy: enchantmentStackingPolicy.default({ kind: 'stack' }),
   })
   .strict();
-export const libraryEnchantmentUpdate = libraryEnchantmentCreate.partial();
+export const libraryEnchantmentUpdate = patchOf(libraryEnchantmentCreate);
 
 // ---------- Library entities (server-side persisted shape) ----------
 
@@ -159,7 +159,7 @@ export const libraryTraitCreate = z
   })
   .strict();
 
-export const libraryTraitUpdate = libraryTraitCreate.partial();
+export const libraryTraitUpdate = patchOf(libraryTraitCreate);
 
 export const librarySkillOut = libraryMetadata.extend({
   id: uuid,
@@ -207,7 +207,7 @@ export const librarySkillCreate = z
   })
   .strict();
 
-export const librarySkillUpdate = librarySkillCreate.partial();
+export const librarySkillUpdate = patchOf(librarySkillCreate);
 
 /**
  * Library spells mirror the per-character spell shape minus the
@@ -251,7 +251,7 @@ export const librarySpellCreate = z
   })
   .strict();
 
-export const librarySpellUpdate = librarySpellCreate.partial();
+export const librarySpellUpdate = patchOf(librarySpellCreate);
 
 /**
  * Library languages hold the book-level definition (name, blurb, source)
@@ -280,7 +280,7 @@ export const libraryLanguageCreate = z
   })
   .strict();
 
-export const libraryLanguageUpdate = libraryLanguageCreate.partial();
+export const libraryLanguageUpdate = patchOf(libraryLanguageCreate);
 
 /**
  * Library technique: the book definition a character copies onto their
@@ -318,7 +318,7 @@ export const libraryTechniqueCreate = z
   })
   .strict();
 
-export const libraryTechniqueUpdate = libraryTechniqueCreate.partial();
+export const libraryTechniqueUpdate = patchOf(libraryTechniqueCreate);
 
 /**
  * One technique named by a style.  Denormalized (name + default skill +
@@ -374,7 +374,7 @@ export const libraryStyleCreate = z
   })
   .strict();
 
-export const libraryStyleUpdate = libraryStyleCreate.partial();
+export const libraryStyleUpdate = patchOf(libraryStyleCreate);
 
 export const libraryItemOut = libraryMetadata.extend({
   revision: z.number().int().optional(),
@@ -424,7 +424,7 @@ export const libraryItemCreate = z
   })
   .strict();
 
-export const libraryItemUpdate = libraryItemCreate.partial();
+export const libraryItemUpdate = patchOf(libraryItemCreate);
 
 // ---------- Import / Export ----------
 

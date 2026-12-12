@@ -159,19 +159,24 @@ describe('SyncStatusIndicator recovery action', () => {
   });
 
   it('keeps the current mode and explains when the offline preference cannot be saved', async () => {
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    // happy-dom's Storage proxy defeats vi.restoreAllMocks(); restore the spy itself.
+    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new Error('storage full');
     });
-    const user = userEvent.setup();
-    renderIndicator();
-    await user.click(screen.getByLabelText('All changes saved'));
+    try {
+      const user = userEvent.setup();
+      renderIndicator();
+      await user.click(screen.getByLabelText('All changes saved'));
 
-    await user.click(screen.getByRole('button', { name: 'Go offline' }));
+      await user.click(screen.getByRole('button', { name: 'Go offline' }));
 
-    expect(
-      await screen.findByText("Couldn't change offline mode — storage full"),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText('All changes saved')).toBeInTheDocument();
+      expect(
+        await screen.findByText("Couldn't change offline mode — storage full"),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText('All changes saved')).toBeInTheDocument();
+    } finally {
+      setItem.mockRestore();
+    }
   });
 
   it('opens the sync log in the error state', async () => {

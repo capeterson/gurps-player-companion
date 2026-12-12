@@ -484,8 +484,8 @@ the nightly run; overdue accounts run on the next night after startup.
   normal JWT authorization. OAuth cases reuse an app only for identical configuration;
   distinct configurations and startup tests retain separate app construction.
 - `bun run test:client` — client component/hook tests (happy-dom DOM environment;
-  `fake-indexeddb` for Dexie). An explicit list of pure helper/source tests runs in
-  Node without the browser setup. Browser tests retain per-file isolation and
+  `fake-indexeddb` for Dexie). Pure helper/source tests opt into Node with a
+  `// @vitest-environment node` first line and skip the browser setup. Browser tests retain per-file isolation and
   `src/test/setupBrowser.ts` cleanup; timer-specific cases advance controlled clocks
   while leaving IndexedDB completion real. The development Compose `client-tests`
   profile runs these under Node 22; the Bun-only app container's `node`

@@ -120,11 +120,11 @@ export function registerLibraryCrud<
 
   // The item-route params object has a dynamic key (`traitId`, `skillId`, ...);
   // zod's computed-property syntax collapses that to an index signature at
-  // the type level, so `z.AnyZodObject` (rather than trying to preserve
+  // the type level, so `z.ZodObject` (rather than trying to preserve
   // the precise `{ id, [paramName]: string }` shape through `createRoute`)
   // is the honest type here — the handlers below read `params[cfg.paramName]`
   // against the `ItemParams<TParamName>` type declared explicitly instead.
-  const itemParams: z.AnyZodObject = z.object({
+  const itemParams: z.ZodObject = z.object({
     id: uuid,
     [cfg.paramName]: uuid,
   });

@@ -385,7 +385,7 @@ router.openapi(
     tags: ['auth'],
     summary: 'Delete a passkey',
     security: [{ bearerAuth: [] }],
-    request: { params: z.object({ id: z.string().uuid() }) },
+    request: { params: z.object({ id: z.guid() }) },
     responses: { 204: { description: 'Deleted' }, 401: errorResponse('Unauthorized') },
   }),
   async (c) => {

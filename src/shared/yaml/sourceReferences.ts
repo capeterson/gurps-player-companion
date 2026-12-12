@@ -48,7 +48,7 @@ function mapReferences(
 }
 
 /** Reuse live validation, including nested rules, without accepting live IDs in YAML. */
-export function portableLibraryEntry<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>) {
+export function portableLibraryEntry<T>(schema: z.ZodType<T, unknown>) {
   return z.unknown().transform((value, ctx): Portable<T> => {
     const keys: string[] = [];
     const ids = new Map<string, string>();

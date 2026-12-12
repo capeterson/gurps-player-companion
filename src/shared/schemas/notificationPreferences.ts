@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { patchOf } from './common.ts';
 
 /** Only these two optional topics support email. Security mail bypasses preferences. */
 export const notificationPreferences = z
@@ -14,9 +15,10 @@ export const notificationPreferences = z
     libraryChanges: z.boolean().default(true),
   })
   .strict();
-export const notificationPreferencesPatch = notificationPreferences
-  .partial()
-  .refine((v) => Object.keys(v).length > 0, 'Choose at least one notification preference');
+export const notificationPreferencesPatch = patchOf(notificationPreferences).refine(
+  (v) => Object.keys(v).length > 0,
+  'Choose at least one notification preference',
+);
 export type NotificationPreferences = z.infer<typeof notificationPreferences>;
 export const DEFAULT_NOTIFICATION_PREFERENCES = notificationPreferences.parse({});
 export const NOTIFICATION_TOPICS = [

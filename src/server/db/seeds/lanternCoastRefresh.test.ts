@@ -41,7 +41,7 @@ import contentV3 from './lanternCoastV3Text.json';
 configureIntegrationTestEnvironment();
 afterAll(closeDb);
 const app = createApp(integrationTestConfig);
-const identified = z.object({ id: z.string().uuid() });
+const identified = z.object({ id: z.guid() });
 const catalogSchema = z.object({
   traits: libraryTraitOut.array(),
   skills: librarySkillOut.array(),

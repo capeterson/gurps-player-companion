@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { pricingResolution } from './calculation.ts';
-import { timestamps, uuid } from './common.ts';
+import { patchOf, timestamps, uuid } from './common.ts';
 
 /**
  * Per-damage-type DR overrides (GURPS B378, Martial Arts p. 100).
@@ -242,7 +242,7 @@ export const effectiveWeaponData = weaponData.extend({
  * crafted payload set a 5-cap stone to 100 current energy, and the
  * cast dialog trusts `currentEnergy` as drawable energy without
  * cross-checking max.  Refinement is applied at the field level so
- * `inventoryItemCreate.partial()` (used as inventoryItemUpdate)
+ * `patchOf(inventoryItemCreate)` (used as inventoryItemUpdate)
  * inherits it cleanly.
  */
 export const powerstoneData = z
@@ -475,7 +475,7 @@ export const inventoryItemCreate = z.object({
   libraryItemId: uuid.nullable().optional(),
 });
 
-export const inventoryItemUpdate = inventoryItemCreate.partial();
+export const inventoryItemUpdate = patchOf(inventoryItemCreate);
 
 export type InventoryItemOut = z.infer<typeof inventoryItemOut>;
 export type InventoryItemCreate = z.infer<typeof inventoryItemCreate>;

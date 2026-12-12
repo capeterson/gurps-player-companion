@@ -87,9 +87,9 @@ function EmbeddedCharacter() {
       setRefreshing(false);
       const path = z
         .object({
-          id: z.string().uuid(),
-          itemId: z.string().uuid().optional(),
-          skillId: z.string().uuid().optional(),
+          id: z.guid(),
+          itemId: z.guid().optional(),
+          skillId: z.guid().optional(),
         })
         .safeParse(input?.path);
       target.current = path.success ? readTarget(path.data) : null;

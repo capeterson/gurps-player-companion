@@ -34,8 +34,11 @@ const childSchemas = {
   languages: languageCreate,
   techniques: techniqueCreate,
 };
-const identified = z.object({ id: z.string().uuid() });
-const libraryResponse = z.record(z.array(identified.extend({ name: z.string() }).passthrough()));
+const identified = z.object({ id: z.guid() });
+const libraryResponse = z.record(
+  z.string(),
+  z.array(identified.extend({ name: z.string() }).passthrough()),
+);
 export type LanternRequest = (
   actor: string,
   path: string,

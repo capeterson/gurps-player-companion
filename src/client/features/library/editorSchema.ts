@@ -5,18 +5,51 @@ export function unwrapSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
   if (
     schema instanceof z.ZodOptional ||
     schema instanceof z.ZodNullable ||
-    schema instanceof z.ZodDefault
+    schema instanceof z.ZodDefault ||
+    schema instanceof z.ZodLazy
   )
-    return unwrapSchema(schema._def.innerType);
-  if (schema instanceof z.ZodEffects) return unwrapSchema(schema._def.schema);
-  if (schema instanceof z.ZodLazy) return unwrapSchema(schema._def.getter());
+    return unwrapSchema(schema.unwrap() as z.ZodTypeAny);
+  // `z.preprocess` pipes a transform into the authored schema; `.transform()`
+  // pipes the authored schema into a transform.
+  if (schema instanceof z.ZodPipe)
+    return unwrapSchema(
+      (schema.in instanceof z.ZodTransform ? schema.out : schema.in) as z.ZodTypeAny,
+    );
   return schema;
+}
+
+/** Plain strings and string formats such as `z.guid()` share one text control. */
+export function isStringSchema(schema: z.ZodTypeAny): schema is z.ZodString | z.ZodStringFormat {
+  return schema instanceof z.ZodString || schema instanceof z.ZodStringFormat;
+}
+
+/** An array schema's tightest `.min()`, `.max()` or `.length()` bound. */
+export function arrayBound(schema: z.ZodArray, bound: 'minimum' | 'maximum'): number | undefined {
+  let result: number | undefined;
+  for (const check of schema.def.checks ?? []) {
+    const def = check._zod.def as {
+      check: string;
+      minimum?: number;
+      maximum?: number;
+      length?: number;
+    };
+    const value =
+      def.check === 'length_equals'
+        ? def.length
+        : def.check === (bound === 'minimum' ? 'min_length' : 'max_length')
+          ? def[bound]
+          : undefined;
+    if (value === undefined) continue;
+    result =
+      result === undefined ? value : (bound === 'minimum' ? Math.max : Math.min)(result, value);
+  }
+  return result;
 }
 
 export function schemaChoices(schema: z.ZodTypeAny): z.ZodTypeAny[] {
   const base = unwrapSchema(schema);
-  if (base instanceof z.ZodUnion) return base.options.flatMap(schemaChoices);
-  if (base instanceof z.ZodDiscriminatedUnion) return [...base.options];
+  // Discriminated unions are unions too; their options are object branches.
+  if (base instanceof z.ZodUnion) return (base.options as z.ZodTypeAny[]).flatMap(schemaChoices);
   return [base];
 }
 
@@ -26,7 +59,7 @@ export function objectShape(schema: z.ZodTypeAny): Record<string, z.ZodTypeAny> 
 }
 
 export function seedSchema(schema: z.ZodTypeAny, depth = 0): unknown {
-  if (schema instanceof z.ZodDefault) return schema._def.defaultValue();
+  if (schema instanceof z.ZodDefault) return schema.def.defaultValue;
   if (schema instanceof z.ZodOptional) return undefined;
   if (schema instanceof z.ZodNullable) return null;
   const base = unwrapSchema(schema);
@@ -35,12 +68,12 @@ export function seedSchema(schema: z.ZodTypeAny, depth = 0): unknown {
   if (base instanceof z.ZodNull) return null;
   if (base instanceof z.ZodUndefined) return undefined;
   if (base instanceof z.ZodEnum) return base.options[0];
-  if (base instanceof z.ZodString) return '';
+  if (isStringSchema(base)) return '';
   if (base instanceof z.ZodNumber) return Math.max(0, base.minValue ?? 0);
   if (base instanceof z.ZodBoolean) return false;
   if (base instanceof z.ZodArray) {
-    return Array.from({ length: base._def.minLength?.value ?? 0 }, () =>
-      seedSchema(base.element, depth + 1),
+    return Array.from({ length: arrayBound(base, 'minimum') ?? 0 }, () =>
+      seedSchema(base.element as z.ZodTypeAny, depth + 1),
     );
   }
   if (base instanceof z.ZodRecord) return {};
@@ -67,7 +100,7 @@ export function choiceTag(schema: z.ZodTypeAny): string {
   }
   if (base instanceof z.ZodNumber) return 'number';
   if (base instanceof z.ZodBoolean) return 'boolean';
-  if (base instanceof z.ZodString) return 'text';
+  if (isStringSchema(base)) return 'text';
   return 'Definition';
 }
 
@@ -86,7 +119,7 @@ export function matchesChoice(schema: z.ZodTypeAny, value: unknown): boolean {
   return (
     (base instanceof z.ZodNumber && typeof value === 'number') ||
     (base instanceof z.ZodBoolean && typeof value === 'boolean') ||
-    (base instanceof z.ZodString && typeof value === 'string')
+    (isStringSchema(base) && typeof value === 'string')
   );
 }
 

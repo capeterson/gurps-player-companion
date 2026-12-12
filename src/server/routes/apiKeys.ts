@@ -106,7 +106,7 @@ router.openapi(
     summary: 'Revoke an API key',
     security: [{ bearerAuth: [] }],
     request: {
-      params: z.object({ id: z.string().uuid() }),
+      params: z.object({ id: z.guid() }),
     },
     responses: {
       204: { description: 'Revoked' },

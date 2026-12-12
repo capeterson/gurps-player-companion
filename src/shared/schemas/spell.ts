@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SPELL_DIFFICULTIES } from '../constants/skills.ts';
-import { timestamps, uuid } from './common.ts';
+import { patchOf, timestamps, uuid } from './common.ts';
 
 /**
  * GURPS 4e spells.  Mechanically a spell is an IQ skill (Hard for
@@ -61,7 +61,7 @@ export const spellCreate = z.object({
   librarySpellId: uuid.nullable().optional(),
 });
 
-export const spellUpdate = spellCreate.partial();
+export const spellUpdate = patchOf(spellCreate);
 
 export type SpellOut = z.infer<typeof spellOut>;
 export type SpellCreate = z.infer<typeof spellCreate>;

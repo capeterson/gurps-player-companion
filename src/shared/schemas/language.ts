@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { timestamps, uuid } from './common.ts';
+import { patchOf, timestamps, uuid } from './common.ts';
 
 /**
  * Spoken / written fluency levels (Basic Set p. 23-24).
@@ -78,7 +78,7 @@ export const languageCreate = z.object({
   libraryLanguageId: uuid.nullable().optional(),
 });
 
-export const languageUpdate = languageCreate.partial();
+export const languageUpdate = patchOf(languageCreate);
 
 export type LanguageOut = z.infer<typeof languageOut>;
 export type LanguageCreate = z.infer<typeof languageCreate>;

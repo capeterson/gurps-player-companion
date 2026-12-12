@@ -84,7 +84,7 @@ export const weaponSelector = z
     z
       .object({
         kind: z.literal('inventory_item'),
-        inventoryItemId: z.string().uuid(),
+        inventoryItemId: z.guid(),
         modeName,
         modeKey,
       })
@@ -93,7 +93,7 @@ export const weaponSelector = z
       .object({
         kind: z.literal('library_item'),
         /** Same-campaign fast path. Name is the portable YAML/re-import fallback. */
-        libraryItemId: z.string().uuid().optional(),
+        libraryItemId: z.guid().optional(),
         libraryItemName: z.string().trim().min(1).max(160),
         modeName,
         modeKey,

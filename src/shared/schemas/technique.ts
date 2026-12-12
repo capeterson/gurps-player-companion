@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { timestamps, uuid } from './common.ts';
+import { patchOf, timestamps, uuid } from './common.ts';
 
 /**
  * Technique difficulty (GURPS Martial Arts p. 87).  Only Average and
@@ -69,7 +69,7 @@ export const techniqueCreate = z.object({
   libraryTechniqueId: uuid.nullable().optional(),
 });
 
-export const techniqueUpdate = techniqueCreate.partial();
+export const techniqueUpdate = patchOf(techniqueCreate);
 
 export type TechniqueOut = z.infer<typeof techniqueOut>;
 export type TechniqueCreate = z.infer<typeof techniqueCreate>;

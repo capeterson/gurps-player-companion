@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Sync state machine: enforces a 1-second minimum visibility per
  * issue #12 ("if a state is transient for less than a second show

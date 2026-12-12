@@ -508,7 +508,7 @@ export function createOAuthAccountRouter(config: AppConfig) {
       tags: ['oauth'],
       summary: 'Revoke a connected OAuth client grant',
       security: [{ bearerAuth: [] }],
-      request: { params: z.object({ id: z.string().uuid() }) },
+      request: { params: z.object({ id: z.guid() }) },
       responses: {
         204: { description: 'Grant revoked' },
         404: errorResponse('Grant not found'),

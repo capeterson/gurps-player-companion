@@ -238,7 +238,7 @@ createRoot(rootEl).render(
         {/* Plain (non-transition) navigation updates: a transition would keep the
             previous page on screen, still interactive, while a lazy page chunk
             loads; this shows the page spinner at once instead. */}
-        <RouterProvider router={router} unstable_useTransitions={false} />
+        <RouterProvider router={router} useTransitions={false} />
       </ToastProvider>
     </QueryClientProvider>
   </StrictMode>,

@@ -16,7 +16,10 @@ project convention is therefore:
 2. **Every write path validates through that schema** — REST bodies via
    `@hono/zod-openapi` request schemas, sync ops via the per-field validators
    in `src/server/services/syncDispatch.ts` (which carve `.shape[field]` out
-   of the same update schemas, so REST and sync can't diverge).
+   of the same update schemas, so REST and sync can't diverge). Update schemas
+   are built with `patchOf(create)` from `common.ts`, not `.partial()`: Zod 4's
+   `.partial()` fills an omitted field with its default, which would turn a
+   partial update into a reset of every defaulted field.
 3. **The Drizzle column is typed with `$type<...>`** against the Zod-inferred
    type (type-only import in `src/server/db/schema.ts`), so server code that
    reads or writes the column gets the same shape the wire contract promises.

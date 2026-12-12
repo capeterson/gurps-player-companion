@@ -6,7 +6,10 @@ import addFormats from 'ajv-formats';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 
-const matchSchema = z.object({ tool: z.string(), arguments: z.record(z.unknown()).optional() });
+const matchSchema = z.object({
+  tool: z.string(),
+  arguments: z.record(z.string(), z.unknown()).optional(),
+});
 const checkSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('outcome'),
@@ -29,8 +32,8 @@ const checkSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('skill_budget'),
     maximum: z.number().nonnegative(),
-    characterId: z.string().uuid(),
-    baseline: z.record(z.number().nonnegative()),
+    characterId: z.guid(),
+    baseline: z.record(z.string(), z.number().nonnegative()),
   }),
   z.object({ kind: z.literal('read_after_mutations'), tool: z.string() }),
   z.object({ kind: z.literal('only_body_keys'), match: matchSchema, keys: z.array(z.string()) }),
@@ -51,7 +54,7 @@ const checkSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('fact'),
     path: z.string(),
-    value: z.unknown(),
+    value: z.unknown().optional(),
     alternatives: z.array(z.unknown()).optional(),
   }),
 ]);
@@ -62,26 +65,28 @@ const scenarioSchema = z.object({
     z.object({
       id: z.string(),
       tool: z.string(),
-      match: z.record(z.unknown()),
+      match: z.record(z.string(), z.unknown()),
       requires: z.array(z.string()).default([]),
       response: z.object({
         status: z.union([z.number().int(), z.literal('response_lost')]),
-        body: z.unknown(),
+        body: z.unknown().optional(),
       }),
     }),
   ),
   checks: z.array(checkSchema).min(1),
 });
 const callSchema = z
-  .object({ tool: z.string(), arguments: z.record(z.unknown()), reply: z.string() })
+  .object({ tool: z.string(), arguments: z.record(z.string(), z.unknown()), reply: z.string() })
   .strict();
 export const traceSchema = z
   .object({
     caseId: z.string(),
     calls: z.array(callSchema),
-    proposals: z.array(matchSchema.extend({ arguments: z.record(z.unknown()) })).default([]),
+    proposals: z
+      .array(matchSchema.extend({ arguments: z.record(z.string(), z.unknown()) }))
+      .default([]),
     outcome: z.enum(['proposed', 'applied', 'blocked', 'needs_info', 'partial']),
-    facts: z.record(z.unknown()).default({}),
+    facts: z.record(z.string(), z.unknown()).default({}),
     answer: z.string().min(1),
   })
   .strict();

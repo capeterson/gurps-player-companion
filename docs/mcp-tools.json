@@ -6867,8 +6867,7 @@
               "priority": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 100000,
-                "default": 100
+                "maximum": 100000
               },
               "notes": {
                 "anyOf": [
@@ -8074,8 +8073,7 @@
                   "minLength": 1,
                   "maxLength": 40
                 },
-                "maxItems": 100,
-                "default": []
+                "maxItems": 100
               },
               "group": {
                 "anyOf": [
@@ -8093,8 +8091,7 @@
                 "enum": [
                   "percent",
                   "flat"
-                ],
-                "default": "percent"
+                ]
               },
               "calculation": {
                 "$ref": "#/$defs/CalculationDefinitionV1"
@@ -9826,7 +9823,8 @@
                                                   "ordinary",
                                                   "bow",
                                                   "crossbow",
-                                                  "natural"
+                                                  "natural",
+                                                  null
                                                 ]
                                               },
                                               {
@@ -10029,7 +10027,8 @@
                                             "ordinary",
                                             "bow",
                                             "crossbow",
-                                            "natural"
+                                            "natural",
+                                            null
                                           ]
                                         },
                                         {
@@ -10066,7 +10065,8 @@
                                           "type": "string",
                                           "enum": [
                                             "left",
-                                            "right"
+                                            "right",
+                                            null
                                           ]
                                         },
                                         {
@@ -10212,7 +10212,8 @@
                                                   "ordinary",
                                                   "bow",
                                                   "crossbow",
-                                                  "natural"
+                                                  "natural",
+                                                  null
                                                 ]
                                               },
                                               {
@@ -12565,9 +12566,6 @@
             "anyOf": [
               {
                 "$ref": "#/$defs/SkillPrerequisite"
-              },
-              {
-                "type": "null"
               },
               {
                 "type": "null"
@@ -15585,7 +15583,8 @@
                       "HT",
                       "Will",
                       "Per",
-                      "Other"
+                      "Other",
+                      null
                     ],
                     "default": null
                   },
@@ -15602,7 +15601,8 @@
                       "E",
                       "A",
                       "H",
-                      "VH"
+                      "VH",
+                      null
                     ],
                     "default": null
                   },
@@ -16851,9 +16851,6 @@
             "anyOf": [
               {
                 "$ref": "#/$defs/SkillPrerequisite"
-              },
-              {
-                "type": "null"
               },
               {
                 "type": "null"
@@ -19028,8 +19025,7 @@
                   "basePoints": {
                     "type": "integer",
                     "minimum": -1000,
-                    "maximum": 1000,
-                    "default": 0
+                    "maximum": 1000
                   },
                   "pointsPerLevel": {
                     "anyOf": [
@@ -19081,8 +19077,7 @@
                     "type": "array",
                     "items": {
                       "$ref": "#/$defs/LibraryTraitModifier"
-                    },
-                    "default": []
+                    }
                   },
                   "variants": {
                     "type": "array",
@@ -19113,8 +19108,7 @@
                         "name"
                       ],
                       "additionalProperties": false
-                    },
-                    "default": []
+                    }
                   },
                   "effects": {
                     "type": "array",
@@ -19338,8 +19332,7 @@
                       ],
                       "additionalProperties": false,
                       "description": "Portable trait/skill library mechanic; exact character inventory IDs are forbidden."
-                    },
-                    "default": []
+                    }
                   },
                   "tags": {
                     "type": "array",
@@ -19348,8 +19341,7 @@
                       "minLength": 1,
                       "maxLength": 40
                     },
-                    "maxItems": 100,
-                    "default": []
+                    "maxItems": 100
                   }
                 },
                 "additionalProperties": false
@@ -21289,8 +21281,7 @@
                       "minLength": 1,
                       "maxLength": 40
                     },
-                    "maxItems": 100,
-                    "default": []
+                    "maxItems": 100
                   },
                   "tags": {
                     "type": "array",
@@ -21299,8 +21290,7 @@
                       "minLength": 1,
                       "maxLength": 40
                     },
-                    "maxItems": 100,
-                    "default": []
+                    "maxItems": 100
                   },
                   "procedures": {
                     "$ref": "#/$defs/SkillProcedures"
@@ -21330,8 +21320,7 @@
                         "modifier"
                       ],
                       "additionalProperties": false
-                    },
-                    "default": []
+                    }
                   },
                   "effects": {
                     "type": "array",
@@ -21555,8 +21544,7 @@
                       ],
                       "additionalProperties": false,
                       "description": "Portable trait/skill library mechanic; exact character inventory IDs are forbidden."
-                    },
-                    "default": []
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -21670,9 +21658,6 @@
             "anyOf": [
               {
                 "$ref": "#/$defs/SkillPrerequisite"
-              },
-              {
-                "type": "null"
               },
               {
                 "type": "null"
@@ -23709,14 +23694,12 @@
                     "enum": [
                       "H",
                       "VH"
-                    ],
-                    "default": "H"
+                    ]
                   },
                   "baseEnergyCost": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 99,
-                    "default": 1
+                    "maximum": 99
                   },
                   "maintenanceCost": {
                     "anyOf": [
@@ -24379,7 +24362,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -24582,7 +24566,8 @@
                                   "ordinary",
                                   "bow",
                                   "crossbow",
-                                  "natural"
+                                  "natural",
+                                  null
                                 ]
                               },
                               {
@@ -24619,7 +24604,8 @@
                                 "type": "string",
                                 "enum": [
                                   "left",
-                                  "right"
+                                  "right",
+                                  null
                                 ]
                               },
                               {
@@ -24765,7 +24751,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -25456,26 +25443,22 @@
                   },
                   "category": {
                     "type": "string",
-                    "maxLength": 40,
-                    "default": "general"
+                    "maxLength": 40
                   },
                   "defaultQuantity": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 1000000,
-                    "default": 1
+                    "maximum": 1000000
                   },
                   "weightLbs": {
                     "type": "number",
                     "minimum": 0,
-                    "maximum": 1000000,
-                    "default": 0
+                    "maximum": 1000000
                   },
                   "cost": {
                     "type": "number",
                     "minimum": 0,
-                    "maximum": 100000000000,
-                    "default": 0
+                    "maximum": 100000000000
                   },
                   "description": {
                     "anyOf": [
@@ -25500,8 +25483,7 @@
                     ]
                   },
                   "isArmor": {
-                    "type": "boolean",
-                    "default": false
+                    "type": "boolean"
                   },
                   "armor": {
                     "anyOf": [
@@ -25766,7 +25748,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -25969,7 +25952,8 @@
                                   "ordinary",
                                   "bow",
                                   "crossbow",
-                                  "natural"
+                                  "natural",
+                                  null
                                 ]
                               },
                               {
@@ -26006,7 +25990,8 @@
                                 "type": "string",
                                 "enum": [
                                   "left",
-                                  "right"
+                                  "right",
+                                  null
                                 ]
                               },
                               {
@@ -26152,7 +26137,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -26305,20 +26291,17 @@
                     ]
                   },
                   "isContainer": {
-                    "type": "boolean",
-                    "default": false
+                    "type": "boolean"
                   },
                   "hideawayCapacityLbs": {
                     "type": "number",
                     "minimum": 0,
-                    "maximum": 1000000,
-                    "default": 0
+                    "maximum": 1000000
                   },
                   "weightReductionPercent": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 100,
-                    "default": 0
+                    "maximum": 100
                   },
                   "powerstoneData": {
                     "anyOf": [
@@ -26691,8 +26674,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "maxItems": 50,
-                    "default": []
+                    "maxItems": 50
                   }
                 },
                 "additionalProperties": false
@@ -28560,7 +28542,8 @@
                       "HT",
                       "Will",
                       "Per",
-                      "Other"
+                      "Other",
+                      null
                     ],
                     "default": null
                   },
@@ -28577,7 +28560,8 @@
                       "E",
                       "A",
                       "H",
-                      "VH"
+                      "VH",
+                      null
                     ],
                     "default": null
                   },
@@ -29018,14 +29002,12 @@
                 "enum": [
                   "race",
                   "lens"
-                ],
-                "default": "race"
+                ]
               },
               "points": {
                 "type": "integer",
                 "minimum": -5000,
-                "maximum": 10000,
-                "default": 0
+                "maximum": 10000
               },
               "attributeModifiers": {
                 "$ref": "#/$defs/RaceAttributeModifiers"
@@ -29035,16 +29017,14 @@
                 "items": {
                   "$ref": "#/$defs/RacialTrait"
                 },
-                "maxItems": 100,
-                "default": []
+                "maxItems": 100
               },
               "skills": {
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/RacialSkill"
                 },
-                "maxItems": 100,
-                "default": []
+                "maxItems": 100
               },
               "features": {
                 "type": "array",
@@ -29053,8 +29033,7 @@
                   "minLength": 1,
                   "maxLength": 2000
                 },
-                "maxItems": 100,
-                "default": []
+                "maxItems": 100
               },
               "effects": {
                 "type": "array",
@@ -29279,24 +29258,21 @@
                   "additionalProperties": false,
                   "description": "Portable trait/skill library mechanic; exact character inventory IDs are forbidden."
                 },
-                "maxItems": 30,
-                "default": []
+                "maxItems": 30
               },
               "variants": {
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/RaceOption"
                 },
-                "maxItems": 30,
-                "default": []
+                "maxItems": 30
               },
               "forms": {
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/RaceOption"
                 },
-                "maxItems": 30,
-                "default": []
+                "maxItems": 30
               },
               "compatibleRaceKeys": {
                 "type": "array",
@@ -29305,8 +29281,7 @@
                   "minLength": 1,
                   "maxLength": 160
                 },
-                "maxItems": 100,
-                "default": []
+                "maxItems": 100
               },
               "removesTraits": {
                 "type": "array",
@@ -29315,8 +29290,7 @@
                   "minLength": 1,
                   "maxLength": 160
                 },
-                "maxItems": 100,
-                "default": []
+                "maxItems": 100
               },
               "removesSkills": {
                 "type": "array",
@@ -29325,8 +29299,7 @@
                   "minLength": 1,
                   "maxLength": 160
                 },
-                "maxItems": 100,
-                "default": []
+                "maxItems": 100
               },
               "tags": {
                 "type": "array",
@@ -29335,8 +29308,7 @@
                   "minLength": 1,
                   "maxLength": 40
                 },
-                "maxItems": 100,
-                "default": []
+                "maxItems": 100
               }
             },
             "additionalProperties": false
@@ -30234,8 +30206,7 @@
                   "minLength": 1,
                   "maxLength": 40
                 },
-                "maxItems": 100,
-                "default": []
+                "maxItems": 100
               },
               "effects": {
                 "type": "array",
@@ -30460,16 +30431,14 @@
                   "additionalProperties": false,
                   "description": "Portable trait/skill library mechanic; exact character inventory IDs are forbidden."
                 },
-                "maxItems": 30,
-                "default": []
+                "maxItems": 30
               },
               "capabilities": {
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/CapabilityEffect"
                 },
-                "maxItems": 30,
-                "default": []
+                "maxItems": 30
               },
               "duration": {
                 "$ref": "#/$defs/ActiveEffectDuration"
@@ -31088,8 +31057,7 @@
                       "minLength": 1,
                       "maxLength": 40
                     },
-                    "maxItems": 100,
-                    "default": []
+                    "maxItems": 100
                   },
                   "applicability": {
                     "type": "string",
@@ -31098,8 +31066,7 @@
                       "armor",
                       "shield",
                       "any"
-                    ],
-                    "default": "any"
+                    ]
                   },
                   "effects": {
                     "type": "array",
@@ -31143,8 +31110,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "maxItems": 30,
-                    "default": []
+                    "maxItems": 30
                   },
                   "levels": {
                     "type": "array",
@@ -31212,8 +31178,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "maxItems": 20,
-                    "default": []
+                    "maxItems": 20
                   },
                   "stackingPolicy": {
                     "oneOf": [
@@ -31253,10 +31218,7 @@
                         ],
                         "additionalProperties": false
                       }
-                    ],
-                    "default": {
-                      "kind": "stack"
-                    }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -31732,8 +31694,7 @@
                     ]
                   },
                   "isSignLanguage": {
-                    "type": "boolean",
-                    "default": false
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -32233,8 +32194,7 @@
                     "enum": [
                       "A",
                       "H"
-                    ],
-                    "default": "A"
+                    ]
                   },
                   "maxLevel": {
                     "anyOf": [
@@ -32251,8 +32211,7 @@
                   "defaultModifier": {
                     "type": "integer",
                     "minimum": -99,
-                    "maximum": 0,
-                    "default": 0
+                    "maximum": 0
                   },
                   "description": {
                     "anyOf": [
@@ -32873,8 +32832,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "maxItems": 100,
-                    "default": []
+                    "maxItems": 100
                   },
                   "perks": {
                     "type": "array",
@@ -32883,8 +32841,7 @@
                       "minLength": 1,
                       "maxLength": 160
                     },
-                    "maxItems": 100,
-                    "default": []
+                    "maxItems": 100
                   },
                   "skills": {
                     "type": "array",
@@ -32893,8 +32850,7 @@
                       "minLength": 1,
                       "maxLength": 160
                     },
-                    "maxItems": 100,
-                    "default": []
+                    "maxItems": 100
                   }
                 },
                 "additionalProperties": false
@@ -33981,16 +33937,14 @@
                   },
                   "body": {
                     "type": "string",
-                    "maxLength": 200000,
-                    "default": ""
+                    "maxLength": 200000
                   },
                   "visibility": {
                     "type": "string",
                     "enum": [
                       "campaign",
                       "private"
-                    ],
-                    "default": "campaign"
+                    ]
                   },
                   "pointsGained": {
                     "anyOf": [
@@ -34041,8 +33995,7 @@
                         "amount"
                       ]
                     },
-                    "maxItems": 500,
-                    "default": []
+                    "maxItems": 500
                   }
                 }
               },
@@ -37498,62 +37451,52 @@
                   "st": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 99,
-                    "default": 10
+                    "maximum": 99
                   },
                   "dx": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 99,
-                    "default": 10
+                    "maximum": 99
                   },
                   "iq": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 99,
-                    "default": 10
+                    "maximum": 99
                   },
                   "ht": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 99,
-                    "default": 10
+                    "maximum": 99
                   },
                   "hpMod": {
                     "type": "integer",
                     "minimum": -50,
-                    "maximum": 50,
-                    "default": 0
+                    "maximum": 50
                   },
                   "willMod": {
                     "type": "integer",
                     "minimum": -50,
-                    "maximum": 50,
-                    "default": 0
+                    "maximum": 50
                   },
                   "perMod": {
                     "type": "integer",
                     "minimum": -50,
-                    "maximum": 50,
-                    "default": 0
+                    "maximum": 50
                   },
                   "fpMod": {
                     "type": "integer",
                     "minimum": -50,
-                    "maximum": 50,
-                    "default": 0
+                    "maximum": 50
                   },
                   "speedQuarterMod": {
                     "type": "integer",
                     "minimum": -50,
-                    "maximum": 50,
-                    "default": 0
+                    "maximum": 50
                   },
                   "moveMod": {
                     "type": "integer",
                     "minimum": -50,
-                    "maximum": 50,
-                    "default": 0
+                    "maximum": 50
                   },
                   "tempEffects": {
                     "type": "array",
@@ -37633,8 +37576,7 @@
                         "mods"
                       ]
                     },
-                    "maxItems": 40,
-                    "default": []
+                    "maxItems": 40
                   },
                   "race": {
                     "$ref": "#/$defs/CharacterRace"
@@ -37649,8 +37591,7 @@
                       "maxLength": 40,
                       "pattern": "^[a-z][a-z0-9_]*$"
                     },
-                    "maxItems": 100,
-                    "default": []
+                    "maxItems": 100
                   },
                   "portraitAssetId": {
                     "anyOf": [
@@ -38436,7 +38377,8 @@
                       "HT",
                       "Will",
                       "Per",
-                      "Other"
+                      "Other",
+                      null
                     ],
                     "default": null
                   },
@@ -38453,7 +38395,8 @@
                       "E",
                       "A",
                       "H",
-                      "VH"
+                      "VH",
+                      null
                     ],
                     "default": null
                   },
@@ -42292,7 +42235,8 @@
                                                   "ordinary",
                                                   "bow",
                                                   "crossbow",
-                                                  "natural"
+                                                  "natural",
+                                                  null
                                                 ]
                                               },
                                               {
@@ -42495,7 +42439,8 @@
                                             "ordinary",
                                             "bow",
                                             "crossbow",
-                                            "natural"
+                                            "natural",
+                                            null
                                           ]
                                         },
                                         {
@@ -42531,7 +42476,8 @@
                                           "type": "string",
                                           "enum": [
                                             "left",
-                                            "right"
+                                            "right",
+                                            null
                                           ]
                                         },
                                         {
@@ -42677,7 +42623,8 @@
                                                   "ordinary",
                                                   "bow",
                                                   "crossbow",
-                                                  "natural"
+                                                  "natural",
+                                                  null
                                                 ]
                                               },
                                               {
@@ -43466,7 +43413,8 @@
                                                   "ordinary",
                                                   "bow",
                                                   "crossbow",
-                                                  "natural"
+                                                  "natural",
+                                                  null
                                                 ]
                                               },
                                               {
@@ -43669,7 +43617,8 @@
                                             "ordinary",
                                             "bow",
                                             "crossbow",
-                                            "natural"
+                                            "natural",
+                                            null
                                           ]
                                         },
                                         {
@@ -43706,7 +43655,8 @@
                                           "type": "string",
                                           "enum": [
                                             "left",
-                                            "right"
+                                            "right",
+                                            null
                                           ]
                                         },
                                         {
@@ -43852,7 +43802,8 @@
                                                   "ordinary",
                                                   "bow",
                                                   "crossbow",
-                                                  "natural"
+                                                  "natural",
+                                                  null
                                                 ]
                                               },
                                               {
@@ -44668,7 +44619,8 @@
                       "HT",
                       "Will",
                       "Per",
-                      "Other"
+                      "Other",
+                      null
                     ],
                     "default": null
                   },
@@ -44685,7 +44637,8 @@
                       "E",
                       "A",
                       "H",
-                      "VH"
+                      "VH",
+                      null
                     ],
                     "default": null
                   },
@@ -45568,7 +45521,8 @@
                       "HT",
                       "Will",
                       "Per",
-                      "Other"
+                      "Other",
+                      null
                     ],
                     "default": null
                   },
@@ -45585,7 +45539,8 @@
                       "E",
                       "A",
                       "H",
-                      "VH"
+                      "VH",
+                      null
                     ],
                     "default": null
                   },
@@ -48240,9 +48195,6 @@
               },
               {
                 "type": "null"
-              },
-              {
-                "type": "null"
               }
             ],
             "oneOf": [
@@ -49515,7 +49467,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -49718,7 +49671,8 @@
                                   "ordinary",
                                   "bow",
                                   "crossbow",
-                                  "natural"
+                                  "natural",
+                                  null
                                 ]
                               },
                               {
@@ -49754,7 +49708,8 @@
                                 "type": "string",
                                 "enum": [
                                   "left",
-                                  "right"
+                                  "right",
+                                  null
                                 ]
                               },
                               {
@@ -49900,7 +49855,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -50689,7 +50645,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -50892,7 +50849,8 @@
                                   "ordinary",
                                   "bow",
                                   "crossbow",
-                                  "natural"
+                                  "natural",
+                                  null
                                 ]
                               },
                               {
@@ -50929,7 +50887,8 @@
                                 "type": "string",
                                 "enum": [
                                   "left",
-                                  "right"
+                                  "right",
+                                  null
                                 ]
                               },
                               {
@@ -51075,7 +51034,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -51700,7 +51660,8 @@
                                           "ordinary",
                                           "bow",
                                           "crossbow",
-                                          "natural"
+                                          "natural",
+                                          null
                                         ]
                                       },
                                       {
@@ -51903,7 +51864,8 @@
                                     "ordinary",
                                     "bow",
                                     "crossbow",
-                                    "natural"
+                                    "natural",
+                                    null
                                   ]
                                 },
                                 {
@@ -51939,7 +51901,8 @@
                                   "type": "string",
                                   "enum": [
                                     "left",
-                                    "right"
+                                    "right",
+                                    null
                                   ]
                                 },
                                 {
@@ -52085,7 +52048,8 @@
                                           "ordinary",
                                           "bow",
                                           "crossbow",
-                                          "natural"
+                                          "natural",
+                                          null
                                         ]
                                       },
                                       {
@@ -52874,7 +52838,8 @@
                                           "ordinary",
                                           "bow",
                                           "crossbow",
-                                          "natural"
+                                          "natural",
+                                          null
                                         ]
                                       },
                                       {
@@ -53077,7 +53042,8 @@
                                     "ordinary",
                                     "bow",
                                     "crossbow",
-                                    "natural"
+                                    "natural",
+                                    null
                                   ]
                                 },
                                 {
@@ -53114,7 +53080,8 @@
                                   "type": "string",
                                   "enum": [
                                     "left",
-                                    "right"
+                                    "right",
+                                    null
                                   ]
                                 },
                                 {
@@ -53260,7 +53227,8 @@
                                           "ordinary",
                                           "bow",
                                           "crossbow",
-                                          "natural"
+                                          "natural",
+                                          null
                                         ]
                                       },
                                       {
@@ -55010,8 +54978,7 @@
                   "points": {
                     "type": "integer",
                     "minimum": -1000,
-                    "maximum": 1000,
-                    "default": 0
+                    "maximum": 1000
                   },
                   "level": {
                     "anyOf": [
@@ -55052,8 +55019,7 @@
                     "type": "array",
                     "items": {
                       "$ref": "#/$defs/TraitModifier"
-                    },
-                    "default": []
+                    }
                   },
                   "libraryTraitId": {
                     "anyOf": [
@@ -55290,7 +55256,6 @@
                       "description": "A validated declarative character mechanic with source attribution at resolution."
                     },
                     "maxItems": 50,
-                    "default": [],
                     "description": "Character-owned mechanics. May use inventory_item selectors that bind exact inventory UUIDs."
                   }
                 }
@@ -56435,8 +56400,7 @@
                   "points": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 1000,
-                    "default": 1
+                    "maximum": 1000
                   },
                   "techLevel": {
                     "anyOf": [
@@ -57223,20 +57187,17 @@
                     "enum": [
                       "H",
                       "VH"
-                    ],
-                    "default": "H"
+                    ]
                   },
                   "points": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 1000,
-                    "default": 1
+                    "maximum": 1000
                   },
                   "baseEnergyCost": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 99,
-                    "default": 1
+                    "maximum": 99
                   },
                   "maintenanceCost": {
                     "anyOf": [
@@ -57651,8 +57612,7 @@
                       "accented",
                       "native",
                       "n/a"
-                    ],
-                    "default": "none"
+                    ]
                   },
                   "writtenFluency": {
                     "type": "string",
@@ -57662,14 +57622,12 @@
                       "accented",
                       "native",
                       "n/a"
-                    ],
-                    "default": "none"
+                    ]
                   },
                   "points": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 100,
-                    "default": 0
+                    "maximum": 100
                   },
                   "notes": {
                     "anyOf": [
@@ -58051,20 +58009,17 @@
                     "enum": [
                       "A",
                       "H"
-                    ],
-                    "default": "A"
+                    ]
                   },
                   "points": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 100,
-                    "default": 0
+                    "maximum": 100
                   },
                   "defaultModifier": {
                     "type": "integer",
                     "minimum": -99,
-                    "maximum": 0,
-                    "default": 0
+                    "maximum": 0
                   },
                   "maxLevel": {
                     "anyOf": [
@@ -58642,7 +58597,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -58845,7 +58801,8 @@
                                   "ordinary",
                                   "bow",
                                   "crossbow",
-                                  "natural"
+                                  "natural",
+                                  null
                                 ]
                               },
                               {
@@ -58882,7 +58839,8 @@
                                 "type": "string",
                                 "enum": [
                                   "left",
-                                  "right"
+                                  "right",
+                                  null
                                 ]
                               },
                               {
@@ -59028,7 +58986,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -59661,20 +59620,17 @@
                   "quantity": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 1000000,
-                    "default": 1
+                    "maximum": 1000000
                   },
                   "weightLbs": {
                     "type": "number",
                     "minimum": 0,
-                    "maximum": 1000000,
-                    "default": 0
+                    "maximum": 1000000
                   },
                   "cost": {
                     "type": "number",
                     "minimum": 0,
-                    "maximum": 100000000000,
-                    "default": 0
+                    "maximum": 100000000000
                   },
                   "notes": {
                     "anyOf": [
@@ -59713,28 +59669,23 @@
                     "type": "boolean"
                   },
                   "equipped": {
-                    "type": "boolean",
-                    "default": false
+                    "type": "boolean"
                   },
                   "isContainer": {
-                    "type": "boolean",
-                    "default": false
+                    "type": "boolean"
                   },
                   "hideawayCapacityLbs": {
                     "type": "number",
                     "minimum": 0,
-                    "maximum": 1000000,
-                    "default": 0
+                    "maximum": 1000000
                   },
                   "weightReductionPercent": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 100,
-                    "default": 0
+                    "maximum": 100
                   },
                   "isArmor": {
-                    "type": "boolean",
-                    "default": false
+                    "type": "boolean"
                   },
                   "armor": {
                     "anyOf": [
@@ -59999,7 +59950,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -60202,7 +60154,8 @@
                                   "ordinary",
                                   "bow",
                                   "crossbow",
-                                  "natural"
+                                  "natural",
+                                  null
                                 ]
                               },
                               {
@@ -60239,7 +60192,8 @@
                                 "type": "string",
                                 "enum": [
                                   "left",
-                                  "right"
+                                  "right",
+                                  null
                                 ]
                               },
                               {
@@ -60385,7 +60339,8 @@
                                         "ordinary",
                                         "bow",
                                         "crossbow",
-                                        "natural"
+                                        "natural",
+                                        null
                                       ]
                                     },
                                     {
@@ -60908,8 +60863,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "maxItems": 50,
-                    "default": []
+                    "maxItems": 50
                   },
                   "libraryItemId": {
                     "anyOf": [

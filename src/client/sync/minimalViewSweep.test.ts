@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Pinning the local enforcement of the campaign-share gate. Codex P1
  * on PR #22: when a GM flips `shareCharacterSheets` to false, child

@@ -59,7 +59,7 @@ import {
 } from '../auth/permissions.ts';
 import { type AuditTx, withAudit } from '../db/auditContext.ts';
 import { getDb } from '../db/client.ts';
-import { isUniqueViolation } from '../db/errors.ts';
+import { driverError, isUniqueViolation } from '../db/errors.ts';
 import {
   campaignMemberships,
   campaigns,
@@ -354,11 +354,13 @@ export async function dispatchOperation(
       // Authorized replays were resolved above; this is a genuine collision.
       return { clientOpId: op.clientOpId, status: 'conflict', reason: 'unique constraint' };
     }
-    // Network / serialization / unexpected: tell the client to retry.
+    // Network / serialization / unexpected: tell the client to retry. Report
+    // the driver's message, never Drizzle's wrapper with the SQL and params.
+    const cause = driverError(err);
     return {
       clientOpId: op.clientOpId,
       status: 'transient',
-      reason: err instanceof Error ? err.message : 'transient error',
+      reason: cause instanceof Error ? cause.message : 'transient error',
     };
   }
 }

@@ -31,7 +31,7 @@ export type OAuthAuthorizationQuery = z.infer<typeof oauthAuthorizationQuery>;
 export const oauthAuthorizationDetails = z.object({
   clientName: z.string(),
   scopes: z.array(oauthScope),
-  scopeDescriptions: z.record(oauthScope, z.string()),
+  scopeDescriptions: z.partialRecord(oauthScope, z.string()),
   csrfToken: z.string(),
   state: z.string(),
 });
@@ -50,7 +50,7 @@ export const oauthTokenResponse = z.object({
 });
 
 export const oauthGrantOut = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   clientId: z.string(),
   clientName: z.string(),
   scopes: z.array(oauthScope),

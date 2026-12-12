@@ -65,9 +65,11 @@ describe('Catalog source validation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add sourcebook' }));
 
     expect(title).toHaveFocus();
-    expect(screen.getByRole('alert')).toHaveTextContent('name: String must contain at least 1');
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'abbreviation: String must contain at least 1',
+      'name: Too small: expected string to have >=1 characters',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'abbreviation: Too small: expected string to have >=1 characters',
     );
     expect(mutations.create.mutate).not.toHaveBeenCalled();
   });
