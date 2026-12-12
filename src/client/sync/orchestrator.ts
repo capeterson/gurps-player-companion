@@ -7,7 +7,7 @@ import { localInventoryPromotionUndo } from '../../shared/schemas/inventory.ts';
 import { equipmentSwitch } from '../../shared/schemas/loadout.ts';
 import { characterRace } from '../../shared/schemas/race.ts';
 import { HUMAN_RACE } from '../../shared/schemas/race.ts';
-import { drainOneImage, warmMediaManifests } from './mediaUploads.ts';
+import { drainOneImage, mediaLookupFailures, warmMediaManifests } from './mediaUploads.ts';
 import { patchKeys, patchesOverlap, unsettledPatch } from './patchKeys.ts';
 /**
  * Sync orchestrator -- the long-lived singleton that:
@@ -827,6 +827,7 @@ class SyncOrchestrator {
     this.invalidateSessionWork();
     await this.mediaWork;
     await this.mediaWarm;
+    mediaLookupFailures.reset();
     this.currentUserId = null;
     this.rejectionHousekeepingDone = false;
     // The wiped Dexie no longer belongs to anyone.
