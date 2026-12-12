@@ -242,7 +242,7 @@ Final weapon damage uses the shared `damageParse.ts` resolver: ST-based and
 explicit dice receive applicable flat and per-die bonuses before optional B269
 adds-to-dice conversion. Per-die bonuses use the original basic dice count.
 Campaign `convertDamageAddsToDice` overrides the J Talisar default; conversion
-changes roll distribution. Separate parsed damage modes retain types/divisors,
+also turns +3 into 1d-1 and changes roll distribution. Separate parsed damage modes retain types/divisors,
 and unsupported composite/multiplier notation stays raw. Inventory strings,
 enchantments and the ST table are never rewritten to implement conversion.
 

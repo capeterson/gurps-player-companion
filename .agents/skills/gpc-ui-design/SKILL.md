@@ -90,6 +90,9 @@ expectations come from observed regressions and explicit user preferences.
   the mark shifts. Posture/Maneuver/Conditions (one **Show status header**
   preference) sit inline when the measured row has room, otherwise in a strip below.
   The row must never wrap (the character name truncates first).
+- Header controls never sit on opaque or semi-opaque fills that hide the Sunbolt
+  spell. Mark the current destination with an edge (glass-rim outline; an
+  underline on phones) and keep hover tints faint; only open menus are opaque.
 - Extend the existing interaction for a utility. Follow AGENTS.md's rule against
   duplicate sorting, coverage, movement or other controls.
 - When editing skill points, preview the net skill value and its actual

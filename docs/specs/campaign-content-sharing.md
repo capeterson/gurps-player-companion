@@ -76,8 +76,8 @@ The default-on `enforceAttributeCaps`
 campaign rule is stored separately and is therefore enabled regardless of
 which house-rule set is selected.
 
-**Convert damage adds to dice** is the optional B269 “Modifying Dice + Adds”
-rule. `houseRules.convertDamageAddsToDice` is an optional stored boolean;
+**Convert damage adds to dice** uses the optional B269 “Modifying Dice + Adds”
+rule, extended to convert +3 to 1d-1. `houseRules.convertDamageAddsToDice` is an optional stored boolean;
 the effective value is `convertDamageAddsToDice ?? (ruleSet === 'j_talisar')`.
 Legacy J Talisar records without the field are therefore on; other legacy records
 and campaignless characters are off. Explicit true/false overrides survive API
@@ -88,7 +88,7 @@ effective value. The checkbox shows that effective value. The help text states
 that conversion changes the roll distribution.
 
 Weapon damage resolves ST and all bonuses before conversion. Every +7 becomes
-+2d, followed by +1d for a remainder of at least +4, subtracting 4 adds. Smaller
++2d, followed by +1d for a remainder of at least +3, subtracting 4 adds. Smaller
 positive and negative adds stay unchanged. Per-die bonuses use the original basic
 dice count. Combat chips, table filters, the roll dialog preview and actual rolls
 share the resolved dice. Situational roll adds re-resolve from the retained

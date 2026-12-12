@@ -3,6 +3,14 @@
 Compact, durable rules for anyone (human or agent) editing this repo. Keep
 it short; add a section only when a rule has been broken at least once.
 
+## Verify capabilities; make durable commitments
+
+Do not promise future behavior without a durable way to uphold it. When asked
+to prevent a recurrence, add an applicable rule or state the enforcement limit;
+memory or a promise alone is not a rule. Before claiming a requested OMP model
+is unavailable, inspect OMP's model list and try the exact provider/model ID
+through OMP. Do not guess IDs or substitute another CLI's availability.
+
 ## Start development from current main
 
 Before starting a new development task on local `main`, inspect the working

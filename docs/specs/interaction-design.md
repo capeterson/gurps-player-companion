@@ -287,7 +287,9 @@ Description rollback reconciliation reads the durable local field through
 value. A newer draft or commit supersedes an in-flight reconciliation read.
 
 `FoldSection` owns the panel heading, fold button, and device-local fold
-preference. Languages and Techniques do not repeat their title as an eyebrow
+preference. Only the title and chevron toggle a section; blank header space and
+content do not. Native collapse headings and library group headings follow the
+same rule. Languages and Techniques do not repeat their title as an eyebrow
 and another large heading inside that section. Their inner toolbar carries
 the count, points, and creation action. The existing Skills and Traits
 collections are the references for table summaries and row disclosures;
@@ -436,6 +438,12 @@ a quieter violet afterimage. The spell sits behind the app header's translucent
 reflection, and its trailing light fades so it does not compete with the controls.
 Section bands and sheet navigation carry only a quieter reflection and a fine rim;
 rows, forms, and open menus stay matte.
+The current Character or Campaign destination has no fill, so the spell stays
+visible behind the navigation: from 640px a fine glass-rim outline marks it,
+and below 640px (where the labels have no padding) a 2px primary underline sits
+under the label, while a soft veil fades the spell behind the labels. Hover uses
+a faint foreground tint and keyboard focus an inset solid primary outline; open
+menus stay opaque.
 The brand mark (a link home, "Sunbolt home" in the compact bar) stays at the
 left of the header at every width as the origin of the light. `--sun-x`/`--sun-y` in `theme.css` are set per header
 state: 26/26px for the normal header below 640px, 42/30px from 640px, and
@@ -470,6 +478,7 @@ HP and FP count at their widest reachable state (an invisible probe: HP at "Stay
 and −5×max, FP at "Exhausted" and −max; values written outside that range by other
 clients can still exceed it), so stepping HP or FP never moves the strip between the row and
 its own line.
+The HP and FP adjustment panels offer ±1 buttons, a range control and Reset.
 Keyboard order follows the visual order (the portal slot sits between the left and
 right header groups; an inline strip is rendered before HP, and a strip on its own
 line is portaled into a second slot after the right-hand group);

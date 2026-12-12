@@ -16,6 +16,8 @@ coverage
 playwright-report
 test-results
 .local
+reference/rules
+content
 .worktrees
 .pw-tmp
 artifacts

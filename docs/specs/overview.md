@@ -305,7 +305,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   end together. Conditional effects folds and shrinks to its heading without stretching to fill
   neighboring cards. Conditional effects is absent unless the campaign active-effects
   experiment is enabled and condition groups exist. Skills, Traits, Inventory, and main Combat sections have keyboard-accessible
-  folding headers. Magic collections instead have plain headings and compact tables. On Combat, Attacks, Incoming attack, and the optional Turn
+  folding headers: the title and chevron toggle them, not the empty header background. Magic collections instead have plain headings and compact tables. On Combat, Attacks, Incoming attack, and the optional Turn
   tracker fold independently. Incoming attack groups the body map, target/facing
   controls, active defenses, DR, and damage application in one open-by-default
   section. Main section headers use matching outline icons where the
@@ -778,7 +778,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   mobile instead of accumulating into two independent, uneven columns. Main combat
   sections fold independently, with responsive grids inside them.
   - **Current Status** — compact HP/FP controls show their current/max values and
-    important warnings. Opening a pool reveals ±1 and ±5 controls, reset, a range
+    important warnings. Opening a pool reveals ±1 controls, reset, a range
     control, threshold/recovery guidance, death-check actions, and the FP-floor
     warning. Posture and maneuver (when the status header is shown) close after a preset selection;
     conditions stay open for multi-selection until **Done**. The maneuver editor retains the active
@@ -976,7 +976,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     equipped weapons append to custom order. Resolved damage dice (ST
     thrust/swing + the weapon's modifiers + weapon-scoped damage effects, or
     fixed dice + weapon-scoped damage effects) apply optional B269 **Convert damage
-    adds to dice** last. Its stored override defaults on for J Talisar and off
+    adds to dice** last, including +3 to 1d-1. Its stored override defaults on for J Talisar and off
     otherwise; explicit false survives readback/import. Per-die bonuses use the
     original basic dice. Types/divisors and separate modes remain independent;
     unsupported expressions and recorded weapon/enchantment data stay unchanged.
