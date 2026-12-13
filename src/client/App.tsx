@@ -48,8 +48,9 @@ export function App() {
   const location = useLocation();
   const entityBreadcrumb = useAppEntityBreadcrumb(location.pathname);
   const campaignPage = appBreadcrumbPage(location.pathname);
-  const characterActive =
-    location.pathname === '/characters' || entityBreadcrumb?.kind === 'character';
+  // The signed-in home is the characters listing.
+  const charactersListing = location.pathname === '/' || location.pathname === '/characters';
+  const characterActive = charactersListing || entityBreadcrumb?.kind === 'character';
   const characterDetail = /^\/characters\/[^/]+\/?$/.test(location.pathname);
   const campaignActive =
     location.pathname === CAMPAIGN_ROOT || entityBreadcrumb?.kind === 'campaign';
@@ -210,9 +211,6 @@ export function App() {
         >
           {accountIdentity}
           <li>
-            <Link to="/">Home</Link>
-          </li>
-          <li>
             <Link to="/characters">Characters</Link>
           </li>
           <li>
@@ -221,6 +219,11 @@ export function App() {
           {!guest && (
             <li>
               <Link to="/settings">Settings</Link>
+            </li>
+          )}
+          {!guest && (
+            <li>
+              <Link to="/recycle-bin">Recycle bin</Link>
             </li>
           )}
           {themeMenuItem}
@@ -271,7 +274,7 @@ export function App() {
     >
       <div className="arcane-edge min-h-screen bg-base-200 text-base-content">
         <header
-          className={`app-header sticky top-0 z-50 flex w-full flex-wrap items-center justify-between gap-1 border-b border-base-300 bg-base-100 px-1 py-1 sm:gap-3 sm:px-7 sm:py-3 ${characterDetail ? 'gap-y-0 sm:gap-y-0 max-xl:has-[#character-status-header-slot>aside]:px-2 max-xl:has-[#character-status-header-slot>aside]:py-1' : ''}`}
+          className={`app-header sticky top-0 z-50 flex w-full flex-wrap items-center justify-between gap-1 border-b border-base-300 bg-base-100 px-1 py-1 sm:gap-3 sm:px-7 sm:py-3 ${characterDetail ? 'gap-y-0 sm:gap-y-0 max-[1280px]:has-[#character-status-header-slot>aside]:px-2 max-[1280px]:has-[#character-status-header-slot>aside]:py-1' : ''}`}
         >
           <div
             data-header-row-item
@@ -297,7 +300,7 @@ export function App() {
               >
                 <Link
                   to="/characters"
-                  aria-current={pathname === '/characters' ? 'page' : undefined}
+                  aria-current={charactersListing ? 'page' : undefined}
                   className={`inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-field px-0.5 text-xs font-medium transition sm:h-9 sm:px-3.5 sm:text-sm ${
                     characterActive
                       ? 'text-base-content'
@@ -416,6 +419,14 @@ export function App() {
                     <Link to="/settings">
                       <AppIcon name="settings" size={16} />
                       Settings
+                    </Link>
+                  </li>
+                )}
+                {!guest && (
+                  <li>
+                    <Link to="/recycle-bin">
+                      <AppIcon name="trash" size={16} />
+                      Recycle bin
                     </Link>
                   </li>
                 )}

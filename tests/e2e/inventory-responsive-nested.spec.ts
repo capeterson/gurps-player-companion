@@ -178,6 +178,26 @@ test('nested inventory names and expanded item controls stay in view at supporte
       await expect(titles[index]).toHaveText([PACK_NAME, POUCH_NAME, CASE_NAME, ITEM_NAME][index]);
     }
     for (const settingsButton of containerSettings) await expect(settingsButton).toBeVisible();
+    // One leading control identifies and expands each container; the trailing
+    // action only opens settings and leaves the contents expanded.
+    for (const index of [0, 1, 2]) {
+      const toggle = rows[index].getByRole('button', { name: /^(Expand|Collapse) contents$/ });
+      await expect(toggle).toHaveCount(1);
+      const [toggleBox, titleBox] = await Promise.all([geometry(toggle), geometry(titles[index])]);
+      expect(toggleBox.right).toBeLessThanOrEqual(titleBox.x + 1);
+    }
+    await containerSettings[0].click();
+    const containerEditor = page.getByRole('region', { name: `${PACK_NAME}: Container` });
+    await expect(containerEditor).toBeVisible();
+    await expect(rows[0].getByRole('button', { name: 'Collapse contents' })).toBeVisible();
+    await containerEditor.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(containerEditor).toBeHidden();
+    // Encumbrance and Basic Lift appear once, in the summary above the lists.
+    await expect(page.getByText(/^BL \d/)).toHaveCount(1);
+    const totals = page.getByText('Totals', { exact: true }).locator('xpath=..');
+    await expect(totals).toContainText('raw');
+    await expect(totals).toContainText('cost');
+    await expect(totals).not.toContainText(/BL|encumbrance/i);
     await rows[3].getByRole('button', { name: `Edit ${ITEM_NAME}` }).click();
     const editor = page.getByRole('region', { name: `${ITEM_NAME}: Item details`, exact: true });
     const nameInput = editor.getByLabel('Name', { exact: true });
@@ -326,6 +346,10 @@ test('nested inventory names and expanded item controls stay in view at supporte
         stackingPolicy: { kind: 'stack' },
       },
     );
+    const stashed = await create<{ item: { id: string } }>(`${characterPath}/inventory`, {
+      name: 'Spare traveling cloak',
+      worn: false,
+    });
     const multiCategoryItem = await create<{ item: { id: string } }>(
       `/characters/${character.id}/inventory`,
       {
@@ -385,6 +409,9 @@ test('nested inventory names and expanded item controls stay in view at supporte
     });
     await expect(armorIcon.locator('svg')).toBeVisible();
     await expect(equippedIcon.locator('svg')).toBeVisible();
+    const unavailable = page
+      .locator(`#inventory-${stashed.item.id}`)
+      .getByRole('button', { name: 'Cannot equip Spare traveling cloak' });
     for (const viewport of [
       { width: 320, height: 568 },
       { width: 375, height: 812 },
@@ -421,9 +448,28 @@ test('nested inventory names and expanded item controls stay in view at supporte
         await verifyTooltipPointerAndFocus(page, armorIcon, tooltip);
 
         await equippedIcon.scrollIntoViewIfNeeded();
-        await equippedIcon.hover();
+        const control = await geometry(equippedIcon);
+        const title = await geometry(multiCategoryRow.locator('.inventory-item-title'));
+        expect(control.width).toBeGreaterThanOrEqual(24);
+        expect(control.height).toBeGreaterThanOrEqual(24);
+        expect(control.x).toBeGreaterThanOrEqual(0);
+        expect(control.right).toBeLessThanOrEqual(title.x);
+        await expect(equippedIcon).toHaveAttribute('aria-pressed', 'true');
+        await equippedIcon.click();
+        await expect(equippedIcon).toHaveAttribute('aria-pressed', 'false');
+        await expect(multiCategoryRow).toHaveAttribute('aria-selected', 'false');
+        await expect(page.getByRole('tooltip')).toHaveCount(0);
+        expect((await geometry(multiCategoryRow.locator('.inventory-item-title'))).x).toBe(title.x);
+        await attachReviewScreenshot(page, testInfo, `inventory-unequipped-${viewport.width}`);
+        await equippedIcon.press('Space');
+        await expect(equippedIcon).toHaveAttribute('aria-pressed', 'true');
+        await expect(equippedIcon).toBeFocused();
+        await expect(multiCategoryRow).toHaveAttribute('aria-selected', 'false');
+
+        await unavailable.scrollIntoViewIfNeeded();
+        await unavailable.hover();
         tooltip = page.getByRole('tooltip');
-        await expect(tooltip).toContainText('Equipped');
+        await expect(tooltip).toContainText('Unavailable while stashed.');
         tooltipBox = await geometry(tooltip);
         await expectTooltipPainted(page, tooltip);
         expect(tooltipBox.x).toBeGreaterThanOrEqual(-1);
@@ -433,21 +479,21 @@ test('nested inventory names and expanded item controls stay in view at supporte
         await attachReviewScreenshot(
           page,
           testInfo,
-          `inventory-equipped-tooltip-${viewport.width}x${viewport.height}`,
+          `inventory-unavailable-tooltip-${viewport.width}x${viewport.height}`,
           {
             path: testInfo.outputPath(
-              `inventory-equipped-tooltip-${viewport.width}x${viewport.height}.png`,
+              `inventory-unavailable-tooltip-${viewport.width}x${viewport.height}.png`,
             ),
             animations: 'disabled',
           },
         );
-        await verifyTooltipPointerAndFocus(page, equippedIcon, tooltip);
+        await verifyTooltipPointerAndFocus(page, unavailable, tooltip);
       });
     }
 
-    await multiCategoryRow
-      .getByRole('button', { name: `Armor settings for ${LANGUAGE_ITEM}` })
-      .click();
+    await armorIcon.evaluate((button) => button.scrollIntoView({ block: 'center' }));
+    await armorIcon.click();
+    await expect(armorIcon).toHaveAttribute('aria-expanded', 'true');
     const armor = page.getByRole('region', { name: `${LANGUAGE_ITEM}: Armor` });
     await expect(armor.getByRole('textbox', { name: 'DR' })).toHaveValue('2');
     await multiCategoryRow

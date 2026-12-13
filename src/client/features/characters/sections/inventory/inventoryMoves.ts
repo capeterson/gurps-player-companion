@@ -26,7 +26,9 @@ export interface MovableRow {
 export function moveTargetPatch(target: InventoryMoveTarget): InventoryItemUpdate {
   switch (target.kind) {
     case 'player':
-      return { parentId: null, worn: true, externalLocation: null };
+      // Replay validates equipment after each field. Set the root location
+      // before detaching, or a carried child briefly becomes stashed.
+      return { worn: true, externalLocation: null, parentId: null };
     case 'stashed':
       return { parentId: null, worn: false };
     case 'container':

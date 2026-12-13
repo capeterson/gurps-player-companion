@@ -1,5 +1,6 @@
 import { type Locator, type Page, expect, test } from '@playwright/test';
 import { selectCharacterSection } from './character-navigation';
+import { captureReviewScreenshot } from './review-artifacts';
 
 const PASSWORD = 'change-me-please-this-is-a-seed-account';
 
@@ -83,7 +84,7 @@ async function expectInsideViewport(page: Page, locator: Locator, includeVertica
 
 test('skill table and inline editor stay compact across mobile and desktop breakpoints', async ({
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'rowan@example.invalid');
@@ -117,15 +118,49 @@ test('skill table and inline editor stay compact across mobile and desktop break
       await expectInsideViewport(page, page.getByRole('tooltip'), true);
       await page.mouse.move(0, 0);
 
-      await table
-        .getByRole('button', { name: /^View / })
-        .first()
-        .click();
+      // The name owns the read-only details; the pencil sits inside the same
+      // cell, ahead of Attr/Dif, Points and Level.
+      const nameDisclosure = table.getByRole('button', { name: /^View (?!.* modifiers$)/ }).first();
+      const detailsBody = nameDisclosure.locator('xpath=ancestor::tbody');
+      const nameCell = nameDisclosure.locator('xpath=ancestor::td');
+      const rowEdit = detailsBody.getByRole('button', { name: /^Edit / });
+      await expect(nameDisclosure).toHaveAttribute('aria-expanded', 'false');
+      const [cellBox, editBox, nameBox] = await Promise.all([
+        nameCell.boundingBox(),
+        rowEdit.boundingBox(),
+        nameDisclosure.boundingBox(),
+      ]);
+      expect(cellBox && editBox && nameBox).toBeTruthy();
+      if (cellBox && editBox && nameBox) {
+        expect(editBox.x).toBeGreaterThanOrEqual(cellBox.x - 1);
+        expect(editBox.x + editBox.width).toBeLessThanOrEqual(cellBox.x + cellBox.width + 1);
+        expect(editBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width - 1);
+      }
+      await nameDisclosure.click();
+      await expect(nameDisclosure).toHaveAttribute('aria-expanded', 'true');
+      await expect(detailsBody.getByRole('button', { name: 'Delete skill' })).toHaveCount(0);
+      if (width === 390 || width === 1280) {
+        await captureReviewScreenshot(page, {
+          path: testInfo.outputPath(`skills-details-${width}.png`),
+          animations: 'disabled',
+        });
+      }
+      await nameDisclosure.click();
+      await expect(nameDisclosure).toHaveAttribute('aria-expanded', 'false');
+
       const edit = table.getByRole('button', { name: /^Edit / }).first();
+      await expect(edit).toHaveAttribute('aria-expanded', 'false');
       await edit.click();
+      await expect(edit).toHaveAttribute('aria-expanded', 'true');
       await expect(page.getByRole('heading', { name: /^Edit / })).toHaveCount(0);
       const editorName = table.getByRole('textbox', { name: / name$/ }).first();
       await expect(editorName).toBeVisible();
+      if (width === 390 || width === 1280) {
+        await captureReviewScreenshot(page, {
+          path: testInfo.outputPath(`skills-editor-${width}.png`),
+          animations: 'disabled',
+        });
+      }
       const pointsAfter = await page.getByRole('button', { name: 'Sort by Points' }).boundingBox();
       const levelAfter = await page.getByRole('button', { name: 'Sort by Level' }).boundingBox();
       expect(pointsBefore).not.toBeNull();
@@ -151,10 +186,8 @@ test('skill table and inline editor stay compact across mobile and desktop break
         .toBe(true);
       await editor.getByRole('button', { name: 'Done' }).click();
       await expect(name).not.toBeVisible();
-      await table
-        .getByRole('button', { name: /^Hide / })
-        .first()
-        .click();
+      await expect(edit).toHaveAttribute('aria-expanded', 'false');
+      await expect(table.locator('button[aria-expanded="true"]')).toHaveCount(0);
     }
   } finally {
     await removeBrowserSkillModifier(page, characterId, traitId);
@@ -176,12 +209,14 @@ test('skill controls remain read-only for the GM on mobile and desktop', async (
     await expect(table.getByRole('button', { name: /^Reorder / })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '+ Add skill' })).toHaveCount(0);
     await expect(table.getByRole('button', { name: /^Edit / })).toHaveCount(0);
-    const details = table.locator('button[aria-expanded][aria-label^="View "]').first();
+    const details = table.getByRole('button', { name: /^View (?!.* modifiers$)/ }).first();
     await expect(details).toBeVisible();
     await details.click();
+    await expect(details).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByRole('button', { name: 'Delete skill' })).toHaveCount(0);
     await expect(page.getByLabel(/ name$/)).toHaveCount(0);
-    await table.locator('button[aria-expanded][aria-label^="Hide "]').first().click();
+    await details.click();
+    await expect(details).toHaveAttribute('aria-expanded', 'false');
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);

@@ -83,6 +83,62 @@ const library = {
   activeEffects: [],
 } as unknown as LocalLibrary;
 
+/** Select a category in the package navigator (its name is followed by the entry count). */
+function openCategory(key: string) {
+  const label = key[0]?.toUpperCase() + key.slice(1);
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label} \\d+$`) }));
+}
+
+describe('LibraryPackageEditor category navigator', () => {
+  it('lists each category once and keeps inclusion separate from the open category', async () => {
+    const onReview = vi.fn();
+    render(
+      <LibraryPackageEditor
+        campaign={campaign}
+        library={library}
+        onReview={onReview}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.queryByLabelText('Edit category')).toBeNull();
+    expect(screen.queryByText('Categories to edit')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Traits \d+$/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Traits 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByText('Always included')).toBeVisible();
+    expect(screen.getAllByText('Excluded categories keep their current entries.')).toHaveLength(1);
+
+    // Excluding the open category leaves it selected but explains how to edit it.
+    const includeTraits = screen.getByRole('checkbox', { name: 'Include Traits' });
+    fireEvent.click(includeTraits);
+    expect(includeTraits).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Traits 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByText('Traits are not in this package. Include them to edit.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Night Vision' })).toBeNull();
+    fireEvent.click(includeTraits);
+    expect(screen.getByRole('button', { name: 'Night Vision' })).toBeVisible();
+
+    // Opening a category does not change whether it is included.
+    openCategory('languages');
+    expect(screen.getByRole('button', { name: 'Languages 0' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('checkbox', { name: 'Include Languages' })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include Languages' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review package' }));
+    await waitFor(() => expect(onReview).toHaveBeenCalledTimes(1));
+    const yaml = onReview.mock.calls[0]?.[0].yaml as string;
+    expect(yaml).toContain('traits:');
+    expect(yaml).not.toContain('languages:');
+  });
+});
+
 describe('LibraryPackageEditor draft retention', () => {
   it('uses staged race changes when identifying a lens repair collision', () => {
     const entry = (id: string, name: string, kind: 'race' | 'lens') =>
@@ -109,7 +165,7 @@ describe('LibraryPackageEditor draft retention', () => {
         onCancel={vi.fn()}
       />,
     );
-    fireEvent.change(screen.getByLabelText('Edit category'), { target: { value: 'races' } });
+    openCategory('races');
     fireEvent.click(screen.getByRole('button', { name: 'Staged race' }));
     fireEvent.click(screen.getByText('Racial profile and options', { selector: 'summary' }));
     fireEvent.click(screen.getByText('Repair reference key', { selector: 'summary' }));
@@ -162,8 +218,8 @@ describe('LibraryPackageEditor draft retention', () => {
     const highJumpPoints = openBasePoints();
     fireEvent.change(highJumpPoints, { target: { value: '-2' } });
     fireEvent.blur(highJumpPoints);
-    fireEvent.change(screen.getByLabelText('Edit category'), { target: { value: 'skills' } });
-    fireEvent.change(screen.getByLabelText('Edit category'), { target: { value: 'traits' } });
+    openCategory('skills');
+    openCategory('traits');
 
     fireEvent.click(screen.getByRole('button', { name: 'Night Vision' }));
     expect(openBasePoints()).toHaveValue('not a number');
@@ -197,7 +253,7 @@ describe('LibraryPackageEditor draft retention', () => {
         onCancel={vi.fn()}
       />,
     );
-    fireEvent.change(screen.getByLabelText('Edit category'), { target: { value: 'items' } });
+    openCategory('items');
     const openDr = () => {
       const input = screen
         .getAllByLabelText('Damage resistance (DR)')
@@ -265,7 +321,7 @@ describe('LibraryPackageEditor draft retention', () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText('Edit category'), { target: { value: 'races' } });
+    openCategory('races');
     fireEvent.click(screen.getByRole('button', { name: 'Keen senses lens' }));
     const summary = screen.getByText('Racial profile and options', { selector: 'summary' });
     const details = summary.closest('details');

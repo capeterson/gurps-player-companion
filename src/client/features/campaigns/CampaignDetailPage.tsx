@@ -4,10 +4,9 @@
  */
 
 import { useParams } from 'react-router-dom';
-import { MANA_LEVEL_LABELS } from '../../../shared/constants/magic.ts';
 import { CharacterCard } from '../characters/CharacterCard.tsx';
 import { useCampaignCharactersList } from '../characters/useCharacterDetail.ts';
-import { CampaignPageHeading, CampaignWorkspaceHeader } from './CampaignWorkspaceHeader.tsx';
+import { CampaignWorkspaceHeader } from './CampaignWorkspaceHeader.tsx';
 import { useCampaignWorkspace } from './useCampaignWorkspace.ts';
 
 export function CampaignDetailPage() {
@@ -36,24 +35,6 @@ export function CampaignDetailPage() {
     <div className="mx-auto max-w-[96rem] space-y-6">
       <CampaignWorkspaceHeader campaignId={c.id} workspace={workspace} />
 
-      <section className="max-w-5xl space-y-4">
-        <CampaignPageHeading title="Overview" />
-        <dl className="stats stats-vertical w-full border border-base-300 bg-base-100 sm:stats-horizontal">
-          <div className="stat py-3">
-            <dt className="stat-title text-xs">Point target</dt>
-            <dd className="stat-value text-xl">{c.pointTarget ?? '—'}</dd>
-          </div>
-          <div className="stat py-3">
-            <dt className="stat-title text-xs">Tech level</dt>
-            <dd className="stat-value text-xl">{c.techLevel == null ? '—' : `TL${c.techLevel}`}</dd>
-          </div>
-          <div className="stat py-3">
-            <dt className="stat-title text-xs">Mana</dt>
-            <dd className="stat-value text-xl">{MANA_LEVEL_LABELS[c.manaLevel ?? 'normal']}</dd>
-          </div>
-        </dl>
-      </section>
-
       {/* Campaign roster — browseable from the campaign page. Member
           characters minimal viewers see deep-link to
           /characters/:id, which renders CharacterMinimalView for them. */}
@@ -67,7 +48,7 @@ export function CampaignDetailPage() {
           <ul className="grid md:grid-cols-2 gap-3">
             {roster.map((ch) => (
               <li key={ch.id} className="min-w-0">
-                <CharacterCard character={ch} hideAttributes={ch.minimal} />
+                <CharacterCard character={ch} hideAttributes={ch.minimal} showCampaign={false} />
               </li>
             ))}
           </ul>

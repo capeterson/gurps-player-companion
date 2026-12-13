@@ -19,9 +19,13 @@ import {
   armorLayering,
   describeArmorLayerStacks,
   effectiveDrByLocation,
-  resolveArmorDb,
 } from '../../../../../shared/domain/armorDr.ts';
-import { applyDamage, parseArmorDivisor } from '../../../../../shared/domain/injuryCalc.ts';
+import {
+  applyDamage,
+  parseArmorDivisor,
+  woundingMultiplier,
+} from '../../../../../shared/domain/injuryCalc.ts';
+import { InfoTooltip } from '../../../../components/ui/InfoTooltip.tsx';
 import { useDialogState } from '../../../../hooks/useDialogState.ts';
 import { mechanicsUnavailableReason } from '../../mechanicsUnavailableReason.ts';
 import type { EffectAwareCharacterDetail as CharacterDetail } from '../../useCharacterDetail.ts';
@@ -87,7 +91,6 @@ export function IncomingDamageDialog({
     hpMax,
     protectNaturalDr,
   );
-  const armorDb = resolveArmorDb(character.inventory, location, facing);
   const cripplingHint = result.destroyed
     ? `Pre-cap injury is at least twice the crippling threshold: the body part is destroyed${type.trim().toLowerCase() === 'cut' ? ' (severed by cutting damage)' : ''}. Apply the condition manually (B421).`
     : result.crippled
@@ -112,6 +115,8 @@ export function IncomingDamageDialog({
           : result.effectiveDr !== result.drAtLocation
             ? `/${divisor.trim()}`
             : '';
+  const typeLabel = DAMAGE_TYPES.find(([value]) => value === type)?.[1] ?? type;
+  const baseMultiplier = woundingMultiplier(type, 'torso');
   const breakdown = !effectsKnown
     ? invalidLayers
       ? `Resolve overlapping armor layers in Inventory before applying damage (B286). ${describeArmorLayerStacks(armorLayerStacks(character.inventory, facing, enforceLayering).filter((stack) => stack.invalid && stack.locations.includes(location)))}`
@@ -139,8 +144,7 @@ export function IncomingDamageDialog({
             className="rounded-lg border border-base-300/60 bg-base-200/40 px-3 py-2 text-xs text-base-content/80"
             aria-label="Incoming attack context"
           >
-            <strong>{locationLabel(location)}</strong> · {facing} ·{' '}
-            {DAMAGE_TYPES.find(([value]) => value === type)?.[1] ?? type} ·{' '}
+            <strong>{locationLabel(location)}</strong> · {facing} · {typeLabel} ·{' '}
             {ARMOR_DIVISORS.find(([value]) => value === divisor)?.[1] ?? `Divisor ${divisor}`}
             {defenseUsed && <span className="block mt-1">Selected defense: {defenseUsed}.</span>}
           </p>
@@ -168,14 +172,29 @@ export function IncomingDamageDialog({
             </p>
           )}
 
-          <p className="num break-words rounded-lg border border-base-300/60 bg-base-200/40 px-3 py-2 text-xs text-base-content/80">
-            {breakdown}
-          </p>
-          <p className="rounded-lg border border-base-300/60 px-3 py-2 text-xs text-base-content/80">
-            {armorDb
-              ? `Armor DB ${armorDb.db} (${armorDb.itemName}) applies to defense only; it is not DR and does not reduce damage.`
-              : 'Manual armor Deflect DB: none. DB does not reduce damage.'}
-          </p>
+          <div className="num break-words rounded-lg border border-base-300/60 bg-base-200/40 px-3 py-2 text-xs text-base-content/80">
+            {effectsKnown && valid && basic > 0 ? (
+              <InfoTooltip
+                scrollable
+                containerClassName="w-full"
+                triggerClassName="cursor-help text-left underline decoration-dotted underline-offset-4"
+                contentClassName="w-full font-sans"
+                content={
+                  <>
+                    {typeLabel} multiplies damage that gets through DR by {baseMultiplier} (B379).
+                    {baseMultiplier !== result.multiplier &&
+                      ` ${locationLabel(location)} replaces ×${baseMultiplier} with ×${result.multiplier} (B398–400).`}
+                    {result.penetrating * result.multiplier !== result.preCapInjury &&
+                      ' Round down, with a minimum of 1 injury if damage penetrates.'}
+                  </>
+                }
+              >
+                {breakdown}
+              </InfoTooltip>
+            ) : (
+              breakdown
+            )}
+          </div>
           {effectsKnown && cripplingHint && (
             <p className="text-[11px] text-warning">{cripplingHint}</p>
           )}

@@ -121,7 +121,61 @@ test('library visual and raw editing plus package review stay usable at responsi
   ).toBeVisible();
 
   await page.goto(`/campaigns/${campaign.id}/library-transfer`);
-  await page.getByRole('button', { name: 'Edit package' }).click();
+  await expect(page.getByRole('heading', { name: 'Edit a library package' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit library package' }).click();
+  const packageEditor = page.getByRole('region', { name: 'Library package editor' });
+  await expect(packageEditor.getByRole('heading')).toHaveCount(0);
+  await expect(page.getByLabel('YAML file')).toHaveCount(0);
+  // One navigator row per category: selecting opens it, the toggle controls inclusion.
+  const traitsCategory = packageEditor.getByRole('button', { name: /^Traits \d+$/ });
+  await expect(traitsCategory).toHaveCount(1);
+  await expect(traitsCategory).toHaveAttribute('aria-pressed', 'true');
+  const includeTraits = packageEditor.getByRole('checkbox', { name: 'Include Traits' });
+  await includeTraits.uncheck();
+  await expect(
+    packageEditor.getByText('Traits are not in this package. Include them to edit.'),
+  ).toBeVisible();
+  await expect(
+    packageEditor.getByRole('button', {
+      name: 'Night Vision: Deep Sight (revised)',
+      exact: true,
+    }),
+  ).toBeHidden();
+  await includeTraits.check();
+  await expect(
+    packageEditor.getByRole('button', {
+      name: 'Night Vision: Deep Sight (revised)',
+      exact: true,
+    }),
+  ).toBeVisible();
+  const skillsCategory = packageEditor.getByRole('button', { name: /^Skills \d+$/ });
+  await skillsCategory.click();
+  await expect(skillsCategory).toHaveAttribute('aria-pressed', 'true');
+  await expect(packageEditor.getByRole('checkbox', { name: 'Include Skills' })).toBeChecked();
+  await traitsCategory.click();
+  for (const width of [390, 639, 640, 641, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const control of [
+      traitsCategory,
+      includeTraits,
+      packageEditor.getByRole('checkbox', { name: 'Include Active effects' }),
+      packageEditor.getByRole('combobox', { name: 'Mode', exact: true }),
+    ]) {
+      await control.scrollIntoViewIfNeeded();
+      await expectInsideViewport(control, width, 900);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    if (width === 390 || width === 640 || width === 1440) {
+      await packageEditor.getByRole('group', { name: 'Categories' }).scrollIntoViewIfNeeded();
+      await captureReviewScreenshot(page, {
+        path: testInfo.outputPath(`library-package-navigator-${width}.png`),
+        animations: 'disabled',
+      });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('summary').filter({ hasText: 'Raw YAML' }).last().click();
   const rawPackage = page.getByLabel('Package YAML');
   await expect(rawPackage).toContainText('Night Vision: Deep Sight (revised)');
@@ -255,6 +309,59 @@ test('library visual and raw editing plus package review stay usable at responsi
   await expect(page.locator('[data-field-path="calculation.outputs.0.min"]')).toHaveValue('0');
 
   await page.locator('summary').filter({ hasText: 'Equipment facets' }).click();
+  await page.getByRole('checkbox', { name: 'Armor item', exact: true }).check();
+  const coverage = page.getByRole('group', { name: 'Protected locations' });
+  const torso = coverage.getByRole('button', { name: 'Torso', exact: true });
+  await torso.click();
+  await expect(torso).toHaveAttribute('aria-pressed', 'true');
+  await expect(coverage.getByRole('button', { name: 'Vitals, covered by torso' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await coverage.getByRole('button', { name: 'Right Arm' }).press('Enter');
+  await coverage.getByRole('radio', { name: 'Back only' }).check();
+  // The shared map switches layouts at 360px of available space, inside the form padding.
+  await page.setViewportSize({ width: 390, height: 1000 });
+  const map = coverage.locator('.armor-map-container');
+  const edge = 390 - (await map.evaluate((element) => element.clientWidth)) + 360;
+  for (const width of [320, 390, edge - 1, edge, edge + 1, 639, 640, 641, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await coverage.scrollIntoViewIfNeeded();
+    await expect(coverage.getByRole('button', { name: 'Right Arm' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(coverage.getByRole('radio', { name: 'Back only' })).toBeChecked();
+    const callouts = map.getByRole('button');
+    await expect(callouts).toHaveCount(15);
+    const boxes = await callouts.evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().toJSON()),
+    );
+    for (const [index, box] of boxes.entries()) {
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.height).toBeGreaterThan(0);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(width);
+      for (const other of boxes.slice(index + 1)) {
+        expect(
+          box.right <= other.left ||
+            other.right <= box.left ||
+            box.bottom <= other.top ||
+            other.bottom <= box.top,
+        ).toBe(true);
+      }
+    }
+    if (width === 320 || Math.abs(width - edge) <= 1 || width === 640 || width === 1440) {
+      await captureReviewScreenshot(page, {
+        path: testInfo.outputPath(`library-armor-${width}.png`),
+        animations: 'disabled',
+      });
+    }
+  }
+  await page.getByText('Damage-type DR overrides', { exact: true }).click();
+  await page.getByLabel('Crushing DR override').fill('0');
+  await page.getByText('Damage-type DR overrides', { exact: true }).click();
+  await expect(page.getByText(/Crushing 0/)).toBeVisible();
   await page.getByRole('checkbox', { name: 'Weapon or shield' }).check();
   await page.getByLabel('Held side').selectOption('left');
   await page.getByRole('checkbox', { name: 'Ranged statistics' }).check();
@@ -301,7 +408,15 @@ test('library visual and raw editing plus package review stay usable at responsi
       }, campaign.id);
       return library.items.find(
         (item: { name: string }) => item.name === 'Responsive weapon and calculation probe renamed',
-      )?.weightLbs;
+      );
     })
-    .toBe(1.5);
+    .toMatchObject({
+      weightLbs: 1.5,
+      armor: {
+        locations: ['torso', 'arm_right'],
+        drCrushing: 0,
+        frontOnly: false,
+        backOnly: true,
+      },
+    });
 });

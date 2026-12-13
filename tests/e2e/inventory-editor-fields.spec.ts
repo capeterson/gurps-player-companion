@@ -255,7 +255,9 @@ test('inventory editor edits enchantment effects, library links and location', a
         const lanternEditor = page.getByRole('region', { name: `${LANTERN}: Item details` });
         const location = lanternEditor.getByRole('combobox', { name: 'Location', exact: true });
         await expect(location).toHaveValue('player');
-        await expect(lanternEditor.getByRole('checkbox', { name: 'Equipped' })).toBeEnabled();
+        const toggle = lanternRow.getByRole('button', { name: `Equipped: ${LANTERN}` });
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+        await expect(lanternEditor.getByRole('checkbox', { name: 'Equipped' })).toHaveCount(0);
         await expectInside(page, lanternEditor, 'location editor');
         await shot(lanternEditor, 'e1-location-on-player', viewport);
 
@@ -266,12 +268,13 @@ test('inventory editor edits enchantment effects, library links and location', a
           .getByRole('region', { name: `${LANTERN}: Item details` });
         await expect(stashedEditor).toBeVisible();
         await expectSynced(page);
-        const equipped = stashedEditor.getByRole('checkbox', { name: 'Equipped' });
-        await expect(equipped).toBeDisabled();
-        await expect(equipped).not.toBeChecked();
-        await expect(
-          stashedEditor.getByText('Move the item on the player to equip it.'),
-        ).toBeVisible();
+        const unavailable = lanternRow.getByRole('button', { name: `Cannot equip ${LANTERN}` });
+        await unavailable.focus();
+        const reason = page.getByRole('tooltip').filter({ hasText: 'Unavailable while stashed.' });
+        await expect(reason).toBeInViewport({ ratio: 1 });
+        await expect(reason).toContainText('Not equipped');
+        await unavailable.press('Escape');
+        await expect(reason).toBeHidden();
         await stashedEditor.getByLabel('Stash location').fill('Room 3 at the Gull and Anchor Inn');
         await stashedEditor.getByLabel('Stash location').blur();
         await expectSynced(page);
@@ -286,6 +289,11 @@ test('inventory editor edits enchantment effects, library links and location', a
           nestedEditor.getByRole('combobox', { name: 'Location', exact: true }),
         ).toHaveValue(/^[0-9a-f-]{36}$/);
         await expect(nestedEditor.getByLabel('Stash location')).toHaveCount(0);
+        await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+        await toggle.press('Enter');
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+        await expect(lanternRow).toHaveAttribute('aria-selected', 'false');
+        await expect(nestedEditor).toBeVisible();
         await expectSynced(page);
         await expectInside(page, nestedEditor, 'nested editor');
         await expectNoPageOverflow(page);
@@ -297,8 +305,20 @@ test('inventory editor edits enchantment effects, library links and location', a
         const backOnPlayer = page
           .getByRole('table', { name: 'Carried inventory', exact: true })
           .getByRole('region', { name: `${LANTERN}: Item details` });
-        await expect(backOnPlayer.getByRole('checkbox', { name: 'Equipped' })).toBeEnabled();
+        await expect(backOnPlayer).toBeVisible();
         await expectSynced(page);
+        await expect
+          .poll(
+            async () =>
+              (
+                await pool.query(
+                  'select equipped from inventory_items where id = $1 and parent_id is null and worn',
+                  [lantern.item.id],
+                )
+              ).rows[0]?.equipped,
+          )
+          .toBe(true);
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
         await backOnPlayer.getByRole('button', { name: 'Done' }).click();
       });
     }

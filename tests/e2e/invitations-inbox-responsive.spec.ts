@@ -95,19 +95,19 @@ test('campaign invitations and member rows wrap long names and emails responsive
         await expect(inbox).toBeVisible();
         await expect(workspaceLabel).toBeVisible();
         await expect(inbox.getByText(campaignName, { exact: true })).toBeVisible();
-        await expect(inbox.getByText(`from ${gmName}`, { exact: true })).toBeVisible();
+        await expect(inbox.getByText(gmName, { exact: true })).toBeVisible();
         const accept = inbox.getByRole('button', { name: 'Accept' });
-        const reject = inbox.getByRole('button', { name: 'Reject' });
+        const decline = inbox.getByRole('button', { name: 'Decline' });
         await expect(accept).toBeVisible();
-        await expect(reject).toBeVisible();
+        await expect(decline).toBeVisible();
         const boxes = await Promise.all(
           [
             inbox,
             workspaceLabel,
             inbox.getByText(campaignName, { exact: true }),
-            inbox.getByText(`from ${gmName}`, { exact: true }),
+            inbox.getByText(gmName, { exact: true }),
             accept,
-            reject,
+            decline,
           ].map((item) => item.boundingBox()),
         );
         for (const [index, box] of boxes.entries()) {
@@ -116,7 +116,7 @@ test('campaign invitations and member rows wrap long names and emails responsive
           expect(box.x).toBeGreaterThanOrEqual(0);
           expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
         }
-        for (const action of [accept, reject]) {
+        for (const action of [accept, decline]) {
           await action.scrollIntoViewIfNeeded();
           const actionBox = await action.boundingBox();
           const visible = await page.evaluate(() => {
@@ -179,6 +179,32 @@ test('campaign invitations and member rows wrap long names and emails responsive
         }
       });
     }
+
+    // The bell presents the same invitation with the same actions as the inbox.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/campaigns');
+    const inboxMessage = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'You have 1 pending invitation' }) })
+      .getByText('invited you to');
+    await expect(inboxMessage).toHaveText(`${gmName} invited you to ${campaignName}.`);
+    const bell = page.getByLabel(/^Notifications/).first();
+    await bell.click();
+    const bellPanel = page
+      .locator('details.dropdown')
+      .filter({ has: bell })
+      .locator('.dropdown-content');
+    await expect(bellPanel.getByText('invited you to')).toHaveText(
+      `${gmName} invited you to ${campaignName}.`,
+    );
+    await expect(bellPanel.getByRole('button', { name: 'Accept' })).toBeVisible();
+    await expect(bellPanel.getByRole('button', { name: 'Decline' })).toBeVisible();
+    await expect(bellPanel.getByRole('button', { name: 'Reject' })).toHaveCount(0);
+    await captureReviewScreenshot(page, {
+      path: testInfo.outputPath('invitation-bell-1280x900.png'),
+      animations: 'disabled',
+    });
+    await bell.click();
 
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto('/campaigns');

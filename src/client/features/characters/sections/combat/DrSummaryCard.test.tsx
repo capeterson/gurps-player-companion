@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { locationLabel } from '../../../../../shared/constants/hitLocations.ts';
 import { resolveEffects } from '../../../../../shared/domain/traitEffects.ts';
 import { campaignHouseRules } from '../../../../../shared/schemas/campaign.ts';
 import type { CharacterDetail } from '../../../../../shared/schemas/character.ts';
@@ -15,6 +16,9 @@ function makeCharacter(
 ): CharacterDetail {
   return {
     id: 'char-1',
+    derived: { hp: 10, fp: 10, dodge: 9, basicMove: 5, effectiveSt: 10 },
+    encumbrance: { level: 0, dodgePenalty: 0, moveMultiplier: 1, label: 'None', ratio: 0 },
+    skills: [],
     houseRules: campaignHouseRules.parse({ protectNaturalDr: false }),
     inventory: armor.map((a, i) => ({
       id: `a${i}`,
@@ -177,26 +181,11 @@ describe('DrSummaryCard', () => {
     expect(layers).not.toHaveTextContent('Inactive Ward');
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('11');
 
-    fireEvent.change(screen.getByLabelText('Hit location'), { target: { value: 'skull' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Skull, DR/ }));
     expect(screen.getByRole('list', { name: 'Protection layers' })).toHaveTextContent('Skull Ward');
   });
   it('combines defense bonus context with damage resistance controls', () => {
     const character = makeCharacter([{ dr: 4, locations: ['torso'] }]);
-    character.derived = {
-      hp: 10,
-      fp: 10,
-      dodge: 9,
-      basicMove: 5,
-      effectiveSt: 10,
-    } as CharacterDetail['derived'];
-    character.encumbrance = {
-      level: 0,
-      dodgePenalty: 0,
-      moveMultiplier: 1,
-      label: 'None',
-      ratio: 1,
-    } as CharacterDetail['encumbrance'];
-    character.skills = [];
     const item = character.inventory[0];
     if (!item?.armor) throw new Error('missing armor fixture');
     item.name = 'Deflect Plate';
@@ -208,34 +197,29 @@ describe('DrSummaryCard', () => {
       'aria-expanded',
       'true',
     );
-    expect(screen.getByRole('table', { name: 'Defenses' })).toBeVisible();
+    expect(screen.getByRole('list', { name: 'Defenses' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Incoming attack' }));
-    expect(screen.queryByRole('table', { name: 'Defenses' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Defenses' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Armor facing')).not.toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Incoming attack' }));
-    expect(screen.getByRole('table', { name: 'Defenses' })).toBeVisible();
-    expect(
-      screen
-        .getAllByRole('link', { name: 'Deflect Plate' })
-        .find((link) => link.closest('p')?.textContent?.includes('Armor DB +2 from Deflect Plate'))
-        ?.closest('p'),
-    ).toHaveTextContent('Armor DB +2 from Deflect Plate');
-    expect(screen.getByText(/Applied to Dodge, Parry, and Block/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Armor facing')).toHaveValue('front');
-    expect(screen.getByLabelText('Armor facing')).not.toHaveTextContent('Unknown');
-    expect(screen.getByRole('option', { name: 'Left' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Right' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Defenses' })).toBeVisible();
+    fireEvent.click(screen.getByText('Defense bonus +2'));
+    expect(screen.getByText(/2 armor DB/)).toHaveTextContent('+ 2 armor DB (Deflect Plate)');
+    expect(screen.getByLabelText('Armor facing')).toHaveTextContent('Front view');
+    expect(screen.queryByRole('combobox', { name: 'Armor facing' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Hit location' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dodge 11' }));
     expect(
       screen.getByText(/Selected defense: Dodge 11 against Torso from the front/),
     ).toBeVisible();
-    fireEvent.change(screen.getByLabelText('Armor facing'), { target: { value: 'back' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate to left view' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate to back view' }));
     expect(screen.queryByText(/Selected defense: Dodge/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dodge 11' })).toBeVisible();
     expect(onFacingChange).toHaveBeenCalledWith('back');
   });
 
-  it('uses the selected facing for both DR and armor DB', () => {
+  it('changes directional DR without removing magical armor DB', () => {
     const character = makeCharacter([
       { dr: 4, locations: ['torso'] },
       { dr: 2, locations: ['torso'] },
@@ -247,15 +231,12 @@ describe('DrSummaryCard', () => {
 
     render(<DrSummaryCard character={character} />);
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('6');
-    expect(screen.getAllByRole('link', { name: 'Front plate' })[0]?.closest('p')).toHaveTextContent(
-      'Armor DB +1 from Front plate',
-    );
-
-    fireEvent.change(screen.getByLabelText('Armor facing'), { target: { value: 'left' } });
+    fireEvent.click(screen.getByText('Defense bonus +1'));
+    expect(screen.getByText(/1 armor DB/)).toHaveTextContent('Front plate');
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate to left view' }));
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('4');
-    expect(screen.getAllByRole('link', { name: 'Front plate' })[0]?.closest('p')).toHaveTextContent(
-      'Armor DB +1 from Front plate',
-    );
+    expect(screen.getByText(/1 armor DB/)).toHaveTextContent('Front plate');
+    expect(screen.getByRole('button', { name: 'Dodge 10' })).toBeVisible();
   });
 
   it('clears a selected defense when its score changes and after injury is applied', async () => {
@@ -310,23 +291,25 @@ describe('DrSummaryCard', () => {
     } as CharacterDetail['inventory'][number]);
 
     render(<DrSummaryCard character={character} />);
-    expect(screen.getByRole('link', { name: 'Left Shield' }).closest('p')).toHaveTextContent(
-      'Shield DB +2 from Left Shield',
-    );
+    fireEvent.click(screen.getByText('Defense bonus +2'));
+    expect(screen.getByText(/2 DB/)).toHaveTextContent('Left Shield');
+    expect(screen.getByRole('button', { name: 'Dodge 11' })).toBeVisible();
 
-    fireEvent.change(screen.getByLabelText('Armor facing'), { target: { value: 'right' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate to right view' }));
     expect(screen.queryByRole('link', { name: 'Left Shield' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Armor facing'), { target: { value: 'left' } });
-    expect(screen.getByRole('link', { name: 'Left Shield' }).closest('p')).toHaveTextContent(
-      'Shield DB +2 from Left Shield',
-    );
+    expect(screen.getByRole('button', { name: 'Dodge 9' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate to back view' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate to left view' }));
+    fireEvent.click(screen.getByText('Defense bonus +2'));
+    expect(screen.getByText(/2 DB/)).toHaveTextContent('Left Shield');
+    expect(screen.getByRole('button', { name: 'Dodge 11' })).toBeVisible();
   });
 
   it.each(['cr', 'imp', 'burn', 'cut', ' CUT '])(
     'only describes severing when destruction uses cutting damage (%s)',
     (type) => {
       render(<DrSummaryCard character={makeCharacter([])} canWrite hpMax={10} bumpHp={vi.fn()} />);
-      fireEvent.change(screen.getByLabelText('Hit location'), { target: { value: 'arm_left' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Left Arm, DR/ }));
       fireEvent.change(screen.getByLabelText('Damage type'), {
         target: { value: type === ' CUT ' ? '__other' : type },
       });
@@ -434,7 +417,6 @@ describe('DrSummaryCard', () => {
   ] as const)('caps actual HP loss for a destroyed %s', async (location, cap) => {
     const character = makeCharacter([]);
     character.id = '0193b3c0-f1f0-7000-8000-00000000d046';
-    character.derived = { hp: 10, fp: 10 } as CharacterDetail['derived'];
     character.combat = null;
     function Sheet() {
       const patch = useCombatPatch(character);
@@ -442,7 +424,9 @@ describe('DrSummaryCard', () => {
       return <DrSummaryCard character={character} canWrite hpMax={10} bumpHp={pools.bumpHp} />;
     }
     render(<Sheet />);
-    fireEvent.change(screen.getByLabelText('Hit location'), { target: { value: location } });
+    fireEvent.click(
+      screen.getByRole('button', { name: new RegExp(`^${locationLabel(location)}, DR`) }),
+    );
     fireEvent.click(screen.getByRole('button', { name: /Incoming damage/ }));
     fireEvent.change(screen.getByLabelText('Basic damage'), { target: { value: '20' } });
     expect(screen.getByText(/20 injury; capped/)).toBeInTheDocument();
@@ -466,7 +450,7 @@ describe('DrSummaryCard', () => {
         armored ? [{ dr: 4, locations: ['torso'], typedDr: { cut: 5 } }] : [],
       );
       character.id = '0193b3c0-f1f0-7000-8000-00000000d044';
-      character.derived = { hp: 30, fp: 10 } as CharacterDetail['derived'];
+      character.derived.hp = 30;
       character.combat = null;
       character.effects = resolveEffects(
         [
@@ -492,9 +476,11 @@ describe('DrSummaryCard', () => {
       render(<Sheet />);
       const label = location === 'torso' ? 'Torso' : location === 'skull' ? 'Skull' : 'Eye';
       if (dr > 0)
-        expect(screen.getAllByRole('button', { name: `${label}, DR ${dr}` })).toHaveLength(2);
+        expect(screen.getAllByRole('button', { name: `${label}, DR ${dr}` })).toHaveLength(1);
       fireEvent.change(screen.getByLabelText('Damage type'), { target: { value: type } });
-      fireEvent.change(screen.getByLabelText('Hit location'), { target: { value: location } });
+      fireEvent.click(
+        screen.getByRole('button', { name: new RegExp(`^${locationLabel(location)}, DR`) }),
+      );
       if (divisor)
         fireEvent.change(screen.getByLabelText('Armor penetration'), {
           target: { value: divisor },
@@ -522,8 +508,7 @@ describe('DrSummaryCard', () => {
 
   it('shows natural skull protection when no equipped armor exists', () => {
     render(<DrSummaryCard character={{ id: 'c', inventory: [] } as unknown as CharacterDetail} />);
-    expect(screen.getAllByRole('button', { name: 'Skull, DR 2' })).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: 'Skull, DR 2' })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Skull, DR 2' })).toBeVisible();
   });
 
   it('aggregates and displays DR per hit location', () => {
@@ -535,9 +520,9 @@ describe('DrSummaryCard', () => {
         ])}
       />,
     );
-    expect(screen.getAllByRole('button', { name: /^Torso, DR/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Torso, DR/ })).toHaveLength(1);
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('5');
-    expect(screen.getAllByRole('button', { name: 'Left Arm, DR 3' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Left Arm, DR 3' })).toHaveLength(1);
     expect(screen.getByRole('list', { name: 'Protection layers' })).toHaveTextContent('3 DR');
   });
 
@@ -744,9 +729,13 @@ describe('DrSummaryCard', () => {
     second.name = 'Deflect Plate';
     second.armor = { ...second.armor, db: 3 };
     render(<DrSummaryCard character={character} canWrite hpMax={20} bumpHp={bumpHp} />);
+    fireEvent.click(screen.getByText('Defense bonus +3'));
+    expect(screen.getByText(/3 armor DB/)).toHaveTextContent('Deflect Plate');
     fireEvent.click(screen.getByRole('button', { name: /Incoming damage/ }));
     fireEvent.change(screen.getByLabelText('Basic damage'), { target: { value: '10' } });
-    expect(screen.getByText(/Armor DB 3 \(Deflect Plate\).*defense only/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('dialog', { hidden: true })).queryByText(/DB/),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Apply −10 HP' }));
     expect(bumpHp).toHaveBeenCalledWith(-10);
   });
@@ -782,7 +771,7 @@ describe('DrSummaryCard', () => {
     } as unknown as CharacterDetail;
     render(<DrSummaryCard character={character} />);
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('0');
-    expect(screen.getAllByRole('button', { name: 'Skull, DR 2' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Skull, DR 2' })).toHaveLength(1);
   });
 
   it('shows typed DR overrides on the graphical armor map', () => {
@@ -791,13 +780,13 @@ describe('DrSummaryCard', () => {
         character={makeCharacter([{ dr: 4, locations: ['torso'], typedDr: { cut: 7, imp: 10 } }])}
       />,
     );
-    expect(screen.getAllByRole('button', { name: 'Torso, DR 4' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Torso, DR 4' })).toHaveLength(1);
     fireEvent.change(screen.getByLabelText('Damage type'), { target: { value: 'cut' } });
-    expect(screen.getAllByRole('button', { name: 'Torso, DR 7' })).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: 'Vitals, DR 7' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Torso, DR 7' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Vitals, DR 7' })).toHaveLength(1);
     fireEvent.change(screen.getByLabelText('Damage type'), { target: { value: 'imp' } });
-    expect(screen.getAllByRole('button', { name: 'Torso, DR 10' })).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: 'Vitals, DR 10' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Torso, DR 10' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Vitals, DR 10' })).toHaveLength(1);
   });
 
   it('resolves typed DR through the incoming-damage dialog', () => {
@@ -831,7 +820,7 @@ it.each([
   async (enabled, divisor, dr, injury) => {
     const character = makeCharacter([{ dr: 4, locations: ['skull'] }]);
     character.id = '0193b3c0-f1f0-7000-8000-00000000d048';
-    character.derived = { hp: 100, fp: 10 } as CharacterDetail['derived'];
+    character.derived.hp = 100;
     character.combat = null;
     character.houseRules = campaignHouseRules.parse({ protectNaturalDr: enabled });
     character.effects = resolveEffects(
@@ -852,10 +841,10 @@ it.each([
       return <DrSummaryCard character={character} canWrite hpMax={100} bumpHp={pools.bumpHp} />;
     }
     render(<Sheet />);
-    fireEvent.change(screen.getByLabelText('Hit location'), { target: { value: 'skull' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Skull, DR/ }));
     fireEvent.change(screen.getByLabelText('Armor penetration'), { target: { value: divisor } });
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent(String(dr));
-    expect(screen.getAllByRole('button', { name: `Skull, DR ${dr}` })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: `Skull, DR ${dr}` })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /Incoming damage/ }));
     fireEvent.change(screen.getByLabelText('Basic damage'), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: `Apply −${injury} HP` }));
@@ -870,7 +859,7 @@ it('defaults the natural DR house rule on and updates both views when campaign r
   const bumpHp = vi.fn();
   const character = { id: 'c', inventory: [] } as unknown as CharacterDetail;
   const view = render(<DrSummaryCard character={character} canWrite hpMax={10} bumpHp={bumpHp} />);
-  fireEvent.change(screen.getByLabelText('Hit location'), { target: { value: 'skull' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Skull, DR/ }));
   fireEvent.change(screen.getByLabelText('Armor penetration'), { target: { value: 'ignore' } });
   expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('2');
   fireEvent.click(screen.getByRole('button', { name: /Incoming damage/ }));
@@ -914,7 +903,7 @@ it('shows fractional-divisor minimum DR and removes skull protection for toxic d
   fireEvent.change(screen.getByLabelText('Armor penetration'), { target: { value: '0.5' } });
   expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('1');
   expect(screen.getByText(/Unprotected target: DR 1/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Hit location'), { target: { value: 'skull' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Skull, DR/ }));
   fireEvent.change(screen.getByLabelText('Damage type'), { target: { value: 'tox' } });
   expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('1');
   expect(screen.queryByText('Natural skull protection')).not.toBeInTheDocument();

@@ -1,9 +1,9 @@
 /**
  * Header notification bell.  Polls /notifications every 30 s (matches
  * gurps-player-web) and renders a dropdown with per-row actions:
- *   - Pending campaign-invitation rows show Accept / Decline that call
- *     into the invitations API; the server marks the notification read
- *     as part of accept/reject so the bell clears on next poll.
+ *   - Pending campaign-invitation rows use the shared invitation message and
+ *     Accept / Decline actions (also used by the Campaigns-page inbox); the
+ *     server marks the notification read when the invitation is answered.
  *   - Non-actionable rows show Dismiss; reading an invitation leaves it actionable.
  */
 
@@ -14,11 +14,15 @@ import {
   campaignInvitationNotificationPayload,
   eventNotificationPayload,
 } from '../../shared/schemas/notification.ts';
+import {
+  CampaignInvitationActions,
+  CampaignInvitationMessage,
+  useInvitationResponses,
+} from '../features/campaigns/CampaignInvitation.tsx';
 import { useConnectionStatus } from '../hooks/useConnectionStatus.ts';
 import { useViewportBoundedOverlay } from '../hooks/useViewportBoundedOverlay.ts';
 import { ApiError, api } from '../lib/api.ts';
 import { useDesktopNotificationDelivery } from '../lib/desktopNotifications.ts';
-import { invitationsApi } from '../lib/invitations.ts';
 import { notificationsApi } from '../lib/notifications.ts';
 import { useToasts } from '../lib/toast.tsx';
 import { AppIcon } from './ui/AppIcon.tsx';
@@ -51,28 +55,7 @@ export function NotificationsBell({ triggerClassName = '' }: { triggerClassName?
   const unavailableOffline = !online && notifications.data === undefined;
   const unread = items.filter((n) => n.readAt === null);
 
-  const accept = useMutation({
-    mutationFn: (invitationId: string) => invitationsApi.accept(invitationId),
-    onSuccess: (inv) => {
-      qc.invalidateQueries({ queryKey: ['notifications'] });
-      qc.invalidateQueries({ queryKey: ['campaigns'] });
-      qc.invalidateQueries({ queryKey: ['invitations', 'mine'] });
-      toasts.push(`Joined ${inv.campaignName}`, { kind: 'success' });
-    },
-    onError: (err) =>
-      toasts.push(err instanceof ApiError ? err.message : 'Accept failed', { kind: 'error' }),
-  });
-
-  const reject = useMutation({
-    mutationFn: (invitationId: string) => invitationsApi.reject(invitationId),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['notifications'] });
-      qc.invalidateQueries({ queryKey: ['invitations', 'mine'] });
-      toasts.push('Invitation declined', { kind: 'info' });
-    },
-    onError: (err) =>
-      toasts.push(err instanceof ApiError ? err.message : 'Reject failed', { kind: 'error' }),
-  });
+  const invitationResponses = useInvitationResponses();
 
   const dismiss = useMutation({
     mutationFn: (id: string) => notificationsApi.dismiss(id),
@@ -176,10 +159,11 @@ export function NotificationsBell({ triggerClassName = '' }: { triggerClassName?
                   }`}
                 >
                   {isCampaignInvite(n) ? (
-                    <p className="text-sm">
-                      <strong>{inviter}</strong> invited you to <strong>{campaignName}</strong>
-                      {role === 'manager' ? ' as a manager' : ''}.
-                    </p>
+                    <CampaignInvitationMessage
+                      inviter={inviter}
+                      campaignName={campaignName}
+                      role={role}
+                    />
                   ) : event.success ? (
                     <div className="text-sm">
                       <p className="font-medium">{event.data.title}</p>
@@ -218,24 +202,10 @@ export function NotificationsBell({ triggerClassName = '' }: { triggerClassName?
                       </button>
                     )}
                     {showInviteActions && inviteId ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => accept.mutate(inviteId)}
-                          disabled={accept.isPending}
-                          className="btn btn-primary btn-xs"
-                        >
-                          Accept
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => reject.mutate(inviteId)}
-                          disabled={reject.isPending}
-                          className="btn btn-ghost btn-xs"
-                        >
-                          Decline
-                        </button>
-                      </>
+                      <CampaignInvitationActions
+                        invitationId={inviteId}
+                        responses={invitationResponses}
+                      />
                     ) : (
                       <button
                         type="button"

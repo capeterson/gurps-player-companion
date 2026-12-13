@@ -72,7 +72,12 @@ function acceptsGzip(value: string): boolean {
  * (`startBackgroundMaintenance` in index.ts); scripts that reuse the API in-process,
  * such as seeds and contract generators, must be able to exit after closing the DB.
  */
-export function createApp(config: AppConfig): OpenAPIHono<AppEnv> {
+export function createApp(
+  config: AppConfig,
+  upgrade: Parameters<typeof createSyncWsHandler>[0] = upgradeWebSocket as Parameters<
+    typeof createSyncWsHandler
+  >[0],
+): OpenAPIHono<AppEnv> {
   if (mediaConfig().backend === 'local' && config.environment === 'production')
     throw new Error('Local media storage is forbidden in production');
   const app = createOpenApiApp();
@@ -299,10 +304,7 @@ export function createApp(config: AppConfig): OpenAPIHono<AppEnv> {
   // `syncRouter` is mounted: that router installs
   // `use('/sync/*', requireActiveUser)`, which would otherwise reject
   // the handshake before our handler can read `?token=`.
-  app.get(
-    '/api/v1/sync/ws',
-    createSyncWsHandler(upgradeWebSocket as Parameters<typeof createSyncWsHandler>[0]),
-  );
+  app.get('/api/v1/sync/ws', createSyncWsHandler(upgrade));
 
   app.route('/api/v1', syncRouter);
 

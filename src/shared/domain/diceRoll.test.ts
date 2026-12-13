@@ -1,61 +1,59 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { evaluateRoll, roll3d6, rollDamageDice } from './diceRoll.ts';
 
-describe('roll3d6', () => {
-  it('sums the three dice from an injected rng', () => {
-    // rng values map to dice via floor(rng*6)+1; feed a fixed sequence.
-    const values = [0, 0.5, 0.999];
-    let i = 0;
-    const rng = () => values[i++] as number;
-    const r = roll3d6(rng);
-    expect(r.dice).toEqual([1, 4, 6]);
-    expect(r.total).toBe(11);
+describe('secure dice', () => {
+  it('rejects all four surplus bytes, preserving prior dice across refills', () => {
+    const batches = [
+      [252, 253, 254],
+      [251, 255, 0],
+      [3, 4, 5],
+    ];
+    const result = roll3d6((bytes) => {
+      const batch = batches.shift();
+      if (!batch) throw new Error('Unexpected extra draw');
+      bytes.set(batch);
+    });
+    expect(result).toEqual({ dice: [6, 1, 4], total: 11 });
   });
 
-  it('stays within 1..6 per die across many samples', () => {
-    for (let i = 0; i < 500; i++) {
-      const r = roll3d6(Math.random);
-      for (const die of r.dice) {
-        expect(die).toBeGreaterThanOrEqual(1);
-        expect(die).toBeLessThanOrEqual(6);
-      }
-      expect(r.total).toBe(r.dice[0] + r.dice[1] + r.dice[2]);
+  it('maps every accepted byte evenly and in order', () => {
+    const { rolls, total } = rollDamageDice({ dice: 252, adds: 1 }, 0, (bytes) => {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = i;
+    });
+    for (let face = 1; face <= 6; face++) {
+      expect(rolls.filter((die) => die === face)).toHaveLength(42);
+    }
+    expect(total).toBe(883);
+  });
+
+  it('keeps individual damage dice when the final total hits the damage minimum', () => {
+    for (const minimum of [0, 1]) {
+      expect(rollDamageDice({ dice: 1, adds: -4 }, minimum, (bytes) => bytes.fill(0))).toEqual({
+        rolls: [1],
+        total: minimum,
+      });
     }
   });
 
-  it('defaults to Math.random when no rng is passed', () => {
-    const r = roll3d6();
-    expect(r.total).toBeGreaterThanOrEqual(3);
-    expect(r.total).toBeLessThanOrEqual(18);
-  });
-});
-
-describe('rollDamageDice', () => {
-  const fixedRng = (values: readonly number[]) => {
-    let i = 0;
-    return () => values[i++] as number;
-  };
-
-  it('rolls N dice and folds in the adds', () => {
-    // floor(rng*6)+1: 0 -> 1, 0.5 -> 4.
-    const r = rollDamageDice({ dice: 2, adds: 1 }, 0, fixedRng([0, 0.5]));
-    expect(r.rolls).toEqual([1, 4]);
-    expect(r.total).toBe(6);
-  });
-
-  it('clamps to the minimum damage (0 for cr, 1 for cut/imp per B378)', () => {
-    // 1d-4 rolling a 1: raw total -3.
-    expect(rollDamageDice({ dice: 1, adds: -4 }, 0, fixedRng([0])).total).toBe(0);
-    expect(rollDamageDice({ dice: 1, adds: -4 }, 1, fixedRng([0])).total).toBe(1);
-  });
-
-  it('stays within N..6N + adds across many samples', () => {
-    for (let i = 0; i < 200; i++) {
-      const r = rollDamageDice({ dice: 3, adds: 2 }, 0, Math.random);
-      expect(r.rolls).toHaveLength(3);
-      expect(r.total).toBeGreaterThanOrEqual(5);
-      expect(r.total).toBeLessThanOrEqual(20);
+  it('never falls back to Math.random when platform entropy fails', () => {
+    const unavailable = spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(() => {
+      throw new Error('Entropy unavailable');
+    });
+    try {
+      expect(() => roll3d6()).toThrow('Entropy unavailable');
+      expect(() => rollDamageDice({ dice: 2, adds: 0 }, 0)).toThrow('Entropy unavailable');
+    } finally {
+      unavailable.mockRestore();
     }
+  });
+
+  it('uses platform entropy by default and respects the per-call byte quota', () => {
+    const check = roll3d6();
+    expect(check.dice.every((face) => Number.isInteger(face) && face >= 1 && face <= 6)).toBe(true);
+    expect(check.total).toBe(check.dice[0] + check.dice[1] + check.dice[2]);
+    const damage = rollDamageDice({ dice: 65_537, adds: 2 }, 0);
+    expect(damage.rolls).toHaveLength(65_537);
+    expect(damage.total).toBe(damage.rolls.reduce((sum, face) => sum + face, 2));
   });
 });
 

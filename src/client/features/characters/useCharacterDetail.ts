@@ -15,12 +15,15 @@ import { useEffect, useState } from 'react';
 
 import { useLiveQuery } from 'dexie-react-hooks';
 import { projectCampaignRulesForEvaluation } from '../../../shared/domain/campaignRules.ts';
-import { buildCharacterDetail } from '../../../shared/domain/characterDetail.ts';
+import {
+  type CalculatedCharacterDetail,
+  buildCharacterDetail,
+} from '../../../shared/domain/characterDetail.ts';
 import {
   type SkillLevelBreakdown,
   resolveSkillLevelBreakdowns,
 } from '../../../shared/domain/skillCalc.ts';
-import type { CharacterDetail, CharacterListItem } from '../../../shared/schemas/character.ts';
+import type { CharacterListItem } from '../../../shared/schemas/character.ts';
 import { getLocalDb } from '../../db/dexie.ts';
 import { useExperimentalActiveEffects } from '../../hooks/useExperimentalActiveEffects.ts';
 import { readUserIdFromToken } from '../../lib/tokenStore.ts';
@@ -38,7 +41,7 @@ import {
  * Dexie open.
  */
 /** Server-built details are authoritative; local details explicitly flag missing definitions. */
-export type EffectAwareCharacterDetail = CharacterDetail & {
+export type EffectAwareCharacterDetail = CalculatedCharacterDetail & {
   unavailableMechanics?: readonly UnavailableMechanics[];
   raceName?: string;
   skillLevelBreakdowns?: Map<string, SkillLevelBreakdown>;
@@ -85,6 +88,7 @@ export function useCharacterDetail(
     );
     const detail = buildCharacterDetail({
       now: clock,
+      linkWarningItems: true,
       character,
       traits: joined.traits,
       skills: joined.skills,

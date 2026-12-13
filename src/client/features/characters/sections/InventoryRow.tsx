@@ -19,7 +19,9 @@ import type { LibraryEnchantmentOut } from '../../../../shared/schemas/campaignL
 import type { InventoryItemOut } from '../../../../shared/schemas/inventory.ts';
 import { AppIcon, type AppIconName } from '../../../components/ui/AppIcon.tsx';
 import { InfoTooltip } from '../../../components/ui/InfoTooltip.tsx';
+import { useDraftField } from '../../../hooks/useDraftField.ts';
 import { useFlashState } from '../../../hooks/useFlashState.ts';
+import { makeFlashKey } from '../../../sync/flashBus.ts';
 import { sheetAnchor } from '../sheetAnchors.ts';
 import type { InventoryDragApi } from './InventoryPanel.tsx';
 import { InventoryItemDetails } from './inventory/InventoryItemDetails.tsx';
@@ -29,7 +31,13 @@ import {
   openSectionFor,
   rememberOpenSection,
 } from './inventory/inventoryEditorState.ts';
-import { CATEGORY_LABELS, type ItemCategory, type ItemSection } from './inventory/itemMutations.ts';
+import {
+  CATEGORY_LABELS,
+  type ItemCategory,
+  type ItemSection,
+  readItemPath,
+  writeItemPath,
+} from './inventory/itemMutations.ts';
 import { readContainerExpanded, writeContainerExpanded } from './inventoryContainerState.ts';
 import { descendantsOf, inventoryFilterValues } from './inventoryTree.ts';
 
@@ -70,7 +78,7 @@ export interface InventoryRowProps {
 export const CATEGORY_ICONS: Record<ItemCategory, AppIconName> = {
   armor: 'defense',
   weapon: 'combat',
-  container: 'inventory',
+  container: 'container',
   powerstone: 'powerstone',
   magicItem: 'magicItem',
   enchantments: 'modifier',
@@ -82,6 +90,49 @@ function locationSummary(locations: string[]): string {
   const head = locations.slice(0, 3).map(fmt).join(', ');
   const extra = locations.length - 3;
   return extra > 0 ? `${head} +${extra}` : head;
+}
+
+function EquipmentMark({ equipped, blocked }: { equipped: boolean; blocked: boolean }) {
+  if (equipped) return <AppIcon name="equipped" size={18} />;
+  return (
+    <span aria-hidden className="grid size-4 place-items-center rounded-full border-2">
+      {blocked && <span className="h-0.5 w-3 rotate-45 bg-current" />}
+    </span>
+  );
+}
+
+function EquipmentToggle({ item, warningId }: { item: InventoryItemOut; warningId?: string }) {
+  const draft = useDraftField<boolean>({
+    name: `${item.name}: Equipped`,
+    serverValue: item.equipped,
+    parse: (raw) => raw === 'true',
+    onSave: (value) => writeItemPath(item.id, 'equipped', value, 'Equipped'),
+    // A rejection can beat the live query. Read the stored flag on rollback,
+    // not once per item whenever the inventory opens.
+    readRollbackValue: async () => (await readItemPath(item.id, 'equipped')) === true,
+    flashKey: makeFlashKey('character_inventory', item.id, 'equipped'),
+  });
+  const equipped = draft.value === 'true';
+  return (
+    <button
+      type="button"
+      aria-label={`Equipped: ${item.name}`}
+      aria-pressed={equipped}
+      aria-describedby={warningId}
+      title={equipped ? 'Unequip' : 'Equip'}
+      className={`inventory-equipped-icon field-rollback-flash cursor-pointer hover:bg-base-300/60 focus-visible:outline-2 focus-visible:outline-primary ${equipped ? 'text-secondary' : 'text-base-content/60'}`}
+      data-flashing={draft.inputProps['data-flashing']}
+      data-flash-parity={draft.inputProps['data-flash-parity']}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (warningId && !equipped) return;
+        draft.setValue(String(!equipped));
+        draft.commit();
+      }}
+    >
+      <EquipmentMark equipped={equipped} blocked={false} />
+    </button>
+  );
 }
 
 export function InventoryRow(props: InventoryRowProps) {
@@ -110,6 +161,17 @@ export function InventoryRow(props: InventoryRowProps) {
   } = props;
   const children = byParent.get(item.id) ?? [];
   const isRoot = item.parentId === null;
+  const unavailable =
+    inStashed || (isRoot && (!item.worn || item.externalLocation))
+      ? 'Unavailable while stashed.'
+      : item.quantity === 0
+        ? 'Unavailable at quantity zero.'
+        : equipmentAvailability?.get(item.id)?.carried === false
+          ? 'Unavailable because a container has quantity zero.'
+          : null;
+  // A legacy Equipped flag on unavailable gear can still be cleared.
+  const canToggle = canEdit && (item.equipped || !unavailable);
+  const warningId = `inventory-equipment-warning-${item.id}`;
   const hasChildren = !flat && item.isContainer && children.length > 0;
   const [open, setOpen] = useState(() => readContainerExpanded(item.characterId, item.id));
   const columnFiltersActive = useTableFiltersActive();
@@ -213,11 +275,12 @@ export function InventoryRow(props: InventoryRowProps) {
   const hoverInvalid = isHovered && !(drag?.hoverValid ?? false);
   const isDragging = drag?.draggingId === item.id;
 
+  // Native dragstart targets the draggable row, not necessarily the button
+  // where the pointer went down. Remember the origin for the touch polyfill too.
+  const pressedButton = useRef(false);
   function handleDragStart(e: DragEvent<HTMLTableRowElement>) {
     if (!drag) return;
-    // Don't initiate drag from the pencil button (or any nested button).
-    const target = e.target as Element | null;
-    if (target?.closest('button')) {
+    if (pressedButton.current || (e.target as Element).closest('button')) {
       e.preventDefault();
       return;
     }
@@ -282,6 +345,9 @@ export function InventoryRow(props: InventoryRowProps) {
         id={sheetAnchor('inventory', item.id)}
         onClick={canEdit ? (e) => onRowClick(item.id, e) : undefined}
         draggable={canEdit && !!drag}
+        onPointerDownCapture={(event) => {
+          pressedButton.current = Boolean((event.target as Element).closest('button'));
+        }}
         onDragStart={canEdit && drag ? handleDragStart : undefined}
         onDragEnd={canEdit && drag ? drag.onDragEnd : undefined}
         onDragEnter={canEdit && drag ? handleDragEnter : undefined}
@@ -321,8 +387,9 @@ export function InventoryRow(props: InventoryRowProps) {
                     className="inventory-slot inventory-expand gap-0 overflow-visible rounded text-base-content/70 hover:bg-base-300/60"
                     aria-expanded={contentsOpen}
                     aria-label={contentsOpen ? 'Collapse contents' : 'Expand contents'}
+                    title={`Container${reductionLabel ? ` ${reductionLabel}` : ''}`}
                   >
-                    <AppIcon name="inventory" size={14} />
+                    <AppIcon name={contentsOpen ? 'containerOpen' : 'container'} size={14} />
                     <span className="text-base-content/60" aria-hidden>
                       <AppIcon name={contentsOpen ? 'chevronDown' : 'chevronRight'} size={10} />
                     </span>
@@ -332,7 +399,7 @@ export function InventoryRow(props: InventoryRowProps) {
                     className="inventory-slot gap-0 overflow-visible text-base-content/70"
                     title={`Container${reductionLabel ? ` ${reductionLabel}` : ''}`}
                   >
-                    <AppIcon name="inventory" size={14} />
+                    <AppIcon name={hasChildren ? 'containerOpen' : 'container'} size={14} />
                     {hasChildren && (
                       <span className="text-base-content/45" aria-hidden>
                         <AppIcon name="chevronDown" size={10} />
@@ -343,36 +410,39 @@ export function InventoryRow(props: InventoryRowProps) {
               ) : (
                 <span className="inventory-slot text-base-content/60" aria-hidden />
               )}
-              {item.equipped ? (
-                <span className="inventory-slot">
+              <span className="inventory-slot">
+                {canToggle ? (
+                  <EquipmentToggle item={item} {...(unavailable ? { warningId } : {})} />
+                ) : (
                   <InfoTooltip
-                    ariaLabel={`Equipped: ${item.name}`}
-                    triggerClassName="inventory-equipped-icon inline-flex h-5 w-5 items-center justify-center rounded text-secondary"
+                    ariaLabel={
+                      canEdit
+                        ? `Cannot equip ${item.name}`
+                        : `${item.equipped ? 'Equipped' : 'Not equipped'}: ${item.name} (read only)`
+                    }
+                    triggerClassName={`inventory-equipped-icon cursor-help ${item.equipped ? 'text-secondary' : 'text-base-content/45'}`}
                     contentClassName="w-52"
                     scrollable
                     portal
                     content={
                       <>
-                        <strong className="block">Equipped</strong>
-                        <span className="block mt-1">
-                          {inStashed ||
-                          item.quantity === 0 ||
-                          equipmentAvailability?.get(item.id)?.equipped === false
-                            ? 'Unavailable while stashed or at quantity zero.'
-                            : 'Worn or wielded for use.'}
-                        </span>
+                        <strong className="block">
+                          {item.equipped ? 'Equipped' : 'Not equipped'}
+                          {!canEdit && ' · Read only'}
+                        </strong>
+                        {unavailable && <span className="block mt-1">{unavailable}</span>}
                       </>
                     }
                   >
-                    <AppIcon name="equipped" size={15} />
+                    <EquipmentMark equipped={item.equipped} blocked={!!unavailable} />
                   </InfoTooltip>
-                </span>
-              ) : (
-                <span className="inventory-slot" aria-hidden />
-              )}
+                )}
+              </span>
               <span className="inventory-item-title font-medium">{item.name}</span>
             </span>
             <span className="inventory-item-badges flex min-w-0 flex-wrap items-center gap-1">
+              {/* The leading package is the container's identity and its
+                  expand control; this action only opens its settings. */}
               {item.isContainer &&
                 canEdit &&
                 categoryIcon(
@@ -385,7 +455,7 @@ export function InventoryRow(props: InventoryRowProps) {
                       </span>
                     )}
                   </>,
-                  contentsOpen ? 'containerOpen' : 'container',
+                  'settings',
                 )}
               {hasChildren && !contentsOpen && (
                 <span
@@ -463,6 +533,11 @@ export function InventoryRow(props: InventoryRowProps) {
                 categoryIcon('enchantments', <>Enchantments · {item.enchantments.length}</>)}
             </span>
           </div>
+          {canToggle && unavailable && (
+            <div id={warningId} className="inventory-item-detail mt-0.5 text-xs text-warning">
+              {unavailable}
+            </div>
+          )}
           {isRoot && !item.worn && !hideStashLocation && item.externalLocation && (
             <div className="inventory-item-detail text-base-content/60 text-xs mt-0.5">
               {item.externalLocation}

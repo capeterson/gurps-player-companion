@@ -84,6 +84,9 @@ expectations come from observed regressions and explicit user preferences.
   character name already shown as the page heading. The light/dark control lives
   inside the header menus (this hamburger and the desktop account menu), never as
   a bar button.
+- Toolbar sizes are mutually exclusive. Use `< 1280px` and `>= 1280px` for the
+  sheet, including fractional widths under zoom. Check one visible brand, one
+  navigation trigger and no horizontal sheet overflow when resizing both ways.
 - On character pages from 1280px the header is one 60px row (brand, nav, HP, FP,
   sync, bell, account). Keep controls in that row at or below 36px tall and never
   move the brand mark: the Sunbolt sun glow is anchored at 42/30px and breaks if
@@ -95,6 +98,13 @@ expectations come from observed regressions and explicit user preferences.
   underline on phones) and keep hover tints faint; only open menus are opaque.
 - Extend the existing interaction for a utility. Follow AGENTS.md's rule against
   duplicate sorting, coverage, movement or other controls.
+- Collection rows use one vocabulary: the name reads details, the level or
+  score rolls, the pencil edits immediately, and contributor names navigate.
+  Do not add a separate disclosure column or require opening details to edit.
+- Use `HitLocationMap` for targeting and armor coverage. Keep the figure and
+  its callouts one keyboard interaction per location, not a second selector.
+  Incoming attacks start from the front; turning the figure changes direction,
+  never the character-relative identity of a selected limb.
 - When editing skill points, preview the net skill value and its actual
   contributors as the draft changes. Include the winning default, training,
   governing attribute and relevant adjustments; do not present a partial sum

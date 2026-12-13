@@ -41,6 +41,7 @@ export const GUEST_ALLOWED_OPERATIONS: readonly GuestOperation[] = [
   { method: 'GET', path: '/api/v1/invitations' },
   { method: 'GET', path: '/api/v1/notifications' },
   { method: 'GET', path: '/api/v1/media/capabilities' },
+  { method: 'GET', path: '/api/v1/media/uploads/{id}' },
   { method: 'POST', path: '/api/v1/sync/cursor' },
 ];
 

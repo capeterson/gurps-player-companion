@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { captureReviewScreenshot } from './review-artifacts';
 
-test('log attachments default to Campaign, save private character notes, and explain visibility within the viewport', async ({
+test('log visibility defaults to campaign members, saves private character notes, and fits the editor at every width', async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
@@ -40,31 +40,36 @@ test('log attachments default to Campaign, save private character notes, and exp
   });
   await page.goto(`/campaigns/${fixtures.campaignId}/log`);
   await page.getByRole('button', { name: '+ New entry' }).click();
-  const attachment = page.getByRole('combobox', { name: 'Attached to' });
+  const attachment = page.getByRole('combobox', { name: 'Visible to' });
   await expect(attachment).toHaveValue('');
-  await expect(attachment.locator('option', { hasText: 'The Very Long Named' })).toHaveCount(1);
+  await expect(attachment.locator('option:checked')).toHaveText('Campaign members');
+  await expect(
+    attachment.locator('option', {
+      hasText: 'Only me — The Very Long Named Wandering Chronicler of Distant Campaigns',
+    }),
+  ).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'About log attachments' })).toHaveCount(0);
+  await expect(page.getByLabel('Title', { exact: true })).toHaveAttribute(
+    'placeholder',
+    "The Smuggler's Bargain",
+  );
+  const form = page.getByRole('form', { name: 'New adventure log entry' });
   for (const width of [320, 639, 640, 641, 767, 768, 769, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    const trigger = page.getByRole('button', { name: 'About log attachments' });
-    await trigger.scrollIntoViewIfNeeded();
-    await trigger.hover();
-    const tooltip = page.getByRole('tooltip');
-    await expect(tooltip).toBeVisible();
-    await expect(tooltip).toContainText('visible only to you');
-    await expect(tooltip).toContainText('Point recipients are chosen separately');
-    await expect(async () => {
-      const box = await tooltip.boundingBox();
-      expect(box).not.toBeNull();
-      if (!box) return;
-      expect(box.x).toBeGreaterThanOrEqual(-1);
-      expect(box.y).toBeGreaterThanOrEqual(-1);
-      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
-      expect(box.y + box.height).toBeLessThanOrEqual(801);
-    }).toPass();
+    await attachment.scrollIntoViewIfNeeded();
+    await expect(attachment).toBeVisible();
+    const [selectBox, formBox] = await Promise.all([attachment.boundingBox(), form.boundingBox()]);
+    expect(selectBox).not.toBeNull();
+    expect(formBox).not.toBeNull();
+    if (!selectBox || !formBox) continue;
+    expect(selectBox.x).toBeGreaterThanOrEqual(formBox.x - 1);
+    expect(selectBox.x + selectBox.width).toBeLessThanOrEqual(formBox.x + formBox.width + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
     await captureReviewScreenshot(page, {
-      path: testInfo.outputPath(`attachment-tooltip-${width}.png`),
+      path: testInfo.outputPath(`log-visibility-${width}.png`),
     });
-    await page.mouse.move(0, 0);
   }
   await attachment.selectOption(fixtures.characterId);
   await page.getByLabel('Title', { exact: true }).fill('A private chronicle');

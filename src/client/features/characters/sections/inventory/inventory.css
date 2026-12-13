@@ -68,7 +68,8 @@
 .inventory-slot.inventory-expand::after {
   content: "";
   position: absolute;
-  inset: -8px;
+  /* Split the gap with the adjacent equipment target. */
+  inset: -8px -4px -8px -8px;
 }
 
 .inventory-table .inventory-item-row .badge {
@@ -276,8 +277,18 @@
   }
 }
 
-.inventory-category-icon.btn,
-.inventory-equipped-icon.btn {
+/* Extend into the name's gaps without covering the chevron or category icons. */
+.inventory-equipped-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
+  border-radius: 0.375rem;
+}
+
+.inventory-category-icon.btn {
   width: 2rem;
   height: 2rem;
   min-height: 2rem;

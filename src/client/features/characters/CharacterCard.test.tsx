@@ -64,6 +64,15 @@ describe('CharacterCard', () => {
     expect(screen.getByText('ST 11')).toBeInTheDocument();
   });
 
+  it('omits the campaign row when shown inside its own campaign', () => {
+    renderCard({ showCampaign: false });
+
+    expect(screen.getByRole('link', { name: 'Marin Vale' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'The Long March' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Campaign:/)).not.toBeInTheDocument();
+    expect(screen.getByText('ST 11')).toBeInTheDocument();
+  });
+
   it('supports card children and a new-tab character link', () => {
     renderCard({
       openInNewTab: true,

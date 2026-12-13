@@ -232,6 +232,30 @@ describe('Inventory location and equipment controls', () => {
     });
   });
 
+  it('explains unavailable gear, including contents of a zero-quantity container', async () => {
+    renderPanel(undefined, {
+      canWrite: true,
+      inventory: [
+        { ...item(PACK_ID, 'Backpack', null, { container: true }), quantity: 0 },
+        item('apple', 'Apple', PACK_ID),
+        item('tent', 'Tent', null, { worn: false }),
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Expand contents' }));
+    for (const [name, reason] of [
+      ['Backpack', 'Unavailable at quantity zero.'],
+      ['Apple', 'Unavailable because a container has quantity zero.'],
+      ['Tent', 'Unavailable while stashed.'],
+    ] as const) {
+      const status = screen.getByRole('button', { name: `Cannot equip ${name}` });
+      fireEvent.click(status);
+      expect(screen.getByRole('tooltip')).toHaveTextContent(reason);
+      expect(row(name)).toHaveAttribute('aria-selected', 'false');
+      fireEvent.keyDown(status, { key: 'Escape' });
+    }
+    expect(await getLocalDb().outbox.count()).toBe(0);
+  });
+
   it('clears Equipped when a selected item moves to Stashed', async () => {
     const sword = item('equipped-sword', 'Equipped sword', null, { weapon: true, equipped: true });
     await getLocalDb().characterInventory.put({ ...sword, revision: 1 });
@@ -576,6 +600,35 @@ describe('Inventory container disclosure', () => {
     );
     expect(screen.getByText(/^1(?:\.0)? lb$/)).toBeVisible();
     expect(screen.queryByRole('table', { name: 'Worn inventory' })).not.toBeInTheDocument();
+  });
+
+  it('uses one leading control to expand a container and keeps its settings separate', async () => {
+    renderPanel(undefined, { canWrite: true });
+    const backpack = row('Backpack');
+
+    expect(within(backpack).getAllByRole('button', { name: /contents$/ })).toHaveLength(1);
+    fireEvent.click(within(backpack).getByRole('button', { name: 'Expand contents' }));
+    expect(screen.getByText('Apple')).toBeVisible();
+    expect(within(backpack).getByRole('button', { name: 'Collapse contents' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Backpack: Container' })).toBeNull();
+
+    fireEvent.click(
+      within(backpack).getByRole('button', { name: 'Container settings for Backpack' }),
+    );
+    expect(await screen.findByRole('region', { name: 'Backpack: Container' })).toBeVisible();
+    expect(screen.getByText('Apple')).toBeVisible();
+  });
+
+  it('reports encumbrance once in the summary and keeps only extra totals in the footer', () => {
+    renderPanel();
+
+    expect(screen.getAllByText(/\bBL\b/)).toHaveLength(1);
+    expect(screen.getByText('BL 20 lbs')).toBeVisible();
+    expect(screen.getAllByText('Encumbrance', { exact: false })).toHaveLength(1);
+    const footer = screen.getByText('Totals').parentElement as HTMLElement;
+    expect(footer).toHaveTextContent('raw 6 lb');
+    expect(footer).toHaveTextContent('cost 6');
+    expect(footer).not.toHaveTextContent(/BL|encumbrance|None/i);
   });
 
   it('remembers expansion on this device without forcing nested containers open', () => {

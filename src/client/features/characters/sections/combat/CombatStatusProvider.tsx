@@ -46,6 +46,8 @@ export function CombatStatusProvider({
   const patchCombat = useCombatPatch(character);
   const bumpers = usePoolBumpers(character, canWrite, patchCombat);
   const [rollRequest, setRollRequest] = useState<RollRequest | null>(null);
+  // The provider is keyed by character and survives section changes.
+  const [lastDistance, setLastDistance] = useState<number | null>(null);
   const statusBarPreferences = useStatusBarPreferences(userId);
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const headerBottom = useAppHeaderBottom();
@@ -87,6 +89,8 @@ export function CombatStatusProvider({
       {rollRequest && (
         <RollSheet
           request={rollRequest}
+          lastDistance={lastDistance}
+          onDistanceRolled={setLastDistance}
           characterId={character.id}
           onClose={() => setRollRequest(null)}
         />

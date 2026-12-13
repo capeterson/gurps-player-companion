@@ -15,7 +15,6 @@ import {
 } from '../../../shared/domain/attributeTooltips.ts';
 import { raceName } from '../../../shared/domain/race.ts';
 import { characterMagicTraits, hasMagery } from '../../../shared/domain/spellCalc.ts';
-import { getWarningLabel } from '../../../shared/domain/warnings.ts';
 import { formatScaled, formatSigned } from '../../../shared/format/number.ts';
 import type { CampaignOut } from '../../../shared/schemas/campaign.ts';
 import {
@@ -32,7 +31,6 @@ import { FoldSection } from '../../components/ui/FoldSection.tsx';
 import { InfoTooltip } from '../../components/ui/InfoTooltip.tsx';
 import { Stat, StatCard } from '../../components/ui/StatCard.tsx';
 import { TempBoostPopover } from '../../components/ui/TempBoostPopover.tsx';
-import { WarningBanner } from '../../components/ui/WarningBanner.tsx';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../hooks/useDraftField.ts';
 import { useFieldFlash } from '../../hooks/useFieldFlash.ts';
 import { api } from '../../lib/api.ts';
@@ -47,10 +45,9 @@ import { CharacterRaceControl } from './CharacterRaceControl.tsx';
 import { SHEET_ICONS, SHEET_TABS, SheetNavigation, type SheetTab } from './SheetNavigation.tsx';
 import { parseSheetAnchor, sheetAnchor } from './sheetAnchors.ts';
 
-import { makeFlashKey } from '../../sync/flashBus.ts';
-import { enqueueFieldPatch } from '../../sync/outbox.ts';
 import { CharacterMinimalView } from './CharacterMinimalView.tsx';
 import { MechanicsUnavailable } from './MechanicsUnavailable.tsx';
+import { WarningsPanel } from './WarningsPanel.tsx';
 import { ActiveConditionsPanel } from './sections/ActiveConditionsPanel.tsx';
 import { HistoryPanel } from './sections/HistoryPanel.tsx';
 import { InventoryPanel } from './sections/InventoryPanel.tsx';
@@ -930,39 +927,52 @@ function StatusPanel({ character }: { character: CharacterDetail }) {
           }
           value={d.dodge}
         />
-        <Stat
-          singleLine
-          label={
-            <InfoTooltip
-              content={
-                <span>
-                  <strong>Parry mod</strong> is added to per-weapon parry rolls (weapon parry =
-                  (skill/2)+3 + this mod). Hides when zero.
-                  <EffectSourcesList effects={effects} targets="parry" introLabel="Trait sources" />
-                </span>
-              }
-            >
-              <span>Parry +</span>
-            </InfoTooltip>
-          }
-          value={formatSigned(d.parryMod)}
-        />
-        <Stat
-          singleLine
-          label={
-            <InfoTooltip
-              content={
-                <span>
-                  <strong>Block mod</strong> is added to per-shield block rolls. Hides when zero.
-                  <EffectSourcesList effects={effects} targets="block" introLabel="Trait sources" />
-                </span>
-              }
-            >
-              <span>Block +</span>
-            </InfoTooltip>
-          }
-          value={formatSigned(d.blockMod)}
-        />
+        {d.parryMod !== 0 && (
+          <Stat
+            singleLine
+            label={
+              <InfoTooltip
+                content={
+                  <span>
+                    <strong>Parry mod</strong> is added to per-weapon parry rolls (weapon parry =
+                    (skill/2)+3 + this mod). Shown only when nonzero.
+                    <EffectSourcesList
+                      effects={effects}
+                      targets="parry"
+                      introLabel="Trait sources"
+                    />
+                  </span>
+                }
+              >
+                <span>Parry +</span>
+              </InfoTooltip>
+            }
+            value={formatSigned(d.parryMod)}
+          />
+        )}
+        {d.blockMod !== 0 && (
+          <Stat
+            singleLine
+            label={
+              <InfoTooltip
+                content={
+                  <span>
+                    <strong>Block mod</strong> is added to per-shield block rolls. Shown only when
+                    nonzero.
+                    <EffectSourcesList
+                      effects={effects}
+                      targets="block"
+                      introLabel="Trait sources"
+                    />
+                  </span>
+                }
+              >
+                <span>Block +</span>
+              </InfoTooltip>
+            }
+            value={formatSigned(d.blockMod)}
+          />
+        )}
         <Stat
           singleLine
           label={
@@ -970,8 +980,7 @@ function StatusPanel({ character }: { character: CharacterDetail }) {
               content={
                 <span>
                   <strong>Trait DR</strong> shows unscoped innate protection. The Combat tab's
-                  Defense &amp; Damage Resistance readout combines it with armor and
-                  location-specific effects.
+                  Incoming attack map combines it with armor and location-specific effects.
                   <EffectSourcesList
                     effects={effects.filter((effect) => !effect.hitLocation)}
                     targets="dr"
@@ -1220,79 +1229,6 @@ function EncumbrancePanel({
   );
 }
 
-function WarningsPanel({
-  character,
-  canWrite,
-}: {
-  character: CharacterDetail;
-  canWrite: boolean;
-}) {
-  // Outbox-routed: changing dismissedWarnings is just a patch on the
-  // character's dismissedWarnings array.  The orchestrator pushes it
-  // through /sync/operations and the persistent toast covers any
-  // server rejection.
-  const dismissCode = (code: string, dismissed: boolean) => {
-    const current = new Set(character.dismissedWarnings);
-    if (dismissed) current.add(code);
-    else current.delete(code);
-    void enqueueFieldPatch({
-      entityClass: 'character',
-      entityId: character.id,
-      fieldPath: 'dismissedWarnings',
-      attemptedValue: [...current],
-      humanName: 'dismissed warnings',
-      flashKey: makeFlashKey('character', character.id, 'dismissedWarnings'),
-    });
-  };
-  const dismiss = {
-    mutate: ({ code, dismissed }: { code: string; dismissed: boolean }) =>
-      dismissCode(code, dismissed),
-  };
-
-  if (character.warnings.length === 0 && character.dismissedWarnings.length === 0) return null;
-
-  return (
-    <section className="space-y-2">
-      <ul className="space-y-2">
-        {character.warnings.map((w) => (
-          <li key={w.code}>
-            <WarningBanner
-              severity={w.severity === 'warn' ? 'warn' : 'info'}
-              title={getWarningLabel(w.code)}
-              onDismiss={
-                canWrite ? () => dismiss.mutate({ code: w.code, dismissed: true }) : undefined
-              }
-            >
-              {w.message}
-            </WarningBanner>
-          </li>
-        ))}
-      </ul>
-      {character.dismissedWarnings.length > 0 && canWrite && (
-        <details className="text-xs">
-          <summary className="cursor-pointer text-base-content/60">
-            {character.dismissedWarnings.length} dismissed
-          </summary>
-          <ul className="mt-1 space-y-1">
-            {character.dismissedWarnings.map((code) => (
-              <li key={code} className="flex justify-between gap-3">
-                <span className="text-base-content/60">{getWarningLabel(code)}</span>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-xs"
-                  onClick={() => dismiss.mutate({ code, dismissed: false })}
-                >
-                  Restore
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </section>
-  );
-}
-
 /**
  * Identity hero — the design's full-width header on the sheet view:
  * eyebrow kicker → big display-font name (drop-cap fires automatically)
@@ -1330,7 +1266,17 @@ function IdentityHero({
   return (
     <div className="grid items-end">
       <div className="min-w-0">
-        <p className="label-eyebrow">Player Character · 4e</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="label-eyebrow">Player Character · 4e</p>
+          {!canWrite && (
+            <span
+              className="badge badge-ghost badge-sm"
+              title="You can view this sheet but not edit it"
+            >
+              read-only
+            </span>
+          )}
+        </div>
         {canWrite ? (
           <input
             aria-label="character name"
@@ -1437,7 +1383,7 @@ export function CharacterSheetPage() {
         spell: character.spells,
         race: [{ id: character.id }],
         active_effect: character.activeEffects ?? [],
-        attribute: ['ST', 'DX', 'IQ', 'HT', 'Will', 'Per'].map((id) => ({ id })),
+        attribute: ['ST', 'DX', 'IQ', 'HT', 'Will', 'Per', 'HP', 'FP'].map((id) => ({ id })),
       }[anchor.kind].some((entry) => entry.id === anchor.id),
   );
   const anchorTargetId = anchor ? sheetAnchor(anchor.kind, anchor.id) : null;
@@ -1542,6 +1488,13 @@ export function CharacterSheetPage() {
     });
   }
 
+  const warnings =
+    character.libraryEffectsKnown === false ? (
+      <MechanicsUnavailable character={character} linkTraits />
+    ) : (
+      <WarningsPanel character={character} canWrite={canWrite} tab={tab} />
+    );
+
   return (
     <CombatStatusProvider
       key={character.id}
@@ -1550,33 +1503,9 @@ export function CharacterSheetPage() {
       userId={me.data?.id}
     >
       <div className="space-y-6 sheet-with-navigation">
-        <nav className="flex items-center gap-2 text-sm">
-          <Link to="/characters" className="link link-hover text-muted">
-            ← All characters
-          </Link>
-          {!canWrite && (
-            <span
-              className="badge badge-ghost badge-sm"
-              title="You can view this sheet but not edit it"
-            >
-              read-only
-            </span>
-          )}
-        </nav>
-
         <IdentityHero character={character} canWrite={canWrite} compact={tab === 'Combat'} />
 
-        {character.libraryEffectsKnown === false && <MechanicsUnavailable character={character} />}
-        {character.libraryEffectsKnown !== false &&
-          (character.warnings.length > 0 || character.dismissedWarnings.length > 0) && (
-            <FoldSection
-              preferenceKey={`${character.id}:warnings`}
-              title="Warnings"
-              summary={`${character.warnings.length} active`}
-            >
-              <WarningsPanel character={character} canWrite={canWrite} />
-            </FoldSection>
-          )}
+        {tab === 'Overview' && warnings}
         <SheetNavigation
           key={character.id}
           tabs={visibleTabs}
@@ -1594,6 +1523,7 @@ export function CharacterSheetPage() {
             <AppIcon name={SHEET_ICONS[tab]} className="text-primary" />
             {tab}
           </h2>
+          {tab !== 'Overview' && warnings}
           {tab === 'Combat' && character.libraryEffectsKnown !== false && (
             <CombatTab
               character={character}

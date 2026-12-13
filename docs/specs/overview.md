@@ -174,9 +174,10 @@ containing form is folded away.
 ### Table column filters
 
 Every application data table uses the shared `components/ui/Table.tsx` framework.
-Right-click a data column heading (or use Alt-click / Shift+F10 on its button)
-to open a searchable checklist of exact values. Plain, unsorted headings also
-open the checklist on click; existing sorting buttons retain click-to-sort.
+Each filterable data column heading carries a funnel button (**Filter <column>**)
+that opens a searchable checklist of exact values; right-click, Alt-click and
+Shift+F10 on the heading remain shortcuts. Heading labels themselves only sort
+(sortable columns) or do nothing.
 Selected values within one column match any selection; filters across columns
 combine. Numeric headings may use a range filter instead (slider from zero to the
 column's highest value, with open ends), as Inventory's Qty, Wt and Cost do. Headers mark active filters, and a table-level **Clear all filters**
@@ -250,14 +251,15 @@ source. Trait contributions link to the owned trait row; the target is revealed
 through search and column filters without automatically opening its editor.
 
 First-time users without characters see a **Create your first character** action;
-the home dashboard omits generic onboarding and returning-user filler. Character
+the signed-in home (the Characters listing) omits generic onboarding and returning-user filler. Character
 creation trims names, prevents duplicate pending submits, and preserves a new draft typed while an
 earlier creation finishes.
 
-The home page's recent characters, `/characters` listing, campaign overview
-roster, and GM dashboard use the shared `CharacterCard` presentation. Each card
-shows its portrait/name as a sheet link, the synced campaign name as a separate
-campaign link when assigned, and one ST/DX/IQ/HT summary. All read from the local
+The Characters listing (`/` and `/characters`), campaign overview roster, and GM
+dashboard use the shared `CharacterCard` presentation. Each card shows its
+portrait/name as a sheet link, the synced campaign name as a separate campaign
+link when assigned (omitted inside a campaign's own roster and dashboard), and one
+ST/DX/IQ/HT summary. All read from the local
 mirror. Minimal campaign viewers see identity without attributes; masked rows
 awaiting full rehydration also hide the attribute line. GM cards use effective
 attributes and append live pools, secondary stats, conditions and skill lookup;
@@ -356,7 +358,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   surfaces the six secondary stats (HP, Will, Per, FP, Basic Speed, Basic
   Move) with their effective values and per-stat ✦ temp-modifier
   popovers; amber values, deltas and ✦ buttons appear only for an active temporary boost, never for permanent purchases. The **Status** card shows derived combat values not displayed
-  elsewhere — Dodge, Basic Lift, and Thr / Sw. Current HP/FP live in the
+  elsewhere — Dodge, Basic Lift, and Thr / Sw; Parry + and Block + appear only when
+  nonzero. The sheet has no separate All characters link; the global Character
+  destination covers it, and a read-only badge sits beside the identity heading. Current HP/FP live in the
   persistent **Current Status** controls; the **Show status header** preference can
   also show posture, maneuver, and conditions there. The sheet's top row no longer duplicates the six secondary
   numbers. Temporary ST/HT boosts
@@ -440,8 +444,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   only to attack, damage and Accuracy; global item effects reach each mode once.
   The sheet presents traits in one compact searchable table that mirrors Skills:
   Trait, Type, Points, and Level headings sort in place, Type folds into the trait
-  row on narrow screens. A chevron in the first column expands the row's details,
-  where a pencil opens the editor. Sort order is a device-only per-character preference.
+  row on narrow screens. The trait name opens its read-only details; the pencil
+  beside it opens the editor directly. Sort order is a device-only per-character preference.
   Adding is collapsed until requested, and one full-width row editor opens at a
   time. The summary row supplies the name, so the editor starts with its fields.
   Notes, source rules, modifiers, and custom mechanics remain available
@@ -457,7 +461,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   Attr/Dif, Points, and Level headings sort in place; the narrower mobile table
   folds Attr/Dif into the skill row while keeping its visible headings clickable.
   Sort order is a device-only per-character preference, survives reloads, and clears on
-  logout. A first-column chevron expands each row's details and a pencil there opens one full-width inline editor; the add form stays collapsed
+  logout. The skill name opens its read-only details, the level rolls, and the pencil beside the name opens one full-width inline editor directly; the add form stays collapsed
   until requested. Hovering or focusing its points input previews the net level
   as points are typed, with an attribute/training/default/modifier breakdown and
   clickable contributor links. The tooltip wraps and scrolls within the viewport;
@@ -639,8 +643,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   loadout open an inline editor (name, item checklist, delete). Read-only viewers
   see names only. See [equipment-loadouts.md](equipment-loadouts.md). Collapsing a
   container or type section deselects what it hides, including a deep-linked
-  item's highlight, and pressing outside the panel clears the selection and highlight. Both encumbrance summaries
-  use player-carried weight, excluding stashed items; the raw weight total covers all items.
+  item's highlight, and pressing outside the panel clears the selection and highlight. The top
+  summary owns carried weight, Basic Lift and encumbrance (player-carried, excluding stashed
+  items); the footer adds only the raw weight of all items and total cost.
   On the player and Stashed each sort independently by Item, Qty, Wt or Cost
   (price × quantity, including a container's contents); contents sort within their
   container, and each list's sort is remembered per character on this device and
@@ -657,8 +662,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   shows a category-style count badge for every recursively contained item.
   Filter-driven ancestor expansion is temporary and does not change the saved choice.
   A deep link opens its ancestors without locking them; collapsing one dismisses the link. Equipped
-  armor and active innate DR are aggregated per hit location on the Combat tab's Defense &
-  Damage Resistance card. Each enchanted armor layer expands its base DR into nested enchantment
+  armor and active innate DR are aggregated per hit location in Combat → Incoming
+  attack. Each enchanted armor layer expands its base DR into nested enchantment
   contributions; highest-only conflicts are resolved across every equipped layer
   covering the selected hit location and retain suppressed sources visibly for an
   auditable total; the applied source needs no redundant "winning" badge.
@@ -686,18 +691,21 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   field is visible even with the disclosure closed, including numeric zero and
   checked flags; blank/unchecked fields can hide again after focus leaves.
   The field stays mounted in place so promotion does not steal focus. This
-  applies to armor typed DR, crushing DR, defense bonus, facing and notes;
+  applies to armor typed DR, crushing DR, defense bonus and notes;
   weapon ST, shield DB, structured ranged range (fixed yards or ST multiplier), alternate modes and notes; powerstone and
   magic-item notes; enchantment details; and basic notes. Item details hold one **Location** select (On the player, Stashed
   with its stash location combobox, or In a container) sharing the bulk Move menu's checks
-  and unequip rules; Equipped is disabled with a reason off the player. Linked
+  and unequip rules. Linked
   items name their library item and offer **Unlink**. Enchantments edit full typed
   effects, levels, applicability and combining in a validated form; linked ones
   stay read-only until **Make independent** and preview **Review update** changes
   from a newer local library definition before applying them.
   Armor's **Flexible armor** and **Concealable inner layer** checkboxes are never
   hidden, because a valid inner layer needs both (B286).
-  Armor retains every canonical and custom hit location. Weapons retain
+  Inventory and library armor editors use the same multi-select body map,
+  distinguishing explicit coverage from vitals covered through the torso.
+  Custom locations remain editable, and one directional choice controls
+  whether coverage is unrestricted, front only or back only. Weapons retain
   damage, reach, parry, governing skill, optional shield side, ranged stats,
   and alternate attack modes. Powerstones and magic items retain their charge/energy state
   and shared validation. Legacy enchantment rows remain display metadata, while
@@ -710,8 +718,11 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   Library templates still populate the quick-add form, and its small optional
   category/equipped controls and location selector remain available; detailed editing uses the
   new item's category icons.
-  Every category has its own icon; Equipped uses a separate tooltip icon left of the name; containers expand from a Container icon with a small chevron.
-  Container expansion keeps its chevron, and each
+  Every category has its own icon. The Equipped icon left of an item's name
+  toggles it directly, without opening the editor. Off-player and read-only
+  rows explain the status instead. A container's single leading package-and-chevron control
+  is both its identity and its expand/collapse button; its settings open from a gear
+  category action. Each
   nesting level indents one step with a faint guide line under its parent's
   chevron; a collapsed container shows its contained-item count. Below 640px
   each item is a compact two-line row: name and category icons on the left, weight over
@@ -763,7 +774,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   display preference in Settings (older per-control values migrate: any one on turns it on);
   they do not change the saved combat state or its effects on the rules. Settings
   are saved per signed-in user on this device. The status controls are portaled
-  into the sticky global header. Below 1280px, the brand mark, HP, FP, sync status,
+  into the sticky global header. The compact and desktop toolbars never appear
+  together, even at fractional widths under zoom. Below 1280px, the brand mark, HP, FP, sync status,
   notifications and an icon-only right-aligned navigation hamburger occupy
   separate, nonoverlapping tracks in one row; enabled optional controls form a
   second row. The mobile pool targets
@@ -826,7 +838,10 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     (`src/shared/domain/armorDr.ts`), complementing the Attacks card's
     hit-location aim presets. A rounded, generic SVG silhouette exposes all 15
     standard locations with clickable zones, keyboard selection, and linked
-    DR labels. The location picker also includes custom armor/innate locations.
+    DR labels. Each label is the single keyboard control for its region.
+    Custom armor/innate locations have additional labeled buttons. The figure
+    starts facing front; arrows turn it to either profile or the rear without
+    changing the selected location. Occluded locations remain available by name.
     Damage-type and penetration controls update the whole map and the selected
     location's layer breakdown. The same location/facing selection supplies armor
     DB to Dodge, Parry, and Block, so the displayed defense scores and armor context
@@ -845,9 +860,13 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     Known empty effect definitions remain distinguishable from missing entries.
     An **"Incoming damage…"** button carries the one selected location, facing,
     damage type, and penetration into a dialog that displays this context read-only
-    and asks for basic damage. Failed active-defense rolls also offer **Incoming damage…**,
+    and asks for basic damage. The injury equation's tooltip explains the damage
+    type multiplier, location overrides and rounding. Failed active-defense rolls also offer **Incoming damage…**,
     which closes the roll sheet and opens that same dialog with the selected attack
     context. Successful defenses and other checks do not offer this action.
+    **Armor penetration** starts collapsed and shows the chosen divisor or
+    Ignore DR in its summary. The effective DR and injury multiplier stay
+    visible, with calculation explanations under **Injury rules**.
     Presets include armor divisors and Ignore DR;
     custom types and divisors are edited in the workspace. The campaign's **House rules**
     setting `protectNaturalDr` defaults **on** for existing/new campaigns and
@@ -897,24 +916,16 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     destruction requires at least twice the crippling amount. The hint describes
     severing for cutting damage and generic destruction for other damage types. Conditions
     remain manual. Torso, skull, and eye-to-brain injuries are uncapped.
-  - **Active defenses** — an icon-labelled table alongside the body map inside
-    Incoming attack, using its selected hit location and facing,
-    with sortable Defense, Governing skill, and
-    Final columns plus a device-local custom order that supports drag-and-drop and
-    keyboard arrow reordering. The column headers are the only explicit sort controls;
-    on narrow screens the skill and base score move under the defense name to keep
-    the final defense roll visible. Choosing a numeric defense records its name
-    and current score in the attack workspace. Changing the location, facing,
-    or score clears that selection, as does applying injury. The roll result
-    and situational modifiers remain a player
-    decision; incoming damage is an explicit path when the attack hits.
-    dragging or using the row handles returns the table to custom order. Attacks and
-    defenses share the canonical `DragHandle` control and its `⠿` glyph so reorder
-    affordances stay visually consistent. Source
-    breakdowns stay collapsed on their rows; current restrictions and All-Out Defense
-    choices remain visible. Move is not a defense and is omitted. Dodge includes
-    the encumbrance-penalty breakdown and no invented minimum),
-    Parry per equipped weapon, and Block. A weapon's governing skill is
+  - **Active defenses** — a fixed list alongside the body map inside Incoming
+    attack. Dodge, available parries and Block show their rollable scores
+    directly. The governing skill opens the breakdown, including encumbrance
+    where relevant. Unavailable options are grouped separately with a tooltip
+    explaining each missing roll; restrictions
+    and All-Out Defense choices remain visible. A single Defense bonus
+    disclosure identifies contributing equipment. Choosing a score records the
+    defense in the workspace; changing location, facing or score, or applying
+    injury, clears that selection. Situational modifiers and applying damage
+    remain player decisions. A weapon's governing skill is
     resolved via `resolveWeaponSkill` (`src/shared/domain/defenseCalc.ts`):
     an explicit `weaponData.skill` binding (exact case-insensitive
     name match, shown as "Skill 'X' not on sheet" if missing) takes
@@ -927,9 +938,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     "Shield"-named skill; that shield's DB then adds to Dodge, every
     Parry, and Block (B287), along with the single highest **armor DB** from
     available equipped armor (Deflect has no location/facing restriction, M67)
-    (`armorData.db`, resolved by `resolveArmorDb`) — the captions identify the
-    winning source. Armor DB is defense-only; the incoming-damage dialog shows
-    it for context but never subtracts it as DR. Every numeric
+    (`armorData.db`, resolved by `resolveArmorDb`). DB is shown only in
+    active defenses, not in damage or injury calculations. Every numeric
     defense opens the roll sheet. Active derived Parry/Block modifiers are
     added once after halving skill, through the shared defense helpers;
     Dodge already includes its derived modifier. Captions show these totals,
@@ -990,18 +1000,27 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     tooltip lists the Attack (including the ST arithmetic), Accuracy and Damage
     breakdowns with their source names. Attack rolls open separate range, Aim,
     hit-location and Other controls. Fixed-yard and ST-multiplier ranges use a
-    structured weapon value, with the speed/range slider stopping at the
-    mode's resolved Max. Aim offers none, 1, 2 or 3+ seconds (Acc, Acc+1,
-    Acc+2, capped at twice base Acc); the defense section's body map supplies
+    structured weapon value. Enter exact yards or step between adjacent B550
+    bands with chevrons. The range penalty explains the table lookup, and the
+    sticky summary includes distance. The sheet shows known Min, ½D and Max,
+    flags half damage at or beyond ½D, and blocks empty or out-of-range rolls.
+    Unknown limits don't prevent a distance penalty. The last rolled distance
+    carries across attacks on the open character sheet, even when a new mode
+    requires a correction. Unrolled edits, Aim and Other don't carry over.
+    Aim offers none, 1, 2 or 3+ seconds (Acc, Acc+1,
+    Acc+2, capped at twice base Acc); the always-visible shared body map supplies
     hit-location penalties; compact screens place its location callouts in a
     touch-sized grid below the silhouette. Vitals and eyes are disabled for the current attack mode when
-    its damage cannot target them. **Alternate attack modes** render as labelled
+    its damage cannot target them. The default torso roll stays accessible
+    without scrolling through the map. **Alternate attack modes** render as labelled
     table rows and retain independent range and Accuracy. Attack-mode effects
     apply to the matching mode; unmatched selectors are diagnosed visibly.
   - **Roll sheet** — an ephemeral bottom-sheet/dialog roller with two
     variants sharing one shell. Check rolls show the effective target and a
     `Roll vs N` action. Attack rolls combine range, Aim, hit location, rule
     bonuses and an Other modifier; the controls remain independently adjustable.
+    Below effective skill 3, the attack action shows the calculated value and
+    the minimum instead of allowing a roll (B345). Active defenses are exempt.
     Long roll labels wrap inside the sheet, and the Roll action stays reachable
     while controls and results scroll. Defense and skill
     rolls retain the generic modifier stepper and optional presets. Defense
@@ -1016,9 +1035,14 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     success/crit call. The sheet's Skills and Magic tabs share the same
     roll sheet (`.RollSheet` / `RollableRow` live under `sections/`) so
     tapping a skill/spell level in those tables opens the identical
-    roller.
+    roller. Checks and damage use the device's cryptographically secure Web
+    Crypto generator, including offline. Rejection sampling gives each die
+    face equal probability. Rolls remain local, not server-certified.
 - **Warnings**: derived rule-violation banners the user can dismiss.
-  Armor-layer warnings identify the conflicting items and affected body parts.
+  Overview groups active and dismissed warnings. Combat and Inventory show
+  relevant encumbrance and armor warnings; Skills shows the armor DX penalty.
+  Armor-layer warnings link the conflicting pieces and name affected body
+  parts. Attribute warnings link to the corresponding score.
   Missing linked-rule notices name the owned traits and skills that pause
   calculations on player sheets, GM cards and encounter quick actions.
   Beyond the attribute-range and campaign-cap rules, this includes HP
@@ -1085,9 +1109,10 @@ settings sections; switching sections retains drafts.
   ownership**, delete campaign. Deleting moves the campaign to the **recycle
   bin** for 30 days (members lose access and its characters leave it); the owner
   can restore it, which re-attaches the characters. See [recycle-bin.md](recycle-bin.md).
-- **Invitations**: invite by handle (email or display name), inbox to
-  accept/reject, notifications. Pending invitation cards wrap long campaign
-  names on narrow screens. See [campaign-content-sharing.md](campaign-content-sharing.md).
+- **Invitations**: invite by handle (email or display name), inbox and
+  notification bell sharing one invitation row with **Accept**/**Decline**.
+  Pending invitation cards wrap long campaign names on narrow screens. See
+  [campaign-content-sharing.md](campaign-content-sharing.md).
 - **Character-sheet sharing gate** (`shareCharacterSheets`): when off, only the
   owner (GM) and a character's own player see full sheets; other members get a
   "minimal view" (identity columns only — no stats, temp effects, HP/FP,
@@ -1140,12 +1165,15 @@ settings sections; switching sections retains drafts.
   and a draft the client can already tell is invalid (schema, specialization
   rule, duplicate name) stays open with the reason. The whole catalog is also
   **importable/exportable as versioned YAML**
-  for sharing between campaigns. The campaign workspace's **Import & export** tab
-  (`/campaigns/:id/library-transfer`) holds whole-library and sourcebook-scoped
-  transfers plus a structured **Edit package** composer for coordinated changes
-  across categories and optional campaign settings. The composer offers category
-  inclusion, source scope and Merge/Replace, with a closed Raw YAML disclosure;
-  excluding a category preserves its baseline rather than implicitly pruning it.
+  for sharing between campaigns. An **Import & export** button on the campaign
+  Library page opens `/campaigns/:id/library-transfer` (Library stays the active
+  workspace destination), which holds whole-library and sourcebook-scoped
+  transfers plus a structured **Edit library package** composer for coordinated
+  changes across categories and optional campaign settings. File import and the
+  composer share one options block (Mode, sourcebook scope, campaign settings).
+  The composer has one category navigator whose rows carry **Include <Category>**
+  switches, with a closed Raw YAML disclosure; excluding a category preserves its
+  baseline rather than implicitly pruning it.
   Review reuses the file import's graph validation and confirmation, retaining
   same-campaign enchantment links in staged packages. Long sourcebook selection labels wrap beside their checkboxes within
   the transfer card. `/library` remains a campaign-switching editor. Import validates the chosen file and shows a confirmation
@@ -1158,9 +1186,9 @@ settings sections; switching sections retains drafts.
   policies and per-catalog-option rule overrides; portable YAML v15 retains them.
   Technique form explanations for default penalties and level caps wrap within
   their fields on narrow screens, keeping the examples readable without horizontal scrolling.
-- **Adventure log**: session log entries attached to Campaign (shared, default)
-  or an owned character (private), with an attachment dropdown and explanatory
-  tooltip, an optional **session number** (running
+- **Adventure log**: session log entries visible to **Campaign members** (default)
+  or **Only me — <character>** (private, attached to an owned character), chosen
+  with a **Visible to** dropdown, an optional **session number** (running
   session ordinal starting at 0, e.g. 13) and **location** (free-form text, e.g. "The
   Hollow Beneath Greymoor"), and optional **Points gained**. New campaign awards snapshot all current characters by default; **Choose characters** selects a subset. Awards raise each recipient's point cap above the campaign starting target, and edits/deletions adjust the existing credit rather than adding it twice. Campaign owners may award any character; members may award their own characters. The concrete **XP award** list remains available through REST/MCP. Campaigns without a starting point target remain uncapped.
   Opening the create form suggests session 0 when no numbered entries exist,
@@ -1213,11 +1241,15 @@ settings sections; switching sections retains drafts.
     - **Encounter tracker**: campaign pages list active and ended encounters;
      owners/managers can select PCs from the campaign roster, create and fully
      edit NPC combatants, reorder combatants (including Wait reslots), end
-     combat. Detailed NPC creation/editing uses a native modal above the sticky
-     header, with viewport-bounded height and internal scrolling; Escape closes it.
-      Owners/managers can advance turns while combat is active and maintain or
-    acknowledge timed effects. Effect add/edit supports templates, manual
-    round/minute/hour/indefinite durations, known-spell prefills, maintenance
+     combat. Add NPC uses a single inline form with name, maximum HP,
+     **Hidden from players**, and optional **Additional details**. Existing NPCs
+     open in an edit dialog. NPCs and players' own PCs share HP and condition
+     controls; PCs also have FP controls. Drag the initiative handle or use its
+     arrow keys to reorder, or choose Wait to move to the end.
+     Owners/managers can advance turns while combat is active and maintain or
+    acknowledge timed effects. After target and optional caster, the effect name
+    accepts free text or suggests templates and the caster's known spells.
+    Effect add/edit supports manual round/minute/hour/indefinite durations, maintenance
     costs, and optional PC-sheet links. Effect forms also use native modals above
     the sticky header, with internal scrolling and Escape dismissal.
     Expiry acknowledgement/removal confirms
@@ -1255,11 +1287,13 @@ settings sections; switching sections retains drafts.
   omits the repeated character name, and holds the dark/light item next to
   Settings; the hamburger sits at the right of the compact bar and the brand mark
   at the left. The desktop account menu holds the same item.
-- **Logged-in home**: a compact welcome and the four most recently updated
-  characters. The welcome heading wraps long unspaced account names within its
-  card. Global Character, Campaign, Log, and Library destinations stay in the
-  persistent header instead of being repeated as homepage buttons or shortcut
-  cards.
+- **Logged-in home**: `/` renders the Characters listing with a "Welcome, <name>"
+  line above **Your characters** (the viewer's own, with the create form) and,
+  below a divider, **Shared with you**: readable characters
+  owned by others, without owner actions. The header's Character destination is active
+  there and the menus no longer carry a separate Home link. The welcome line wraps
+  long unspaced account names. Global Character, Campaign, Log, and Library
+  destinations stay in the persistent header.
 - **Sync status indicator and log** (header): a quiet etched arrow orbit replaces
   filled success/warning badges. Synced uses a still outline gem and muted ink;
   a connected WebSocket fills the gem with success green while the orbit stays muted.
@@ -1343,7 +1377,8 @@ settings sections; switching sections retains drafts.
 - **Themes**: a dark/light item in the header menus (the account menu, or the
   compact character hamburger) switches mode per device (defaulting to the
   OS preference). The brand mark is always visible at the header's left. **Heliolance** is the default light palette;
-  Settings → **Appearance** can switch it to **Daybreak Lens**. Dark mode uses **Corona Obsidian**.
+  Settings → **Appearance** offers only the **Light theme** choice (Heliolance or
+  **Daybreak Lens**); dark mode always uses **Corona Obsidian** and is not listed.
   Glass is concentrated in the header, section bands and sheet navigation rather than behind data rows. Palette preferences are saved
   to the account (`GET`/`PATCH /auth/preferences`, `users.dark_theme` /
   `light_theme`) so every device matches; changes apply immediately, are kept
@@ -1492,7 +1527,7 @@ src/
                  LibraryAuthoringContext/SourcebooksContext (campaign references),
                  LibraryPackageEditor (staged multi-category transfer authoring)
       help/      CampaignLibraryHelpPage and campaign-library.md (in-app authoring guide)
-      characters/CharacterCard.tsx  Shared character cards for home, listing, campaign roster and GM dashboard
+      characters/CharacterCard.tsx  Shared character cards for the listing/home, campaign roster and GM dashboard
       characters/SheetNavigation.tsx  Responsive desktop dock/mobile flower navigation
       characters/joinCharacterMechanics.ts, mechanicsUnavailableReason.ts and MechanicsUnavailable.tsx  Owned rule joins and named calculation blockers shared by player and GM views
       characters/sheetAnchors.ts, SheetAnchorLink.tsx and InventoryAnchorLink.tsx  Stable entry hashes and routed source/equipment links
@@ -1539,6 +1574,9 @@ src/
                  and the optional Try without an account action
     features/preview/PreviewEntryPage.tsx  `/preview`: starts a guest session
     lib/guestSession.ts  Guest session state, renewal and local write refusal
+    features/encounters/  EncounterPage (campaign tracker and effects), Initiative,
+                 NpcForm, CombatQuickActions and PlayerCharacterQuickActions
+    features/characters/WarningsPanel.tsx  Overview warning list and tab-specific notices
     features/characters/CampaignAssignmentControl.tsx  Overview campaign link,
                  pencil warning, dropdown and final local-first confirmation
     features/settings/AppearanceSection.tsx  Settings theme pickers
@@ -1657,7 +1695,7 @@ scripts/
 bootstrap/
   sample_library.yaml   Seeded into the "Sample" campaign
   lantern_coast.yaml    Original Lantern Coast library and four campaign sourcebooks; bootstrap/README.md lists seven demo accounts
-  lantern_coast_art/    Optional seed portraits and campaign cover, uploaded when present
+  lantern_coast_art/    Six character portraits and an optional campaign cover
                         (both also build the guest preview; the runtime image copies them)
 ```
 
@@ -1696,7 +1734,8 @@ Full detail: [architecture.md](architecture.md).
 ## Orientation notes for future sessions
 
 The standard `bun run db:seed` refreshes the Sample library and creates a populated
-Lantern Coast campaign with six separately owned characters, twelve library categories,
+Lantern Coast campaign with six separately owned characters (each with a portrait
+when media storage is enabled), twelve library categories,
 four original sourcebooks with distinct abbreviations, current pricing snapshots,
 30 traits, 48 skills, 16 spells, seven techniques, three styles, five languages, three
 races, 26 items, five shared session entries and three private journal entries

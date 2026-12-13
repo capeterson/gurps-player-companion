@@ -130,9 +130,6 @@ function makeCharacter(skills: SkillOut[]): CharacterDetail {
 }
 
 function openSkillEditor(name = 'Broadsword') {
-  if (!screen.queryByRole('button', { name: `Edit ${name}` })) {
-    fireEvent.click(screen.getByRole('button', { name: `View ${name}` }));
-  }
   fireEvent.click(screen.getByRole('button', { name: `Edit ${name}` }));
 }
 
@@ -404,48 +401,63 @@ describe('SkillsPanel', () => {
   it('keeps the add form and advanced details collapsed until they are useful', () => {
     renderPanel(makeCharacter([makeSkill()]), true, false);
 
-    expect(screen.queryByLabelText('Skill')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Skill' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '+ Add skill' }));
-    expect(screen.getByLabelText('Skill')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Skill' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close add form' }));
-    expect(screen.queryByLabelText('Skill')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Skill' })).not.toBeInTheDocument();
 
     openSkillEditor('Broadsword');
     expect(screen.queryByText('Source & rules')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Broadsword description and notes')).toBeInTheDocument();
   });
 
-  it('shows No notes. and the pencil for a writer; Done returns to details', () => {
-    renderPanel(makeCharacter([makeSkill()]), true);
-    expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Close / })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'View Broadsword' }));
-    expect(screen.getByText('No notes.')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Broadsword' }));
+  it('opens the editor straight from the pencil and Done returns to the closed row', () => {
+    renderPanel(makeCharacter([makeSkill({ notes: 'Use **both hands**' })]), true);
+    const edit = screen.getByRole('button', { name: 'Edit Broadsword' });
+    expect(edit).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(edit);
     expect(screen.getByLabelText('Broadsword name')).toBeVisible();
+    expect(screen.getByLabelText('Broadsword description and notes')).toHaveValue(
+      'Use **both hands**',
+    );
+    expect(screen.queryByText('both hands')).not.toBeInTheDocument();
+    expect(edit).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByLabelText('Broadsword name')).not.toBeInTheDocument();
-    expect(screen.getByText('No notes.')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Hide Broadsword' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-  });
-
-  it('collapses a row straight from the editor with the chevron', () => {
-    renderPanel(makeCharacter([makeSkill()]), true);
-    openSkillEditor();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Broadsword' }));
-    expect(screen.queryByLabelText('Broadsword name')).not.toBeInTheDocument();
+    expect(screen.queryByText('both hands')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'View Broadsword' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
+    expect(edit).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('gives a reader no chevron on a row with nothing to show', () => {
-    renderPanel(makeCharacter([makeSkill()]), false);
+  it('toggles read-only details from the skill name, separately from editing', async () => {
+    renderPanel(makeCharacter([makeSkill({ notes: 'Use **both hands**' })]), true);
+    const name = screen.getByRole('button', { name: 'View Broadsword' });
+    expect(name).toHaveTextContent('Broadsword');
+    fireEvent.click(name);
+    expect(await screen.findByText('both hands')).toBeVisible();
+    expect(name).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByLabelText('Broadsword name')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Broadsword' }));
+    expect(screen.getByLabelText('Broadsword name')).toBeVisible();
+    expect(name).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Broadsword' }));
+    expect(screen.queryByLabelText('Broadsword name')).not.toBeInTheDocument();
+    expect(screen.queryByText('both hands')).not.toBeInTheDocument();
+    fireEvent.click(name);
+    expect(await screen.findByText('both hands')).toBeVisible();
+    fireEvent.click(name);
+    expect(screen.queryByText('both hands')).not.toBeInTheDocument();
+  });
+
+  it('keeps a name with nothing to show as plain text', () => {
+    renderPanel(makeCharacter([makeSkill()]), true);
     expect(screen.queryByRole('button', { name: 'View Broadsword' })).not.toBeInTheDocument();
+    expect(screen.getByText('Broadsword')).toBeVisible();
+    expect(screen.queryByRole('columnheader', { name: 'Details' })).not.toBeInTheDocument();
   });
 
   it('sorts from clickable headers', () => {
@@ -673,7 +685,7 @@ describe('SkillsPanel', () => {
   });
 });
 
-it('shows racial skills as rollable race purchases without personal editing controls', () => {
+it('shows racial skills as rollable race purchases without personal editing controls', async () => {
   renderPanel(
     makeCharacter([makeSkill({ raceGranted: true, racialTrainingPoints: 2, points: 0 })]),
     true,
@@ -686,4 +698,9 @@ it('shows racial skills as rollable race purchases without personal editing cont
   ).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Delete skill' })).not.toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Broadsword points' })).not.toBeInTheDocument();
+  // The projected row has no stored skill, so its drafts must not try to read one.
+  const settled = Promise.withResolvers<void>();
+  setTimeout(settled.resolve, 50);
+  await settled.promise;
+  expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
 });

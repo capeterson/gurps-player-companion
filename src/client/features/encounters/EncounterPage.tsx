@@ -1,9 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { COMMON_CONDITIONS } from '../../../shared/constants/combat.ts';
-import { EFFECT_TEMPLATES } from '../../../shared/constants/effectTemplates.ts';
+import {
+  EFFECT_TEMPLATES,
+  type EffectTemplate,
+} from '../../../shared/constants/effectTemplates.ts';
 import { parseSpellDurationText } from '../../../shared/domain/effectDuration.ts';
 import {
   effectRemainingLabel,
@@ -19,13 +22,15 @@ import type {
   EncounterOut,
 } from '../../../shared/schemas/encounter.ts';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog.tsx';
+import { LibraryAutocomplete } from '../../components/ui/LibraryAutocomplete.tsx';
 import { type LocalCharacter, type LocalCharacterSpell, getLocalDb } from '../../db/dexie.ts';
 import { useDialogState } from '../../hooks/useDialogState.ts';
 import { useToasts } from '../../lib/toast.tsx';
 import { CampaignWorkspaceHeader } from '../campaigns/CampaignWorkspaceHeader.tsx';
 import { useCampaignWorkspace } from '../campaigns/useCampaignWorkspace.ts';
 import { useCampaignCharactersList } from '../characters/useCharacterDetail.ts';
-import { PlayerCharacterQuickActions } from './PlayerCharacterQuickActions.tsx';
+import { Initiative } from './Initiative.tsx';
+import { NpcForm } from './NpcForm.tsx';
 import { cleanupLinkedSheetEffect } from './effectSheetCleanup.ts';
 import { encounterKeys, encountersApi } from './encountersApi.ts';
 import { useEncounter } from './useEncounters.ts';
@@ -37,29 +42,16 @@ function problem(error: unknown) {
 type Effect = EncounterOut['effects'][number];
 type Combatant = EncounterOut['combatants'][number];
 
-interface NpcHpIntent {
-  value: number;
-  committedValue: number;
-  inFlight: boolean;
-}
-
-function orderKeyForMove(combatants: readonly Combatant[], index: number, direction: -1 | 1) {
-  const current = combatants[index];
-  const neighbor = combatants[index + direction];
-  if (!current) return null;
-  if (!neighbor) return current.orderKey + direction * 10;
-  const outer = combatants[index + direction * 2];
-  return outer ? (neighbor.orderKey + outer.orderKey) / 2 : neighbor.orderKey + direction * 10;
-}
-
 export function EncounterPage() {
   const { id = '', encounterId = '' } = useParams<{ id: string; encounterId: string }>();
+  return <EncounterTracker key={encounterId} id={id} encounterId={encounterId} />;
+}
+
+function EncounterTracker({ id, encounterId }: { id: string; encounterId: string }) {
   const queryClient = useQueryClient();
   const toasts = useToasts();
-  const [npcName, setNpcName] = useState('');
-  const [npcHp, setNpcHp] = useState('10');
   const [pcCharacterId, setPcCharacterId] = useState('');
-  const [editingNpc, setEditingNpc] = useState<Combatant | null | undefined>(undefined);
+  const [editingNpc, setEditingNpc] = useState<Combatant | null>(null);
   const [editingEffect, setEditingEffect] = useState<Effect | null | undefined>(undefined);
   const [confirmation, setConfirmation] = useState<
     | ((
@@ -69,77 +61,19 @@ export function EncounterPage() {
       ) & { campaignId: string; encounterId: string })
     | null
   >(null);
-  useEffect(() => {
-    setConfirmation((current) =>
-      current?.campaignId === id && current.encounterId === encounterId ? current : null,
-    );
-  }, [id, encounterId]);
   const encounter = useEncounter(id, encounterId);
-  const npcHpIntents = useRef(new Map<string, NpcHpIntent>());
   const workspace = useCampaignWorkspace(id);
   const roster = useCampaignCharactersList(id || undefined);
   const canManage = workspace.canManage;
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: encounterKeys.detail(id, encounterId) });
-    void queryClient.invalidateQueries({ queryKey: encounterKeys.list(id) });
-  };
+  // The list key is also the prefix for encounter details. Keep reslots pending
+  // until the refreshed order (and the new turn version) are available.
+  const refresh = () => queryClient.invalidateQueries({ queryKey: encounterKeys.list(id) });
   const mutation = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
     onSuccess: refresh,
     onError: (error) => toasts.push(problem(error), { kind: 'error' }),
   });
 
-  // Encounter mutations are online-only. Keep the latest intended HP per NPC
-  // until its serialized requests settle so a refetch cannot lose a rapid tap.
-  useEffect(() => {
-    for (const combatant of encounter.data?.combatants ?? []) {
-      if (combatant.kind !== 'npc') continue;
-      const hp = combatant.currentHp ?? 0;
-      const intent = npcHpIntents.current.get(combatant.id);
-      if (!intent || !intent.inFlight)
-        npcHpIntents.current.set(combatant.id, {
-          value: hp,
-          committedValue: hp,
-          inFlight: false,
-        });
-    }
-  }, [encounter.data?.combatants]);
-
-  const decrementNpcHp = (combatant: Combatant) => {
-    if (combatant.kind !== 'npc') return;
-    const existingIntent = npcHpIntents.current.get(combatant.id);
-    const hp = combatant.currentHp ?? 0;
-    const intent = existingIntent ?? { value: hp, committedValue: hp, inFlight: false };
-    if (!existingIntent) npcHpIntents.current.set(combatant.id, intent);
-    // GURPS tracks HP below zero for knockdown/death checks, so damage is not
-    // clamped at zero here; the schema and detailed editor already allow it.
-    intent.value = intent.value - 1;
-    if (intent.inFlight) return;
-
-    const save = async () => {
-      const sent = intent.value;
-      intent.inFlight = true;
-      let committed = false;
-      try {
-        await encountersApi.updateCombatant(id, encounterId, combatant.id, { currentHp: sent });
-        intent.committedValue = sent;
-        committed = true;
-      } catch (error) {
-        toasts.push(problem(error), { kind: 'error' });
-      }
-      // Only chain another request for a genuinely newer tap made while this one
-      // was in flight. A failure is never retried with the old value — that could
-      // undo damage the server actually committed but failed to acknowledge.
-      if (intent.value !== sent) {
-        void save();
-        return;
-      }
-      intent.inFlight = false;
-      if (committed) refresh();
-      else intent.value = intent.committedValue;
-    };
-    void save();
-  };
   if (!id || !encounterId) return <p className="alert alert-error">Missing encounter.</p>;
   if (encounter.isLoading || workspace.isLoading)
     return <p className="text-sm text-base-content/60">Loading encounter...</p>;
@@ -165,21 +99,6 @@ export function EncounterPage() {
   const data = encounter.data;
   const activeName =
     data.combatants.find((row) => row.id === data.activeCombatantId)?.name ?? 'No active combatant';
-  const createNpc = () => {
-    const maxHp = Number(npcHp);
-    if (!npcName.trim() || !Number.isInteger(maxHp) || maxHp < 1)
-      return toasts.push('NPC needs a name and positive HP', { kind: 'error' });
-    mutation.mutate(() =>
-      encountersApi.createCombatant(id, encounterId, {
-        kind: 'npc',
-        name: npcName.trim(),
-        basicSpeed: 5,
-        dx: 10,
-        maxHp,
-      }),
-    );
-    setNpcName('');
-  };
   const addPc = () => {
     if (!pcCharacterId) return;
     mutation.mutate(() =>
@@ -238,7 +157,7 @@ export function EncounterPage() {
     <div className="mx-auto max-w-[96rem] space-y-5 [&>section]:max-w-5xl">
       <CampaignWorkspaceHeader campaignId={id} workspace={workspace} />
       <header className="card card-border flex max-w-5xl flex-wrap items-center justify-between gap-3 p-4">
-        <div>
+        <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
           <p className="label-eyebrow">Encounter</p>
           <h2 className="font-display text-3xl">{data.name}</h2>
           <p className="text-sm text-base-content/60">
@@ -309,120 +228,30 @@ export function EncounterPage() {
           </p>
         </section>
       )}
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">Initiative</h2>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {data.combatants.map((combatant, index) => (
-            <article
-              key={combatant.id}
-              className={`card min-w-0 border p-3 ${combatant.id === data.activeCombatantId ? 'border-primary bg-primary/10' : 'border-base-300'}`}
-            >
-              <div className="flex min-w-0 justify-between gap-2">
-                <strong className="min-w-0 [overflow-wrap:anywhere]">{combatant.name}</strong>
-                {combatant.id === data.activeCombatantId && (
-                  <span className="badge badge-primary">Acting</span>
-                )}
-              </div>
-              <p className="text-sm text-base-content/70">
-                HP {combatant.currentHp ?? '—'} / {combatant.maxHp ?? '—'} · Move{' '}
-                {combatant.move ?? '—'} · Dodge {combatant.dodge ?? '—'}
-              </p>
-              {canManage && combatant.kind === 'npc' && (
-                <div className="mt-2 flex gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-xs"
-                    onClick={() => decrementNpcHp(combatant)}
-                  >
-                    HP -1
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-xs"
-                    onClick={() => setEditingNpc(combatant)}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-xs"
-                    onClick={() =>
-                      mutation.mutate(() =>
-                        encountersApi.deleteCombatant(id, encounterId, combatant.id),
-                      )
-                    }
-                  >
-                    Remove
-                  </button>
-                </div>
-              )}
-              {canManage && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-xs"
-                    disabled={index === 0 || mutation.isPending}
-                    onClick={() => {
-                      const orderKey = orderKeyForMove(data.combatants, index, -1);
-                      if (orderKey != null)
-                        mutation.mutate(() =>
-                          encountersApi.updateCombatant(id, encounterId, combatant.id, {
-                            orderKey,
-                          }),
-                        );
-                    }}
-                  >
-                    Move up
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-xs"
-                    disabled={index === data.combatants.length - 1 || mutation.isPending}
-                    onClick={() => {
-                      const orderKey = orderKeyForMove(data.combatants, index, 1);
-                      if (orderKey != null)
-                        mutation.mutate(() =>
-                          encountersApi.updateCombatant(id, encounterId, combatant.id, {
-                            orderKey,
-                          }),
-                        );
-                    }}
-                  >
-                    Move down
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-xs"
-                    disabled={index === data.combatants.length - 1 || mutation.isPending}
-                    onClick={() =>
-                      mutation.mutate(() =>
-                        encountersApi.updateCombatant(id, encounterId, combatant.id, {
-                          orderKey: (data.combatants.at(-1)?.orderKey ?? 0) + 10,
-                        }),
-                      )
-                    }
-                  >
-                    Wait
-                  </button>
-                </div>
-              )}
-              {combatant.kind === 'pc' && (
-                <PlayerCharacterQuickActions
-                  characterId={combatant.characterId}
-                  meId={workspace.viewerId ?? undefined}
-                />
-              )}
-            </article>
-          ))}
-        </div>
-      </section>
+      <Initiative
+        encounter={data}
+        canManage={canManage}
+        viewerId={workspace.viewerId ?? undefined}
+        pending={mutation.isPending}
+        refresh={refresh}
+        onEdit={setEditingNpc}
+        onRemove={(combatantId) =>
+          mutation.mutate(() => encountersApi.deleteCombatant(id, encounterId, combatantId))
+        }
+        onMove={(combatantId, orderKey, onSuccess) =>
+          mutation.mutate(
+            () => encountersApi.updateCombatant(id, encounterId, combatantId, { orderKey }),
+            { onSuccess },
+          )
+        }
+      />
       {canManage && (
         <section className="card border border-base-300 p-4">
           <h2 className="font-semibold">Add combatant</h2>
           <div className="mt-2 flex flex-wrap gap-2">
             <select
               aria-label="Campaign PC"
-              className="select select-bordered select-sm"
+              className="select select-bordered select-sm min-w-0 max-w-full"
               value={pcCharacterId}
               onChange={(event) => setPcCharacterId(event.target.value)}
             >
@@ -438,55 +267,42 @@ export function EncounterPage() {
                   </option>
                 ))}
             </select>
-            <button type="button" className="btn btn-primary btn-sm" onClick={addPc}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={mutation.isPending}
+              onClick={addPc}
+            >
               Add PC
             </button>
           </div>
           <h3 className="mt-4 text-sm font-semibold">Add NPC</h3>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <input
-              aria-label="NPC name"
-              className="input input-bordered input-sm"
-              value={npcName}
-              onChange={(event) => setNpcName(event.target.value)}
-              placeholder="Name"
-            />
-            <input
-              aria-label="NPC max HP"
-              className="input input-bordered input-sm w-24"
-              type="number"
-              value={npcHp}
-              onChange={(event) => setNpcHp(event.target.value)}
-            />
-            <button type="button" className="btn btn-primary btn-sm" onClick={createNpc}>
-              Add NPC
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setEditingNpc(null)}
-            >
-              Detailed NPC
-            </button>
-          </div>
+          <NpcForm
+            pending={mutation.isPending}
+            onSave={(body, onSuccess) =>
+              mutation.mutate(
+                () => encountersApi.createCombatant(id, encounterId, body as CombatantCreate),
+                { onSuccess },
+              )
+            }
+          />
         </section>
       )}
-      {editingNpc !== undefined && (
-        <NpcDialog
+      {canManage && editingNpc && (
+        <NpcForm
           combatant={editingNpc}
-          onClose={() => setEditingNpc(undefined)}
-          onSave={(body) =>
+          pending={mutation.isPending}
+          onClose={() => setEditingNpc(null)}
+          onSave={(body, onSuccess) =>
             mutation.mutate(
               () =>
-                editingNpc
-                  ? encountersApi.updateCombatant(
-                      id,
-                      encounterId,
-                      editingNpc.id,
-                      body as CombatantUpdate,
-                    )
-                  : encountersApi.createCombatant(id, encounterId, body as CombatantCreate),
-              { onSuccess: () => setEditingNpc(undefined) },
+                encountersApi.updateCombatant(
+                  id,
+                  encounterId,
+                  editingNpc.id,
+                  body as CombatantUpdate,
+                ),
+              { onSuccess },
             )
           }
         />
@@ -530,8 +346,9 @@ export function EncounterPage() {
           />
         ))}
       </section>
-      {editingEffect !== undefined && (
+      {canManage && editingEffect !== undefined && (
         <EffectDialog
+          pending={mutation.isPending}
           encounter={data}
           effect={editingEffect}
           onClose={() => setEditingEffect(undefined)}
@@ -579,172 +396,6 @@ export function EncounterPage() {
           : 'Linked sheet effects will be cleared.'}
       </ConfirmDialog>
     </div>
-  );
-}
-
-function NpcDialog({
-  combatant,
-  onClose,
-  onSave,
-}: {
-  combatant: Combatant | null;
-  onClose(): void;
-  onSave(body: CombatantCreate | CombatantUpdate): void;
-}) {
-  const dialogRef = useDialogState(true);
-  const [name, setName] = useState(combatant?.name ?? '');
-  const [basicSpeed, setBasicSpeed] = useState(String(combatant?.basicSpeed ?? 5));
-  const [dx, setDx] = useState(String(combatant?.dx ?? 10));
-  const [maxHp, setMaxHp] = useState(String(combatant?.maxHp ?? 10));
-  const [currentHp, setCurrentHp] = useState(String(combatant?.currentHp ?? 10));
-  const [move, setMove] = useState(combatant?.move == null ? '' : String(combatant.move));
-  const [dodge, setDodge] = useState(combatant?.dodge == null ? '' : String(combatant.dodge));
-  const [dr, setDr] = useState(combatant?.dr == null ? '' : String(combatant.dr));
-  const [maneuver, setManeuver] = useState(combatant?.maneuver ?? '');
-  const [conditions, setConditions] = useState((combatant?.conditions ?? []).join(', '));
-  const [hiddenFromPlayers, setHidden] = useState(combatant?.hiddenFromPlayers ?? false);
-  const [active, setActive] = useState(combatant?.active ?? true);
-  const [notes, setNotes] = useState(combatant?.notes ?? '');
-  const optionalNumber = (value: string) => (value.trim() === '' ? null : Number(value));
-  const submit = () => {
-    const values = {
-      name: name.trim(),
-      basicSpeed: Number(basicSpeed),
-      dx: Number(dx),
-      maxHp: Number(maxHp),
-      currentHp: Number(currentHp),
-      move: optionalNumber(move),
-      dodge: optionalNumber(dodge),
-      dr: optionalNumber(dr),
-      maneuver: maneuver.trim() || null,
-      conditions: conditions
-        .split(',')
-        .map((condition) => condition.trim())
-        .filter(Boolean),
-      hiddenFromPlayers,
-      active,
-      notes: notes.trim() || null,
-    };
-    if (
-      !values.name ||
-      !Number.isFinite(values.basicSpeed) ||
-      !Number.isInteger(values.dx) ||
-      !Number.isInteger(values.maxHp) ||
-      values.maxHp < 1 ||
-      !Number.isInteger(values.currentHp) ||
-      [values.move, values.dodge, values.dr].some(
-        (value) => value !== null && !Number.isInteger(value),
-      )
-    )
-      return;
-    onSave(
-      combatant
-        ? values
-        : {
-            kind: 'npc',
-            ...values,
-            maneuver: values.maneuver ?? undefined,
-            notes: values.notes ?? undefined,
-            move: values.move ?? undefined,
-            dodge: values.dodge ?? undefined,
-            dr: values.dr ?? undefined,
-          },
-    );
-  };
-  const numberField = (label: string, value: string, setValue: (value: string) => void) => (
-    <label className="form-control">
-      <span className="label-text">{label}</span>
-      <input
-        aria-label={label}
-        className="input input-bordered"
-        type="number"
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-      />
-    </label>
-  );
-  return (
-    <dialog ref={dialogRef} className="modal" onClose={onClose}>
-      <div className="modal-box max-h-[calc(var(--dialog-viewport-height,100dvh)-3rem)] max-w-2xl overflow-y-auto">
-        <h3 className="font-display text-2xl">{combatant ? 'Edit NPC' : 'Add NPC'}</h3>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <label className="form-control sm:col-span-3">
-            <span className="label-text">Name</span>
-            <input
-              aria-label="NPC name"
-              className="input input-bordered"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          {numberField('Basic Speed', basicSpeed, setBasicSpeed)}
-          {numberField('DX', dx, setDx)}
-          {numberField('Max HP', maxHp, setMaxHp)}
-          {numberField('Current HP', currentHp, setCurrentHp)}
-          {numberField('Move', move, setMove)}
-          {numberField('Dodge', dodge, setDodge)}
-          {numberField('DR', dr, setDr)}
-          <label className="form-control">
-            <span className="label-text">Maneuver</span>
-            <input
-              aria-label="NPC maneuver"
-              className="input input-bordered"
-              value={maneuver}
-              onChange={(event) => setManeuver(event.target.value)}
-            />
-          </label>
-          <label className="form-control sm:col-span-3">
-            <span className="label-text">Conditions (comma-separated)</span>
-            <input
-              aria-label="NPC conditions"
-              className="input input-bordered"
-              value={conditions}
-              onChange={(event) => setConditions(event.target.value)}
-            />
-          </label>
-          <label className="label cursor-pointer justify-start gap-2">
-            <input
-              className="checkbox"
-              type="checkbox"
-              checked={active}
-              onChange={(event) => setActive(event.target.checked)}
-            />
-            <span className="label-text">Active in turn order</span>
-          </label>
-          <label className="label cursor-pointer justify-start gap-2">
-            <input
-              className="checkbox"
-              type="checkbox"
-              checked={hiddenFromPlayers}
-              onChange={(event) => setHidden(event.target.checked)}
-            />
-            <span className="label-text">Hidden from players</span>
-          </label>
-        </div>
-        <label className="form-control mt-3">
-          <span className="label-text">Notes</span>
-          <textarea
-            aria-label="NPC notes"
-            className="textarea textarea-bordered"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-          />
-        </label>
-        <div className="modal-action">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-primary" onClick={submit}>
-            {combatant ? 'Save NPC' : 'Add NPC'}
-          </button>
-        </div>
-      </div>
-      <form method="dialog" className="modal-backdrop">
-        <button type="button" onClick={onClose}>
-          close
-        </button>
-      </form>
-    </dialog>
   );
 }
 
@@ -813,9 +464,11 @@ function EffectRow({
 function EffectDialog({
   encounter,
   effect,
+  pending,
   onClose,
   onSave,
 }: {
+  pending: boolean;
   encounter: EncounterOut;
   effect: Effect | null;
   onClose(): void;
@@ -823,7 +476,13 @@ function EffectDialog({
 }) {
   const dialogRef = useDialogState(true);
   const [name, setName] = useState(effect?.name ?? '');
-  const [targetCombatantId, setTarget] = useState(effect?.targetCombatantId ?? '');
+  const [targetCombatantId, setTarget] = useState(
+    effect?.targetCombatantId ??
+      (encounter.combatants.length === 1 ? encounter.combatants[0]?.id : undefined) ??
+      '',
+  );
+  const effectNameId = useId();
+  const [suggesting, setSuggesting] = useState(false);
   const [casterCombatantId, setCaster] = useState(effect?.casterCombatantId ?? '');
   const [unit, setUnit] = useState<EffectDuration['unit']>(effect?.duration.unit ?? 'rounds');
   const [amount, setAmount] = useState(
@@ -842,33 +501,43 @@ function EffectDialog({
     (row) => row.id === targetCombatantId,
   )?.characterId;
   const db = getLocalDb();
-  const spells =
-    useLiveQuery<LocalCharacterSpell[]>(async () => {
-      if (!casterCharacterId) return [];
-      return db.characterSpells.where('characterId').equals(casterCharacterId).toArray();
-    }, [casterCharacterId]) ?? [];
+  const spells = useLiveQuery<LocalCharacterSpell[]>(async () => {
+    if (!casterCharacterId) return [];
+    return db.characterSpells.where('characterId').equals(casterCharacterId).toArray();
+  }, [casterCharacterId]);
   const target = useLiveQuery<LocalCharacter | undefined>(async () => {
     if (!targetCharacterId) return undefined;
     return db.characters.get(targetCharacterId);
   }, [targetCharacterId]);
-  const applyTemplate = (id: string) => {
-    const template = EFFECT_TEMPLATES.find((entry) => entry.id === id);
-    if (!template) return;
-    setName(template.name);
-    setUnit(template.duration.unit);
-    setAmount(String(template.duration.unit === 'indefinite' ? 1 : template.duration.amount));
-    setCondition(template.linkedCondition ?? '');
-  };
-  const applySpell = (spellId: string) => {
-    const spell = spells.find((entry) => entry.id === spellId);
-    if (!spell) return;
-    setName(spell.name);
-    setMaintenance(spell.maintenanceCost == null ? '' : String(spell.maintenanceCost));
-    const parsed = spell.duration ? parseSpellDurationText(spell.duration) : null;
-    if (parsed) {
-      setUnit(parsed.unit);
-      setAmount(String(parsed.unit === 'indefinite' ? 1 : parsed.amount));
-    }
+  const suggestions = useCallback(
+    async (query: string) => {
+      const term = query.trim().toLocaleLowerCase();
+      const matches: (EffectTemplate | LocalCharacterSpell)[] = EFFECT_TEMPLATES.filter(
+        (template) => template.name.toLocaleLowerCase().includes(term),
+      );
+      // Dexie can retain the previous live result until the new query resolves.
+      if (casterCharacterId && spells) {
+        for (const spell of spells) {
+          if (
+            spell.characterId === casterCharacterId &&
+            spell.name.toLocaleLowerCase().includes(term)
+          )
+            matches.push(spell);
+        }
+      }
+      return matches;
+    },
+    [casterCharacterId, spells],
+  );
+  const pick = (entry: EffectTemplate | LocalCharacterSpell) => {
+    setSuggesting(false);
+    setName(entry.name);
+    const spell = 'characterId' in entry;
+    const duration = spell ? parseSpellDurationText(entry.duration ?? '') : entry.duration;
+    setUnit(duration?.unit ?? 'rounds');
+    setAmount(String(!duration || duration.unit === 'indefinite' ? 1 : duration.amount));
+    setMaintenance(spell && entry.maintenanceCost != null ? String(entry.maintenanceCost) : '');
+    setCondition(spell ? '' : (entry.linkedCondition ?? ''));
   };
   const submit = () => {
     const n = Number(amount);
@@ -906,65 +575,31 @@ function EffectDialog({
     <dialog ref={dialogRef} className="modal" onClose={onClose}>
       <div className="modal-box max-h-[calc(var(--dialog-viewport-height,100dvh)-3rem)] max-w-xl overflow-y-auto">
         <h3 className="font-display text-2xl">{effect ? 'Edit effect' : 'Add effect'}</h3>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <fieldset
+          disabled={pending}
+          className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2 [&>label]:min-w-0 [&_select]:w-full [&_select]:min-w-0 [&_input]:w-full [&_input]:min-w-0"
+        >
           <label className="form-control">
-            <span className="label-text">Template</span>
+            <span className="label-text">Target</span>
             <select
               className="select select-bordered"
-              defaultValue=""
-              onChange={(event) => applyTemplate(event.target.value)}
+              disabled={!!effect}
+              value={targetCombatantId}
+              onChange={(event) => {
+                setTarget(event.target.value);
+                setTempEffect('');
+              }}
             >
-              <option value="">Manual</option>
-              {EFFECT_TEMPLATES.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
+              <option value="">Choose target</option>
+              {encounter.combatants.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name}
                 </option>
               ))}
             </select>
           </label>
           <label className="form-control">
-            <span className="label-text">Known spell prefill</span>
-            <select
-              className="select select-bordered"
-              defaultValue=""
-              disabled={!casterCharacterId}
-              onChange={(event) => applySpell(event.target.value)}
-            >
-              <option value="">Select a caster first</option>
-              {spells.map((spell) => (
-                <option key={spell.id} value={spell.id}>
-                  {spell.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="form-control">
-            <span className="label-text">Name</span>
-            <input
-              className="input input-bordered"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          {!effect && (
-            <label className="form-control">
-              <span className="label-text">Target</span>
-              <select
-                className="select select-bordered"
-                value={targetCombatantId}
-                onChange={(event) => setTarget(event.target.value)}
-              >
-                <option value="">Choose target</option>
-                {encounter.combatants.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="form-control">
-            <span className="label-text">Caster</span>
+            <span className="label-text">Caster (optional)</span>
             <select
               className="select select-bordered"
               value={casterCombatantId}
@@ -978,6 +613,41 @@ function EffectDialog({
               ))}
             </select>
           </label>
+          <div className="form-control sm:col-span-2">
+            <label htmlFor={effectNameId} className="label-text">
+              Effect name
+            </label>
+            <LibraryAutocomplete
+              key={casterCombatantId}
+              aria-label="Effect name"
+              value={name}
+              inputProps={{
+                id: effectNameId,
+                role: 'combobox',
+                maxLength: 120,
+                onFocusCapture: () => setSuggesting(true),
+                onBlur: () => setSuggesting(false),
+                onClick: () => setSuggesting(true),
+              }}
+              onChange={(value) => {
+                setSuggesting(true);
+                setName(value);
+              }}
+              onPick={pick}
+              fetchOptions={suggestions}
+              minChars={suggesting ? 0 : Number.POSITIVE_INFINITY}
+              debounceMs={0}
+              getOptionKey={(entry) => entry.id}
+              renderOption={(entry) => (
+                <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{entry.name}</span>
+                  <span className="text-xs text-base-content/70">
+                    {'characterId' in entry ? 'Caster spell' : 'Template'}
+                  </span>
+                </span>
+              )}
+            />
+          </div>
           <label className="form-control">
             <span className="label-text">Duration</span>
             <select
@@ -1036,27 +706,29 @@ function EffectDialog({
               onChange={(event) => setTempEffect(event.target.value)}
             >
               <option value="">None</option>
-              {(target?.tempEffects ?? []).map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
+              {(target?.id === targetCharacterId ? (target?.tempEffects ?? []) : []).map(
+                (entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name}
+                  </option>
+                ),
+              )}
             </select>
           </label>
-        </div>
-        <label className="form-control mt-3">
-          <span className="label-text">Notes</span>
-          <textarea
-            className="textarea textarea-bordered"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-          />
-        </label>
+          <label className="form-control sm:col-span-2">
+            <span className="label-text">Notes</span>
+            <textarea
+              className="textarea textarea-bordered w-full min-w-0"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </label>
+        </fieldset>
         <div className="modal-action">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn btn-primary" onClick={submit}>
+          <button type="button" className="btn btn-primary" disabled={pending} onClick={submit}>
             {effect ? 'Save effect' : 'Add effect'}
           </button>
         </div>

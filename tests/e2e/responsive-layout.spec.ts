@@ -154,7 +154,8 @@ unauthenticatedTest(
       await route.fulfill({ response, body: JSON.stringify(body) });
     });
     await page.goto('/');
-    const welcomeName = page.getByRole('heading', { name: maxLengthDisplayName, exact: true });
+    // Home is the characters listing; the account name sits in its welcome line.
+    const welcomeName = page.getByText(`Welcome, ${maxLengthDisplayName}`, { exact: true });
     await expect(welcomeName).toBeVisible();
 
     const maxNameViewportCases = [
@@ -185,7 +186,9 @@ unauthenticatedTest(
         };
       });
       expect(headingGeometry.scrollWidth).toBeLessThanOrEqual(headingGeometry.clientWidth);
-      expect(headingGeometry.height).toBeGreaterThan(headingGeometry.lineHeight);
+      if (viewport.width < 640) {
+        expect(headingGeometry.height).toBeGreaterThan(headingGeometry.lineHeight);
+      }
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         .toBe(true);
@@ -313,7 +316,6 @@ test('skill, technique, and language rows reflow into readable mobile cards at 3
   const skillForm = page.getByLabel(/^skill$/i).locator('xpath=ancestor::form');
   await page.getByLabel(/^skill$/i).fill(skillName);
   await skillForm.getByRole('button', { name: /^add$/i }).click();
-  await page.getByRole('button', { name: `View ${skillName}` }).click();
   await page.getByRole('button', { name: `Edit ${skillName}` }).click();
   const skillNameInput = page.getByLabel(`${skillName} name`);
   await expect(skillNameInput).toBeVisible();
@@ -755,6 +757,19 @@ test('inline inventory categories toggle and retain populated advanced fields on
   const chip = page.getByRole('button', { name: 'Armor settings for Reachable item' });
   await expect(editor).toBeVisible();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
+  const coverage = editor.getByRole('group', { name: 'Protected locations' });
+  await expect(coverage.getByRole('radio', { name: 'Unrestricted' })).toBeChecked();
+  const torso = coverage.getByRole('button', { name: 'Torso', exact: true });
+  await torso.press('Space');
+  await expect(torso).toHaveAttribute('aria-pressed', 'true');
+  await expect(coverage.getByRole('button', { name: 'Vitals, covered by torso' })).toBeVisible();
+  await coverage.getByRole('button', { name: 'Left Arm' }).click();
+  await coverage.getByRole('radio', { name: 'Back only' }).click();
+  await expect(coverage.getByRole('radio', { name: 'Back only' })).toBeChecked();
+  await expect(coverage.getByRole('button', { name: 'Left Arm' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await editor.getByRole('button', { name: 'More options' }).click();
   await editor.getByLabel('Crushing DR', { exact: true }).fill('0');
   await editor.getByRole('button', { name: 'Fewer options' }).click();
@@ -764,6 +779,12 @@ test('inline inventory categories toggle and retain populated advanced fields on
   await expect(editor).toBeHidden();
   await chip.click();
   await expect(editor.getByLabel('Crushing DR', { exact: true })).toHaveValue('0');
+  await expect(coverage.getByRole('radio', { name: 'Back only' })).toBeChecked();
+  await expect(torso).toHaveAttribute('aria-pressed', 'true');
+  await expect(coverage.getByRole('button', { name: 'Left Arm' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await editor.getByLabel('Crushing DR', { exact: true }).fill('');
   await editor.getByRole('heading', { name: 'Armor', exact: true }).click();
   await expect(editor.getByLabel('Crushing DR', { exact: true })).toBeHidden();
@@ -1052,7 +1073,7 @@ test('long recent-character and API-key names stay contained at 320px', async ({
   await page.getByRole('button', { name: /^create$/i }).click();
   await expect(page).toHaveURL(/\/characters\/[a-f0-9-]+/, { timeout: 10_000 });
   await page.goto('/');
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
 
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))

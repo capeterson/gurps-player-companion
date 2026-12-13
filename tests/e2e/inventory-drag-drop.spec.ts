@@ -68,6 +68,12 @@ test('inventory rows drag between On the player, Stashed and containers', async 
       const stashed = page.getByRole('table', { name: 'Stashed inventory', exact: true });
       await expect(itemTitle(carried, 'Bedroll')).toBeVisible();
 
+      // Starting on the equipment control must not drag the enclosing row.
+      const bedrollToggle = carried.getByRole('button', { name: 'Equipped: Bedroll' });
+      await bedrollToggle.dragTo(itemTitle(stashed, 'Spare rope'));
+      await expect(bedrollToggle).toHaveAttribute('aria-pressed', 'false');
+      await expect(itemTitle(stashed, 'Bedroll')).toHaveCount(0);
+
       // Dropping over an ordinary row in the other list moves the item there.
       await itemTitle(carried, 'Bedroll').dragTo(itemTitle(stashed, 'Spare rope'));
       await expect(itemTitle(stashed, 'Bedroll')).toBeVisible();

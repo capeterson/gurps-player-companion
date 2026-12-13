@@ -29,7 +29,16 @@ export interface EntityRowPatch {
   /** The flash-bus key for a given field on this row's entity. */
   readonly flashKey: (field: string) => string;
   /** Scoped storage reader and transaction-aware no-op handling for drafts. */
-  readonly draftOptions: <V>(field: string) => FieldSaver<V>;
+  readonly draftOptions: <V>(field: string) => FieldSaver<V> | ProjectedFieldOptions;
+}
+
+/**
+ * Drafts for a projected row (a race-granted skill) that has no stored entity:
+ * they show the projected value, never read storage and refuse to save.
+ */
+export interface ProjectedFieldOptions {
+  readonly onSave: (value: unknown) => Promise<void>;
+  readonly flashKey: string;
 }
 
 /**
@@ -42,6 +51,8 @@ export function useEntityRowPatch(
   entityId: string,
   characterId: string,
   entityName: string,
+  /** False for projected rows with no stored entity to read or patch. */
+  stored = true,
 ): EntityRowPatch {
   const fieldSave = useCharacterFieldSave(characterId);
 
@@ -59,9 +70,15 @@ export function useEntityRowPatch(
   );
 
   const draftOptions = useCallback(
-    <V>(field: string) =>
-      fieldSave<V>(field, { entityClass, entityId, humanName: `${entityName} ${field}` }),
-    [fieldSave, entityClass, entityId, entityName],
+    <V>(field: string): FieldSaver<V> | ProjectedFieldOptions =>
+      stored
+        ? fieldSave<V>(field, { entityClass, entityId, humanName: `${entityName} ${field}` })
+        : {
+            onSave: () =>
+              Promise.reject(new Error('Included in your race; change it through Race')),
+            flashKey: makeFlashKey(entityClass, entityId, field),
+          },
+    [fieldSave, entityClass, entityId, entityName, stored],
   );
 
   return { patch, flashKey, draftOptions };

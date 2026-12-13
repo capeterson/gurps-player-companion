@@ -22,12 +22,13 @@ import { AppIcon } from '../../../components/ui/AppIcon.tsx';
  * engine. Good enough for "did it work, and by how much."
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatDamageDice } from '../../../../shared/constants/damage.ts';
 import {
   HIT_LOCATION_AIM_PENALTY,
   type HitLocation,
+  locationLabel,
 } from '../../../../shared/constants/hitLocations.ts';
 import { convertDamageAdds, minBasicDamageFor } from '../../../../shared/domain/damageParse.ts';
 import {
@@ -36,17 +37,17 @@ import {
   roll3d6,
   rollDamageDice,
 } from '../../../../shared/domain/diceRoll.ts';
-import { rangeBandsThrough, rangePenaltyForYards } from '../../../../shared/domain/rangedRange.ts';
+import { rangeBandForYards } from '../../../../shared/domain/rangedRange.ts';
 import {
   type RuleContext,
   evaluateActionOutcomes,
   evaluateModifiers,
 } from '../../../../shared/domain/skillProcedures.ts';
 import { formatSigned } from '../../../../shared/format/number.ts';
+import { InfoTooltip } from '../../../components/ui/InfoTooltip.tsx';
 import { newClientId } from '../../../sync/outbox.ts';
 import { SkillRulePreview } from './SkillRulePreview.tsx';
 import { HitLocationMap } from './combat/ArmorLocationMap.tsx';
-import { locationLabel } from './combat/armorViewOptions.ts';
 import { pushRoll } from './rollHistory.ts';
 import type { RollRequest } from './rollTypes.ts';
 import './combat/armor.css';
@@ -54,6 +55,8 @@ import './combat/armor.css';
 export interface RollSheetProps {
   request: RollRequest;
   characterId: string;
+  lastDistance?: number | null;
+  onDistanceRolled?: (yards: number) => void;
   onClose: () => void;
 }
 
@@ -89,7 +92,13 @@ interface DamageResult {
   readonly formula: string;
 }
 
-export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
+export function RollSheet({
+  request,
+  characterId,
+  onClose,
+  lastDistance,
+  onDistanceRolled,
+}: RollSheetProps) {
   const [modifier, setModifier] = useState(0);
   const [context, setContext] = useState<RuleContext>(request.ruleContext ?? {});
   const [choices, setChoices] = useState<Record<string, number>>({});
@@ -120,13 +129,25 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
   const [activePreset, setActivePreset] = useState<string | null>(null);
   const [result, setResult] = useState<RollResult | null>(null);
   const [damageResult, setDamageResult] = useState<DamageResult | null>(null);
-  const [distance, setDistance] = useState(() => {
-    const range = request.attack?.range;
-    return range ? Math.min(range.maxYards, Math.max(2, range.minimumYards ?? 0)) : 2;
-  });
+  const range = request.attack?.range;
+  const minRange = range?.minimumYards ?? 0;
+  const maxRange = range?.maxYards ?? Number.POSITIVE_INFINITY;
+  const [distanceDraft, setDistanceDraft] = useState(() =>
+    String(lastDistance ?? Math.min(maxRange, Math.max(2, minRange))),
+  );
   const [aimSeconds, setAimSeconds] = useState(0);
   const [hitLocation, setHitLocation] = useState<HitLocation>('torso');
-  const [showHitMap, setShowHitMap] = useState(false);
+  const rollButton = useRef<HTMLButtonElement>(null);
+
+  // The default torso roll is one keypress away, just as it is one tap away.
+  useEffect(() => {
+    if (!request.attack) return;
+    const trigger = document.activeElement;
+    rollButton.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+    };
+  }, [request.attack]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -138,14 +159,14 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
 
   const damage = request.damage;
   const attack = request.attack;
-  const bands = attack?.range ? rangeBandsThrough(attack.range.maxYards) : [];
-  const selectedBandIndex = bands.findIndex((band) => distance <= band.maxYards);
-  const maxRange = attack?.range?.maxYards ?? null;
+  const distance = Number(distanceDraft);
   const rangeValid =
     !attack?.ranged ||
-    maxRange === null ||
-    (distance > 0 && distance >= (attack.range?.minimumYards ?? 0) && distance <= maxRange);
-  const rangeMod = attack?.ranged && maxRange !== null ? rangePenaltyForYards(distance) : 0;
+    (Number.isFinite(distance) && distance > 0 && distance >= minRange && distance <= maxRange);
+  const band = attack?.ranged && rangeValid ? rangeBandForYards(distance) : null;
+  const rangeMod = band?.penalty ?? 0;
+  const previous = band ? band.lower : distance > maxRange ? maxRange : 0;
+  const next = band ? Math.min(band.next, maxRange) : Math.max(minRange, Math.min(2, maxRange));
   const aimMod =
     attack?.ranged && aimSeconds > 0
       ? Math.min(
@@ -157,6 +178,12 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
   const effectiveTarget = Math.floor(
     request.baseTarget + modifier + ruleBonus + rangeMod + aimMod + locationMod,
   );
+  // B345: check eligibility before rolling, not when classifying a natural 3 or 4.
+  const rollBlocked = !rangeValid
+    ? 'Enter a valid distance'
+    : attack && effectiveTarget < 3
+      ? `Skill ${effectiveTarget} — minimum 3 to attack`
+      : null;
   // For damage rolls the modifier is flat adds on top of the dice.
   const baseDice = damage?.unconvertedDice ?? damage?.dice;
   const modifiedDice = baseDice ? { dice: baseDice.dice, adds: baseDice.adds + modifier } : null;
@@ -195,18 +222,18 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
     setModifier(0);
   }
 
-  function selectDistance(yards: number) {
-    setDistance(yards);
+  function selectDistance(value: string) {
+    setDistanceDraft(value);
     setResult(null);
   }
 
   function selectLocation(location: HitLocation) {
     setHitLocation(location);
     setResult(null);
-    setShowHitMap(false);
   }
 
   function doRoll() {
+    if (rollBlocked) return;
     // Pushed to device-only roll history directly in this click handler — never
     // in an effect — so a StrictMode double-invoke can't double-log a
     // roll, and "Roll again" is just another call to the same handler.
@@ -226,6 +253,7 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
       });
       return;
     }
+    if (band) onDistanceRolled?.(distance);
     const { dice, total } = roll3d6();
     const outcome = evaluateRoll(effectiveTarget, total);
     const veryHighFailure = request.spellManaLevel === 'very_high' && !outcome.success;
@@ -255,6 +283,10 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
     });
   }
 
+  const heading = (
+    <h2 className="min-w-0 wrap-anywhere font-display text-2xl font-semibold">{request.label}</h2>
+  );
+
   // Portaled to <body>: rendered in place, the fixed overlay is trapped in
   // <main>'s stacking context and the sticky app header covers its top,
   // including the Close button.
@@ -274,17 +306,21 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
         className="absolute inset-0 cursor-default bg-transparent"
       />
       <div
-        className="card relative flex max-h-[min(92dvh,900px)] w-full flex-col overflow-hidden rounded-t-2xl shadow-arcane-lg md:w-[30rem] md:max-w-[calc(100dvw-3rem)] md:rounded-2xl"
+        className={`card relative flex max-h-[min(92dvh,900px)] w-full flex-col overflow-hidden rounded-t-2xl shadow-arcane-lg md:max-w-[calc(100dvw-3rem)] md:rounded-2xl ${attack?.ranged ? 'md:w-[52rem]' : 'md:w-[30rem]'}`}
         style={{
           background: 'var(--color-base-100)',
         }}
       >
         <div className="min-h-0 overflow-y-auto p-5 pb-3">
-          <div className="mb-3 flex items-center justify-between">
-            <p className="label-eyebrow flex items-center gap-2">
-              <AppIcon name="dice" size={18} />
-              {damage ? 'Roll damage' : 'Roll'}
-            </p>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            {attack ? (
+              heading
+            ) : (
+              <p className="label-eyebrow flex items-center gap-2">
+                <AppIcon name="dice" size={18} />
+                {damage ? 'Roll damage' : 'Roll'}
+              </p>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -295,9 +331,7 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
             </button>
           </div>
 
-          <h2 className="mb-3 min-w-0 wrap-anywhere font-display text-2xl font-semibold">
-            {request.label}
-          </h2>
+          {!attack && <div className="mb-3">{heading}</div>}
 
           {(request.rules?.length || request.action) && (
             <>
@@ -321,126 +355,194 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
               </p>
             </>
           )}
-          <div className="mb-3 flex items-baseline justify-center rounded-2xl border border-base-300/60 py-4">
-            {damage && effectiveDice ? (
-              <span
-                className="num font-bold leading-none"
-                style={{ fontSize: '2.5rem' }}
-                aria-label={`Damage formula ${formatDamageDice(effectiveDice)}${damageSuffix}`}
-              >
-                {formatDamageDice(effectiveDice)}
-                {damageSuffix && (
-                  <span className="text-base-content/60 text-2xl">{damageSuffix}</span>
-                )}
-              </span>
-            ) : (
-              <span
-                className="num font-bold leading-none"
-                style={{ fontSize: '4rem' }}
-                aria-label={`Effective target ${effectiveTarget}`}
-              >
-                {effectiveTarget}
-              </span>
-            )}
-          </div>
+          <div
+            className={
+              attack?.ranged
+                ? 'md:grid md:grid-cols-[minmax(0,3fr)_minmax(0,4fr)] md:gap-5'
+                : undefined
+            }
+          >
+            <div className="min-w-0">
+              {(!attack || attack.ranged) && (
+                <div
+                  className={`mb-3 items-baseline justify-center rounded-2xl border border-base-300/60 py-4 ${attack ? 'hidden md:flex' : 'flex'}`}
+                >
+                  {damage && effectiveDice ? (
+                    <span
+                      className="num font-bold leading-none"
+                      style={{ fontSize: '2.5rem' }}
+                      aria-label={`Damage formula ${formatDamageDice(effectiveDice)}${damageSuffix}`}
+                    >
+                      {formatDamageDice(effectiveDice)}
+                      {damageSuffix && (
+                        <span className="text-base-content/60 text-2xl">{damageSuffix}</span>
+                      )}
+                    </span>
+                  ) : (
+                    <span
+                      className="num font-bold leading-none"
+                      style={{ fontSize: '4rem' }}
+                      aria-label={
+                        rangeValid ? `Effective target ${effectiveTarget}` : 'Target unavailable'
+                      }
+                    >
+                      {rangeValid ? effectiveTarget : '—'}
+                    </span>
+                  )}
+                </div>
+              )}
 
-          {attack?.ranged && (
-            <section className="mb-4 space-y-2" aria-label="Range">
-              <div className="flex items-center justify-between gap-2">
-                <span className="label-eyebrow">Range</span>
-                {maxRange !== null && (
-                  <span className="text-xs text-base-content/60">Max {maxRange} yd</span>
-                )}
-              </div>
-              {maxRange !== null && bands.length > 0 ? (
-                <>
-                  <input
-                    className="range range-primary w-full"
-                    type="range"
-                    min={0}
-                    max={bands.length - 1}
-                    value={selectedBandIndex < 0 ? bands.length - 1 : selectedBandIndex}
-                    aria-label="Range band"
-                    aria-valuetext={`${distance} yards, ${formatSigned(rangeMod)} range penalty`}
-                    onChange={(event) =>
-                      selectDistance(bands[Number(event.target.value)]?.maxYards ?? distance)
-                    }
-                  />
-                  <div className="flex items-center gap-2">
-                    <label htmlFor="roll-distance" className="text-sm">
-                      Distance
-                    </label>
-                    <input
-                      id="roll-distance"
-                      className="input input-sm input-bordered w-24"
-                      type="number"
-                      min={attack.range?.minimumYards ?? 0.01}
-                      max={maxRange}
-                      step="any"
-                      value={distance}
-                      onChange={(event) => selectDistance(Number(event.target.value))}
-                    />
-                    <span className="text-sm">yd · {formatSigned(rangeMod)}</span>
+              {attack?.ranged && (
+                <section className="mb-4 space-y-2" aria-label="Range">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                    <span className="label-eyebrow">Range</span>
+                    <div className="flex flex-wrap gap-x-3 text-xs text-muted">
+                      {minRange > 0 && <span>Min {minRange} yd</span>}
+                      {range?.halfDamageYards != null && <span>½D {range.halfDamageYards} yd</span>}
+                      {range?.maxYards != null && <span>Max {maxRange} yd</span>}
+                    </div>
                   </div>
-                  {!rangeValid && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      className="btn btn-square btn-soft size-11"
+                      aria-label="Previous range band"
+                      disabled={!distanceDraft || previous <= 0 || previous < minRange}
+                      onClick={() => selectDistance(String(previous))}
+                    >
+                      <AppIcon name="chevronRight" className="rotate-180" />
+                    </button>
+                    <label className="input h-11 min-w-0 flex-1 gap-1 px-2">
+                      <input
+                        className="num min-w-0 flex-1 text-right text-lg"
+                        type="number"
+                        inputMode="decimal"
+                        aria-label="Distance"
+                        aria-invalid={!rangeValid}
+                        min={minRange}
+                        max={range?.maxYards ?? undefined}
+                        step="any"
+                        value={distanceDraft}
+                        onChange={(event) => selectDistance(event.target.value)}
+                      />
+                      <span className="text-sm text-muted">yd</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-square btn-soft size-11"
+                      aria-label="Next range band"
+                      disabled={
+                        !distanceDraft ||
+                        (band != null && band.upper >= maxRange) ||
+                        next <= distance ||
+                        next > maxRange ||
+                        !Number.isFinite(next)
+                      }
+                      onClick={() => selectDistance(String(next))}
+                    >
+                      <AppIcon name="chevronRight" />
+                    </button>
+                    {band ? (
+                      <InfoTooltip
+                        portal
+                        scrollable
+                        ariaLabel={`Range penalty ${formatSigned(rangeMod)}`}
+                        triggerClassName="num min-h-11 min-w-12 cursor-help text-lg font-bold underline decoration-dotted underline-offset-4"
+                        content={`Speed/Range Table (B550): ${distance} yd uses the ${band.upper} yd row (${formatSigned(rangeMod)}).`}
+                      >
+                        {formatSigned(rangeMod)}
+                      </InfoTooltip>
+                    ) : (
+                      <span className="min-w-12 text-center">—</span>
+                    )}
+                  </div>
+                  {band ? (
+                    <p className="text-xs text-muted">
+                      {band.lower ? `Over ${band.lower} through ${band.upper} yd` : 'Up to 2 yd'}
+                    </p>
+                  ) : distanceDraft ? (
                     <p role="alert" className="text-xs text-error">
-                      Distance must be above 0 and no more than {maxRange} yd
-                      {attack.range?.minimumYards
-                        ? ` (minimum ${attack.range.minimumYards} yd)`
-                        : ''}
-                      .
+                      {distance > maxRange
+                        ? `Beyond maximum range of ${maxRange} yd.`
+                        : minRange > 0
+                          ? `Minimum range is ${minRange} yd.`
+                          : 'Distance must be greater than zero.'}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted">Enter distance in yards.</p>
+                  )}
+                  {range?.maxYards == null && (
+                    <p className="text-xs text-warning">
+                      Range limits unknown. Check Range and ST in Inventory.
                     </p>
                   )}
-                </>
-              ) : (
-                <p className="text-xs text-warning">
-                  Set weapon Range and required ST, if applicable, to use the slider. Apply a manual
-                  modifier below if needed.
-                </p>
+                  {band && range?.halfDamageYards != null && distance >= range.halfDamageYards && (
+                    <p className="text-xs text-warning">Half damage at this distance (B378).</p>
+                  )}
+                </section>
               )}
-            </section>
-          )}
 
-          {attack?.ranged && (
-            <section className="mb-4 space-y-2" aria-label="Aim">
-              <p className="label-eyebrow">Aim</p>
-              <div className="flex flex-wrap gap-2">
-                {[0, 1, 2, 3].map((seconds) => (
-                  <button
-                    key={seconds}
-                    type="button"
-                    className={`btn btn-sm ${aimSeconds === seconds ? 'btn-primary' : 'btn-outline'}`}
-                    aria-pressed={aimSeconds === seconds}
-                    onClick={() => {
-                      setAimSeconds(seconds);
-                      setResult(null);
-                    }}
-                  >
-                    {seconds === 0 ? 'None' : seconds === 3 ? '3+ sec' : `${seconds} sec`}
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-base-content/60">
-                Acc {attack.accuracy} · Aim {formatSigned(aimMod)} (capped at twice Acc).
-              </p>
-            </section>
-          )}
+              {attack?.ranged && (
+                <section className="mb-4 space-y-2" aria-label="Aim">
+                  <p className="label-eyebrow">Aim</p>
+                  <div className="flex flex-wrap gap-2">
+                    {[0, 1, 2, 3].map((seconds) => (
+                      <button
+                        key={seconds}
+                        type="button"
+                        className={`btn btn-sm ${aimSeconds === seconds ? 'btn-primary' : 'btn-outline'}`}
+                        aria-pressed={aimSeconds === seconds}
+                        onClick={() => {
+                          setAimSeconds(seconds);
+                          setResult(null);
+                        }}
+                      >
+                        {seconds === 0 ? 'None' : seconds === 3 ? '3+ sec' : `${seconds} sec`}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-base-content/60">
+                    Acc {attack.accuracy} · Aim {formatSigned(aimMod)} (capped at twice Acc).
+                  </p>
+                </section>
+              )}
 
-          {attack && (
-            <section className="mb-4 space-y-2" aria-label="Hit location">
-              <p className="label-eyebrow">Hit location</p>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm w-full justify-between"
-                aria-expanded={showHitMap}
-                onClick={() => setShowHitMap((open) => !open)}
-              >
-                <span>
-                  {locationLabel(hitLocation)} {formatSigned(locationMod)}
+              <div className="mb-3 flex flex-wrap items-center justify-center gap-3">
+                {attack && <span className="text-sm">Other</span>}
+                <button
+                  type="button"
+                  className="btn btn-circle btn-sm"
+                  onClick={() => step(-1)}
+                  aria-label={damage ? 'Decrease damage adds' : 'Decrease modifier'}
+                >
+                  −
+                </button>
+                <span className="num w-20 text-center text-sm text-base-content/70">
+                  {damage
+                    ? `adds ${formatSigned(modifier)}`
+                    : attack
+                      ? formatSigned(modifier)
+                      : `${request.baseTarget} ${formatSigned(modifier)}`}
                 </span>
-                <span>{showHitMap ? 'Hide map' : 'Choose on map'}</span>
-              </button>
-              {showHitMap && (
+                <button
+                  type="button"
+                  className="btn btn-circle btn-sm"
+                  onClick={() => step(1)}
+                  aria-label={damage ? 'Increase damage adds' : 'Increase modifier'}
+                >
+                  +
+                </button>
+                {modifier !== 0 && (
+                  <button type="button" className="btn btn-ghost btn-xs" onClick={resetModifier}>
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {attack && (
+              <section className="min-w-0 space-y-2" aria-label="Hit location">
+                <p className="label-eyebrow">Hit location</p>
                 <HitLocationMap
                   selected={hitLocation}
                   onSelect={(loc) => selectLocation(loc as HitLocation)}
@@ -449,51 +551,9 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
                     `${locationLabel(loc)} ${formatSigned(HIT_LOCATION_AIM_PENALTY[loc as HitLocation])}`
                   }
                   title="Choose hit location"
-                  className="roll-hit-map"
                   disabled={(loc) => !attack.canTargetVitals && (loc === 'vitals' || loc === 'eye')}
                 />
-              )}
-            </section>
-          )}
-
-          {attack && (
-            <p className="mb-3 text-xs text-base-content/60">
-              Base {request.baseTarget} · Range {formatSigned(rangeMod)} · Aim{' '}
-              {formatSigned(aimMod)} · {locationLabel(hitLocation)} {formatSigned(locationMod)} ·
-              Other {formatSigned(modifier)}
-              {ruleBonus ? ` · Rules ${formatSigned(ruleBonus)}` : ''}
-            </p>
-          )}
-
-          <div className="mb-3 flex items-center justify-center gap-3">
-            {attack && <span className="text-sm">Other</span>}
-            <button
-              type="button"
-              className="btn btn-circle btn-sm"
-              onClick={() => step(-1)}
-              aria-label={damage ? 'Decrease damage adds' : 'Decrease modifier'}
-            >
-              −
-            </button>
-            <span className="num w-20 text-center text-sm text-base-content/70">
-              {damage
-                ? `adds ${formatSigned(modifier)}`
-                : attack
-                  ? formatSigned(modifier)
-                  : `${request.baseTarget} ${formatSigned(modifier)}`}
-            </span>
-            <button
-              type="button"
-              className="btn btn-circle btn-sm"
-              onClick={() => step(1)}
-              aria-label={damage ? 'Increase damage adds' : 'Increase modifier'}
-            >
-              +
-            </button>
-            {modifier !== 0 && (
-              <button type="button" className="btn btn-ghost btn-xs" onClick={resetModifier}>
-                Reset
-              </button>
+              </section>
             )}
           </div>
 
@@ -513,24 +573,39 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
           )}
         </div>
         <div
-          className="border-t border-base-300/60 p-4"
+          className="shrink-0 border-t border-base-300/60 p-4"
           style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
         >
+          {attack && (
+            <p className="mb-2 text-center text-xs text-base-content/70">
+              Base {request.baseTarget}
+              {attack.ranged &&
+                ` · ${band ? `${distance} yd ${formatSigned(rangeMod)}` : 'Check distance'} · Aim ${formatSigned(aimMod)}`}
+              {' · '}
+              {locationLabel(hitLocation)} {formatSigned(locationMod)} · Other{' '}
+              {formatSigned(modifier)}
+              {ruleBonus ? ` · Rules ${formatSigned(ruleBonus)}` : ''}
+            </p>
+          )}
           <button
+            ref={rollButton}
             type="button"
-            className="btn btn-primary w-full"
+            className="btn btn-primary w-full disabled:text-base-content disabled:opacity-100"
             onClick={doRoll}
-            disabled={!rangeValid}
+            disabled={!!rollBlocked}
           >
-            {damage
-              ? damageResult
-                ? 'Roll again'
-                : `Roll ${effectiveDice ? formatDamageDice(effectiveDice) : 'damage'}`
-              : `Roll vs ${effectiveTarget}`}
+            {rollBlocked ??
+              (damage
+                ? damageResult
+                  ? 'Roll again'
+                  : `Roll ${effectiveDice ? formatDamageDice(effectiveDice) : 'damage'}`
+                : `Roll vs ${effectiveTarget}`)}
           </button>
         </div>
 
-        <div className="min-h-0 overflow-y-auto px-5 pb-4">
+        <div
+          className={`min-h-0 overflow-y-auto px-5 pb-4 empty:hidden ${attack ? 'max-h-[40dvh] shrink-0' : ''}`}
+        >
           {damageResult && (
             <div className="mt-3 space-y-1.5 rounded-2xl border border-base-300/60 p-4 text-center">
               <div className="flex flex-wrap items-center justify-center gap-1.5">

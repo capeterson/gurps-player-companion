@@ -9,7 +9,12 @@ vi.mock('../../lib/api.ts', async (importOriginal) => {
 });
 
 import { ApiError, api } from '../../lib/api.ts';
-import { type ThemePreferences, resetThemeStoreForTests, setThemeMode } from '../../lib/theme.ts';
+import {
+  type ThemePreferences,
+  resetThemeStoreForTests,
+  setThemeMode,
+  useThemeState,
+} from '../../lib/theme.ts';
 import { useThemePreferenceSync } from '../../lib/themeSync.ts';
 import { ToastProvider } from '../../lib/toast.tsx';
 import { AppearanceSection } from './AppearanceSection.tsx';
@@ -19,7 +24,15 @@ const SERVER: ThemePreferences = { darkTheme: 'corona-obsidian', lightTheme: 'he
 
 function Harness() {
   useThemePreferenceSync();
-  return <AppearanceSection />;
+  // The section no longer captions routine sync; the harness exposes it so
+  // tests can wait for a save to settle.
+  const { pending } = useThemeState();
+  return (
+    <>
+      <AppearanceSection />
+      <output aria-label="Theme save state">{pending ? 'pending' : 'settled'}</output>
+    </>
+  );
 }
 
 function renderSection() {
@@ -47,7 +60,7 @@ beforeEach(() => {
 });
 
 describe('AppearanceSection', () => {
-  it('offers both light palettes but no single-option dark picker', async () => {
+  it('offers both light palettes without a fixed dark-theme row or sync caption', async () => {
     apiMock.mockImplementation(async (_path, init) =>
       init?.method === 'PATCH' ? init.body : SERVER,
     );
@@ -55,7 +68,8 @@ describe('AppearanceSection', () => {
     const light = screen.getByRole('combobox', { name: 'Light theme' }) as HTMLSelectElement;
     expect(screen.getByRole('heading', { name: 'Appearance' })).toBeTruthy();
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
-    expect(screen.getByText('Corona Obsidian')).toBeTruthy();
+    expect(screen.queryByText('Dark theme')).toBeNull();
+    expect(screen.queryByText('Corona Obsidian')).toBeNull();
     expect(Array.from(light.options, (option) => option.textContent)).toEqual([
       'Heliolance',
       'Daybreak Lens',
@@ -71,8 +85,9 @@ describe('AppearanceSection', () => {
       ]),
     );
     await waitFor(() =>
-      expect(screen.queryByText('Saved on this device — syncing to your account…')).toBeNull(),
+      expect(screen.getByLabelText('Theme save state')).toHaveTextContent('settled'),
     );
+    expect(screen.queryByText(/syncing/i)).toBeNull();
   });
 
   it('rolls a rejected change back with a toast and a flash', async () => {
@@ -105,7 +120,7 @@ describe('AppearanceSection', () => {
     releaseFirst();
 
     await waitFor(() =>
-      expect(screen.queryByText('Saved on this device — syncing to your account…')).toBeNull(),
+      expect(screen.getByLabelText('Theme save state')).toHaveTextContent('settled'),
     );
     expect(patchBodies()).toHaveLength(1);
     expect(light.value).toBe('daybreak-lens');

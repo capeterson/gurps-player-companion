@@ -10,7 +10,7 @@ import {
 import { themePreferenceFlashKey } from '../../lib/themeSync.ts';
 
 export function AppearanceSection() {
-  const { preferences, pending } = useThemeState();
+  const { preferences } = useThemeState();
   const { flashProps } = useFlashState(themePreferenceFlashKey('lightTheme'));
   return (
     <section className="max-w-lg">
@@ -39,13 +39,6 @@ export function AppearanceSection() {
             ))}
           </select>
         </div>
-        <dl className="flex items-center justify-between gap-4">
-          <dt className="font-medium">Dark theme</dt>
-          <dd>{THEME_LABELS[preferences.darkTheme]}</dd>
-        </dl>
-        <output className="block text-xs text-muted">
-          {pending ? 'Saved on this device — syncing to your account…' : ''}
-        </output>
       </div>
     </section>
   );

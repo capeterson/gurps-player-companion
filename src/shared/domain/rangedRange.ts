@@ -37,46 +37,23 @@ export function formatRangedRange(range: RangedRange | null | undefined): string
   return `${range.halfDamageFactor == null ? '' : `×${range.halfDamageFactor}/`}×${range.maxFactor} ST`;
 }
 
-export interface RangeBand {
-  maxYards: number;
-  penalty: number;
-}
+const boundaries = [2, 3, 5, 7, 10, 15] as const;
 
-/** B550's 3/5/7/10/15/20 progression repeats every factor of ten. */
-export function rangePenaltyForYards(yards: number): number {
-  if (yards <= 2) return 0;
-  let scale = 1;
+/** B550: each band includes its upper bound. The sequence repeats at ×10. */
+export function rangeBandForYards(yards: number) {
+  if (!Number.isFinite(yards) || yards <= 0) throw new RangeError('Expected positive yards');
+  let lower = 0;
+  let upper = 0;
   let penalty = 0;
-  while (scale <= yards) {
-    for (const step of [3, 5, 7, 10, 15, 20]) {
-      penalty -= 1;
-      if (yards <= step * scale) return penalty;
+  for (let scale = 1; ; scale *= 10) {
+    for (const boundary of boundaries) {
+      const next = boundary * scale;
+      if (upper && yards <= upper) return { lower, upper, next, penalty };
+      if (upper) penalty--;
+      lower = upper;
+      upper = next;
     }
-    scale *= 10;
   }
-  return penalty;
-}
-
-/** Equal-width slider stops per rule band; the weapon's exact Max is the last
- * stop even when it falls between printed table boundaries. */
-export function rangeBandsThrough(maxYards: number): RangeBand[] {
-  if (!Number.isFinite(maxYards) || maxYards <= 0) return [];
-  const bands: RangeBand[] = [{ maxYards: Math.min(2, maxYards), penalty: 0 }];
-  let scale = 1;
-  let penalty = 0;
-  while ((bands.at(-1)?.maxYards ?? 0) < maxYards) {
-    for (const step of [3, 5, 7, 10, 15, 20]) {
-      penalty -= 1;
-      const boundary = step * scale;
-      if (boundary >= maxYards) {
-        bands.push({ maxYards, penalty });
-        return bands;
-      }
-      bands.push({ maxYards: boundary, penalty });
-    }
-    scale *= 10;
-  }
-  return bands;
 }
 
 /** Only for one-time import of old YAML. API writes require the structured

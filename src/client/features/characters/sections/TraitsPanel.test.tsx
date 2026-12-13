@@ -264,9 +264,6 @@ function renderOwnedTrait() {
 }
 
 function openTraitEditor(name = 'Weapon Mastery') {
-  if (!screen.queryByRole('button', { name: `Edit ${name}` })) {
-    fireEvent.click(screen.getByRole('button', { name: `View ${name}` }));
-  }
   fireEvent.click(screen.getByRole('button', { name: `Edit ${name}` }));
 }
 
@@ -532,7 +529,8 @@ it('shows rendered Markdown details without opening the editor', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'View Weapon Mastery' }));
   expect((await screen.findByText('either hand')).tagName).toBe('STRONG');
   expect(screen.queryByLabelText('Weapon Mastery name')).not.toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Hide Weapon Mastery' }));
+  fireEvent.click(screen.getByRole('button', { name: 'View Weapon Mastery' }));
+  expect(screen.queryByText('either hand')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'View Weapon Mastery' })).toHaveAttribute(
     'aria-expanded',
     'false',
@@ -625,38 +623,63 @@ it('keeps browsing controls available while removing trait mutations for readers
   expect(screen.queryByRole('button', { name: 'Delete trait' })).not.toBeInTheDocument();
 });
 
-it('shows No notes. and the pencil for a writer, and Done returns to details', () => {
-  renderCharacterTraits([{ ...ownedTrait, description: null, notes: null }]);
-  expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /^Close / })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'View Weapon Mastery' }));
-  expect(screen.getByText('No notes.')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Edit Weapon Mastery' }));
+// Rendered note text outside the (also Markdown-rendering) description editor.
+function readOnlyNote() {
+  return screen
+    .queryAllByText('either hand')
+    .filter((element) => !element.closest('[aria-label="Weapon Mastery description"]'));
+}
+
+it('opens the editor straight from the pencil and Done returns to the closed row', async () => {
+  renderCharacterTraits([{ ...ownedTrait, notes: 'Use **either hand** freely' }]);
+  const edit = screen.getByRole('button', { name: 'Edit Weapon Mastery' });
+  fireEvent.click(edit);
   expect(screen.getByLabelText('Weapon Mastery name')).toBeVisible();
+  expect(edit).toHaveAttribute('aria-expanded', 'true');
+  expect(readOnlyNote()).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   expect(screen.getByLabelText('Weapon Mastery name')).not.toBeVisible();
-  expect(screen.getByText('No notes.')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Hide Weapon Mastery' })).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  );
-});
-
-it('collapses a row straight from the editor with the chevron', () => {
-  renderOwnedTrait();
-  openTraitEditor();
-  fireEvent.click(screen.getByRole('button', { name: 'Hide Weapon Mastery' }));
-  expect(screen.getByLabelText('Weapon Mastery name')).not.toBeVisible();
+  expect(edit).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByRole('button', { name: 'View Weapon Mastery' })).toHaveAttribute(
     'aria-expanded',
     'false',
   );
+  expect(readOnlyNote()).toHaveLength(0);
 });
 
-it('gives a reader no chevron on a row with nothing to show', () => {
-  renderCharacterTraits(
-    [{ ...ownedTrait, description: null, notes: null, libraryMechanics: undefined }],
-    false,
-  );
-  expect(screen.queryByRole('button', { name: 'View Weapon Mastery' })).not.toBeInTheDocument();
+it('switches between details and editing, and the pencil closes its editor', async () => {
+  renderCharacterTraits([{ ...ownedTrait, notes: 'Use **either hand** freely' }]);
+  const name = screen.getByRole('button', { name: 'View Weapon Mastery' });
+  fireEvent.click(name);
+  expect(await screen.findByText('either hand')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Weapon Mastery' }));
+  expect(readOnlyNote()).toHaveLength(0);
+  expect(screen.getByLabelText('Weapon Mastery name')).toBeVisible();
+  expect(name).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Weapon Mastery' }));
+  expect(screen.getByLabelText('Weapon Mastery name')).not.toBeVisible();
+});
+
+it('keeps a name with nothing to show as plain text', () => {
+  for (const canWrite of [true, false]) {
+    const view = renderCharacterTraits(
+      [
+        {
+          ...ownedTrait,
+          description: null,
+          notes: null,
+          libraryMechanics: undefined,
+          modifiers: [],
+          customEffects: [],
+        },
+      ],
+      canWrite,
+    );
+    expect(screen.queryByRole('button', { name: 'View Weapon Mastery' })).not.toBeInTheDocument();
+    expect(screen.getByText('Weapon Mastery')).toBeVisible();
+    expect(screen.queryAllByRole('button', { name: 'Edit Weapon Mastery' })).toHaveLength(
+      canWrite ? 1 : 0,
+    );
+    view.unmount();
+  }
 });

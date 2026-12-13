@@ -4,11 +4,7 @@ import {
   readAttackTablePreferences,
   saveAttackTablePreferences,
 } from './combat/attackTablePreferences.ts';
-import {
-  clearAllDefenseTablePreferences,
-  readDefenseTablePreferences,
-  saveDefenseTablePreferences,
-} from './combat/defenseTablePreferences.ts';
+import { clearAllDefenseTablePreferences } from './combat/defenseTablePreferences.ts';
 import {
   clearAllSkillTablePreferences,
   readSkillTablePreferences,
@@ -21,6 +17,12 @@ import {
 } from './traitTablePreferences.ts';
 
 beforeEach(() => localStorage.clear());
+
+it('removes legacy defense row IDs at logout', () => {
+  localStorage.setItem('gurps:defenseTable:character', '{"order":["private-item"]}');
+  clearAllDefenseTablePreferences();
+  expect(localStorage.getItem('gurps:defenseTable:character')).toBeNull();
+});
 
 it('keeps table defaults, sanitizes old data, and clears only each table prefix', () => {
   const cases = [
@@ -43,13 +45,6 @@ it('keeps table defaults, sanitizes old data, and clears only each table prefix'
       read: readAttackTablePreferences,
       save: saveAttackTablePreferences,
       clear: clearAllAttackTablePreferences,
-      fallback: 'custom',
-    },
-    {
-      prefix: 'defense',
-      read: readDefenseTablePreferences,
-      save: saveDefenseTablePreferences,
-      clear: clearAllDefenseTablePreferences,
       fallback: 'custom',
     },
   ] as const;

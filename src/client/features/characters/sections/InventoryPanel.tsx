@@ -308,6 +308,7 @@ export function InventoryPanel({
 
   const containers = useMemo(() => items.filter((i) => i.isContainer), [items]);
   const onPlayer = useMemo(() => inventoryOnPlayer(items), [items]);
+  const equipmentAvailability = useMemo(() => inventoryAvailability(items), [items]);
   // Equipped is valid only on the player.
   const newLocationOnPlayer =
     newLocation === '' || (newLocation !== 'stashed' && onPlayer.get(newLocation) === true);
@@ -340,10 +341,7 @@ export function InventoryPanel({
   async function bulkPatch(patch: InventoryItemUpdate, label: string): Promise<void> {
     const ids = Array.from(selectedIds);
     try {
-      if (
-        patch.equipped === true &&
-        ids.some((id) => !inventoryAvailability(items).get(id)?.carried)
-      )
+      if (patch.equipped === true && ids.some((id) => !equipmentAvailability.get(id)?.carried))
         throw new Error(
           'Move selected items on the player and set positive quantities before equipping them',
         );
@@ -647,7 +645,6 @@ export function InventoryPanel({
   const stashedWeight = stashedSubtree.reduce((acc, i) => acc + i.weightLbs * i.quantity, 0);
   const stashedCost = stashedSubtree.reduce((acc, i) => acc + i.cost * i.quantity, 0);
 
-  const equipmentAvailability = inventoryAvailability(items);
   const skillNames = character.skills.map((s) => skillDisplayName(s.name, s.specialization));
   function rowProps(inStashed: boolean) {
     return {
@@ -1196,14 +1193,12 @@ export function InventoryPanel({
 
           <div className="flex flex-wrap items-baseline gap-4 border-t border-base-300/60 pt-3 text-xs">
             <span className="label-eyebrow">Totals</span>
-            <span className="num">
-              <span className="text-base-content/40">encumbrance </span>
-              <span className="font-semibold text-base-content">
-                {character.libraryEffectsKnown === false
-                  ? 'unavailable'
-                  : `${formatEquipmentNumber(encumbrance.playerWeightLbs)} lb`}
+            {character.libraryEffectsKnown === false && (
+              <span className="num">
+                <span className="text-base-content/40">encumbrance </span>
+                <span className="font-semibold text-base-content">unavailable</span>
               </span>
-            </span>
+            )}
             <span className="num">
               <span className="text-base-content/40">raw </span>
               {formatEquipmentNumber(sumRaw)} lb
@@ -1212,12 +1207,6 @@ export function InventoryPanel({
               <span className="text-base-content/40">cost </span>
               {formatEquipmentNumber(totalCost)}
             </span>
-            {character.libraryEffectsKnown !== false && (
-              <span className="num text-base-content/40">
-                BL {formatEquipmentNumber(encumbrance.basicLift)} →{' '}
-                {LEVEL_LABELS[encumbrance.level]}
-              </span>
-            )}
           </div>
         </div>
       )}

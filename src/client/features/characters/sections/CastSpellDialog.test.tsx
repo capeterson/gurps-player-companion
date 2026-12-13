@@ -6,6 +6,7 @@ import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
 import { getLocalDb } from '../../../db/dexie.ts';
 import { CastSpellDialog } from './CastSpellDialog.tsx';
 import { MagicSection } from './MagicSection.tsx';
+import { mockDiceFace } from './mockDiceFace.test-helper.ts';
 
 const push = vi.fn();
 vi.mock('../../../lib/toast.tsx', () => ({ useToasts: () => ({ push }) }));
@@ -75,7 +76,7 @@ describe('very high mana spending', () => {
     expect(screen.getByRole('button', { name: 'Roll Light' })).toBeInTheDocument();
   });
   it('discards an open roll across an unknown campaign mana transition', () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    mockDiceFace(4);
     const props = fixture();
     const client = new QueryClient();
     const panel = (manaLevel: CharacterDetail['manaLevel'], manaLevelKnown = true) => (
@@ -98,7 +99,7 @@ describe('very high mana spending', () => {
     expect(screen.getByText('Critical failure')).toBeInTheDocument();
   });
   it('holds spell rolls until campaign mana is known, then applies its real failure rule', () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    mockDiceFace(4);
     const props = fixture();
     const client = new QueryClient();
     const view = render(
@@ -129,7 +130,7 @@ describe('very high mana spending', () => {
     expect(screen.getByText('Critical failure')).toBeInTheDocument();
   });
   it('carries campaign mana from the spell table into the actual roll result', () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    mockDiceFace(4);
     const props = fixture();
     render(
       <QueryClientProvider client={new QueryClient()}>

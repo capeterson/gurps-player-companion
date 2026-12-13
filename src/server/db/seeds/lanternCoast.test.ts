@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { and, eq } from 'drizzle-orm';
@@ -19,6 +19,7 @@ import { parseLibraryYaml } from '../../../shared/yaml/library.ts';
 import { createApp } from '../../app.ts';
 import { signAccessToken } from '../../auth/jwt.ts';
 import { loadCharacterDetail } from '../../services/characterSummary.ts';
+import { setMediaStorageForTests } from '../../services/media/storage.ts';
 import { configureIntegrationTestEnvironment, integrationTestConfig } from '../../testConfig.ts';
 import { withAudit } from '../auditContext.ts';
 import { closeDb, getDb, runInDbTransaction } from '../client.ts';
@@ -36,6 +37,8 @@ import { lanternCharacters, lanternSharedLogs } from './lanternCoastData.ts';
 import { refreshLanternCoast } from './lanternCoastRefresh.ts';
 
 configureIntegrationTestEnvironment();
+// Other suites inject in-memory storage at import time; seed artwork needs the configured one.
+beforeAll(() => setMediaStorageForTests(undefined));
 afterAll(closeDb);
 const app = createApp(integrationTestConfig);
 

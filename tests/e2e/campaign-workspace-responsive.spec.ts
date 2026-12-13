@@ -22,6 +22,7 @@ async function createCampaign(page: Page) {
     data: {
       name: 'Responsive campaign workspace',
       experimentalTurnTracker: true,
+      pointTarget: 250,
     },
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -83,9 +84,10 @@ test('campaign workspace pages and settings stay within supported form factors',
   await register(page);
   const campaign = await createCampaign(page);
   const routes = [
-    { path: `/campaigns/${campaign.id}`, heading: 'Overview' },
+    { path: `/campaigns/${campaign.id}`, heading: 'Characters' },
     { path: `/campaigns/${campaign.id}/log`, heading: 'Adventure Log' },
     { path: `/campaigns/${campaign.id}/library?section=traits`, heading: 'Library' },
+    { path: `/campaigns/${campaign.id}/library-transfer`, heading: 'Import & export' },
     { path: `/campaigns/${campaign.id}/encounters`, heading: 'Encounters' },
     { path: `/campaigns/${campaign.id}/gm`, heading: 'GM dashboard' },
     { path: `/campaigns/${campaign.id}/history`, heading: 'History' },
@@ -116,6 +118,46 @@ test('campaign workspace pages and settings stay within supported form factors',
       });
     }
   }
+
+  // One rules summary: the header badges; no duplicate Overview stat block.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/campaigns/${campaign.id}`);
+  const sections = page.getByRole('navigation', { name: 'Campaign sections' });
+  const details = page.getByLabel('Campaign details');
+  await expect(details.getByText('Owner', { exact: true })).toBeVisible();
+  await expect(details.getByText('250 points', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Point target', { exact: true })).toHaveCount(0);
+  await expect(sections.getByRole('link', { name: 'Import & export' })).toHaveCount(0);
+
+  // Library transfer lives inside Library and keeps Library current.
+  await sections.getByRole('link', { name: 'Library', exact: true }).click();
+  const transferAction = page.getByRole('link', { name: 'Import & export', exact: true });
+  await expect(transferAction).toBeVisible();
+  for (const width of [320, 639, 640, 641, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const box = await transferAction.boundingBox();
+    expect(box).not.toBeNull();
+    if (box) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await captureReviewScreenshot(page, {
+      path: testInfo.outputPath(`campaign-library-transfer-action-${width}.png`),
+      animations: 'disabled',
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await transferAction.click();
+  await expect(page).toHaveURL(new RegExp(`/campaigns/${campaign.id}/library-transfer$`));
+  await expect(page.getByRole('heading', { name: 'Import & export', exact: true })).toBeVisible();
+  await expect(sections.getByRole('link', { name: 'Library', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 
   await page.goto(`/campaigns/${campaign.id}`);
   await page.getByRole('button', { name: 'Settings' }).click();

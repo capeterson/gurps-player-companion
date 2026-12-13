@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { beforeAll, describe, expect, it } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { SYNC_PROTOCOL_HEADER, SYNC_PROTOCOL_VERSION } from '../../shared/syncProtocol.ts';
 import { createApp } from '../app.ts';
@@ -103,6 +103,9 @@ async function drainNotificationEvents(): Promise<number> {
 }
 
 describe('notification event fan-out', () => {
+  // Earlier suites' seeds leave history queued; flush it outside each test's 5s budget.
+  beforeAll(drainNotificationEvents, 120_000);
+
   it('groups GM REST and sync edits for the character owner only', async () => {
     const gm = await registerUser('mixed-gm');
     const player = await registerUser('mixed-player');

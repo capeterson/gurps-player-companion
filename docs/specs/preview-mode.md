@@ -55,7 +55,8 @@ Any one of these on its own stops a guest write:
    `token` query parameter may reach only the exact operations in
    `GUEST_ALLOWED_OPERATIONS`: health checks, `/auth/me`, campaign, character,
    library, adventure-log, history, encounter, invitation and notification
-   reads, the character loadout list, media capabilities, and `POST /sync/cursor` (a read that sends its
+   reads, the character loadout list, media capabilities, read-only image manifests
+   for accessible targets, and `POST /sync/cursor` (a read that sends its
    cursors as a body). Everything else, including `/mcp`, `/oauth/*`, admin, media uploads and the
    WebSocket, answers `403 {"error":"guest_read_only"}`. A new route is
    blocked for guests until someone deliberately adds it to the list.
@@ -94,7 +95,7 @@ Any one of these on its own stops a guest write:
 `services/preview/provision.ts` builds the campaign from the Lantern Coast
 recipe (`populateLanternCoast` and `bootstrap/lantern_coast.yaml`) through the
 normal in-process API, as the fixture accounts, in one advisory-locked
-transaction. Optional artwork in `bootstrap/lantern_coast_art/` is uploaded when
+transaction. The six portraits in `bootstrap/lantern_coast_art/` are uploaded when
 media storage is enabled. The singleton `preview_campaign` table records the
 campaign, the guest account and `PREVIEW_CONTENT_VERSION`. Servers with preview
 mode on provision at startup in the background, retrying every five minutes

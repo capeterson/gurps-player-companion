@@ -271,8 +271,9 @@ continues to skip an existing Lantern campaign and does not perform this refresh
 
 ## Optional artwork
 
-Portraits and a campaign cover are uploaded when matching files exist in
-`bootstrap/lantern_coast_art/` and media storage is enabled. Supported formats are
+The six character portraits are included. A campaign cover is optional.
+The standard seed, guest preview and MCP bridge upload matching files in
+`bootstrap/lantern_coast_art/` when media storage is enabled. Supported formats are
 WebP, PNG and JPEG (10 MiB maximum); the media pipeline sanitizes and resizes them.
 
 | File (any supported extension) | Attached to |

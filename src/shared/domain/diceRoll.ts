@@ -41,12 +41,35 @@ export interface RollOutcome {
   readonly crit: CritKind;
 }
 
-/** Roll 3d6 using an injectable RNG (defaults to Math.random) so tests are deterministic. */
-export function roll3d6(rng: () => number = Math.random): DiceRoll {
-  const d1 = Math.floor(rng() * 6) + 1;
-  const d2 = Math.floor(rng() * 6) + 1;
-  const d3 = Math.floor(rng() * 6) + 1;
-  return { dice: [d1, d2, d3], total: d1 + d2 + d3 };
+type FillBytes = (bytes: Uint8Array) => void;
+
+function secureBytes(bytes: Uint8Array) {
+  globalThis.crypto.getRandomValues(bytes);
+}
+
+// Web Crypto accepts at most 65,536 bytes per call. Reuse the roll's buffer
+// on rejection; 0..251 gives exactly 42 possible bytes per face.
+function rollD6s(faces: number[], fill: FillBytes): number {
+  const bytes = new Uint8Array(Math.min(faces.length, 65_536));
+  let total = 0;
+  let index = 0;
+  while (index < faces.length) {
+    fill(bytes);
+    for (const byte of bytes) {
+      if (byte >= 252) continue;
+      const face = (byte % 6) + 1;
+      faces[index++] = face;
+      total += face;
+      if (index === faces.length) break;
+    }
+  }
+  return total;
+}
+
+export function roll3d6(fill: FillBytes = secureBytes): DiceRoll {
+  const dice: [number, number, number] = [0, 0, 0];
+  const total = rollD6s(dice, fill);
+  return { dice, total };
 }
 
 /** One damage roll: the individual dice faces plus the clamped total. */
@@ -67,13 +90,10 @@ export interface DamageRollResult {
 export function rollDamageDice(
   dice: { readonly dice: number; readonly adds: number },
   minDamage: number,
-  rng: () => number = Math.random,
+  fill: FillBytes = secureBytes,
 ): DamageRollResult {
-  const rolls: number[] = [];
-  for (let i = 0; i < dice.dice; i++) {
-    rolls.push(Math.floor(rng() * 6) + 1);
-  }
-  const raw = rolls.reduce((sum, d) => sum + d, 0) + dice.adds;
+  const rolls = new Array<number>(dice.dice);
+  const raw = rollD6s(rolls, fill) + dice.adds;
   return { rolls, total: Math.max(minDamage, raw) };
 }
 

@@ -1,5 +1,6 @@
 import { type Locator, type Page, expect, test } from '@playwright/test';
 import { expectCharacterNavigationReady, selectCharacterSection } from './character-navigation';
+import { attachReviewScreenshot } from './review-artifacts';
 
 async function register(page: Page) {
   await page.goto('/register');
@@ -193,7 +194,7 @@ async function expectCurrentStatusPoolPanelAt(page: Page, width: number) {
 for (const width of [320, 1280]) {
   test(`Current Status stays available and combat stays compact at ${width}px`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await register(page);
     await page.goto('/settings');
@@ -263,24 +264,42 @@ for (const width of [320, 1280]) {
     await expect(incomingAttack).toBeVisible();
     const attackFold = page.getByRole('button', { name: 'Incoming attack' });
     await expect(attackFold).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('table', { name: 'Defenses' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Defenses' })).toBeVisible();
     await attackFold.click();
-    await expect(page.getByRole('table', { name: 'Defenses' })).toBeHidden();
+    await expect(page.getByRole('list', { name: 'Defenses' })).toBeHidden();
     await expect(page.getByLabel('Armor facing')).toBeHidden();
     await attackFold.click();
-    await expect(page.getByRole('table', { name: 'Defenses' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Defenses' })).toBeVisible();
     await expect(page.getByLabel('Armor facing')).toBeVisible();
-    await expect(page.getByLabel('Armor facing')).toHaveValue('front');
-    await expect(page.getByLabel('Armor facing').getByRole('option', { name: 'Left' })).toHaveCount(
-      1,
-    );
+    await expect(page.getByLabel('Armor facing')).toHaveText('Front view');
     await expect(
-      page.getByLabel('Armor facing').getByRole('option', { name: 'Right' }),
-    ).toHaveCount(1);
-    await expect(
-      page.getByLabel('Armor facing').getByRole('option', { name: 'Unknown' }),
+      incomingAttack.getByRole('combobox', { name: /Hit location|Armor facing/ }),
     ).toHaveCount(0);
+    const arm = incomingAttack.getByRole('button', { name: /^Right Arm, DR/ });
+    await arm.press('Enter');
+    await expect(arm).toHaveAttribute('aria-pressed', 'true');
+    await incomingAttack.getByRole('button', { name: /^Torso, DR/ }).press('Space');
+    await expect(arm).toHaveAttribute('aria-pressed', 'false');
     await expect(page.getByText('Active defenses', { exact: true })).toBeVisible();
+    const defenses = incomingAttack.getByRole('list', { name: 'Defenses' });
+    await expect(incomingAttack.getByRole('table')).toHaveCount(0);
+    await expect(incomingAttack.getByRole('combobox', { name: 'Armor penetration' })).toBeHidden();
+    await defenses.getByText('Basic Speed').click();
+    await expect(defenses.getByText(/Base .*DB \+3/)).toBeVisible();
+    await defenses.getByText('Basic Speed').click();
+    const bonus = incomingAttack.getByText('Defense bonus +3');
+    await bonus.click();
+    await expect(
+      incomingAttack.getByText(/2 armor DB/).getByRole('link', { name: 'Deflect vest' }),
+    ).toBeVisible();
+    await bonus.click();
+    await incomingAttack.getByText('Injury rules').click();
+    await expect(incomingAttack.getByText(/Location modifiers replace/)).toBeVisible();
+    await incomingAttack.getByText('Injury rules').click();
+    await incomingAttack
+      .locator('.armor-defenses')
+      .evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await attachReviewScreenshot(page, testInfo, `gameplay-defenses-${width}`);
     for (const removedText of [
       'Select a zone or use Hit location. Hatched zones have no DR.',
       'Choose a defense score to roll it, or continue to damage if the attack hits.',
@@ -289,11 +308,47 @@ for (const width of [320, 1280]) {
       await expect(page.getByText(removedText, { exact: false })).toHaveCount(0);
     }
     if (width === 320) {
-      for (const boundaryWidth of [320, 599, 600, 601, 899, 900, 901, 1199, 1200, 1201]) {
+      const figure = incomingAttack.getByRole('group', { name: /^Armor locations/ });
+      const gutter = await figure.evaluate((node) => window.innerWidth - node.clientWidth);
+      for (const boundaryWidth of [
+        320,
+        gutter + 359,
+        gutter + 360,
+        gutter + 361,
+        599,
+        600,
+        601,
+        899,
+        900,
+        901,
+        1199,
+        1200,
+        1201,
+      ]) {
         await page.setViewportSize({ width: boundaryWidth, height: 900 });
-        const defenseTable = incomingAttack.getByRole('table', { name: 'Defenses' });
-        const viewport = defenseTable.locator('..');
-        const score = defenseTable.getByRole('button', { name: /^Dodge \d+$/ });
+        if (boundaryWidth <= gutter + 361 || boundaryWidth >= 1199) {
+          await attachReviewScreenshot(figure, testInfo, `incoming-map-${boundaryWidth}`);
+        }
+        const labels = incomingAttack.getByRole('button', { name: /, DR / });
+        await expect(labels).toHaveCount(15);
+        const boxes = await labels.evaluateAll((nodes) =>
+          nodes.map((n) => n.getBoundingClientRect().toJSON()),
+        );
+        for (const [index, box] of boxes.entries()) {
+          expect(box.left).toBeGreaterThanOrEqual(0);
+          expect(box.right).toBeLessThanOrEqual(boundaryWidth);
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          for (const other of boxes.slice(index + 1)) {
+            expect(
+              box.right <= other.left ||
+                other.right <= box.left ||
+                box.bottom <= other.top ||
+                other.bottom <= box.top,
+            ).toBe(true);
+          }
+        }
+        const viewport = defenses.locator('..');
+        const score = defenses.getByRole('button', { name: /^Dodge \d+$/ });
         await expect(score).toBeVisible();
         const [viewportBox, scoreBox] = await Promise.all([
           viewport.boundingBox(),
@@ -318,7 +373,8 @@ for (const width of [320, 1280]) {
         await incomingAttack.getByRole('button', { name: /^Dodge \d+$/ }).getAttribute('aria-label')
       )?.match(/\d+$/)?.[0],
     );
-    await page.getByLabel('Armor facing').selectOption('back');
+    await page.getByRole('button', { name: 'Rotate to right view' }).click();
+    await page.getByRole('button', { name: 'Rotate to back view' }).click();
     await expect(incomingAttack.getByText(/Selected defense: Dodge/)).toHaveCount(0);
     const backDodge = Number(
       (
@@ -337,27 +393,26 @@ for (const width of [320, 1280]) {
     await incomingAttack.getByRole('button', { name: /^Dodge \d+$/ }).click();
     const defenseRoll = page.getByRole('dialog', { name: 'Roll Dodge' });
     await expect(defenseRoll.getByRole('button', { name: 'Incoming damage…' })).toHaveCount(0);
-    // Limit the RNG override to the click so account IDs and other UI work retain real randomness.
-    await defenseRoll.getByRole('button', { name: /Roll vs \d+/ }).evaluate((button) => {
-      const originalRandom = Math.random;
-      Math.random = () => 0;
-      try {
-        (button as HTMLButtonElement).click();
-      } finally {
-        Math.random = originalRandom;
-      }
-    });
+    const rollDefense = (face: number) =>
+      defenseRoll.getByRole('button', { name: /Roll vs \d+/ }).evaluate((button, face) => {
+        const original = crypto.getRandomValues;
+        crypto.getRandomValues = (bytes) => {
+          if (bytes instanceof Uint8Array && bytes.length === 3) {
+            bytes.fill(face - 1);
+            return bytes;
+          }
+          return original.call(crypto, bytes) as typeof bytes;
+        };
+        try {
+          (button as HTMLButtonElement).click();
+        } finally {
+          crypto.getRandomValues = original;
+        }
+      }, face);
+    await rollDefense(1);
     await expect(defenseRoll.getByText(/^Success · margin/)).toBeVisible();
     await expect(defenseRoll.getByRole('button', { name: 'Incoming damage…' })).toHaveCount(0);
-    await defenseRoll.getByRole('button', { name: /Roll vs \d+/ }).evaluate((button) => {
-      const originalRandom = Math.random;
-      Math.random = () => 0.99;
-      try {
-        (button as HTMLButtonElement).click();
-      } finally {
-        Math.random = originalRandom;
-      }
-    });
+    await rollDefense(6);
     await expect(defenseRoll.getByText(/^Failure · margin/)).toBeVisible();
     const failedDefenseDamage = defenseRoll.getByRole('button', { name: 'Incoming damage…' });
     await expect(failedDefenseDamage).toBeVisible();
@@ -613,7 +668,6 @@ test('Protection before penetration links active trait DR to its highlighted tra
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('aria-current', 'true');
   const edit = traitBody.getByRole('button', { name: 'Edit Iron Skin' });
-  if (!(await edit.isVisible())) await row.getByRole('button', { name: 'View Iron Skin' }).click();
   await expect(edit).toBeVisible();
   await expect(traitBody.getByRole('heading', { name: 'Edit Iron Skin' })).toHaveCount(0);
   await edit.click();

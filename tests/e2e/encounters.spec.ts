@@ -78,22 +78,33 @@ test('GM runs an NPC encounter through expiry acknowledgement and ending', async
   const encounterId = page.url().split('/').at(-1) ?? '';
   await expect(page.getByRole('heading', { name: 'Encounter', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Detailed NPC' }).click();
-  const createNpcDialog = page.locator('dialog');
-  await createNpcDialog.getByLabel('NPC name').fill('Orc scout');
-  await createNpcDialog.getByLabel('Max HP').fill('12');
-  await createNpcDialog.getByLabel('Current HP').fill('12');
-  await createNpcDialog.getByRole('button', { name: 'Add NPC' }).click();
+  const draft = page.getByRole('form', { name: 'Add NPC' });
+  await draft.getByLabel('NPC name').fill('Orc scout');
+  await draft.getByLabel('Max HP').fill('12');
+  await draft.getByText('Additional details').click();
+  await draft.getByLabel('NPC conditions').fill('On Fire, Moonmarked');
+  await draft.getByText('Additional details').click();
+  await draft.getByRole('button', { name: 'Add NPC' }).click();
   const orc = page.locator('article').filter({ hasText: 'Orc scout' });
   await expect(orc).toContainText('HP 12 / 12');
 
   await page.getByRole('button', { name: 'Next turn' }).click();
   await expect(page.getByText(/Round 1 · Orc scout/)).toBeVisible();
-  await orc.getByRole('button', { name: 'Edit', exact: true }).click();
-  const editor = page.locator('dialog');
-  await editor.getByLabel('Current HP').fill('11');
-  await editor.getByRole('button', { name: 'Save NPC' }).click();
+  await orc.getByRole('button', { name: 'On Fire', pressed: true }).click();
+  await orc.getByRole('button', { name: 'Grappled' }).click();
+  await expect(orc.getByText('Moonmarked', { exact: true })).toBeVisible();
+  await orc.getByRole('button', { name: 'HP -1' }).dblclick();
+  await expect(orc).toContainText('HP 10 / 12');
+  await orc.getByRole('button', { name: 'HP +1' }).click();
   await expect(orc).toContainText('HP 11 / 12');
+  await orc.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit NPC' });
+  await expect(editor.getByLabel('Current HP')).toHaveValue('11');
+  await expect(editor.getByLabel('NPC conditions')).toHaveValue('Moonmarked, grappled');
+  await editor.getByLabel('Current HP').fill('9');
+  await editor.getByRole('button', { name: 'Save NPC' }).click();
+  await expect(editor).toBeHidden();
+  await expect(orc).toContainText('HP 9 / 12');
 
   const state = await api(page, `/campaigns/${campaignId}/encounters/${encounterId}`, {
     method: 'GET',
@@ -161,17 +172,21 @@ test('player encounter view omits a hidden NPC', async ({ browser }) => {
   const encounterId = gm.url().split('/').at(-1) ?? '';
   await gm.getByLabel('NPC name').fill('Visible guard');
   await gm.getByRole('button', { name: 'Add NPC' }).click();
-  await gm.getByRole('button', { name: 'Detailed NPC' }).click();
-  const hiddenNpcDialog = gm.locator('dialog');
-  await hiddenNpcDialog.getByLabel('NPC name').fill('Hidden assassin');
-  await hiddenNpcDialog.getByLabel('Hidden from players').check();
-  await hiddenNpcDialog.getByRole('button', { name: 'Add NPC' }).click();
+  const draft = gm.getByRole('form', { name: 'Add NPC' });
+  await expect(draft.getByLabel('NPC name')).toHaveValue('');
+  await draft.getByLabel('NPC name').fill('Hidden assassin');
+  await draft.getByLabel('Hidden from players').check();
+  await draft.getByRole('button', { name: 'Add NPC' }).click();
+  await expect(gm.getByText('Hidden assassin', { exact: true })).toBeVisible();
 
   await player.goto(`/campaigns/${campaignId}/encounters/${encounterId}`);
   await expect(player.getByText('Player view')).toBeVisible();
   await expect(player.getByText('Visible guard', { exact: true })).toBeVisible();
   await expect(player.getByText('Hidden assassin', { exact: true })).toHaveCount(0);
   await expect(player.getByRole('button', { name: 'Next turn' })).toHaveCount(0);
+  await expect(player.getByRole('button', { name: 'Reorder Visible guard' })).toHaveCount(0);
+  await expect(player.getByRole('button', { name: 'HP +1' })).toHaveCount(0);
+  await expect(player.getByRole('button', { name: 'Stunned' })).toHaveCount(0);
 
   await gmContext.close();
   await playerContext.close();

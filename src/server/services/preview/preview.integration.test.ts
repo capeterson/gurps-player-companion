@@ -18,6 +18,8 @@ import {
 } from '../../db/schema.ts';
 import { ensureDemoUser } from '../../db/seeds/accounts.ts';
 import { configureIntegrationTestEnvironment, integrationTestConfig } from '../../testConfig.ts';
+import { mediaConfig } from '../media/config.ts';
+import { setMediaStorageForTests } from '../media/storage.ts';
 import {
   GUEST_ALLOWED_OPERATIONS,
   GuestWriteForbiddenError,
@@ -27,6 +29,7 @@ import {
 import { PREVIEW_GUEST_EMAIL, provisionPreviewCampaign } from './provision.ts';
 
 configureIntegrationTestEnvironment();
+beforeAll(() => setMediaStorageForTests(undefined));
 afterAll(closeDb);
 const app = createApp(integrationTestConfig);
 
@@ -105,11 +108,18 @@ describe('guest preview session', () => {
     });
     expect(cursor.status).toBe(200);
     const body = (await cursor.json()) as {
-      changes: { entityClass: string; row?: Record<string, unknown> }[];
+      changes: { entityClass: string; data?: { portraitAssetId?: string | null } }[];
       accessible: { campaignIds: string[]; characterIds: string[] };
     };
     expect(body.accessible.campaignIds).toEqual([campaignId]);
     expect(body.accessible.characterIds).toHaveLength(6);
+    for (const change of body.changes) {
+      const id = change.data?.portraitAssetId;
+      if (!id) continue;
+      const manifest = await asGuest(`/api/v1/media/uploads/${id}`);
+      expect(manifest.status).toBe(200);
+      expect(await manifest.json()).toMatchObject({ id, state: 'ready' });
+    }
     expect(body.changes.some((change) => change.entityClass === 'character_skill')).toBe(true);
   });
 
@@ -373,10 +383,12 @@ describe('preview campaign protection', () => {
       const [pointer] = await getDb().select().from(previewCampaign);
       expect(pointer?.campaignId).toBe(rebuilt.campaignId);
       const party = await getDb()
-        .select({ id: characters.id })
+        .select({ portrait: characters.portraitAssetId })
         .from(characters)
         .where(eq(characters.campaignId, rebuilt.campaignId));
       expect(party).toHaveLength(6);
+      const portraits = party.map((row) => row.portrait).filter(Boolean);
+      expect(new Set(portraits).size).toBe(mediaConfig().enabled ? 6 : 0);
     });
   }, 120_000);
 });

@@ -122,9 +122,12 @@ test('long inventories move rows without dragging and group by type', async ({
 
       // Pressing outside the inventory panel clears the selection.
       await expect(selected).toBeVisible();
-      await page.getByRole('complementary', { name: 'Current Status' }).click({
-        position: { x: 2, y: 2 },
-      });
+      await page.locator('.sheet-section-heading').click();
+      await expect(selected).toBeHidden();
+      const equipped = carried.getByRole('button', { name: `Equipped: ${target}`, exact: true });
+      await expect(equipped).toHaveAttribute('aria-pressed', 'false');
+      await equipped.click();
+      await expect(equipped).toHaveAttribute('aria-pressed', 'true');
       await expect(selected).toBeHidden();
     });
   }

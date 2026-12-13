@@ -5,42 +5,20 @@
  * invitations.
  */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { QueryReadError } from '../../components/ui/QueryReadError.tsx';
-import { ApiError } from '../../lib/api.ts';
 import { invitationsApi } from '../../lib/invitations.ts';
-import { useToasts } from '../../lib/toast.tsx';
+import {
+  CampaignInvitationActions,
+  CampaignInvitationMessage,
+  useInvitationResponses,
+} from './CampaignInvitation.tsx';
 
 export function InvitationsInbox() {
-  const qc = useQueryClient();
-  const toasts = useToasts();
-  const queryKey = ['invitations', 'mine'] as const;
-
+  const responses = useInvitationResponses();
   const list = useQuery({
-    queryKey,
+    queryKey: ['invitations', 'mine'],
     queryFn: () => invitationsApi.listMine(),
-  });
-
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey });
-    qc.invalidateQueries({ queryKey: ['campaigns'] });
-  };
-
-  const accept = useMutation({
-    mutationFn: (id: string) => invitationsApi.accept(id),
-    onSuccess: (inv) => {
-      invalidate();
-      toasts.push(`Joined ${inv.campaignName}`, { kind: 'success' });
-    },
-    onError: (err) =>
-      toasts.push(err instanceof ApiError ? err.message : 'Accept failed', { kind: 'error' }),
-  });
-
-  const reject = useMutation({
-    mutationFn: (id: string) => invitationsApi.reject(id),
-    onSuccess: () => invalidate(),
-    onError: (err) =>
-      toasts.push(err instanceof ApiError ? err.message : 'Reject failed', { kind: 'error' }),
   });
 
   const items = list.data ?? [];
@@ -63,32 +41,17 @@ export function InvitationsInbox() {
         {items.map((inv) => (
           <li
             key={inv.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded border border-base-300 bg-base-100 px-3 py-2 text-sm"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-base-300/60 bg-base-100 px-3 py-2"
           >
-            <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
-              <span className="font-medium">{inv.campaignName}</span>
-              <span className="ml-2 text-xs text-base-content/60">
-                from {inv.inviterDisplayName}
-              </span>
-              <span className="ml-2 badge badge-sm badge-ghost">{inv.role}</span>
+            <div className="min-w-0 max-w-full">
+              <CampaignInvitationMessage
+                inviter={inv.inviterDisplayName}
+                campaignName={inv.campaignName}
+                role={inv.role}
+              />
             </div>
             <div className="flex gap-2">
-              <button
-                type="button"
-                className="btn btn-primary btn-xs"
-                disabled={accept.isPending || reject.isPending}
-                onClick={() => accept.mutate(inv.id)}
-              >
-                Accept
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-xs"
-                disabled={accept.isPending || reject.isPending}
-                onClick={() => reject.mutate(inv.id)}
-              >
-                Reject
-              </button>
+              <CampaignInvitationActions invitationId={inv.id} responses={responses} />
             </div>
           </li>
         ))}

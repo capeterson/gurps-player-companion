@@ -148,18 +148,21 @@ test('trait table and expanded editor wrap long names, notes, and modifiers resp
       const row = table.getByRole('rowgroup', { name: traitName });
       const pointsBefore = await page.getByRole('button', { name: 'Sort by Points' }).boundingBox();
       const levelBefore = await page.getByRole('button', { name: 'Sort by Level' }).boundingBox();
-      await row.getByRole('button', { name: `View ${traitName}` }).click();
-      await row.getByRole('button', { name: `Edit ${traitName}` }).click();
-      const closeButton = row.getByRole('button', { name: `Hide ${traitName}` });
-      await expect(closeButton).toBeVisible();
-      const actionCellBox = await closeButton.locator('xpath=..').boundingBox();
-      const closeButtonBox = await closeButton.boundingBox();
-      expect(actionCellBox).not.toBeNull();
-      expect(closeButtonBox).not.toBeNull();
-      if (actionCellBox && closeButtonBox) {
-        expect(closeButtonBox.x).toBeGreaterThanOrEqual(actionCellBox.x);
-        expect(closeButtonBox.x + closeButtonBox.width).toBeLessThanOrEqual(
-          actionCellBox.x + actionCellBox.width,
+      const nameDisclosure = row.getByRole('button', { name: `View ${traitName}` });
+      const editButton = row.getByRole('button', { name: `Edit ${traitName}` });
+      await expect(nameDisclosure).toHaveAttribute('aria-expanded', 'false');
+      await editButton.click();
+      await expect(editButton).toHaveAttribute('aria-expanded', 'true');
+      await expect(nameDisclosure).toHaveAttribute('aria-expanded', 'false');
+      await expect(row.locator('.markdown-body:not(.rich-text-preview *)')).toHaveCount(0);
+      const nameCellBox = await nameDisclosure.locator('xpath=ancestor::td').boundingBox();
+      const editButtonBox = await editButton.boundingBox();
+      expect(nameCellBox).not.toBeNull();
+      expect(editButtonBox).not.toBeNull();
+      if (nameCellBox && editButtonBox) {
+        expect(editButtonBox.x).toBeGreaterThanOrEqual(nameCellBox.x);
+        expect(editButtonBox.x + editButtonBox.width).toBeLessThanOrEqual(
+          nameCellBox.x + nameCellBox.width + 1,
         );
       }
       await expect(page.getByRole('heading', { name: `Edit ${traitName}` })).toHaveCount(0);
@@ -226,7 +229,11 @@ test('trait table and expanded editor wrap long names, notes, and modifiers resp
         });
       }
       await doneEditing.click();
-      const renderedNotes = row.locator('.markdown-body');
+      await expect(editButton).toHaveAttribute('aria-expanded', 'false');
+      await expect(row.locator('.markdown-body:not(.rich-text-preview *)')).toHaveCount(0);
+      await nameDisclosure.click();
+      await expect(nameDisclosure).toHaveAttribute('aria-expanded', 'true');
+      const renderedNotes = row.locator('.markdown-body:not(.rich-text-preview *)');
       await expect(renderedNotes).toContainText(notes);
       const noteMetrics = await renderedNotes.evaluate((element) => ({
         clientWidth: element.clientWidth,
@@ -234,7 +241,8 @@ test('trait table and expanded editor wrap long names, notes, and modifiers resp
       }));
       expect(noteMetrics.scrollWidth).toBeLessThanOrEqual(noteMetrics.clientWidth + 1);
       await expect(editor.getByLabel(`${traitName} name`)).not.toBeVisible();
-      await closeButton.click();
+      await nameDisclosure.click();
+      await expect(nameDisclosure).toHaveAttribute('aria-expanded', 'false');
 
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
@@ -278,7 +286,10 @@ test('trait browsing stays available without mutation controls for a read-only c
         row.getByText('A compact browser-test trait with searchable notes.', { exact: true }),
       ).toBeVisible();
       await expect(readerPage.getByRole('button', { name: 'Delete trait' })).toHaveCount(0);
-      await row.getByRole('button', { name: `Hide ${traitName}` }).click();
+      await row.getByRole('button', { name: `View ${traitName}` }).click();
+      await expect(
+        row.getByText('A compact browser-test trait with searchable notes.', { exact: true }),
+      ).toHaveCount(0);
       await expect
         .poll(() => readerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         .toBe(true);
@@ -301,7 +312,6 @@ test('committing a trait note on blur does not swallow the click on Done', async
     traitId = await addBrowserTrait(page, characterId, traitName, 'Initial note');
     await page.reload();
     await selectCharacterSection(page, 'Traits');
-    await page.getByRole('button', { name: `View ${traitName}`, exact: true }).click();
     await page.getByRole('button', { name: `Edit ${traitName}`, exact: true }).click();
     const editor = page
       .getByLabel(`${traitName} name`, { exact: true })
@@ -313,6 +323,7 @@ test('committing a trait note on blur does not swallow the click on Done', async
     // draft. The press must still reach Done.
     await done.click();
     await expect(editor).toBeHidden();
+    await page.getByRole('button', { name: `View ${traitName}`, exact: true }).click();
     await expect(
       page.locator('.markdown-body').filter({ hasText: 'Edited note while the textarea' }),
     ).toBeVisible();

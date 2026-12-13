@@ -1,4 +1,3 @@
-/** Shared table filtering. Presentation preferences never enter the API/outbox. */
 import {
   type CSSProperties,
   type ComponentProps,
@@ -9,6 +8,7 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -17,6 +17,8 @@ import {
   horizontalViewportShift,
   useViewportBoundedOverlay,
 } from '../../hooks/useViewportBoundedOverlay.ts';
+/** Shared table filtering. Presentation preferences never enter the API/outbox. */
+import { AppIcon } from './AppIcon.tsx';
 
 export type TableValues = Readonly<Record<string, string | number | null | readonly string[]>>;
 /** Inclusive numeric bounds; `null` leaves that end open so new extremes stay visible. */
@@ -234,7 +236,11 @@ function TableImpl({
   );
 }
 
-/** Extend existing sort buttons; plain headers open filters on click as well. */
+/**
+ * Every filterable heading gets one visible filter button beside its label or
+ * sort button. Right-click, Alt-click and Shift+F10 on the heading remain
+ * alternative ways to open the same menu.
+ */
 export function TableHeader({
   column,
   label,
@@ -263,65 +269,74 @@ export function TableHeader({
     setEnabled?.(column, filterable);
     return () => setEnabled?.(column, true);
   }, [column, filterable, setEnabled]);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const enabled = filterable && table?.enabled;
   const active = enabled && column in table.filters;
-  const open = (element: HTMLElement) => {
-    if (enabled) {
-      table.open(
-        column,
-        filterLabel,
-        element.querySelector('button') ?? element,
-        rangeStep,
-        grouping,
-      );
-    }
+  const open = (heading: HTMLElement) => {
+    if (!enabled) return;
+    // Anchor to the filter button so focus returns there; a heading whose
+    // controls are hidden at this width anchors to the heading itself.
+    const button = filterButton.current;
+    const visible =
+      button && (typeof button.checkVisibility !== 'function' || button.checkVisibility());
+    table.open(column, filterLabel, visible ? button : heading, rangeStep, grouping);
   };
+  if (!enabled) {
+    return (
+      <th {...props} scope="col">
+        {children ?? label}
+      </th>
+    );
+  }
+  const alignRight = props.className?.includes('text-right') ?? false;
   return (
     <th
       {...props}
-      className={`relative ${props.className ?? ''}`}
       scope="col"
-      title={enabled ? 'Right-click, Alt-click or Shift+F10 to filter this column' : undefined}
       onContextMenu={(event) => {
-        if (!enabled) return;
         event.preventDefault();
         open(event.currentTarget);
       }}
       onClickCapture={(event) => {
-        if (enabled && event.altKey) {
+        if (event.altKey) {
           event.preventDefault();
           event.stopPropagation();
           open(event.currentTarget);
         }
       }}
       onKeyDown={(event) => {
-        if (enabled && ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu')) {
+        if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
           event.preventDefault();
           open(event.currentTarget);
         }
       }}
     >
-      {children ??
-        (enabled ? (
+      {/* Right-aligned headings render the filter button first so the label's
+          edge lines up with the values; it wraps below a label that fills a
+          narrow column instead of overflowing. */}
+      <span
+        className={`flex min-w-0 flex-wrap items-center gap-x-0.5 [&>button]:w-auto ${alignRight ? 'flex-row-reverse' : ''}`}
+      >
+        {children ?? <span className="min-w-0 break-words py-1 font-semibold">{label}</span>}
+        <span className={`shrink-0 ${indicatorClassName}`}>
           <button
+            ref={filterButton}
             type="button"
-            className="btn btn-ghost btn-xs -mx-1 h-auto min-h-0 px-1 py-1 font-semibold"
-            onClick={(event) => open(event.currentTarget)}
+            className={`btn btn-ghost btn-xs btn-square size-5 min-h-0 p-0 ${active ? 'text-primary' : 'text-base-content/50 hover:text-base-content'}`}
+            aria-label={`Filter ${filterLabel}`}
+            title={`Filter ${filterLabel} (or right-click, Alt-click or Shift+F10 on the heading)`}
+            onClick={(event) => open(event.currentTarget.closest('th') ?? event.currentTarget)}
           >
-            {label}
+            {active ? (
+              <span role="img" aria-label={`${label} filtered`} className="inline-flex">
+                <AppIcon name="filter" size={12} className="fill-current" />
+              </span>
+            ) : (
+              <AppIcon name="filter" size={12} />
+            )}
           </button>
-        ) : (
-          label
-        ))}
-      {active && (
-        <span
-          className={`pointer-events-none absolute right-1 top-0 text-[8px] leading-none text-primary ${indicatorClassName}`}
-          aria-label={`${label} filtered`}
-        >
-          {' '}
-          ⏷
         </span>
-      )}
+      </span>
     </th>
   );
 }

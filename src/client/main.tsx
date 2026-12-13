@@ -14,6 +14,7 @@ import { OAuthConsentPage } from './features/auth/OAuthConsentPage.tsx';
 import { RegisterPage } from './features/auth/RegisterPage.tsx';
 import { ResetPasswordPage } from './features/auth/ResetPasswordPage.tsx';
 import { SuspendedPage } from './features/auth/SuspendedPage.tsx';
+import { CharactersPage } from './features/characters/CharactersPage.tsx';
 import { HomePage } from './features/home/HomePage.tsx';
 import { PreviewEntryPage } from './features/preview/PreviewEntryPage.tsx';
 import { setPwaConnectionControl } from './lib/api.ts';
@@ -109,14 +110,10 @@ const router = createBrowserRouter([
           {
             element: <App />,
             children: [
+              // The signed-in home is the characters listing, so both routes
+              // load it with the shell rather than as a separate chunk.
               { path: '/', element: <HomePage /> },
-              {
-                path: '/characters',
-                element: page(
-                  () => import('./features/characters/CharactersPage.tsx'),
-                  'CharactersPage',
-                ),
-              },
+              { path: '/characters', element: <CharactersPage /> },
               {
                 path: '/characters/:id',
                 element: page(

@@ -7,14 +7,13 @@
  */
 
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CharacterAttrs } from '../../../../../shared/domain/characterCalc.ts';
 import { applyEffectsToAttrs, resolveEffects } from '../../../../../shared/domain/traitEffects.ts';
 import type { CharacterDetail } from '../../../../../shared/schemas/character.ts';
 import type { RollRequest } from '../rollTypes.ts';
 import { AttacksCard } from './AttacksCard.tsx';
 import { DefensesCard } from './DefensesCard.tsx';
-import { clearAllDefenseTablePreferences } from './defenseTablePreferences.ts';
 
 interface WeaponItem {
   readonly id: string;
@@ -95,8 +94,6 @@ function targetFor(openRoll: ReturnType<typeof vi.fn>, index: number): number {
 }
 
 describe('DefensesCard', () => {
-  beforeEach(() => clearAllDefenseTablePreferences());
-
   it('links defense equipment and armor DB sources to inventory', () => {
     const character = makeCharacter(
       [{ id: 'sword', name: 'Sword', parry: '0', skill: 'Broadsword' }],
@@ -108,7 +105,7 @@ describe('DefensesCard', () => {
       'href',
       '#inventory-sword',
     );
-    fireEvent.click(within(screen.getByRole('rowgroup', { name: 'Dodge' })).getByText('Breakdown'));
+    fireEvent.click(screen.getByText('Defense bonus +1'));
     expect(screen.getAllByRole('link', { name: 'Coat' })[0]).toHaveAttribute(
       'href',
       '#inventory-coat',
@@ -183,7 +180,8 @@ describe('DefensesCard', () => {
     ];
     const openRoll = vi.fn();
     render(<DefensesCard character={character} openRoll={openRoll} />);
-    expect(screen.getByRole('rowgroup', { name: 'Dodge' })).toHaveTextContent('-2 enchanted DB');
+    fireEvent.click(screen.getByText('Defense bonus -2'));
+    expect(screen.getByText(/-2 enchanted DB/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Dodge 7' }));
     expect(openRoll.mock.calls.at(-1)?.[0].baseTarget).toBe(7);
   });
@@ -203,80 +201,22 @@ describe('DefensesCard', () => {
     );
   }
 
-  function defenseOrder() {
-    return screen
-      .getAllByRole('rowgroup')
-      .filter((row) => row.hasAttribute('aria-label'))
-      .map((row) => row.getAttribute('aria-label'));
-  }
-
-  it('sorts the compact table by defense, governing skill, and final score', () => {
+  it('shows rollable scores in gameplay order with skill math on demand', () => {
     render(<DefensesCard character={withMultipleDefenses()} openRoll={vi.fn()} />);
-    expect(defenseOrder()).toEqual(['Dodge', 'Parry (Sword)', 'Parry (Bow)', 'Parry (Axe)']);
-    fireEvent.click(screen.getByRole('button', { name: 'Sort by Defense' }));
-    expect(defenseOrder()).toEqual(['Dodge', 'Parry (Axe)', 'Parry (Bow)', 'Parry (Sword)']);
-    fireEvent.click(screen.getByRole('button', { name: 'Sort by Governing skill' }));
-    expect(defenseOrder()).toEqual(['Parry (Axe)', 'Dodge', 'Parry (Bow)', 'Parry (Sword)']);
-    fireEvent.click(screen.getByRole('button', { name: 'Sort by Final' }));
-    expect(defenseOrder()).toEqual(['Dodge', 'Parry (Bow)', 'Parry (Axe)', 'Parry (Sword)']);
-    expect(screen.queryByRole('combobox', { name: 'Defense order' })).not.toBeInTheDocument();
+    const list = within(screen.getByRole('list', { name: 'Defenses' }));
+    expect(
+      list
+        .getAllByRole('button', { name: /[0-9]+$/ })
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Dodge 9', 'Parry (Sword) 10', 'Parry (Bow) 9', 'Parry (Axe) 9']);
+    expect(list.queryByRole('button', { name: /Reorder|Sort by/ })).not.toBeInTheDocument();
+    fireEvent.click(list.getByText('Broadsword'));
+    expect(list.getByText('Base 10')).toBeVisible();
   });
 
-  it('persists keyboard custom ordering per character and clears it at logout', () => {
-    const character = withMultipleDefenses();
-    const view = render(<DefensesCard character={character} openRoll={vi.fn()} />);
-    const dodge = screen.getByRole('rowgroup', { name: 'Dodge' });
-    fireEvent.keyDown(within(dodge).getByRole('button', { name: /Reorder/ }), {
-      key: 'ArrowDown',
-    });
-    expect(defenseOrder().slice(0, 2)).toEqual(['Parry (Sword)', 'Dodge']);
-    view.unmount();
-    const remount = render(<DefensesCard character={character} openRoll={vi.fn()} />);
-    expect(defenseOrder().slice(0, 2)).toEqual(['Parry (Sword)', 'Dodge']);
-    remount.rerender(
-      <DefensesCard character={{ ...character, id: 'another-character' }} openRoll={vi.fn()} />,
-    );
-    expect(defenseOrder().slice(0, 2)).toEqual(['Dodge', 'Parry (Sword)']);
-    remount.unmount();
-    clearAllDefenseTablePreferences();
-    render(<DefensesCard character={character} openRoll={vi.fn()} />);
-    expect(defenseOrder().slice(0, 2)).toEqual(['Dodge', 'Parry (Sword)']);
-  });
-
-  it('starts manual reordering from the order currently shown after a header sort', () => {
-    render(<DefensesCard character={withMultipleDefenses()} openRoll={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Sort by Final' }));
-    expect(defenseOrder()).toEqual(['Dodge', 'Parry (Bow)', 'Parry (Axe)', 'Parry (Sword)']);
-    fireEvent.keyDown(
-      within(screen.getByRole('rowgroup', { name: 'Dodge' })).getByRole('button', {
-        name: /Reorder/,
-      }),
-      { key: 'ArrowDown' },
-    );
-    expect(defenseOrder()).toEqual(['Parry (Bow)', 'Dodge', 'Parry (Axe)', 'Parry (Sword)']);
-  });
-
-  it('drags a defense row into custom order and restores it after remount', () => {
-    const character = withMultipleDefenses();
-    const view = render(<DefensesCard character={character} openRoll={vi.fn()} />);
-    const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
-    const handle = within(screen.getByRole('rowgroup', { name: 'Parry (Axe)' })).getByRole(
-      'button',
-      { name: /Reorder/ },
-    );
-    expect(handle.querySelector('.lucide-grip-vertical')).toBeInTheDocument();
-    fireEvent.dragStart(handle, { dataTransfer });
-    fireEvent.dragOver(screen.getByRole('rowgroup', { name: 'Dodge' }), { dataTransfer });
-    fireEvent.drop(screen.getByRole('rowgroup', { name: 'Dodge' }), { dataTransfer });
-    expect(defenseOrder()[0]).toBe('Parry (Axe)');
-    view.unmount();
-    render(<DefensesCard character={character} openRoll={vi.fn()} />);
-    expect(defenseOrder()[0]).toBe('Parry (Axe)');
-  });
-
-  it('keeps the table focused on rollable active defenses', () => {
+  it('keeps the list focused on rollable active defenses', () => {
     render(<DefensesCard character={makeCharacter([], [])} openRoll={vi.fn()} />);
-    expect(screen.queryByRole('rowgroup', { name: 'Move' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Move')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Defense hit location')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Defense facing')).not.toBeInTheDocument();
   });
@@ -346,14 +286,21 @@ describe('DefensesCard', () => {
       );
       character.combat = { maneuver } as CharacterDetail['combat'];
       render(<DefensesCard character={character} openRoll={vi.fn()} />);
-      expect(screen.getByText('No')).toBeInTheDocument();
-      expect(screen.getByText('homebrew')).toBeInTheDocument();
-      expect(screen.getByText("skill 'Absent' not on sheet")).toBeInTheDocument();
-      expect(screen.getByText('Parry (Valid blade) — unavailable')).toBeInTheDocument();
-      for (const name of ['No blade', 'Custom blade', 'Missing skill blade']) {
-        expect(screen.queryByText(`Parry (${name}) — unavailable`)).not.toBeInTheDocument();
-      }
+      fireEvent.click(screen.getByText(/Unavailable defenses/));
+      expect(screen.getByText('Parry (Valid blade)')).toBeVisible();
+      expect(screen.getByText(/no active defenses|no parry or retreat/)).toBeVisible();
       expect(screen.queryByRole('button', { name: /^Parry/ })).not.toBeInTheDocument();
+      for (const [item, reason] of [
+        ['No blade', 'lists Parry as “No”'],
+        ['Custom blade', '“homebrew” is not a recognized modifier'],
+        ['Missing skill blade', 'No usable level for Absent'],
+        ['Valid blade', maneuver],
+      ] as const) {
+        const trigger = screen.getByRole('button', { name: `Why is Parry (${item}) unavailable?` });
+        fireEvent.focus(trigger);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(reason);
+        fireEvent.blur(trigger);
+      }
     },
   );
 
@@ -465,7 +412,7 @@ describe('DefensesCard', () => {
     expect(screen.queryByRole('button', { name: /^Dodge/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Parry/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Block/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Dodge — unavailable')).toBeInTheDocument();
+    expect(screen.getByText(/All-Out Attack: no active defenses/)).toBeVisible();
     c.combat = { ...c.combat, maneuver: 'All-Out Defense' } as CharacterDetail['combat'];
     view.rerender(<DefensesCard character={c} openRoll={openRoll} />);
     fireEvent.click(screen.getByRole('button', { name: '+2 dodge' }));
@@ -558,7 +505,7 @@ describe('DefensesCard', () => {
       return openRoll.mock.calls.map((call) => (call[0] as RollRequest).baseTarget);
     };
     expect(rollTargets()).toEqual([10 + db, 11 + db, 11 + db, 11 + db]);
-    expect(screen.queryByRole('button', { name: /Parry \(Axe\)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Parry \(Axe\)/ })).not.toBeInTheDocument();
     view.rerender(<DefensesCard character={withEffects(true)} openRoll={openRoll} />);
     expect(rollTargets()).toEqual([10 + db, 13 + db, 13 + db, 12 + db]);
     expect(screen.getAllByText(/\+ 3 defense modifiers/)).toHaveLength(2);
@@ -632,9 +579,12 @@ describe('DefensesCard', () => {
     );
     render(<DefensesCard character={character} openRoll={openRoll} />);
 
-    expect(screen.queryByRole('button', { name: /Parry \(Musket\)/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Parry (Musket)')).toBeInTheDocument();
-    expect(screen.getByText('No')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Parry \(Musket\)/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Unavailable defenses (1)'));
+    expect(screen.getByText('Parry (Musket)')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Why is Parry (Musket) unavailable?' }),
+    ).toBeVisible();
   });
 
   it('lowers Parry by the ST shortfall before halving (B270)', () => {
@@ -667,10 +617,8 @@ describe('DefensesCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Parry \(Broadsword\)/ }));
     expect(targetFor(openRoll, 1)).toBe(11);
 
-    // The Dodge caption names the armor source.
-    expect(screen.getByRole('rowgroup', { name: 'Dodge' })).toHaveTextContent(
-      '+ 1 armor DB (Deflect Hauberk)',
-    );
+    fireEvent.click(screen.getByText('Defense bonus +1'));
+    expect(screen.getByText(/1 armor DB/)).toHaveTextContent('+ 1 armor DB (Deflect Hauberk)');
     expect(screen.getAllByRole('link', { name: 'Deflect Hauberk' })[0]).toHaveAttribute(
       'href',
       '#inventory-a1',
@@ -704,8 +652,8 @@ describe('DefensesCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Block \(Medium Shield\)/ }));
     expect(targetFor(openRoll, 2)).toBe(12);
 
-    // The Dodge caption names both sources in the breakdown.
-    expect(screen.getByRole('rowgroup', { name: 'Dodge' })).toHaveTextContent(
+    fireEvent.click(screen.getByText('Defense bonus +3'));
+    expect(screen.getByText(/1 armor DB/)).toHaveTextContent(
       '+ 2 DB (Medium Shield) + 1 armor DB (Deflect Breastplate)',
     );
   });

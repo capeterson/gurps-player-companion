@@ -1,13 +1,8 @@
 import { tablePreferencesCodec } from '../tablePreferences.ts';
 
-export type DefenseSort = 'custom' | 'defense' | 'skill' | 'final';
-
-const codec = tablePreferencesCodec<DefenseSort>(
+// Older devices may still hold character and equipment IDs until logout.
+export const clearAllDefenseTablePreferences = tablePreferencesCodec(
   'gurps:defenseTable:',
-  ['custom', 'defense', 'skill', 'final'],
+  ['custom'],
   'custom',
-);
-
-export const readDefenseTablePreferences = codec.read;
-export const saveDefenseTablePreferences = codec.save;
-export const clearAllDefenseTablePreferences = codec.clearAll;
+).clearAll;

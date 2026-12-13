@@ -113,6 +113,29 @@ async function expectMarkerInsideHeaderAndClearOfNeighbors(header: Locator, labe
   }
 }
 
+/** Every visible filter button sits inside its own heading, so narrow columns never overflow. */
+async function expectFilterButtonsInsideHeaders(table: Locator) {
+  const headers = table.getByRole('columnheader');
+  for (let index = 0; index < (await headers.count()); index++) {
+    const header = headers.nth(index);
+    const button = header.getByRole('button', { name: /^Filter / });
+    if (!(await header.isVisible()) || !(await button.isVisible())) continue;
+    const headerBox = await header.boundingBox();
+    const buttonBox = await button.boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(buttonBox).not.toBeNull();
+    if (!headerBox || !buttonBox) continue;
+    const name = await button.getAttribute('aria-label');
+    expect(buttonBox.x, `${name} starts inside its heading`).toBeGreaterThanOrEqual(
+      headerBox.x - 1,
+    );
+    expect(buttonBox.x + buttonBox.width, `${name} ends inside its heading`).toBeLessThanOrEqual(
+      headerBox.x + headerBox.width + 1,
+    );
+    expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(headerBox.y + headerBox.height + 1);
+  }
+}
+
 test('column filters stay in the viewport, persist, compose with search and sorting, and clear', async ({
   page,
 }) => {
@@ -133,7 +156,9 @@ test('column filters stay in the viewport, persist, compose with search and sort
       const table = page.getByRole('table', { name: 'Traits' });
       await expect(table).toBeVisible();
       const header = table.getByRole('columnheader', { name: /Trait/ });
-      await header.click({ button: 'right' });
+      await expectFilterButtonsInsideHeaders(table);
+      const filterButton = header.getByRole('button', { name: 'Filter Trait', exact: true });
+      await filterButton.click();
       const dialog = page.getByRole('dialog', { name: 'Filter Trait' });
       await expectInsideViewport(page, dialog);
       await dialog.getByLabel('Search Trait values').fill(longName);
@@ -148,17 +173,19 @@ test('column filters stay in the viewport, persist, compose with search and sort
         });
       }
       await dialog.getByRole('button', { name: 'Close filter' }).click();
+      await expect(filterButton).toBeFocused();
       await expect(table.getByRole('rowgroup', { name: longName })).toBeVisible();
       await expect(page.getByText('1 column filter active')).toBeVisible();
 
-      // The second open confirms a saved choice is still selected across table remounts.
+      // Right-click remains an alternative; the second open also confirms a saved
+      // choice is still selected across table remounts.
       await header.click({ button: 'right' });
       const reopened = page.getByRole('dialog', { name: 'Filter Trait' });
       await expect(reopened.getByLabel(longName)).toBeChecked();
       await reopened.getByRole('button', { name: 'Close filter' }).click();
       if (width === 320) {
         const pointsHeader = table.getByRole('columnheader', { name: /Points/ });
-        await pointsHeader.click({ button: 'right' });
+        await pointsHeader.getByRole('button', { name: 'Filter Points', exact: true }).click();
         const pointsDialog = page.getByRole('dialog', { name: 'Filter Points' });
         await expectInsideViewport(page, pointsDialog);
         await pointsDialog.locator('input[type="checkbox"]').first().check();
@@ -193,7 +220,8 @@ test('column filters stay in the viewport, persist, compose with search and sort
     await page.getByRole('button', { name: 'Sort by Skill' }).click();
     await expect(skills.getByRole('row').nth(1)).toBeVisible();
     const skillHeader = skills.getByRole('columnheader', { name: /Skill/ });
-    await skillHeader.click({ button: 'right' });
+    await skillHeader.getByRole('button', { name: 'Sort by Skill' }).focus();
+    await page.keyboard.press('Shift+F10');
     const skillDialog = page.getByRole('dialog', { name: 'Filter Skill' });
     await expectInsideViewport(page, skillDialog);
     const skillName = await skillDialog.locator('label').nth(0).innerText();

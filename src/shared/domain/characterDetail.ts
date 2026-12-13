@@ -2,7 +2,12 @@ import type { ActiveEffectInstance } from '../schemas/activeEffects.ts';
 import type { PricingResolution } from '../schemas/calculation.ts';
 import { type CharacterRace, HUMAN_RACE } from '../schemas/race.ts';
 import { resolveActiveEffects } from './activeEffects.ts';
-import { armorLayerStacks, armorLayering, describeArmorLayerStacks } from './armorDr.ts';
+import {
+  type ArmorLayerMessage,
+  armorLayerAffectsDx,
+  armorLayerMessage,
+  armorLayerStacks,
+} from './armorDr.ts';
 import { projectCampaignRulesForEvaluation } from './campaignRules.ts';
 import { inventoryAvailability } from './inventoryAvailability.ts';
 import { racialProfile } from './race.ts';
@@ -262,6 +267,8 @@ export interface CharacterDetailInputCampaign {
 
 export interface CharacterDetailInput {
   now?: number;
+  /** Only the local sheet needs presentation links; keep them out of wire responses. */
+  linkWarningItems?: boolean;
   readonly character: CharacterDetailInputCharacter;
   readonly traits: readonly CharacterDetailInputTrait[];
   readonly skills: readonly CharacterDetailInputSkill[];
@@ -530,10 +537,14 @@ export function buildSpellOut(
   };
 }
 
+export type CalculatedCharacterDetail = Omit<CharacterDetail, 'warnings'> & {
+  warnings: (CharacterDetail['warnings'][number] & ArmorLayerMessage)[];
+};
+
 export function buildCharacterDetail(
   input: CharacterDetailInput,
   procedureEffects?: ResolvedEffect[],
-): CharacterDetail {
+): CalculatedCharacterDetail {
   const { character, traits, skills, spells, languages, techniques, inventory, combat, campaign } =
     input;
   const evaluationRules =
@@ -553,16 +564,12 @@ export function buildCharacterDetail(
     limits: campaign?.houseRules?.armorLayeringLimits ?? true,
     dxPenalty: campaign?.houseRules?.armorLayeringDxPenalty ?? true,
   };
-  const layering = armorLayering(
-    inventory.map((item) => ({ ...item, armor: item.armor as InventoryItemOut['armor'] })),
-    undefined,
-    layeringRules,
-  );
   const layerStacks = armorLayerStacks(
     inventory.map((item) => ({ ...item, armor: item.armor as InventoryItemOut['armor'] })),
     undefined,
     layeringRules.limits,
   );
+  const dxPenalty = layeringRules.dxPenalty && layerStacks.some(armorLayerAffectsDx) ? 1 : 0;
   const itemEnchantments = new Map(
     inventory.map((item) => [
       item.id,
@@ -653,7 +660,7 @@ export function buildCharacterDetail(
   // reads them.
   const attrs = applyEffectsToAttrs(racialAttrs, resolved);
   const baseDerived = computeDerived(attrs);
-  const derived = { ...baseDerived, effectiveDx: baseDerived.effectiveDx - layering.dxPenalty };
+  const derived = { ...baseDerived, effectiveDx: baseDerived.effectiveDx - dxPenalty };
 
   const traitInputs: CharacterTraitInput[] = traits.map((t) => ({
     kind: t.kind,
@@ -1005,7 +1012,7 @@ export function buildCharacterDetail(
     quirkCap: campaign?.quirkCap ?? null,
   };
   const dismissed = new Set(character.dismissedWarnings);
-  const warnings = evaluateWarnings(
+  const warnings: CalculatedCharacterDetail['warnings'] = evaluateWarnings(
     {
       attrs: {
         st: character.st,
@@ -1022,17 +1029,27 @@ export function buildCharacterDetail(
     dismissed,
   );
 
-  if (layering.invalidLocations.length && !dismissed.has('inventory.armor_layers'))
+  if (!dismissed.has('inventory.armor_layers') && layerStacks.some((stack) => stack.invalid))
     warnings.push({
       code: 'inventory.armor_layers',
       severity: 'warn',
-      message: `Resolve overlapping armor layers in Inventory. ${describeArmorLayerStacks(layerStacks.filter((stack) => stack.invalid))} Armor DR at these locations is unavailable until corrected (B286).`,
+      ...armorLayerMessage(
+        layerStacks.filter((stack) => stack.invalid),
+        'Resolve overlapping armor layers in Inventory. ',
+        ' Armor DR at these locations is unavailable until corrected (B286).',
+        input.linkWarningItems,
+      ),
     });
-  if (layering.dxPenalty && !dismissed.has('inventory.armor_layer_dx'))
+  if (dxPenalty && !dismissed.has('inventory.armor_layer_dx'))
     warnings.push({
       code: 'inventory.armor_layer_dx',
       severity: 'note',
-      message: `Layered armor outside the head gives −1 DX and DX-based skills (B286). ${describeArmorLayerStacks(layerStacks.filter((stack) => !stack.invalid && stack.locations.some((location) => !['skull', 'face', 'eye', 'eyes', 'head'].includes(location))))}`,
+      ...armorLayerMessage(
+        layerStacks.filter(armorLayerAffectsDx),
+        'Layered armor outside the head gives −1 DX and DX-based skills (B286). ',
+        '',
+        input.linkWarningItems,
+      ),
     });
 
   return {

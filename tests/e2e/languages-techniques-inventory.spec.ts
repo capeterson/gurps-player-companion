@@ -78,6 +78,8 @@ async function suggestions(page: Page, input: Locator, query: string) {
   return list;
 }
 async function skillSuggestions(page: Page, input: Locator, query: string) {
+  // The draft survives folding and may already contain the previous width's query.
+  await input.clear();
   await input.fill(query);
   const list = page.getByRole('listbox');
   await inside(page, list, true);
@@ -345,7 +347,7 @@ test('languages, techniques and inventory retain edits and fit their responsive 
     await expect(highland).toContainText(LONG_NAME);
     await inside(page, highland.locator('tr').first());
     await noHorizontalOverflow(page);
-    await languageTable.getByRole('button', { name: 'Language', exact: true }).click();
+    await languageTable.getByRole('button', { name: 'Filter Language', exact: true }).click();
     const filter = page.getByRole('dialog', { name: 'Filter Language', exact: true });
     await inside(page, filter, true);
     await expect(filter.getByText(LONG_NAME, { exact: true })).toBeVisible();
@@ -454,13 +456,12 @@ test('languages, techniques and inventory retain edits and fit their responsive 
   await clearItemFilter.getByRole('button', { name: 'Close filter', exact: true }).click();
   await page.setViewportSize({ width: 375, height: 900 });
 
-  await sword.getByRole('button', { name: 'Edit Broadsword', exact: true }).click();
-  const itemEditor = page.getByRole('region', { name: 'Broadsword: Item details', exact: true });
-  await itemEditor.getByLabel('Equipped', { exact: true }).check();
-  await itemEditor.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(
-    sword.getByRole('button', { name: 'Equipped: Broadsword', exact: true }).locator('svg'),
-  ).toBeVisible();
+  const equipped = sword.getByRole('button', { name: 'Equipped: Broadsword', exact: true });
+  await expect(equipped).toHaveAttribute('aria-pressed', 'false');
+  await equipped.click();
+  await expect(equipped).toHaveAttribute('aria-pressed', 'true');
+  await expect(equipped.locator('svg')).toBeVisible();
+  await expect(sword).toHaveAttribute('aria-selected', 'false');
   await sword.getByRole('button', { name: 'Weapon settings for Broadsword', exact: true }).click();
   const weaponEditor = page.getByRole('region', { name: 'Broadsword: Weapon', exact: true });
   await expect(weaponEditor.getByLabel('Damage', { exact: true })).toHaveValue('sw+1 cut');
@@ -526,7 +527,7 @@ test('languages, techniques and inventory retain edits and fit their responsive 
       }
     } else {
       await expect(
-        inventory.getByRole('columnheader', { name: 'Sort by Qty', exact: true }),
+        inventory.getByRole('button', { name: 'Sort by Qty', exact: true }),
       ).toBeVisible();
     }
     if (width === 375 || width === 1280) {

@@ -104,8 +104,11 @@ Compose files give the app a 25 s `stop_grace_period` so Docker does not
 Deployment is Docker Compose (`docker-compose.yml` for prod; `.dev.yml` for
 dev; unraid variants included). Three services: `db` (Postgres 18), a one-shot
 `migrate`, and `app`. `app` waits for `migrate` to exit 0. In dev, Vite (via
-`@hono/vite-dev-server`) owns the SPA and HMR; the same Bun process serves the
-Hono API on the same port — see `dev-entry.ts` and `vite.config.ts`.
+`@hono/vite-dev-server`) owns the SPA and HMR and serves the Hono API in the
+same process. `src/build/devSyncSocket.ts` handles only `/api/v1/sync/ws`
+upgrades on that port. It loads the same `dev-entry.ts` app as HTTP requests,
+so the guest gate, token checks and in-process invalidation bus are shared.
+Vite retains its separate `/vite-hmr` socket. Production uses Bun's native upgrade.
 The production Dockerfile installs the frozen lockfile twice in isolated stages:
 all dependencies for building, and `--production` dependencies for runtime.
 The final image copies only the production dependency tree plus built output

@@ -16,18 +16,20 @@ it('hides attributes when linked mechanics are unavailable', () => {
     iq: 13,
     ht: 14,
     libraryEffectsKnown: false,
+    campaignName: 'The Long March',
   } as unknown as CharacterDetail;
 
   render(
     <MemoryRouter>
       <ToastProvider>
-        <GmCharacterCard character={character} campaignName="The Long March" />
+        <GmCharacterCard character={character} />
       </ToastProvider>
     </MemoryRouter>,
   );
 
   expect(screen.getByRole('heading', { level: 2, name: 'Marin Vale' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'The Long March' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'The Long March' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Campaign:/)).not.toBeInTheDocument();
   expect(screen.getByRole('alert')).toHaveTextContent('Calculated stats and rolls are paused');
   expect(screen.queryByText(/\b(?:ST 11|DX 12|IQ 13|HT 14)\b/)).not.toBeInTheDocument();
 });
