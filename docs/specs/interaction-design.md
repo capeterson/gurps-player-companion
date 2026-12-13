@@ -315,7 +315,9 @@ collections use plain headings; details and editors open only on explicit action
 Incoming attack lists rollable Dodge, Parry and Block in that order. The
 score rolls; the governing skill reveals the math, and the equipment name
 links to Inventory. There are no sorting or reordering controls. Unavailable
-defenses and defense bonus sources have their own disclosures. Current
+defenses and defense bonus sources have their own disclosures. Hover, focus
+or tap **Unavailable** to see why a roll is blocked, or the Incoming damage
+equation to see the type multiplier and any hit-location override. Current
 restrictions remain visible. Armor penetration defaults to normal and
 collapses to its active selection. Injury rules expand beside the result;
 invalid inputs and calculation blockers stay visible when details close.

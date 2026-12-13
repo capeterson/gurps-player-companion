@@ -860,7 +860,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     Known empty effect definitions remain distinguishable from missing entries.
     An **"Incoming damage…"** button carries the one selected location, facing,
     damage type, and penetration into a dialog that displays this context read-only
-    and asks for basic damage. Failed active-defense rolls also offer **Incoming damage…**,
+    and asks for basic damage. The injury equation's tooltip explains the damage
+    type multiplier, location overrides and rounding. Failed active-defense rolls also offer **Incoming damage…**,
     which closes the roll sheet and opens that same dialog with the selected attack
     context. Successful defenses and other checks do not offer this action.
     **Armor penetration** starts collapsed and shows the chosen divisor or
@@ -918,7 +919,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   - **Active defenses** — a fixed list alongside the body map inside Incoming
     attack. Dodge, available parries and Block show their rollable scores
     directly. The governing skill opens the breakdown, including encumbrance
-    where relevant. Unavailable options are grouped separately; restrictions
+    where relevant. Unavailable options are grouped separately with a tooltip
+    explaining each missing roll; restrictions
     and All-Out Defense choices remain visible. A single Defense bonus
     disclosure identifies contributing equipment. Choosing a score records the
     defense in the workspace; changing location, facing or score, or applying

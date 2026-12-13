@@ -287,12 +287,20 @@ describe('DefensesCard', () => {
       character.combat = { maneuver } as CharacterDetail['combat'];
       render(<DefensesCard character={character} openRoll={vi.fn()} />);
       fireEvent.click(screen.getByText(/Unavailable defenses/));
-      expect(screen.getByText('No')).toBeInTheDocument();
-      expect(screen.getByText('homebrew')).toBeInTheDocument();
-      expect(screen.getByText("skill 'Absent' not on sheet")).toBeInTheDocument();
       expect(screen.getByText('Parry (Valid blade)')).toBeVisible();
       expect(screen.getByText(/no active defenses|no parry or retreat/)).toBeVisible();
       expect(screen.queryByRole('button', { name: /^Parry/ })).not.toBeInTheDocument();
+      for (const [item, reason] of [
+        ['No blade', 'lists Parry as “No”'],
+        ['Custom blade', '“homebrew” is not a recognized modifier'],
+        ['Missing skill blade', 'No usable level for Absent'],
+        ['Valid blade', maneuver],
+      ] as const) {
+        const trigger = screen.getByRole('button', { name: `Why is Parry (${item}) unavailable?` });
+        fireEvent.focus(trigger);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(reason);
+        fireEvent.blur(trigger);
+      }
     },
   );
 
@@ -497,7 +505,7 @@ describe('DefensesCard', () => {
       return openRoll.mock.calls.map((call) => (call[0] as RollRequest).baseTarget);
     };
     expect(rollTargets()).toEqual([10 + db, 11 + db, 11 + db, 11 + db]);
-    expect(screen.queryByRole('button', { name: /Parry \(Axe\)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Parry \(Axe\)/ })).not.toBeInTheDocument();
     view.rerender(<DefensesCard character={withEffects(true)} openRoll={openRoll} />);
     expect(rollTargets()).toEqual([10 + db, 13 + db, 13 + db, 12 + db]);
     expect(screen.getAllByText(/\+ 3 defense modifiers/)).toHaveLength(2);
@@ -571,10 +579,12 @@ describe('DefensesCard', () => {
     );
     render(<DefensesCard character={character} openRoll={openRoll} />);
 
-    expect(screen.queryByRole('button', { name: /Parry \(Musket\)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Parry \(Musket\)/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Unavailable defenses (1)'));
     expect(screen.getByText('Parry (Musket)')).toBeVisible();
-    expect(screen.getByText('No')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Why is Parry (Musket) unavailable?' }),
+    ).toBeVisible();
   });
 
   it('lowers Parry by the ST shortfall before halving (B270)', () => {

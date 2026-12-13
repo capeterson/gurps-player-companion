@@ -23,6 +23,7 @@ import type {
   CharacterDetail,
   ResolvedEffectOut,
 } from '../../../../../shared/schemas/character.ts';
+import { InfoTooltip } from '../../../../components/ui/InfoTooltip.tsx';
 import { InventoryAnchorLink } from '../../InventoryAnchorLink.tsx';
 import type { RollRequest } from '../rollTypes.ts';
 import {
@@ -52,7 +53,7 @@ interface ParryRow {
   readonly skill: string;
   readonly value: number | null;
   readonly caption: string | undefined;
-  readonly raw: string;
+  readonly unavailableReason?: string;
   readonly baseValue?: number;
   readonly skillEffects: readonly ResolvedEffectOut[];
   readonly weaponEffects: readonly ResolvedEffectOut[];
@@ -175,7 +176,9 @@ function DefenseList({
           skill: weaponData?.skill?.trim() || '—',
           value: null,
           caption: undefined,
-          raw,
+          unavailableReason: parsed
+            ? `${item.defenseName} lists Parry as “No”. This mode does not allow a parry roll.`
+            : `The Parry entry “${raw}” is not a recognized modifier.`,
           skillEffects: [],
           weaponEffects: [],
         };
@@ -207,7 +210,6 @@ function DefenseList({
             (character.derived.parryMod ?? 0) + effectTotal(weaponEffects) - fencingPenalty,
           ),
           caption: `via ${resolution.name}–${adjusted}${modifierCaption(character.derived.parryMod)}${fencingPenalty ? ` −${fencingPenalty} fencing encumbrance (B376)` : ''}`,
-          raw,
           baseValue,
           skillEffects,
           weaponEffects,
@@ -219,11 +221,11 @@ function DefenseList({
         name: item.defenseName,
         skill: resolution.kind === 'missing' ? resolution.skillName : '—',
         value: null,
-        caption:
+        caption: undefined,
+        unavailableReason:
           resolution.kind === 'missing'
-            ? `skill '${resolution.skillName}' not on sheet`
-            : undefined,
-        raw,
+            ? `No usable level for ${resolution.skillName} on this sheet.`
+            : 'No matching skill was found. Choose a governing skill in Inventory.',
         skillEffects: [],
         weaponEffects: [],
       };
@@ -249,8 +251,8 @@ function DefenseList({
     },
     ...parryRows.map((row): DefenseRow => {
       const final =
-        row.value == null ? row.raw : (state.defense('parry', row.value, defenseOption, db) ?? '—');
-      const reason = row.value == null ? null : state.reason('parry');
+        row.value == null ? '—' : (state.defense('parry', row.value, defenseOption, db) ?? '—');
+      const reason = row.unavailableReason ?? state.reason('parry');
       return {
         id: `parry:${row.key}`,
         itemId: row.itemId,
@@ -339,14 +341,18 @@ function DefenseList({
     if (target == null) {
       unavailable.push(
         <li key={row.id} className="py-2">
-          {label}
-          {!row.reason && (
-            <>
-              {' '}
-              — <span>{row.final}</span>
-            </>
+          {label} —{' '}
+          <InfoTooltip
+            portal
+            scrollable
+            ariaLabel={`Why is ${row.label} unavailable?`}
+            content={row.reason}
+          >
+            Unavailable
+          </InfoTooltip>
+          {row.beforeDb !== '—' && row.detail && (
+            <div className="text-xs text-muted">{row.detail}</div>
           )}
-          {row.detail && <div className="text-xs text-muted">{row.detail}</div>}
         </li>,
       );
       continue;

@@ -54,6 +54,51 @@ async function preview(page: Page, pane: Locator, basic: number, text: string) {
   return dialog;
 }
 
+async function expectExplanation(page: Page, trigger: Locator, text: string) {
+  await trigger.click();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText(text);
+  expect(
+    await tip.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const box = element.closest('.modal-box')?.getBoundingClientRect();
+      return (
+        rect.left >= 0 &&
+        rect.right <= innerWidth &&
+        rect.top >= 0 &&
+        rect.bottom <= innerHeight &&
+        (!box || (rect.top >= box.top && rect.bottom <= box.bottom))
+      );
+    }),
+  ).toBe(true);
+}
+
+test('Kestrel explains unavailable rolls and huge piercing injury', async ({ page }, testInfo) => {
+  const pane = await openFixture(page, 'rowan@example.invalid', 'Kestrel Vale');
+  await pane.locator('summary').filter({ hasText: 'Unavailable defenses' }).click();
+  for (const width of [320, 1380]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const item of ['Breakwater buckler', 'Reedglass bow']) {
+      const why = pane.getByRole('button', { name: `Why is Parry (${item}) unavailable?` });
+      await why.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+      await expectExplanation(page, why, `${item} lists Parry as “No”`);
+      await attachReviewScreenshot(page, testInfo, `unavailable-${item}-${width}`);
+      await page.keyboard.press('Escape');
+    }
+    await pane.getByRole('combobox', { name: 'Damage type', exact: true }).selectOption('pi++');
+    const equation = '10 pi++ − DR 6 → 4 × 2 = 8 injury';
+    const dialog = await preview(page, pane, 10, equation);
+    await expectExplanation(
+      page,
+      dialog.getByText(equation),
+      'Huge piercing (pi++) multiplies damage that gets through DR by 2',
+    );
+    await attachReviewScreenshot(page, testInfo, `huge-piercing-${width}`);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  }
+});
+
 test('Kestrel layered armor produces cutting, crushing and extremity damage previews', async ({
   page,
 }, testInfo) => {
@@ -86,6 +131,7 @@ test('Kestrel layered armor produces cutting, crushing and extremity damage prev
       '12 imp − DR 2/2=1 → 11 × 1 = 11 injury; capped at 5 HP loss',
     );
     await expect(dialog.getByText(/the body part is destroyed/)).toBeVisible();
+    await expectExplanation(page, dialog.getByText(/12 imp − DR/), 'Left Hand replaces ×2 with ×1');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
   }
 });
