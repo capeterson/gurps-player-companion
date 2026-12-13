@@ -1683,7 +1683,7 @@ scripts/
 bootstrap/
   sample_library.yaml   Seeded into the "Sample" campaign
   lantern_coast.yaml    Original Lantern Coast library and four campaign sourcebooks; bootstrap/README.md lists seven demo accounts
-  lantern_coast_art/    Optional seed portraits and campaign cover, uploaded when present
+  lantern_coast_art/    Six character portraits and an optional campaign cover
                         (both also build the guest preview; the runtime image copies them)
 ```
 
@@ -1722,7 +1722,8 @@ Full detail: [architecture.md](architecture.md).
 ## Orientation notes for future sessions
 
 The standard `bun run db:seed` refreshes the Sample library and creates a populated
-Lantern Coast campaign with six separately owned characters, twelve library categories,
+Lantern Coast campaign with six separately owned characters (each with a portrait
+when media storage is enabled), twelve library categories,
 four original sourcebooks with distinct abbreviations, current pricing snapshots,
 30 traits, 48 skills, 16 spells, seven techniques, three styles, five languages, three
 races, 26 items, five shared session entries and three private journal entries

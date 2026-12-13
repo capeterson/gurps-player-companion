@@ -1,5 +1,5 @@
 # Lantern Coast artwork
 
-Optional seed images. See "Optional artwork" in [../README.md](../README.md) for
-the expected file names. Files placed here are uploaded through the normal media
-API when the Lantern Coast campaign is first seeded.
+Six 1024 × 1024 WebP portraits generated with Gemini from the fictional characters'
+descriptions. The seed uploads them through the normal media API. See
+[Optional artwork](../README.md#optional-artwork) for filenames and rerun behavior.

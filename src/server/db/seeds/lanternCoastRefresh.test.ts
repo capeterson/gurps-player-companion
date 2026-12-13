@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
@@ -17,6 +17,7 @@ import { portableLibraryEntry } from '../../../shared/yaml/sourceReferences.ts';
 import { createApp } from '../../app.ts';
 import { signAccessToken } from '../../auth/jwt.ts';
 import { loadCharacterDetail } from '../../services/characterSummary.ts';
+import { setMediaStorageForTests } from '../../services/media/storage.ts';
 import { configureIntegrationTestEnvironment, integrationTestConfig } from '../../testConfig.ts';
 import { withAudit } from '../auditContext.ts';
 import { closeDb, getDb, runInDbTransaction } from '../client.ts';
@@ -39,6 +40,7 @@ import legacy from './lanternCoastV1.json';
 import contentV3 from './lanternCoastV3Text.json';
 
 configureIntegrationTestEnvironment();
+beforeAll(() => setMediaStorageForTests(undefined));
 afterAll(closeDb);
 const app = createApp(integrationTestConfig);
 const identified = z.object({ id: z.guid() });

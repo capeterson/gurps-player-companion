@@ -31,7 +31,7 @@ import { inProcessSeedRequest, lanternArtworkUploader } from '../../db/seeds/see
 import { advanceCampaignProjectionRevision } from '../libraryInvalidation.ts';
 
 /** Bump the suffix when the preview recipe changes without a Lantern seed version change. */
-export const PREVIEW_CONTENT_VERSION = `lantern-${LANTERN_SEED_VERSION}/preview-1`;
+export const PREVIEW_CONTENT_VERSION = `lantern-${LANTERN_SEED_VERSION}/preview-2`;
 export const PREVIEW_EMAIL_DOMAIN = 'preview.invalid';
 export const PREVIEW_GUEST_EMAIL = `guest@${PREVIEW_EMAIL_DOMAIN}`;
 const PREVIEW_GM_EMAIL = `game-master@${PREVIEW_EMAIL_DOMAIN}`;

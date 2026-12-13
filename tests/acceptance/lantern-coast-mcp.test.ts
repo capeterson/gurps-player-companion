@@ -10,13 +10,17 @@ import {
   campaigns,
   characters,
   entityHistory,
+  mediaAssets,
   oauthAccessTokens,
   oauthClients,
   oauthGrants,
   users,
 } from '../../src/server/db/schema.ts';
 import { ensureDemoUser } from '../../src/server/db/seeds/accounts.ts';
-import { seedLanternCoast } from '../../src/server/db/seeds/lanternCoast.ts';
+import {
+  lanternArtworkUploader,
+  seedLanternCoast,
+} from '../../src/server/db/seeds/lanternCoast.ts';
 import {
   type LanternRequest,
   populateLanternCoast,
@@ -86,7 +90,14 @@ async function snapshot(
   const encounterDetails = [];
   for (const entry of encounters)
     encounterDetails.push(await request('', `${base}/encounters/${entry.id}`, 'GET'));
-  return { campaign, library, sheets, logs, encounters: encounterDetails };
+  // Compare the actual portrait bytes and character links, not generated asset IDs.
+  const portraits = await getDb()
+    .select({ id: mediaAssets.id, name: characters.name, sha256: mediaAssets.sha256 })
+    .from(characters)
+    .innerJoin(mediaAssets, eq(characters.portraitAssetId, mediaAssets.id))
+    .where(eq(characters.campaignId, campaignId))
+    .orderBy(characters.name);
+  return { campaign, library, sheets, portraits, logs, encounters: encounterDetails };
 }
 
 /** Keep actual fields, calculations and relationships; normalize only generated
@@ -318,6 +329,7 @@ describe('Lantern Coast MCP seed acceptance', () => {
       const result = await populateLanternCoast({
         yaml,
         request,
+        uploadArtwork: lanternArtworkUploader(request),
         ownerActor: owner.id,
         playerFor: async () => owner.id,
         nextEffectId: async () => randomUUID(),

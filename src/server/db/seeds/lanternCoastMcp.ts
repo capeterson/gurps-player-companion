@@ -44,6 +44,10 @@ export function lanternMcpRequest(call: LanternToolCall): LanternRequest {
     if (!acknowledgement?.acknowledged)
       throw new Error(`Lantern MCP ${operation.tool} did not acknowledge its mutation`);
     const id = acknowledgement.resourceId;
+    if (path === '/media/uploads') {
+      if (!id) throw new Error('MCP media upload omitted its asset ID');
+      return request(_actor, `/media/uploads/${id}`, 'GET');
+    }
     if (method === 'POST' && path.endsWith('/encounters')) {
       if (!id) throw new Error('MCP encounter create omitted its resource ID');
       return request(_actor, `${path}/${id}`, 'GET');
