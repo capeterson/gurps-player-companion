@@ -393,27 +393,26 @@ for (const width of [320, 1280]) {
     await incomingAttack.getByRole('button', { name: /^Dodge \d+$/ }).click();
     const defenseRoll = page.getByRole('dialog', { name: 'Roll Dodge' });
     await expect(defenseRoll.getByRole('button', { name: 'Incoming damage…' })).toHaveCount(0);
-    // Limit the RNG override to the click so account IDs and other UI work retain real randomness.
-    await defenseRoll.getByRole('button', { name: /Roll vs \d+/ }).evaluate((button) => {
-      const originalRandom = Math.random;
-      Math.random = () => 0;
-      try {
-        (button as HTMLButtonElement).click();
-      } finally {
-        Math.random = originalRandom;
-      }
-    });
+    const rollDefense = (face: number) =>
+      defenseRoll.getByRole('button', { name: /Roll vs \d+/ }).evaluate((button, face) => {
+        const original = crypto.getRandomValues;
+        crypto.getRandomValues = (bytes) => {
+          if (bytes instanceof Uint8Array && bytes.length === 3) {
+            bytes.fill(face - 1);
+            return bytes;
+          }
+          return original.call(crypto, bytes) as typeof bytes;
+        };
+        try {
+          (button as HTMLButtonElement).click();
+        } finally {
+          crypto.getRandomValues = original;
+        }
+      }, face);
+    await rollDefense(1);
     await expect(defenseRoll.getByText(/^Success · margin/)).toBeVisible();
     await expect(defenseRoll.getByRole('button', { name: 'Incoming damage…' })).toHaveCount(0);
-    await defenseRoll.getByRole('button', { name: /Roll vs \d+/ }).evaluate((button) => {
-      const originalRandom = Math.random;
-      Math.random = () => 0.99;
-      try {
-        (button as HTMLButtonElement).click();
-      } finally {
-        Math.random = originalRandom;
-      }
-    });
+    await rollDefense(6);
     await expect(defenseRoll.getByText(/^Failure · margin/)).toBeVisible();
     const failedDefenseDamage = defenseRoll.getByRole('button', { name: 'Incoming damage…' });
     await expect(failedDefenseDamage).toBeVisible();

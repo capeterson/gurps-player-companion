@@ -1035,7 +1035,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     success/crit call. The sheet's Skills and Magic tabs share the same
     roll sheet (`.RollSheet` / `RollableRow` live under `sections/`) so
     tapping a skill/spell level in those tables opens the identical
-    roller.
+    roller. Checks and damage use the device's cryptographically secure Web
+    Crypto generator, including offline. Rejection sampling gives each die
+    face equal probability. Rolls remain local, not server-certified.
 - **Warnings**: derived rule-violation banners the user can dismiss.
   Overview groups active and dismissed warnings. Combat and Inventory show
   relevant encumbrance and armor warnings; Skills shows the armor DX penalty.

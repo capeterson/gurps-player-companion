@@ -1,13 +1,8 @@
-/**
- * RollSheet — the dice roller. Math.random is mocked so `roll3d6`
- * produces a deterministic result; the modifier stepper and preset
- * chips are exercised through the effective-target display.
- */
-
 import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RollHistoryPanel } from './RollHistoryPanel.tsx';
 import { RollSheet } from './RollSheet.tsx';
+import { mockDiceFace } from './mockDiceFace.test-helper.ts';
 import { __resetRollHistoryForTests, useRollHistory } from './rollHistory.ts';
 import type { RollRequest } from './rollTypes.ts';
 
@@ -17,8 +12,8 @@ afterEach(() => {
 });
 
 describe('RollSheet', () => {
-  it.each([0.5, 0.99])('offers incoming damage after a failed defense (dice %s)', (random) => {
-    vi.spyOn(Math, 'random').mockReturnValue(random);
+  it.each([4, 6])('offers incoming damage after a failed defense (dice %s)', (face) => {
+    mockDiceFace(face);
     const onClose = vi.fn();
     const onIncomingDamage = vi.fn();
     render(
@@ -42,10 +37,10 @@ describe('RollSheet', () => {
   });
 
   it.each([
-    ['successful defense', 0, true],
-    ['failed skill check', 0.99, false],
-  ] as const)('does not offer incoming damage for a %s', (_label, random, defense) => {
-    vi.spyOn(Math, 'random').mockReturnValue(random);
+    ['successful defense', 1, true],
+    ['failed skill check', 6, false],
+  ] as const)('does not offer incoming damage for a %s', (_label, face, defense) => {
+    mockDiceFace(face);
     render(
       <RollSheet
         request={{
@@ -63,14 +58,14 @@ describe('RollSheet', () => {
   });
 
   it.each([
-    ['very_high', 0.5, 10, 'failure', 'turns this failure into a critical failure'],
-    ['very_high', 0.99, 10, 'failure', 'spectacular disaster'],
-    ['normal', 0.5, 10, null, null],
-    ['very_high', 0, 10, 'success', null],
+    ['very_high', 4, 10, 'failure', 'turns this failure into a critical failure'],
+    ['very_high', 6, 10, 'failure', 'spectacular disaster'],
+    ['normal', 4, 10, null, null],
+    ['very_high', 1, 10, 'success', null],
   ] as const)(
     'resolves and records spell outcomes in %s mana (dice %s)',
-    (mana, random, target, crit, notice) => {
-      vi.spyOn(Math, 'random').mockReturnValue(random);
+    (mana, face, target, crit, notice) => {
+      mockDiceFace(face);
       const view = render(
         <RollSheet
           request={{ label: 'Light', baseTarget: target, spellManaLevel: mana }}
@@ -102,9 +97,7 @@ describe('RollSheet', () => {
   );
 
   it('rolls 3d6 against the effective target and shows total/margin/crit', () => {
-    // Math.random() -> 0 for every die => floor(0*6)+1 = 1,1,1 => total 3,
-    // which B556 always calls a critical success regardless of skill.
-    vi.spyOn(Math, 'random').mockReturnValue(0);
+    mockDiceFace(1);
     const request: RollRequest = { label: 'Broadsword', baseTarget: 12 };
     render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
 
@@ -117,7 +110,7 @@ describe('RollSheet', () => {
   });
 
   it('clears the result when the modifier changes after a roll', () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0);
+    mockDiceFace(1);
     const request: RollRequest = { label: 'Broadsword', baseTarget: 12 };
     render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
 
@@ -344,8 +337,7 @@ describe('RollSheet', () => {
   });
 
   it('rolls damage dice when the request carries a damage payload', () => {
-    // Math.random() -> 0 => every die shows 1; 2d+1 => 1+1+1 = 3.
-    vi.spyOn(Math, 'random').mockReturnValue(0);
+    mockDiceFace(1);
     const request: RollRequest = {
       label: 'Broadsword damage',
       baseTarget: 0,
@@ -363,7 +355,7 @@ describe('RollSheet', () => {
   });
 
   it('damage steppers adjust the flat adds and enforce the cut/imp minimum', () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0);
+    mockDiceFace(1);
     const request: RollRequest = {
       label: 'Dagger damage',
       baseTarget: 0,
@@ -384,7 +376,7 @@ describe('RollSheet', () => {
 });
 
 it('rolls the converted preview and re-resolves situational adds from the original damage', () => {
-  vi.spyOn(Math, 'random').mockReturnValue(0);
+  mockDiceFace(1);
   const request: RollRequest = {
     label: 'Pride’s Remedy damage',
     baseTarget: 0,
