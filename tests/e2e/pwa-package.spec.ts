@@ -118,9 +118,8 @@ test('offline precached shell retains queued character edits across reload and s
   await page.getByLabel('Display name').fill('PWA Tester');
   await page.getByLabel(/^Password/).fill('CorrectHorseBatteryStaple1');
   await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByRole('link', { name: 'Create your first character' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Create your first character' })).toBeVisible();
   await waitForWorker(page);
-  await page.goto('/characters');
   await page.getByLabel('New character name').fill('PWA Offline Hero');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page).toHaveURL(/\/characters\/[a-f0-9-]+$/);

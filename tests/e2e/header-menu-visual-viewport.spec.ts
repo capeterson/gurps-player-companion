@@ -127,10 +127,15 @@ test('account and compact character menus remain touch reachable through resize 
     { width: 640, height: 800 },
     { width: 641, height: 800 },
     { width: 667, height: 375 },
+    { width: 675, height: 700 },
+    { width: 736, height: 700 },
     { width: 844, height: 390 },
     { width: 1279, height: 768 },
     { width: 1280, height: 768 },
     { width: 1281, height: 768 },
+    { width: 1352, height: 900 },
+    { width: 1279, height: 768 },
+    { width: 960, height: 868 },
   ];
   const compactNav = page.getByRole('navigation', { name: 'Character and app navigation' });
 
@@ -143,7 +148,14 @@ test('account and compact character menus remain touch reachable through resize 
 
     const brandLink = page.locator('header.app-header').getByRole('link', { name: 'Sunbolt home' });
     const hpTrigger = page.getByRole('button', { name: /^Adjust HP,/ });
+    await expect(brandLink).toHaveCount(1);
     await expect(brandLink).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toHaveCount(
+      viewport.width >= 1280 ? 1 : 0,
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      viewport.width,
+    );
     const brandBounds = await brandLink.boundingBox();
     const hpBounds = await hpTrigger.boundingBox();
     expect(brandBounds).not.toBeNull();

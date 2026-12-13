@@ -685,7 +685,7 @@ describe('SkillsPanel', () => {
   });
 });
 
-it('shows racial skills as rollable race purchases without personal editing controls', () => {
+it('shows racial skills as rollable race purchases without personal editing controls', async () => {
   renderPanel(
     makeCharacter([makeSkill({ raceGranted: true, racialTrainingPoints: 2, points: 0 })]),
     true,
@@ -698,4 +698,9 @@ it('shows racial skills as rollable race purchases without personal editing cont
   ).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Delete skill' })).not.toBeInTheDocument();
   expect(screen.queryByRole('textbox', { name: 'Broadsword points' })).not.toBeInTheDocument();
+  // The projected row has no stored skill, so its drafts must not try to read one.
+  const settled = Promise.withResolvers<void>();
+  setTimeout(settled.resolve, 50);
+  await settled.promise;
+  expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
 });

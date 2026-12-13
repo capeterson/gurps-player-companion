@@ -1,13 +1,16 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../../lib/api.ts';
 import { ToastProvider } from '../../lib/toast.tsx';
 import { enqueueCreate, enqueueDelete, newClientId } from '../../sync/outbox.ts';
 import { CharactersPage } from './CharactersPage.tsx';
 import { useCharactersList } from './useCharacterDetail.ts';
 
 vi.mock('./useCharacterDetail.ts', () => ({ useCharactersList: vi.fn() }));
+vi.mock('../../lib/api.ts', () => ({ api: vi.fn() }));
 vi.mock('../../sync/outbox.ts', () => ({
   enqueueCreate: vi.fn(),
   enqueueDelete: vi.fn(),
@@ -27,13 +30,18 @@ function Location() {
 }
 
 function renderPage() {
+  vi.mocked(api).mockResolvedValue({ displayName: 'Ada' });
   return render(
-    <MemoryRouter initialEntries={['/characters']}>
-      <ToastProvider>
-        <Location />
-        <CharactersPage />
-      </ToastProvider>
-    </MemoryRouter>,
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter initialEntries={['/characters']}>
+        <ToastProvider>
+          <Location />
+          <CharactersPage />
+        </ToastProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -134,6 +142,27 @@ describe('CharactersPage deletion', () => {
     ]);
   });
 
+  it('lists the viewer’s characters above those shared by others', () => {
+    renderPage();
+    const shared = screen.getByRole('region', { name: 'Shared with you' });
+    expect(within(shared).getByRole('link', { name: 'Mira the Quick' })).toBeInTheDocument();
+    expect(within(shared).queryByRole('link', { name: 'Aldric Thorne' })).not.toBeInTheDocument();
+    const mine = screen.getByRole('link', { name: 'Aldric Thorne' });
+    expect(mine.compareDocumentPosition(shared) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { name: 'Create your first character' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers the first-character prompt when only shared characters are listed', () => {
+    vi.mocked(useCharactersList).mockReturnValue([row('theirs', 'Mira the Quick', 'user-2')]);
+    renderPage();
+    expect(
+      screen.getByRole('heading', { name: 'Create your first character' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Shared with you' })).toBeInTheDocument();
+  });
+
   it('offers Delete only on characters the viewer owns', () => {
     renderPage();
     expect(screen.getByLabelText('Actions for Aldric Thorne')).toBeInTheDocument();
@@ -166,13 +195,5 @@ describe('CharactersPage deletion', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Delete character?' });
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(enqueueDelete).not.toHaveBeenCalled();
-  });
-
-  it('links to the recycle bin', () => {
-    renderPage();
-    expect(screen.getByRole('link', { name: 'Recycle bin' })).toHaveAttribute(
-      'href',
-      '/recycle-bin',
-    );
   });
 });

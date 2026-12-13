@@ -18,7 +18,8 @@ import type { LocalCampaign } from '../../db/dexie.ts';
 import { newClientId } from '../../sync/outbox.ts';
 import { LibraryAuthoringContext } from './LibraryAuthoringContext.tsx';
 import { LibraryEntryFields } from './LibraryEntryFields.tsx';
-import { SourcebooksContext, sourcebookLabel } from './SourcebooksContext.tsx';
+import { type LibraryImportMode, LibraryImportOptions } from './LibraryImportOptions.tsx';
+import { SourcebooksContext } from './SourcebooksContext.tsx';
 import { StructuredFields } from './StructuredFields.tsx';
 import { editorLabel, objectShape, seedSchema, unwrapSchema } from './editorSchema.ts';
 import {
@@ -106,7 +107,7 @@ export function packageLibraryDraft(library: LocalLibrary): DraftLibrary {
 
 export interface PackageReview {
   yaml: string;
-  mode: 'merge' | 'replace';
+  mode: LibraryImportMode;
   sourceKeys: string[] | null;
   applyCampaignSettings: boolean;
 }
@@ -243,7 +244,7 @@ export function LibraryPackageEditor({
   );
   const [visitedEntries, setVisitedEntries] = useState<ReadonlySet<string>>(new Set());
   const [editorRevision, setEditorRevision] = useState(0);
-  const [mode, setMode] = useState<'merge' | 'replace'>('merge');
+  const [mode, setMode] = useState<LibraryImportMode>('merge');
   const [sourceIds, setSourceIds] = useState<string[] | null>(null);
   const [applySettings, setApplySettings] = useState(false);
   const [campaignDraft, setCampaignDraft] = useState<CampaignDraft>(() =>
@@ -413,142 +414,102 @@ export function LibraryPackageEditor({
   }
 
   return (
-    <section className="card card-border bg-base-100" aria-label="Library package editor">
-      <div className="card-body min-w-0 gap-5">
-        <div>
-          <h3 className="card-title">Edit a library package</h3>
-        </div>
+    <section className="min-w-0" aria-label="Library package editor">
+      <div className="flex min-w-0 flex-col gap-5">
         <fieldset disabled={pending} className="fieldset min-w-0 space-y-4">
           <fieldset disabled={rawError !== null} className="fieldset min-w-0 space-y-4">
-            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-              <label className="form-control min-w-0 text-sm">
-                Package mode
-                <select
-                  className="select select-sm w-full"
-                  value={mode}
-                  onChange={(event) => setMode(event.target.value as 'merge' | 'replace')}
-                >
-                  <option value="merge">Merge — add or update</option>
-                  <option value="replace">Replace — also remove missing entries</option>
-                </select>
-              </label>
-              <label className="form-control min-w-0 text-sm">
-                Package scope
-                <select
-                  className="select select-sm w-full"
-                  value={sourceIds === null ? 'all' : 'books'}
-                  onChange={(event) => {
-                    setSourceIds(event.target.value === 'all' ? null : []);
-                    setRawDraft(null);
-                  }}
-                >
-                  <option value="all">Entire library</option>
-                  <option value="books">Selected sourcebooks</option>
-                </select>
-              </label>
-            </div>
-            {sourceIds !== null && (
-              <fieldset className="fieldset">
-                <legend className="fieldset-legend">Sourcebooks in this package</legend>
-                {sourcebooks.map((book) => (
-                  <label key={book.id} className="flex min-w-0 items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="checkbox checkbox-sm"
-                      checked={sourceIds.includes(book.id)}
-                      onChange={(event) => {
-                        setSourceIds(
-                          event.target.checked
-                            ? [...sourceIds, book.id]
-                            : sourceIds.filter((id) => id !== book.id),
-                        );
-                        setRawDraft(null);
-                      }}
-                    />
-                    <span className="break-words">{sourcebookLabel(book)}</span>
-                  </label>
-                ))}
-                <p className="text-sm text-base-content/60">
-                  Entries without a selected sourcebook stay outside this package.
-                </p>
-              </fieldset>
-            )}
-            <fieldset className="fieldset">
-              <legend className="fieldset-legend">Categories to edit</legend>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {SECTIONS.filter((key) => key !== 'sources').map((key) => (
-                  <label key={key} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="checkbox checkbox-sm"
-                      checked={included.has(key)}
-                      onChange={(event) => {
-                        setIncluded((previous) => {
-                          const next = new Set(previous);
-                          if (event.target.checked) next.add(key);
-                          else next.delete(key);
-                          return next;
-                        });
-                        setRawDraft(null);
-                      }}
-                    />
-                    {labels[key]}
-                  </label>
-                ))}
-              </div>
+            <LibraryImportOptions
+              mode={mode}
+              onModeChange={setMode}
+              sources={sourcebooks.map((book) => ({ ...book, key: book.id }))}
+              selectedSources={sourceIds}
+              onSourcesChange={(next) => {
+                setSourceIds(next);
+                setRawDraft(null);
+              }}
+              allLabel="Entire library"
+              applySettings={applySettings}
+              onApplySettingsChange={(next) => {
+                setApplySettings(next);
+                setRawDraft(null);
+              }}
+            >
+              <StructuredFields
+                schema={campaignSchema}
+                value={campaignDraft}
+                label="Campaign settings"
+                onChange={(next) => {
+                  setCampaignDraft(next as CampaignDraft);
+                  setRawDraft(null);
+                }}
+              />
+            </LibraryImportOptions>
+            <fieldset className="fieldset min-w-0">
+              <legend className="fieldset-legend">Categories</legend>
+              <ul className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {SECTIONS.map((key) => {
+                  const active = section === key;
+                  const isIncluded = key === 'sources' || included.has(key);
+                  return (
+                    <li
+                      key={key}
+                      className={`flex min-w-0 items-center gap-2 rounded-box border py-1 pr-2 pl-1 ${
+                        active ? 'border-primary bg-base-200' : 'border-base-300'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm min-w-0 flex-1 justify-between"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setSection(key);
+                          setVisitedCategories((previous) => new Set([...previous, key]));
+                        }}
+                      >
+                        <span
+                          className={`min-w-0 truncate ${isIncluded ? '' : 'text-base-content/50'}`}
+                        >
+                          {labels[key]}
+                        </span>{' '}
+                        <span className="num text-dim">{draft[key].length}</span>
+                      </button>
+                      {key === 'sources' ? (
+                        <span className="shrink-0 text-xs text-base-content/60">
+                          Always included
+                        </span>
+                      ) : (
+                        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-xs">
+                          <input
+                            type="checkbox"
+                            className="toggle toggle-xs"
+                            aria-label={`Include ${labels[key]}`}
+                            checked={included.has(key)}
+                            onChange={(event) => {
+                              setIncluded((previous) => {
+                                const next = new Set(previous);
+                                if (event.target.checked) next.add(key);
+                                else next.delete(key);
+                                return next;
+                              });
+                              setRawDraft(null);
+                            }}
+                          />
+                          Include
+                        </label>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
               <p className="text-sm text-base-content/60">
-                Excluded categories retain their current entries. Sourcebook records travel with
-                their definitions.
+                Excluded categories keep their current entries.
               </p>
             </fieldset>
-            {sourceIds === null && (
-              <>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="checkbox checkbox-sm"
-                    checked={applySettings}
-                    onChange={(event) => {
-                      setApplySettings(event.target.checked);
-                      setRawDraft(null);
-                    }}
-                  />
-                  Include campaign settings
-                </label>
-                {applySettings && (
-                  <StructuredFields
-                    schema={campaignSchema}
-                    value={campaignDraft}
-                    label="Campaign settings"
-                    onChange={(next) => {
-                      setCampaignDraft(next as CampaignDraft);
-                      setRawDraft(null);
-                    }}
-                  />
-                )}
-              </>
+            {section !== 'sources' && !included.has(section) && (
+              <p className="text-sm text-base-content/70">
+                {labels[section]} are not in this package. Include them to edit.
+              </p>
             )}
-            <label className="form-control min-w-0 text-sm">
-              Edit category
-              <select
-                className="select select-sm w-full"
-                value={section}
-                onChange={(event) => {
-                  const next = event.target.value as LibraryEditorSection;
-                  setSection(next);
-                  setVisitedCategories((previous) => new Set([...previous, next]));
-                }}
-              >
-                {SECTIONS.filter((key) => included.has(key) || key === 'sources').map((key) => (
-                  <option key={key} value={key}>
-                    {labels[key]}
-                  </option>
-                ))}
-                {!included.has(section) && section !== 'sources' && (
-                  <option value={section}>{labels[section]} — excluded</option>
-                )}
-              </select>
-            </label>
             <SourcebooksContext.Provider value={sourcebooks}>
               {section === 'sources' && (
                 <p className="text-sm text-base-content/70">

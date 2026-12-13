@@ -735,7 +735,7 @@ mechanism for sharing content between campaigns or seeding a new one.
     reports whether anything was actually written (false when the flag was
     off, the document had no `campaign` block, or the block had no
     recognized fields).
-- **Staged package editing:** **Import & export → Edit package** starts from
+- **Staged package editing:** **Import & export → Edit library package** starts from
   the current library and offers structured add/edit/remove operations across
   all twelve categories, category inclusion, whole-library or selected-sourcebook
   scope, optional campaign settings, and Merge/Replace. A subtle **Raw YAML**

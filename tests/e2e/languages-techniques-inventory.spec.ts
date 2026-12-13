@@ -347,7 +347,7 @@ test('languages, techniques and inventory retain edits and fit their responsive 
     await expect(highland).toContainText(LONG_NAME);
     await inside(page, highland.locator('tr').first());
     await noHorizontalOverflow(page);
-    await languageTable.getByRole('button', { name: 'Language', exact: true }).click();
+    await languageTable.getByRole('button', { name: 'Filter Language', exact: true }).click();
     const filter = page.getByRole('dialog', { name: 'Filter Language', exact: true });
     await inside(page, filter, true);
     await expect(filter.getByText(LONG_NAME, { exact: true })).toBeVisible();
@@ -527,7 +527,7 @@ test('languages, techniques and inventory retain edits and fit their responsive 
       }
     } else {
       await expect(
-        inventory.getByRole('columnheader', { name: 'Sort by Qty', exact: true }),
+        inventory.getByRole('button', { name: 'Sort by Qty', exact: true }),
       ).toBeVisible();
     }
     if (width === 375 || width === 1280) {

@@ -40,9 +40,10 @@ retain queued edits until that choice.
 
 ## Character cards
 
-Home, the Characters listing, campaign overview roster, and GM dashboard use
-`features/characters/CharacterCard.tsx`. Its shared shell matches the Characters
-listing: portrait/name linked to the sheet, a separate campaign link, and a
+The Characters listing (also the signed-in home), campaign overview roster, and
+GM dashboard use `features/characters/CharacterCard.tsx`. Its shared shell:
+portrait/name linked to the sheet, a separate campaign link (`showCampaign`,
+off inside the campaign's own pages), and a
 single compact ST/DX/IQ/HT line. Long character and campaign names wrap inside
 the card. Grid breakpoints remain appropriate to each surrounding page.
 
@@ -60,8 +61,8 @@ feed, including when it appears below the cards on narrow viewports.
 Character cards on the Characters page carry a `⋯` menu (owners only) with
 **Delete…**; the confirmation states that the character goes to the recycle bin and
 is permanently deleted after 30 days, and the success toast offers **Undo**. The
-Recycle bin lives at `/recycle-bin`, linked by muted text under the Characters and
-Campaigns lists (see [recycle-bin.md](recycle-bin.md)).
+Recycle bin lives at `/recycle-bin`, reached from **Recycle bin** in the account
+menu and the compact hamburger menu (see [recycle-bin.md](recycle-bin.md)).
 
 ## Identity images and campaign settings
 
@@ -334,7 +335,9 @@ coverage without adding locations to the saved definition.
 ## Tables are shared architecture
 
 Use `components/ui/Table.tsx` for data tables. `TableHeader` supplies column
-filters; sortable collections compose those with `SortableHeader`. A heading
+filters through one trailing funnel button per filterable heading; the label
+itself never opens the filter. Sortable collections compose those with
+`SortableHeader`. A heading
 with `rangeStep` filters a numeric column with a two-thumb slider from zero to
 the column's current highest value, plus exact minimum/maximum inputs; a thumb
 left at either end leaves that bound open so new extremes are not hidden.
@@ -460,7 +463,7 @@ when the text contains no spaces.
 
 Long account names remain width-bounded in the shared header at all breakpoints;
 opening the account menu must not horizontally scroll the page. The home welcome
-heading wraps unbroken account names within its card.
+line wraps unbroken account names.
 Heliolance uses First Light: a narrow ivory beam with an amber edge. Daybreak Lens
 bends two highlights through sea glass; Corona Obsidian casts a gold crescent with
 a quieter violet afterimage. The spell sits behind the app header's translucent

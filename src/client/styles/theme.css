@@ -208,7 +208,11 @@
     --sun-y: 30px;
   }
 }
-@media (max-width: 1279px) {
+/* Exact complement of min-[1280px]: zoom can produce fractional widths. */
+@media (width < 1280px) {
+  .app-header:has(#character-status-header-slot > aside) > .app-header-normal {
+    display: none;
+  }
   :root:has(#character-status-header-slot > aside) {
     --sun-x: 30px;
     --sun-y: 26px;
@@ -373,13 +377,6 @@ body {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--text-dim);
-}
-
-/* The character's portaled status row replaces the ordinary mobile chrome. */
-@media (max-width: 1279px) {
-  .app-header:has(#character-status-header-slot > aside) > .app-header-normal {
-    display: none;
-  }
 }
 
 /* Low-frequency page light; content and editor surfaces remain opaque. */

@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { activeEffectDefinitionCreate } from '../../../shared/schemas/activeEffects.ts';
 import { libraryModifierCreate } from '../../../shared/schemas/libraryMetadata.ts';
 import { type LocalLibrarySkill, type LocalLibraryTrait, getLocalDb } from '../../db/dexie.ts';
-import { api } from '../../lib/api.ts';
+import { ApiError, api } from '../../lib/api.ts';
 import { LibraryPage } from './LibraryPage.tsx';
 import { plainExcerpt } from './LibrarySection.tsx';
 
@@ -719,8 +719,6 @@ it('reviews a Replace YAML file before submitting and permits cancellation', asy
   });
   setup('/', true);
   expect(await screen.findByRole('heading', { name: 'Import YAML' })).toBeVisible();
-  expect(screen.getByRole('option', { name: 'Merge (add/update)' })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'replace' } });
   const file = new File(
     ['version: 11\nlibrary:\n  traits: []\n  skills: []\n  items: []\n'],
     'empty.yaml',
@@ -731,6 +729,8 @@ it('reviews a Replace YAML file before submitting and permits cancellation', asy
   });
   fireEvent.change(screen.getByLabelText('YAML file'), { target: { files: [file] } });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Review import' })).toBeEnabled());
+  expect(screen.getByRole('option', { name: 'Merge — add or update' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'replace' } });
   fireEvent.click(screen.getByRole('button', { name: 'Review import' }));
   const dialog = await screen.findByRole('dialog', { name: 'Import empty.yaml?' });
   expect(dialog).toHaveTextContent('Traits: 0 in file · 2 to remove');
@@ -755,6 +755,29 @@ it('reviews a Replace YAML file before submitting and permits cancellation', asy
   expect(
     await screen.findByText(/1 incomplete\/reference entry blocked from adoption/),
   ).toBeVisible();
+});
+
+it('opens the package editor from one action and keeps it open when the import fails', async () => {
+  await seed();
+  vi.mocked(api).mockRejectedValue(new ApiError(409, 'Conflict: package changed'));
+  setup('/', true);
+  await screen.findByRole('heading', { name: 'Import YAML' });
+  expect(screen.queryByRole('heading', { name: 'Edit a library package' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit library package' }));
+  const editor = await screen.findByRole('region', { name: 'Library package editor' });
+  expect(within(editor).queryByRole('heading')).toBeNull();
+  // The file entry point gives way to the editor; its options are the shared ones.
+  expect(screen.queryByLabelText('YAML file')).toBeNull();
+  expect(within(editor).getByLabelText('Mode')).toHaveValue('merge');
+  expect(within(editor).getByRole('checkbox', { name: 'Entire library' })).toBeChecked();
+  fireEvent.click(within(editor).getByRole('button', { name: 'Review package' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Import Library package?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Merge library' }));
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Conflict: package changed');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('region', { name: 'Library package editor' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel package' }));
+  expect(screen.getByLabelText('YAML file')).toBeVisible();
 });
 
 it('imports only the sourcebook selected from a full YAML file', async () => {
@@ -844,7 +867,6 @@ it('discards a Replace preview when the selected campaign changes', async () => 
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { name: 'Import YAML' });
-  fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'replace' } });
   const file = new File(
     ['version: 11\nlibrary:\n  traits: []\n  skills: []\n  items: []\n'],
     'empty.yaml',
@@ -854,6 +876,7 @@ it('discards a Replace preview when the selected campaign changes', async () => 
   });
   fireEvent.change(screen.getByLabelText('YAML file'), { target: { files: [file] } });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Review import' })).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'replace' } });
   fireEvent.click(screen.getByRole('button', { name: 'Review import' }));
   await screen.findByRole('dialog', { name: 'Import empty.yaml?' });
   fireEvent.click(screen.getByRole('button', { name: 'Switch campaign' }));

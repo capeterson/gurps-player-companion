@@ -84,6 +84,9 @@ expectations come from observed regressions and explicit user preferences.
   character name already shown as the page heading. The light/dark control lives
   inside the header menus (this hamburger and the desktop account menu), never as
   a bar button.
+- Toolbar sizes are mutually exclusive. Use `< 1280px` and `>= 1280px` for the
+  sheet, including fractional widths under zoom. Check one visible brand, one
+  navigation trigger and no horizontal sheet overflow when resizing both ways.
 - On character pages from 1280px the header is one 60px row (brand, nav, HP, FP,
   sync, bell, account). Keep controls in that row at or below 36px tall and never
   move the brand mark: the Sunbolt sun glow is anchored at 42/30px and breaks if

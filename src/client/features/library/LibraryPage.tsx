@@ -26,11 +26,7 @@ import {
   mergeLibraryGraph,
   validateLibraryGraph,
 } from '../../../shared/domain/libraryGraph.ts';
-import {
-  canAdoptLibraryEntry,
-  canonicalLibraryKey,
-} from '../../../shared/domain/libraryIdentity.ts';
-import { libraryEntryKey } from '../../../shared/domain/libraryIdentity.ts';
+import { canAdoptLibraryEntry, libraryEntryKey } from '../../../shared/domain/libraryIdentity.ts';
 import type { ImportResult, LibraryYamlDoc } from '../../../shared/schemas/campaignLibrary.ts';
 import {
   importSourceReferences,
@@ -44,6 +40,11 @@ import { editingFocusBounds } from '../../lib/editingFocusBounds.ts';
 import { readActiveUser } from '../../sync/activeUser.ts';
 import { journalCampaignMutation } from '../../sync/onlineMutationLog.ts';
 import { getSyncOrchestrator } from '../../sync/orchestrator.ts';
+import {
+  type LibraryImportMode,
+  LibraryImportOptions,
+  SourcebookSelection,
+} from './LibraryImportOptions.tsx';
 import { LibraryPackageEditor, type PackageReview } from './LibraryPackageEditor.tsx';
 import { librarySearchWords } from './librarySearch.ts';
 import { ActiveEffectsSection } from './sections/ActiveEffectsSection.tsx';
@@ -311,7 +312,7 @@ export function LibraryPage({
   }, [scrollOffset]);
   const [jumpSlot, setJumpSlot] = useState<HTMLElement | null>(null);
 
-  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [importMode, setImportMode] = useState<LibraryImportMode>('merge');
   const [packageOpen, setPackageOpen] = useState(false);
   const [applyCampaignSettings, setApplyCampaignSettings] = useState(false);
   const [fileCandidate, setFileCandidate] = useState<{
@@ -606,85 +607,77 @@ export function LibraryPage({
             </div>
           </div>
         </section>
-        {isOwner &&
-          currentCampaign &&
-          localLibrary &&
-          (packageOpen ? (
-            <LibraryPackageEditor
-              key={campaignId}
-              campaign={currentCampaign}
-              library={localLibrary}
-              pending={importMutation.isPending}
-              onCancel={() => setPackageOpen(false)}
-              onReview={(review) => void prepareImport(review)}
-            />
-          ) : (
-            <section className="card card-border bg-base-100">
-              <div className="card-body gap-3">
-                <h3 className="card-title">Edit a library package</h3>
-                <div className="card-actions justify-end">
-                  <button type="button" className="btn btn-sm" onClick={() => setPackageOpen(true)}>
-                    Edit package
-                  </button>
-                </div>
-              </div>
-            </section>
-          ))}
         {isOwner && (
           <section className="card card-border bg-base-100">
-            <div className="card-body gap-4">
+            <div className="card-body min-w-0 gap-4">
               <h3 className="card-title">Import YAML</h3>
-              <p>
-                Merge adds or updates entries. Replace also removes missing entries within the
-                selected scope. Sourcebook imports leave other books and campaign settings alone.
-              </p>
-              <label className="form-control">
-                <span className="label-text">YAML file</span>
-                <input
-                  type="file"
-                  className="file-input file-input-sm"
-                  accept=".yaml,.yml,text/yaml,application/yaml,text/plain"
-                  disabled={importMutation.isPending}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void onFileSelected(file);
-                    e.target.value = '';
-                  }}
+              {packageOpen && currentCampaign && localLibrary ? (
+                <LibraryPackageEditor
+                  key={campaignId}
+                  campaign={currentCampaign}
+                  library={localLibrary}
+                  pending={importMutation.isPending}
+                  onCancel={() => setPackageOpen(false)}
+                  onReview={(review) => void prepareImport(review)}
                 />
-              </label>
-              {fileCandidate && (
+              ) : (
                 <>
-                  <p className="text-sm">Selected: {fileCandidate.fileName}</p>
-                  <SourcebookSelection
-                    sources={fileCandidate.doc.library.sources ?? []}
-                    selected={selectedImportKeys}
-                    onChange={setSelectedImportKeys}
-                    allLabel="Entire file"
-                    locked={!!fileCandidate.doc.scope}
-                  />
+                  <div className="flex min-w-0 flex-wrap items-end gap-3">
+                    <label className="form-control min-w-0 flex-1">
+                      <span className="label-text">YAML file</span>
+                      <input
+                        type="file"
+                        className="file-input file-input-sm w-full"
+                        accept=".yaml,.yml,text/yaml,application/yaml,text/plain"
+                        disabled={importMutation.isPending}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void onFileSelected(file);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={!currentCampaign || !localLibrary || importMutation.isPending}
+                      onClick={() => setPackageOpen(true)}
+                    >
+                      Edit library package
+                    </button>
+                  </div>
+                  {fileCandidate && (
+                    <>
+                      <p className="min-w-0 text-sm [overflow-wrap:anywhere]">
+                        Selected: {fileCandidate.fileName}
+                      </p>
+                      <LibraryImportOptions
+                        mode={importMode}
+                        onModeChange={setImportMode}
+                        sources={fileCandidate.doc.library.sources ?? []}
+                        selectedSources={selectedImportKeys}
+                        onSourcesChange={setSelectedImportKeys}
+                        allLabel="Entire file"
+                        scopeLocked={!!fileCandidate.doc.scope}
+                        applySettings={applyCampaignSettings}
+                        onApplySettingsChange={setApplyCampaignSettings}
+                      />
+                      <div className="card-actions justify-end">
+                        <button
+                          className="btn btn-sm"
+                          type="button"
+                          disabled={
+                            importMutation.isPending ||
+                            (selectedImportKeys !== null && selectedImportKeys.length === 0)
+                          }
+                          onClick={() => void prepareImport()}
+                        >
+                          Review import
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </>
-              )}
-              <label className="form-control">
-                <span className="label-text">Mode</span>
-                <select
-                  className="select select-sm"
-                  value={importMode}
-                  onChange={(e) => setImportMode(e.target.value as 'merge' | 'replace')}
-                >
-                  <option value="merge">Merge (add/update)</option>
-                  <option value="replace">Replace selected scope</option>
-                </select>
-              </label>
-              {!selectedImportKeys && (
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    className="checkbox checkbox-sm"
-                    checked={applyCampaignSettings}
-                    onChange={(e) => setApplyCampaignSettings(e.target.checked)}
-                  />
-                  Apply campaign settings from the file
-                </label>
               )}
               {importError && (
                 <p role="alert" className="alert alert-error">
@@ -692,20 +685,6 @@ export function LibraryPage({
                 </p>
               )}
               {importMessage && <output className="alert alert-success">{importMessage}</output>}
-              <div className="card-actions justify-end">
-                <button
-                  className="btn btn-sm"
-                  type="button"
-                  disabled={
-                    !fileCandidate ||
-                    importMutation.isPending ||
-                    (selectedImportKeys !== null && selectedImportKeys.length === 0)
-                  }
-                  onClick={() => void prepareImport()}
-                >
-                  Review import
-                </button>
-              </div>
             </div>
           </section>
         )}
@@ -866,68 +845,6 @@ export function LibraryPage({
         </div>
       )}
     </div>
-  );
-}
-
-function SourcebookSelection({
-  sources,
-  selected,
-  onChange,
-  allLabel,
-  locked = false,
-}: {
-  sources: readonly { key: string; name: string; abbreviation: string }[];
-  selected: string[] | null;
-  onChange: (keys: string[] | null) => void;
-  allLabel: string;
-  locked?: boolean;
-}) {
-  return (
-    <fieldset className="fieldset">
-      <legend className="font-medium">Scope</legend>
-      {!locked && (
-        <label className="flex items-center gap-2">
-          <input
-            className="checkbox checkbox-sm"
-            type="checkbox"
-            checked={selected === null}
-            onChange={() => onChange(null)}
-          />
-          {allLabel}
-        </label>
-      )}
-      {sources.length === 0 && (
-        <p className="text-sm text-base-content/60">No sourcebooks in this file.</p>
-      )}
-      <div className="grid gap-2 sm:grid-cols-2">
-        {sources.map((source) => (
-          <label key={source.key} className="flex min-w-0 items-start gap-2">
-            <input
-              className="checkbox checkbox-sm shrink-0"
-              type="checkbox"
-              disabled={locked}
-              checked={
-                selected?.some(
-                  (key) => canonicalLibraryKey(key) === canonicalLibraryKey(source.key),
-                ) ?? false
-              }
-              onChange={(e) =>
-                onChange(
-                  e.target.checked
-                    ? [...(selected ?? []), source.key]
-                    : (selected ?? []).filter(
-                        (key) => canonicalLibraryKey(key) !== canonicalLibraryKey(source.key),
-                      ),
-                )
-              }
-            />
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              {source.abbreviation}: {source.name}
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
   );
 }
 

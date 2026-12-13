@@ -10,6 +10,7 @@ import {
   Ellipsis,
   Feather,
   Fingerprint,
+  Funnel,
   Gem,
   GripVertical,
   History,
@@ -34,6 +35,7 @@ import {
 
 const ICONS = {
   combat: Swords,
+  filter: Funnel,
   equipped: CircleDot,
   powerstone: Gem,
   magicItem: WandSparkles,

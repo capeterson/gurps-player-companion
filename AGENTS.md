@@ -127,6 +127,13 @@ Use the installed skills when available; read the main skill and the relevant
 component, usage, and color guides before editing HTML/JSX or styles. Build on
 the app's existing daisyUI components and theme conventions.
 
+### Responsive toolbars are mutually exclusive
+
+Exactly one toolbar size may be visible at a time, including during resize and
+at fractional CSS widths under zoom. Use complementary breakpoints, not paired
+integer min/max limits. Check visible controls and sheet bounds in both resize
+directions; never hide overflow to mask a second toolbar.
+
 ### One interaction per utility
 
 Do not add multiple controls or displays for the same utility on a surface.

@@ -168,14 +168,79 @@ it('keeps filtering disabled when opted out', () => {
   render(<Fixture filterable={false} />);
   expect(screen.getByRole('columnheader', { name: 'Trait' })).toHaveTextContent('Trait');
   expect(screen.queryByRole('button', { name: 'Trait' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Filter/ })).not.toBeInTheDocument();
   fireEvent.contextMenu(screen.getByRole('columnheader', { name: 'Trait' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByRole('row', { name: /Birch/ })).toBeVisible();
 });
 
+it('gives sortable and plain headings the same visible filter button', () => {
+  const sort = vi.fn();
+  render(
+    <Table aria-label="Traits" preferenceKey="buttons">
+      <thead>
+        <tr>
+          <TableHeader column="name" label="Trait">
+            <button type="button" onClick={sort}>
+              Sort by Trait
+            </button>
+          </TableHeader>
+          <TableHeader column="kind" label="Type" filterLabel="Trait type" />
+          <TableHeader column="points" label="Points" className="text-right" />
+        </tr>
+      </thead>
+      {rows.map((row) => (
+        <TableBody key={row.name} filterValues={row}>
+          <TableRow filterValues={row} aria-label={row.name}>
+            <td>{row.name}</td>
+            <td>{row.kind}</td>
+            <td>{row.points ?? '—'}</td>
+          </TableRow>
+        </TableBody>
+      ))}
+    </Table>,
+  );
+  // Each heading exposes one named filter button beside its label or sort button.
+  const trait = screen.getByRole('columnheader', { name: /^Sort by Trait/ });
+  const type = screen.getByRole('columnheader', { name: /^Type/ });
+  expect(
+    within(trait)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['Sort by Trait', '']);
+  expect(within(type).getAllByRole('button')).toHaveLength(1);
+  expect(within(type).getByText('Type')).toBeVisible();
+
+  // Clicking the plain label no longer opens a menu; only the filter button does.
+  fireEvent.click(within(type).getByText('Type'));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  const typeFilter = within(type).getByRole('button', { name: 'Filter Trait type' });
+  fireEvent.click(typeFilter);
+  const dialog = screen.getByRole('dialog', { name: 'Filter Trait type' });
+  choose(dialog, 'Advantage');
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(typeFilter).toHaveFocus();
+  expect(within(type).getByRole('img', { name: 'Type filtered' })).toBeVisible();
+  expect(screen.getByText('Birch')).not.toBeVisible();
+
+  // The sort button still sorts and never opens the filter.
+  fireEvent.click(within(trait).getByRole('button', { name: 'Sort by Trait' }));
+  expect(sort).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(within(trait).getByRole('button', { name: 'Filter Trait' }));
+  expect(screen.getByRole('dialog', { name: 'Filter Trait' })).toBeVisible();
+  expect(sort).toHaveBeenCalledOnce();
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(
+    within(screen.getByRole('columnheader', { name: /^Points/ })).getByRole('button', {
+      name: 'Filter Points',
+    }),
+  ).toBeVisible();
+});
+
 it('opens a filter with the keyboard and leaves default header behavior available', () => {
   render(<Fixture />);
-  const header = screen.getByRole('columnheader', { name: 'Type' });
+  const header = screen.getByRole('columnheader', { name: /^Type/ });
   fireEvent.keyDown(header, { key: 'F10', shiftKey: true });
   expect(screen.getByRole('dialog', { name: 'Filter Type' })).toBeVisible();
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
@@ -280,7 +345,11 @@ it('filters a numeric column by an open-ended range and persists the bounds', ()
   expect(screen.getByLabelText('Ash unsaved editor').closest('tbody')).toHaveAttribute('hidden');
   // A blank value is not a number, so it never matches a range.
   expect(screen.getByLabelText('Empty unsaved editor').closest('tbody')).toHaveAttribute('hidden');
-  expect(screen.getByRole('columnheader', { name: /Points/ })).toHaveTextContent('⏷');
+  expect(
+    within(screen.getByRole('columnheader', { name: /^Points/ })).getByRole('img', {
+      name: 'Points filtered',
+    }),
+  ).toBeVisible();
   // The maximum thumb rests at the top, so that end stays open.
   expect(JSON.parse(localStorage.getItem('gpc:table-filters:v1:test:traits') ?? '{}')).toEqual({
     points: { min: 6, max: null },

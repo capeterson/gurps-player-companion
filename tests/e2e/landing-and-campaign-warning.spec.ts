@@ -297,8 +297,10 @@ test('public landing, palette choices, Overview default, and campaign reassignme
   await expect(page.getByRole('navigation')).toBeVisible({ timeout: 15_000 });
 
   await page.goto('/settings');
-  await expect(page.getByText('Corona Obsidian', { exact: true })).toBeVisible();
   const lightTheme = page.getByLabel('Light theme');
+  await expect(lightTheme).toBeVisible();
+  // The single dark palette is not presented as a setting.
+  await expect(page.getByText('Dark theme', { exact: true })).toHaveCount(0);
   await expect(lightTheme.getByRole('option')).toHaveText(['Heliolance', 'Daybreak Lens']);
   await expect(lightTheme).toHaveValue('heliolance');
   await ensureThemeMode(page, 'Light');

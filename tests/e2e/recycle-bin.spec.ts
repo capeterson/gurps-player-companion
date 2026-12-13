@@ -113,6 +113,8 @@ test('delete a character from its card, find it in the recycle bin and restore i
     await expect(heading).toBeHidden();
 
     // The recycle bin lists it with Restore / Delete now inside the viewport.
+    // Open it from the account menu.
+    await page.locator('header.app-header summary[aria-label="Open user menu"]').click();
     await page.getByRole('link', { name: 'Recycle bin' }).click();
     await expect(page.getByRole('heading', { name: 'Recycle bin' })).toBeVisible();
     await expect

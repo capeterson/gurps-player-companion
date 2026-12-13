@@ -1,5 +1,7 @@
+import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { api } from '../../lib/api.ts';
 import { useIsGuestSession } from '../../lib/guestSession.ts';
 import { readUserIdFromToken } from '../../lib/tokenStore.ts';
 import { enqueueCreate, newClientId } from '../../sync/outbox.ts';
@@ -7,11 +9,27 @@ import { CharacterCard } from './CharacterCard.tsx';
 import { CharacterCardMenu } from './CharacterCardMenu.tsx';
 import { useCharactersList } from './useCharacterDetail.ts';
 
+interface MeResponse {
+  displayName: string;
+}
+
+/** The signed-in home: a welcome, the creation form and recent-first character cards. */
 export function CharactersPage() {
   const navigate = useNavigate();
   const guest = useIsGuestSession();
+  // Account identity is server-issued; the list itself reads from Dexie.
+  const me = useQuery({
+    queryKey: ['auth', 'me'],
+    queryFn: () => api<MeResponse>('/auth/me'),
+    enabled: !guest,
+  });
   const characters = useCharactersList();
   const myId = readUserIdFromToken();
+  // Guests own nothing, so they see one list. Signed-in users see their own
+  // characters first and readable characters owned by others below.
+  const own = guest ? (characters ?? []) : (characters ?? []).filter((c) => c.ownerId === myId);
+  const shared = guest ? [] : (characters ?? []).filter((c) => c.ownerId !== myId);
+  const firstCharacter = !guest && characters !== undefined && own.length === 0;
 
   const [name, setName] = useState('');
   const latestName = useRef('');
@@ -75,16 +93,24 @@ export function CharactersPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <header>
-        <p className="label-eyebrow">Characters</p>
+      <header className="min-w-0">
+        <p className="label-eyebrow [overflow-wrap:anywhere]">
+          {guest ? 'Characters' : me.data ? `Welcome, ${me.data.displayName}` : 'Welcome'}
+        </p>
         <h1 className="font-display text-3xl">{guest ? 'Characters' : 'Your characters'}</h1>
       </header>
 
       {!guest && (
         <form
+          aria-labelledby={firstCharacter ? 'first-character-heading' : undefined}
           className="card grid gap-3 p-4 sm:grid-cols-[minmax(16rem,24rem)_auto] sm:items-end"
           onSubmit={submit}
         >
+          {firstCharacter && (
+            <h2 id="first-character-heading" className="font-display text-xl sm:col-span-2">
+              Create your first character
+            </h2>
+          )}
           <label className="form-control">
             <span className="label-text">New character name</span>
             <input
@@ -106,29 +132,37 @@ export function CharactersPage() {
       {createError && <p className="text-error text-sm">Couldn’t create — {createError}</p>}
 
       <ul className="grid md:grid-cols-2 gap-3">
-        {(characters ?? []).map((c) => (
+        {own.map((c) => (
           <li key={c.id} className="min-w-0">
             <CharacterCard
               character={c}
               menu={
-                !guest && c.ownerId === myId ? (
-                  <CharacterCardMenu character={{ id: c.id, name: c.name }} />
-                ) : undefined
+                guest ? undefined : <CharacterCardMenu character={{ id: c.id, name: c.name }} />
               }
             />
           </li>
         ))}
-        {characters && characters.length === 0 && (
+        {guest && characters?.length === 0 && (
           <li className="text-base-content/60 text-sm">No characters yet.</li>
         )}
       </ul>
 
-      {!guest && (
-        <p className="text-right text-sm">
-          <Link to="/recycle-bin" className="link link-hover text-muted">
-            Recycle bin
-          </Link>
-        </p>
+      {shared.length > 0 && (
+        <section aria-labelledby="shared-characters-heading" className="space-y-3">
+          <h2
+            id="shared-characters-heading"
+            className="border-t border-base-300 pt-6 font-display text-xl"
+          >
+            Shared with you
+          </h2>
+          <ul className="grid md:grid-cols-2 gap-3">
+            {shared.map((c) => (
+              <li key={c.id} className="min-w-0">
+                <CharacterCard character={c} />
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

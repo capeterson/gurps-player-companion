@@ -493,7 +493,14 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
       finalValue={skill.effectiveLevel}
     />
   );
-  const rowPatch = useEntityRowPatch('character_skill', skill.id, characterId, displayName);
+  // Race-granted skills are projections without a stored row to read or patch.
+  const rowPatch = useEntityRowPatch(
+    'character_skill',
+    skill.id,
+    characterId,
+    displayName,
+    !skill.raceGranted,
+  );
 
   const nameField = useEntityNameField(rowPatch, skill.name);
   const pointsField = useEntityPointsField(rowPatch, displayName, skill.points, (s) => {

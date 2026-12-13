@@ -154,7 +154,8 @@ unauthenticatedTest(
       await route.fulfill({ response, body: JSON.stringify(body) });
     });
     await page.goto('/');
-    const welcomeName = page.getByRole('heading', { name: maxLengthDisplayName, exact: true });
+    // Home is the characters listing; the account name sits in its welcome line.
+    const welcomeName = page.getByText(`Welcome, ${maxLengthDisplayName}`, { exact: true });
     await expect(welcomeName).toBeVisible();
 
     const maxNameViewportCases = [
@@ -185,7 +186,9 @@ unauthenticatedTest(
         };
       });
       expect(headingGeometry.scrollWidth).toBeLessThanOrEqual(headingGeometry.clientWidth);
-      expect(headingGeometry.height).toBeGreaterThan(headingGeometry.lineHeight);
+      if (viewport.width < 640) {
+        expect(headingGeometry.height).toBeGreaterThan(headingGeometry.lineHeight);
+      }
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         .toBe(true);
@@ -1070,7 +1073,7 @@ test('long recent-character and API-key names stay contained at 320px', async ({
   await page.getByRole('button', { name: /^create$/i }).click();
   await expect(page).toHaveURL(/\/characters\/[a-f0-9-]+/, { timeout: 10_000 });
   await page.goto('/');
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
 
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))

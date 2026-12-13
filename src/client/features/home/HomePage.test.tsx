@@ -4,12 +4,25 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api.ts';
 import { ToastProvider } from '../../lib/toast.tsx';
+import type * as TokenStore from '../../lib/tokenStore.ts';
 import { tokenStore } from '../../lib/tokenStore.ts';
 import { useCharactersList } from '../characters/useCharacterDetail.ts';
 import { HomePage } from './HomePage.tsx';
 
 vi.mock('../../lib/api.ts', () => ({ api: vi.fn() }));
 vi.mock('../characters/useCharacterDetail.ts', () => ({ useCharactersList: vi.fn() }));
+vi.mock('../../lib/tokenStore.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof TokenStore>()),
+  readUserIdFromToken: () => 'user-1',
+}));
+vi.mock('../../sync/outbox.ts', () => ({
+  enqueueCreate: vi.fn(),
+  enqueueDelete: vi.fn(),
+  newClientId: vi.fn(),
+}));
+vi.mock('../../sync/orchestrator.ts', () => ({
+  getSyncOrchestrator: () => ({ syncNow: vi.fn() }),
+}));
 
 function renderPage() {
   return render(
@@ -59,14 +72,28 @@ describe('HomePage', () => {
     ]);
   });
 
-  it('keeps recent characters without duplicating persistent navigation', async () => {
+  it('is the characters listing: welcome, creation form and recent-first cards', async () => {
+    const character = vi.mocked(useCharactersList)()?.[0];
+    if (!character) throw new Error('Missing character fixture');
+    // useCharactersList returns rows most recently updated first.
+    vi.mocked(useCharactersList).mockReturnValue([
+      { ...character, id: 'character-2', name: 'Tamsin', updatedAt: '2026-09-16T12:00:00.000Z' },
+      character,
+    ]);
     renderPage();
 
-    expect(await screen.findByRole('heading', { name: 'Ada' })).toBeInTheDocument();
+    expect(await screen.findByText('Welcome, Ada')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your characters', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'New character name' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('link', { name: /Marin|Tamsin/ }).map((link) => link.textContent),
+    ).toEqual([expect.stringContaining('Tamsin'), expect.stringContaining('Marin')]);
     expect(screen.getByRole('link', { name: /Marin/ })).toHaveAttribute(
       'href',
       '/characters/character-1',
     );
+    expect(screen.queryByRole('heading', { name: 'Create your first character' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Open Sheet' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Adventure Log' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Campaigns' })).not.toBeInTheDocument();
@@ -87,14 +114,16 @@ describe('HomePage', () => {
     );
   });
 
-  it('offers a direct first-character action when the local list is empty', async () => {
+  it('labels the creation form for a first character when the local list is empty', async () => {
     vi.mocked(useCharactersList).mockReturnValue([]);
 
     renderPage();
 
     expect(
-      await screen.findByRole('link', { name: 'Create your first character' }),
-    ).toHaveAttribute('href', '/characters');
+      await screen.findByRole('form', { name: 'Create your first character' }),
+    ).toContainElement(screen.getByRole('textbox', { name: 'New character name' }));
+    expect(screen.queryByText('No characters yet.')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Create your first character' })).toBeNull();
   });
 
   it('sends a guest to the preview campaign instead of an empty personal dashboard', async () => {
@@ -109,6 +138,6 @@ describe('HomePage', () => {
     renderPage();
 
     expect(await screen.findByRole('heading', { name: 'Preview campaign' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Create your first character' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'New character name' })).toBeNull();
   });
 });

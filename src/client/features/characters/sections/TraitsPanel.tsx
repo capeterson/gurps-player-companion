@@ -569,7 +569,8 @@ function CharacterEffectsEditor({
     parse: (raw) => characterEffectsSchema.parse(JSON.parse(raw) as unknown),
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
     ...effectsSaver,
-    readRollbackValue: async () => (await effectsSaver.readRollbackValue()) ?? [],
+    readRollbackValue: async () =>
+      ('readRollbackValue' in effectsSaver ? await effectsSaver.readRollbackValue() : null) ?? [],
   });
   const effects = characterEffectsSchema.parse(JSON.parse(effectsField.value) as unknown);
   useEffect(() => {

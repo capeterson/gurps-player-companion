@@ -174,9 +174,10 @@ containing form is folded away.
 ### Table column filters
 
 Every application data table uses the shared `components/ui/Table.tsx` framework.
-Right-click a data column heading (or use Alt-click / Shift+F10 on its button)
-to open a searchable checklist of exact values. Plain, unsorted headings also
-open the checklist on click; existing sorting buttons retain click-to-sort.
+Each filterable data column heading carries a funnel button (**Filter <column>**)
+that opens a searchable checklist of exact values; right-click, Alt-click and
+Shift+F10 on the heading remain shortcuts. Heading labels themselves only sort
+(sortable columns) or do nothing.
 Selected values within one column match any selection; filters across columns
 combine. Numeric headings may use a range filter instead (slider from zero to the
 column's highest value, with open ends), as Inventory's Qty, Wt and Cost do. Headers mark active filters, and a table-level **Clear all filters**
@@ -250,14 +251,15 @@ source. Trait contributions link to the owned trait row; the target is revealed
 through search and column filters without automatically opening its editor.
 
 First-time users without characters see a **Create your first character** action;
-the home dashboard omits generic onboarding and returning-user filler. Character
+the signed-in home (the Characters listing) omits generic onboarding and returning-user filler. Character
 creation trims names, prevents duplicate pending submits, and preserves a new draft typed while an
 earlier creation finishes.
 
-The home page's recent characters, `/characters` listing, campaign overview
-roster, and GM dashboard use the shared `CharacterCard` presentation. Each card
-shows its portrait/name as a sheet link, the synced campaign name as a separate
-campaign link when assigned, and one ST/DX/IQ/HT summary. All read from the local
+The Characters listing (`/` and `/characters`), campaign overview roster, and GM
+dashboard use the shared `CharacterCard` presentation. Each card shows its
+portrait/name as a sheet link, the synced campaign name as a separate campaign
+link when assigned (omitted inside a campaign's own roster and dashboard), and one
+ST/DX/IQ/HT summary. All read from the local
 mirror. Minimal campaign viewers see identity without attributes; masked rows
 awaiting full rehydration also hide the attribute line. GM cards use effective
 attributes and append live pools, secondary stats, conditions and skill lookup;
@@ -772,7 +774,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   display preference in Settings (older per-control values migrate: any one on turns it on);
   they do not change the saved combat state or its effects on the rules. Settings
   are saved per signed-in user on this device. The status controls are portaled
-  into the sticky global header. Below 1280px, the brand mark, HP, FP, sync status,
+  into the sticky global header. The compact and desktop toolbars never appear
+  together, even at fractional widths under zoom. Below 1280px, the brand mark, HP, FP, sync status,
   notifications and an icon-only right-aligned navigation hamburger occupy
   separate, nonoverlapping tracks in one row; enabled optional controls form a
   second row. The mobile pool targets
@@ -1150,12 +1153,15 @@ settings sections; switching sections retains drafts.
   and a draft the client can already tell is invalid (schema, specialization
   rule, duplicate name) stays open with the reason. The whole catalog is also
   **importable/exportable as versioned YAML**
-  for sharing between campaigns. The campaign workspace's **Import & export** tab
-  (`/campaigns/:id/library-transfer`) holds whole-library and sourcebook-scoped
-  transfers plus a structured **Edit package** composer for coordinated changes
-  across categories and optional campaign settings. The composer offers category
-  inclusion, source scope and Merge/Replace, with a closed Raw YAML disclosure;
-  excluding a category preserves its baseline rather than implicitly pruning it.
+  for sharing between campaigns. An **Import & export** button on the campaign
+  Library page opens `/campaigns/:id/library-transfer` (Library stays the active
+  workspace destination), which holds whole-library and sourcebook-scoped
+  transfers plus a structured **Edit library package** composer for coordinated
+  changes across categories and optional campaign settings. File import and the
+  composer share one options block (Mode, sourcebook scope, campaign settings).
+  The composer has one category navigator whose rows carry **Include <Category>**
+  switches, with a closed Raw YAML disclosure; excluding a category preserves its
+  baseline rather than implicitly pruning it.
   Review reuses the file import's graph validation and confirmation, retaining
   same-campaign enchantment links in staged packages. Long sourcebook selection labels wrap beside their checkboxes within
   the transfer card. `/library` remains a campaign-switching editor. Import validates the chosen file and shows a confirmation
@@ -1269,11 +1275,13 @@ settings sections; switching sections retains drafts.
   omits the repeated character name, and holds the dark/light item next to
   Settings; the hamburger sits at the right of the compact bar and the brand mark
   at the left. The desktop account menu holds the same item.
-- **Logged-in home**: a compact welcome and the four most recently updated
-  characters. The welcome heading wraps long unspaced account names within its
-  card. Global Character, Campaign, Log, and Library destinations stay in the
-  persistent header instead of being repeated as homepage buttons or shortcut
-  cards.
+- **Logged-in home**: `/` renders the Characters listing with a "Welcome, <name>"
+  line above **Your characters** (the viewer's own, with the create form) and,
+  below a divider, **Shared with you**: readable characters
+  owned by others, without owner actions. The header's Character destination is active
+  there and the menus no longer carry a separate Home link. The welcome line wraps
+  long unspaced account names. Global Character, Campaign, Log, and Library
+  destinations stay in the persistent header.
 - **Sync status indicator and log** (header): a quiet etched arrow orbit replaces
   filled success/warning badges. Synced uses a still outline gem and muted ink;
   a connected WebSocket fills the gem with success green while the orbit stays muted.
@@ -1357,7 +1365,8 @@ settings sections; switching sections retains drafts.
 - **Themes**: a dark/light item in the header menus (the account menu, or the
   compact character hamburger) switches mode per device (defaulting to the
   OS preference). The brand mark is always visible at the header's left. **Heliolance** is the default light palette;
-  Settings → **Appearance** can switch it to **Daybreak Lens**. Dark mode uses **Corona Obsidian**.
+  Settings → **Appearance** offers only the **Light theme** choice (Heliolance or
+  **Daybreak Lens**); dark mode always uses **Corona Obsidian** and is not listed.
   Glass is concentrated in the header, section bands and sheet navigation rather than behind data rows. Palette preferences are saved
   to the account (`GET`/`PATCH /auth/preferences`, `users.dark_theme` /
   `light_theme`) so every device matches; changes apply immediately, are kept
@@ -1506,7 +1515,7 @@ src/
                  LibraryAuthoringContext/SourcebooksContext (campaign references),
                  LibraryPackageEditor (staged multi-category transfer authoring)
       help/      CampaignLibraryHelpPage and campaign-library.md (in-app authoring guide)
-      characters/CharacterCard.tsx  Shared character cards for home, listing, campaign roster and GM dashboard
+      characters/CharacterCard.tsx  Shared character cards for the listing/home, campaign roster and GM dashboard
       characters/SheetNavigation.tsx  Responsive desktop dock/mobile flower navigation
       characters/joinCharacterMechanics.ts, mechanicsUnavailableReason.ts and MechanicsUnavailable.tsx  Owned rule joins and named calculation blockers shared by player and GM views
       characters/sheetAnchors.ts, SheetAnchorLink.tsx and InventoryAnchorLink.tsx  Stable entry hashes and routed source/equipment links

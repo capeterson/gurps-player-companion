@@ -120,8 +120,8 @@ no new client protocol.
   (a confirmation that states the 30 days; the toast offers **Undo**). The menu
   uses the shared viewport-bounded overlay. Campaign settings → Danger zone →
   **Delete campaign…** uses the same confirmation wording and Undo.
-- A muted **Recycle bin** link sits under the Characters and Campaigns lists and
-  opens `/recycle-bin` (hidden for guests, who are redirected away).
+- **Recycle bin** in the account menu and the compact hamburger menu opens
+  `/recycle-bin` (hidden for guests, who are redirected away).
 - `/recycle-bin` lists characters and campaigns with "Deleted {date} · removed
   after {date}", **Restore** and **Delete now**. Deleting a character asks for a
   confirmation; deleting a campaign asks the owner to retype its name.
