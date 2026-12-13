@@ -8,13 +8,12 @@ interface Props {
   character: CharacterDetail;
   /** Name of the skill or stat currently selected via the GM skill lookup, if any. */
   lookup?: string | null;
-  campaignName?: string;
 }
 
-export function GmCharacterCard({ character, lookup, campaignName }: Props) {
+export function GmCharacterCard({ character, lookup }: Props) {
   if (character.libraryEffectsKnown === false)
     return (
-      <CharacterCard character={{ ...character, campaignName }} hideAttributes openInNewTab>
+      <CharacterCard character={character} hideAttributes showCampaign={false} openInNewTab>
         <MechanicsUnavailable character={character} />
       </CharacterCard>
     );
@@ -29,12 +28,12 @@ export function GmCharacterCard({ character, lookup, campaignName }: Props) {
     <CharacterCard
       character={{
         ...character,
-        campaignName,
         st: derived.effectiveSt,
         dx: derived.effectiveDx,
         iq: derived.effectiveIq,
         ht: derived.effectiveHt,
       }}
+      showCampaign={false}
       openInNewTab
     >
       {character.techLevel != null && (

@@ -400,7 +400,7 @@ export function LogPage({ campaignId }: { campaignId: string }) {
       aria-label={editor.kind === 'edit' ? 'Edit adventure log entry' : 'New adventure log entry'}
       onSubmit={submit}
     >
-      <div className="grid gap-3 sm:grid-cols-[7rem_1fr_7rem]">
+      <div className="grid gap-3 sm:grid-cols-[7rem_1fr_minmax(10rem,16rem)]">
         <label className="form-control">
           <span className="label-text">Date</span>
           <input
@@ -418,27 +418,13 @@ export function LogPage({ campaignId }: { campaignId: string }) {
             className="input input-bordered"
             value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-            placeholder="Session 13 — The Hollow Beneath Greymoor"
+            placeholder="The Smuggler's Bargain"
             required
           />
         </label>
-        <div className="form-control min-w-0">
-          <div className="flex items-baseline gap-2">
-            <label htmlFor="log-attachment" className="label-text">
-              Attached to
-            </label>
-            <InfoTooltip
-              ariaLabel="About log attachments"
-              side="bottom"
-              scrollable
-              contentClassName="w-64 max-h-[calc(100dvh-2rem)] overflow-y-auto"
-              content="Campaign entries are shared with all campaign members. Select one of your characters to make a private entry visible only to you. Point recipients are chosen separately."
-            >
-              ?
-            </InfoTooltip>
-          </div>
+        <label className="form-control min-w-0">
+          <span className="label-text">Visible to</span>
           <select
-            id="log-attachment"
             className="select w-full min-w-0"
             value={draft.characterId ?? (draft.visibility === 'private' ? 'legacy-private' : '')}
             onChange={(e) =>
@@ -449,25 +435,25 @@ export function LogPage({ campaignId }: { campaignId: string }) {
               })
             }
           >
-            <option value="">Campaign</option>
+            <option value="">Campaign members</option>
             {draft.visibility === 'private' && !draft.characterId && (
               <option value="legacy-private" disabled>
-                Private (no character attached)
+                Only me
               </option>
             )}
             {draft.characterId &&
               !ownedCharacters.some((character) => character.id === draft.characterId) && (
                 <option value={draft.characterId} disabled>
-                  Private (character unavailable)
+                  Only me — character unavailable
                 </option>
               )}
             {ownedCharacters.map((character) => (
               <option key={character.id} value={character.id}>
-                {character.name}
+                Only me — {character.name}
               </option>
             ))}
           </select>
-        </div>
+        </label>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-[7rem_1fr]">

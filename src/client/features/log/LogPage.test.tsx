@@ -283,13 +283,15 @@ describe('LogPage', () => {
     renderPage();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: '+ New entry' }));
-    const attachment = screen.getByRole('combobox', { name: 'Attached to' });
+    const attachment = screen.getByRole('combobox', { name: 'Visible to' });
     expect(attachment).toHaveValue('');
-    expect(screen.getByRole('option', { name: 'Campaign' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'My wanderer' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Someone else' })).not.toBeInTheDocument();
-    await user.hover(screen.getByRole('button', { name: 'About log attachments' }));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('visible only to you');
+    expect(screen.getByRole('option', { name: 'Campaign members' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Only me — My wanderer' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('option', { name: 'Only me — Someone else' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'About log attachments' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Title')).toHaveAttribute('placeholder', "The Smuggler's Bargain");
     await user.selectOptions(attachment, attachmentCharacters[0]?.id ?? '');
     await user.type(screen.getByLabelText('Title'), 'Secret');
     await user.click(screen.getByRole('button', { name: 'Save entry' }));
@@ -318,10 +320,8 @@ describe('LogPage', () => {
     renderPage();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Edit My entry' }));
-    expect(screen.getByRole('combobox', { name: 'Attached to' })).toHaveValue('legacy-private');
-    expect(
-      screen.getByRole('option', { name: 'Private (no character attached)' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Visible to' })).toHaveValue('legacy-private');
+    expect(screen.getByRole('option', { name: 'Only me' })).toBeInTheDocument();
     await user.type(screen.getByLabelText('Title'), ' revised');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(api).toHaveBeenCalledWith(
@@ -375,7 +375,7 @@ describe('LogPage', () => {
     await waitFor(() => expect(screen.getByText('My entry')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: '+ New entry' }));
-    await user.type(screen.getByPlaceholderText(/Session 13/), 'Session 14');
+    await user.type(screen.getByLabelText('Title'), 'Session 14');
     await user.type(screen.getByTestId('rich-text-editor'), 'A _new_ log line.');
     await user.click(screen.getByRole('button', { name: 'Save entry' }));
 
@@ -409,7 +409,7 @@ describe('LogPage', () => {
     await user.click(screen.getByRole('button', { name: '+ New entry' }));
     const sessionNumber = screen.getByLabelText('Session number') as HTMLInputElement;
     expect(sessionNumber.value).toBe('14');
-    await user.type(screen.getByPlaceholderText(/Session 13/), 'Session 14');
+    await user.type(screen.getByLabelText('Title'), 'Session 14');
     await user.clear(sessionNumber);
     await user.type(sessionNumber, '21');
     await user.type(screen.getByLabelText('Location'), 'Tal Cabal');
@@ -503,7 +503,7 @@ describe('LogPage', () => {
 
     await user.click(screen.getByLabelText('Edit My entry'));
     // The title field is prefilled with the entry's title.
-    const titleInput = screen.getByPlaceholderText(/Session 13/) as HTMLInputElement;
+    const titleInput = screen.getByLabelText('Title') as HTMLInputElement;
     expect(titleInput.value).toBe('My entry');
     await user.clear(titleInput);
     await user.type(titleInput, 'My entry (rev)');
@@ -552,7 +552,7 @@ describe('LogPage', () => {
       throw new ApiError(422, 'Validation error');
     });
     await user.click(screen.getByRole('button', { name: '+ New entry' }));
-    await user.type(screen.getByPlaceholderText(/Session 13/), 'Bad');
+    await user.type(screen.getByLabelText('Title'), 'Bad');
     await user.type(screen.getByTestId('rich-text-editor'), 'x');
     await user.click(screen.getByRole('button', { name: 'Save entry' }));
 
@@ -621,7 +621,7 @@ describe('LogPage', () => {
     );
 
     await user.click(screen.getByRole('button', { name: '+ New entry' }));
-    const titleInput = screen.getByPlaceholderText(/Session 13/) as HTMLInputElement;
+    const titleInput = screen.getByLabelText('Title') as HTMLInputElement;
     await user.type(titleInput, 'First title');
     await user.type(screen.getByTestId('rich-text-editor'), 'first body');
     await user.click(screen.getByRole('button', { name: 'Save entry' }));
@@ -645,9 +645,7 @@ describe('LogPage', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Save entry' })).toBeInTheDocument();
     });
-    expect((screen.getByPlaceholderText(/Session 13/) as HTMLInputElement).value).toBe(
-      'First title (rev)',
-    );
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('First title (rev)');
   });
 
   it.each([

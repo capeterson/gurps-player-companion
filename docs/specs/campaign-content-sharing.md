@@ -19,7 +19,9 @@ campaign library is fully local-first and flows through the offline outbox. See
 
 Campaign pages share one workspace header and sibling navigation: Overview,
 Adventure log, Library, History, optional Encounters, and the staff-only GM
-dashboard. The app header retains the clickable campaign breadcrumb and labels
+dashboard. Library import/export is reached from the Library page, not a separate
+tab. The header badges summarize the campaign, including its point target
+(**N points**). The app header retains the clickable campaign breadcrumb and labels
 the current destination. The shared header reads from the local campaign mirror
 when REST is unavailable so navigating and browsing the library do not acquire
 an online dependency.
@@ -233,14 +235,15 @@ Joining is invite-based (`src/server/routes/invitations.ts`):
   unless their invitation inbox topic is disabled. Invitation email and acceptance
   email to the original sender are independently toggleable, both default on.
   Declines notify the original sender in-app only. Reading an invitation does
-  not remove Accept/Decline while it remains pending. See [notifications.md](notifications.md).
+  not remove Accept/Decline while it remains pending. The bell and the inbox use
+  the same `CampaignInvitation` row and wording. See [notifications.md](notifications.md).
 - The invitee lists their pending invites (`GET /invitations`) and
   **accepts** (`POST /invitations/{id}/accept`, which creates the membership)
   or **rejects** (`.../reject`). Owner/manager can cancel a pending invite.
 
 The campaigns page shows pending invite cards above the campaign list. Long
 campaign names wrap inside the card, including names without spaces, so the
-Accept and Reject actions remain inside narrow viewports. The workspace label
+Accept and Decline actions remain inside narrow viewports. The workspace label
 and campaign Members settings also keep long unspaced display names and email
 addresses within their content areas while keeping invitation and membership
 actions reachable.
@@ -490,7 +493,7 @@ seeds the character row's written fluency to `n/a`.
   techniques are consumed on the character sheet; styles describe their component
   skills, perks and techniques without creating a separate character style row.
 - Client surfaces: `CampaignLibraryPage` (the `/campaigns/:id/library` editor),
-  `CampaignLibraryTransferPage` (the campaign's **Import & export** tab),
+  `CampaignLibraryTransferPage` (opened by the Library page's **Import & export** button),
   both rendering `LibraryPage` for their campaign, plus
   `LibraryAutocomplete` / `LibraryModifierPicker` on the
   character sheet, which let a player search the campaign library when adding a
@@ -788,7 +791,7 @@ pricing snapshots/re-resolution, source preference and independent weapon modes.
 
 ## Library search and description editing
 
-The campaign **Import & export** tab contains every YAML transfer control. Its
+The campaign **Import & export** page contains every YAML transfer control. Its
 sourcebook picker selects registered UUIDs and shows abbreviation-prefixed titles.
 Source keys exist only in portable files and incoming file scopes. The editor's category search and source filter do not affect transfers.
 

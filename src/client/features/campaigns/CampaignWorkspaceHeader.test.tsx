@@ -65,10 +65,29 @@ describe('CampaignWorkspaceHeader', () => {
       '/campaigns/camp-1/log',
     );
     expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'Import & export' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Campaign details')).toHaveTextContent('250 points');
     expect(screen.getByRole('link', { name: 'History' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Encounters' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'GM dashboard' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
+  });
+
+  it('keeps Library current on the library transfer route', () => {
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/campaigns/camp-1/library-transfer']}>
+          <CampaignWorkspaceHeader campaignId="camp-1" workspace={workspace()} />
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute(
+      'href',
+      '/campaigns/camp-1/library',
+    );
+    expect(screen.getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current');
   });
 
   it('reveals staff navigation and keeps settings available for offline cover edits', () => {

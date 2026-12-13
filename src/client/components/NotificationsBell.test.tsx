@@ -212,6 +212,6 @@ describe('NotificationsBell event and invitation actions', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Accept' }));
     expect(await screen.findByText('Accept failed')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
-    expect(await screen.findByText('Reject failed')).toBeVisible();
+    expect(await screen.findByText('Decline failed')).toBeVisible();
   });
 });

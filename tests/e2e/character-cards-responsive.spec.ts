@@ -123,6 +123,27 @@ test('character cards wrap long names and keep sheet and campaign links reachabl
         });
       }
     }
+
+    // Inside its own campaign the roster card does not link back to that campaign.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/campaigns/${campaignId}`);
+    const rosterHeading = page.getByRole('heading', { name: characterName, exact: true });
+    await expect(rosterHeading).toBeVisible({ timeout: 25_000 });
+    const rosterCard = rosterHeading.locator('xpath=ancestor::article[1]');
+    await expect(rosterCard.locator(`a[href="/characters/${characterId}"]`)).toBeVisible();
+    await expect(rosterCard.locator(`a[href="/campaigns/${campaignId}"]`)).toHaveCount(0);
+    await expect(rosterCard.getByText(/^Campaign:/)).toHaveCount(0);
+    for (const viewport of [VIEWPORTS[0], VIEWPORTS[8]]) {
+      if (!viewport) continue;
+      await page.setViewportSize(viewport);
+      const box = await rosterCard.boundingBox();
+      expect(box).not.toBeNull();
+      if (box) expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
+      await captureReviewScreenshot(page, {
+        path: testInfo.outputPath(`campaign-roster-${viewport.width}x${viewport.height}.png`),
+        animations: 'disabled',
+      });
+    }
   } finally {
     try {
       if (characterId) await pool.query('delete from characters where id=$1', [characterId]);

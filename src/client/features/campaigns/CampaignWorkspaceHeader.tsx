@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink, useMatch } from 'react-router-dom';
 import { MANA_LEVEL_LABELS } from '../../../shared/constants/magic.ts';
 import { MediaImage } from '../../components/MediaImage.tsx';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
@@ -17,6 +17,8 @@ function navClass(active: boolean): string {
 
 export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Library transfer is an operation inside Library, so Library stays current there.
+  const onLibraryTransfer = useMatch('/campaigns/:id/library-transfer') !== null;
   const { campaign, remoteCampaign, viewerRole, canManage } = workspace;
   if (!campaign) return null;
 
@@ -30,12 +32,12 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
       end: true,
       show: true,
     },
-    { label: 'Library', to: `/campaigns/${campaignId}/library`, end: false, show: true },
     {
-      label: 'Import & export',
-      to: `/campaigns/${campaignId}/library-transfer`,
-      end: true,
+      label: 'Library',
+      to: `/campaigns/${campaignId}/library`,
+      end: false,
       show: true,
+      alsoActive: onLibraryTransfer,
     },
     { label: 'History', to: `/campaigns/${campaignId}/history`, end: true, show: true },
     {
@@ -77,6 +79,9 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
             )}
             <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Campaign details">
               <span className="badge badge-sm badge-outline">{roleLabel}</span>
+              {campaign.pointTarget != null && (
+                <span className="badge badge-sm badge-outline">{campaign.pointTarget} points</span>
+              )}
               {campaign.techLevel != null && (
                 <span className="badge badge-sm badge-outline">TL{campaign.techLevel}</span>
               )}
@@ -104,16 +109,22 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
       >
         {links
           .filter((link) => link.show)
-          .map((link) => (
-            <NavLink
-              key={link.to}
-              to={link.to}
-              end={link.end}
-              className={({ isActive }) => navClass(isActive)}
-            >
-              {link.label}
-            </NavLink>
-          ))}
+          .map((link) =>
+            'alsoActive' in link && link.alsoActive ? (
+              <Link key={link.to} to={link.to} aria-current="page" className={navClass(true)}>
+                {link.label}
+              </Link>
+            ) : (
+              <NavLink
+                key={link.to}
+                to={link.to}
+                end={link.end}
+                className={({ isActive }) => navClass(isActive)}
+              >
+                {link.label}
+              </NavLink>
+            ),
+          )}
       </nav>
       {settingsOpen && (
         <CampaignSettingsDialog

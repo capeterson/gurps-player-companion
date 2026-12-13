@@ -18,12 +18,15 @@ interface CharacterCardIdentity {
 export function CharacterCard({
   character,
   hideAttributes = false,
+  showCampaign = true,
   openInNewTab = false,
   menu,
   children,
 }: {
   character: CharacterCardIdentity;
   hideAttributes?: boolean;
+  /** Off where the card is already inside its own campaign. */
+  showCampaign?: boolean;
   openInNewTab?: boolean;
   /** Optional actions menu shown beside the name. */
   menu?: ReactNode;
@@ -58,7 +61,7 @@ export function CharacterCard({
       ) : (
         heading
       )}
-      {character.campaignId && character.campaignName && (
+      {showCampaign && character.campaignId && character.campaignName && (
         <p className="mt-0.5 text-sm text-base-content/70 [overflow-wrap:anywhere]">
           Campaign:{' '}
           <Link to={`/campaigns/${character.campaignId}`} className="link link-hover font-medium">

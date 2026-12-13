@@ -3,7 +3,7 @@
  * existing optimized LibraryPage inside the shared campaign workspace.
  */
 
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { LibraryPage } from '../library/LibraryPage.tsx';
 import { CampaignWorkspaceHeader } from './CampaignWorkspaceHeader.tsx';
 import { useCampaignWorkspace } from './useCampaignWorkspace.ts';
@@ -19,6 +19,11 @@ export function CampaignLibraryPage() {
   return (
     <div className="mx-auto max-w-[96rem] space-y-6">
       <CampaignWorkspaceHeader campaignId={id} workspace={workspace} />
+      <div className="mx-auto flex max-w-5xl justify-end">
+        <Link className="btn btn-sm" to={`/campaigns/${id}/library-transfer`}>
+          Import &amp; export
+        </Link>
+      </div>
       <LibraryPage campaignId={id} />
     </div>
   );

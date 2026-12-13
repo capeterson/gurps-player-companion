@@ -1094,9 +1094,10 @@ settings sections; switching sections retains drafts.
   ownership**, delete campaign. Deleting moves the campaign to the **recycle
   bin** for 30 days (members lose access and its characters leave it); the owner
   can restore it, which re-attaches the characters. See [recycle-bin.md](recycle-bin.md).
-- **Invitations**: invite by handle (email or display name), inbox to
-  accept/reject, notifications. Pending invitation cards wrap long campaign
-  names on narrow screens. See [campaign-content-sharing.md](campaign-content-sharing.md).
+- **Invitations**: invite by handle (email or display name), inbox and
+  notification bell sharing one invitation row with **Accept**/**Decline**.
+  Pending invitation cards wrap long campaign names on narrow screens. See
+  [campaign-content-sharing.md](campaign-content-sharing.md).
 - **Character-sheet sharing gate** (`shareCharacterSheets`): when off, only the
   owner (GM) and a character's own player see full sheets; other members get a
   "minimal view" (identity columns only — no stats, temp effects, HP/FP,
@@ -1167,9 +1168,9 @@ settings sections; switching sections retains drafts.
   policies and per-catalog-option rule overrides; portable YAML v15 retains them.
   Technique form explanations for default penalties and level caps wrap within
   their fields on narrow screens, keeping the examples readable without horizontal scrolling.
-- **Adventure log**: session log entries attached to Campaign (shared, default)
-  or an owned character (private), with an attachment dropdown and explanatory
-  tooltip, an optional **session number** (running
+- **Adventure log**: session log entries visible to **Campaign members** (default)
+  or **Only me — <character>** (private, attached to an owned character), chosen
+  with a **Visible to** dropdown, an optional **session number** (running
   session ordinal starting at 0, e.g. 13) and **location** (free-form text, e.g. "The
   Hollow Beneath Greymoor"), and optional **Points gained**. New campaign awards snapshot all current characters by default; **Choose characters** selects a subset. Awards raise each recipient's point cap above the campaign starting target, and edits/deletions adjust the existing credit rather than adding it twice. Campaign owners may award any character; members may award their own characters. The concrete **XP award** list remains available through REST/MCP. Campaigns without a starting point target remain uncapped.
   Opening the create form suggests session 0 when no numbered entries exist,
