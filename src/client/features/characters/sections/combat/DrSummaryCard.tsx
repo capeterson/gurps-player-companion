@@ -36,7 +36,6 @@ import { ArmorLocationMap } from './ArmorLocationMap.tsx';
 import { DefensesCard } from './DefensesCard.tsx';
 import { IncomingDamageDialog } from './IncomingDamageDialog.tsx';
 import { ARMOR_DIVISORS, DAMAGE_TYPES, locationLabel } from './armorViewOptions.ts';
-import './armor.css';
 
 export interface DrSummaryCardProps {
   character: CharacterDetail;
@@ -137,7 +136,17 @@ export function DrSummaryCard({
   const map = known
     ? effectiveDrByLocation(character.inventory, character.effects, selectedFacing, enforceLayering)
     : new Map();
-  const custom = [...map.keys()].filter((loc) => !HIT_LOCATIONS.includes(loc as never));
+  // A location can lose all protection when turning. Keep it selectable.
+  const custom = new Set<string>();
+  const equipment = availableEquipment(character.inventory);
+  for (const item of equipment) {
+    if (item.equipped && item.isArmor && item.armor) {
+      for (const key of item.armor.locations) custom.add(key);
+    }
+  }
+  for (const key of map.keys()) custom.add(key);
+  custom.add(location);
+  for (const key of HIT_LOCATIONS) custom.delete(key);
   const dr = resolveDr(type, map.get(location));
   const effective = effectiveDrAgainstAttack(type, map.get(location), divisor, protectNaturalDr);
   const multiplier = woundingMultiplier(type, location);
@@ -147,7 +156,7 @@ export function DrSummaryCard({
   const magicalDb = magicalDefenseBonus(character.inventory);
   const totalDb = shieldDb + (armorDb?.db ?? 0) + magicalDb;
   const layers = known
-    ? availableEquipment(character.inventory).filter(
+    ? equipment.filter(
         (item) =>
           item.equipped &&
           item.isArmor &&
@@ -185,37 +194,19 @@ export function DrSummaryCard({
                 : `DR unavailable. ${mechanicsUnavailableReason(character)} Reconnect to load the missing rules.`}
             </output>
           )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 min-w-0">
-              <span className="label-eyebrow">Hit location</span>
-              <select
-                className="select select-sm select-bordered w-full"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-              >
-                {[...HIT_LOCATIONS, ...custom].map((loc) => (
-                  <option key={loc} value={loc}>
-                    {locationLabel(loc)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex min-w-0 flex-col gap-1">
-              <span className="label-eyebrow">Facing</span>
-              <select
-                aria-label="Armor facing"
-                className="select select-sm select-bordered w-full"
-                value={selectedFacing}
-                onChange={(event) => setFacing(event.target.value as ArmorFacing)}
-              >
-                <option value="front">Front</option>
-                <option value="back">Back</option>
-                <option value="left">Left</option>
-                <option value="right">Right</option>
-              </select>
-            </label>
-          </div>
           <div className="armor-workspace">
+            <ArmorLocationMap
+              facing={selectedFacing}
+              onTurn={setFacing}
+              custom={[...custom]}
+              map={map}
+              type={type}
+              divisor={divisor}
+              known={known}
+              protectNaturalDr={protectNaturalDr}
+              selected={location}
+              onSelect={setLocation}
+            />
             {character.derived && character.encumbrance && character.skills && (
               <div className="armor-defenses space-y-2 rounded-xl border border-base-300 p-3">
                 <h3 className="label-eyebrow flex items-center gap-2">
@@ -248,15 +239,6 @@ export function DrSummaryCard({
                 )}
               </div>
             )}
-            <ArmorLocationMap
-              map={map}
-              type={type}
-              divisor={divisor}
-              known={known}
-              protectNaturalDr={protectNaturalDr}
-              selected={location}
-              onSelect={setLocation}
-            />
             <div className="armor-damage space-y-4 min-w-0">
               <div className="space-y-3 border-t border-base-300 pt-4">
                 <h3 className="label-eyebrow">If the attack hits</h3>
@@ -548,7 +530,6 @@ export function DrSummaryCard({
               )}
               <p className="text-xs text-muted">
                 Use the attack’s effective divisor after Hardened DR or other special defenses.
-                Facing filters both armor DR and armor DB.
               </p>
               {bumpHp && hpMax != null && canWrite && (
                 <button

@@ -46,19 +46,27 @@ function openDamage() {
 }
 
 describe('Armor map integration', () => {
-  it('selects every zone by keyboard and retains custom locations in the picker', () => {
-    const { container } = render(<DrSummaryCard character={character()} />);
+  it('selects each zone via the figure and keeps custom locations when turning', () => {
+    const fixture = character();
+    const mail = fixture.inventory[0]?.armor;
+    if (!mail) throw new Error('Missing fixture armor');
+    mail.frontOnly = true;
+    const { container } = render(<DrSummaryCard character={fixture} />);
     const shapes = container.querySelectorAll('path[data-location]');
     expect(shapes).toHaveLength(15);
     for (const shape of shapes) {
-      fireEvent.keyDown(shape, { key: 'Enter' });
-      expect(screen.getByLabelText('Hit location')).toHaveValue(
-        shape.getAttribute('data-location'),
-      );
-      expect(shape).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(shape);
+      expect(shape).toHaveClass('is-selected');
+      expect(screen.getByRole('button', { pressed: true, name: /, DR/ })).toBeVisible();
     }
-    change('Hit location', 'tail');
+    fireEvent.click(screen.getByRole('button', { name: 'Tail, DR 2' }));
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('2');
+    for (const side of ['left', 'back', 'right', 'front']) {
+      fireEvent.click(screen.getByRole('button', { name: `Rotate to ${side} view` }));
+      const dr = side === 'front' ? 2 : 0;
+      expect(screen.getByRole('button', { name: `Tail, DR ${dr}`, pressed: true })).toBeVisible();
+      expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent(String(dr));
+    }
   });
 
   it('uses typed and crushing contributions per layer before dividing the total', () => {
@@ -70,7 +78,7 @@ describe('Armor map integration', () => {
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('4');
     change('Damage type', 'imp');
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('2');
-    expect(screen.getAllByRole('button', { name: 'Torso, DR 2' })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Torso, DR 2' })).toBeVisible();
     expect(screen.getByRole('list', { name: 'Protection layers' })).toHaveTextContent('3 DR');
   });
 
@@ -79,7 +87,7 @@ describe('Armor map integration', () => {
     (divisor) => {
       const bumpHp = vi.fn();
       render(<DrSummaryCard character={character()} canWrite hpMax={10} bumpHp={bumpHp} />);
-      change('Hit location', 'vitals');
+      fireEvent.click(screen.getByRole('button', { name: /^Vitals, DR/ }));
       change('Damage type', 'imp');
       change('Armor penetration', divisor);
       const expectedDr = divisor === 'ignore' ? 0 : Math.floor(5 / Number(divisor));
@@ -99,7 +107,7 @@ describe('Armor map integration', () => {
 
   it('uses burning DR and the tight-beam vitals multiplier', () => {
     render(<DrSummaryCard character={character()} canWrite hpMax={10} bumpHp={vi.fn()} />);
-    change('Hit location', 'vitals');
+    fireEvent.click(screen.getByRole('button', { name: /^Vitals, DR/ }));
     change('Damage type', 'burn_tight');
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('6');
     const dialog = openDamage();

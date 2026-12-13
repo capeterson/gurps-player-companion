@@ -1,10 +1,21 @@
 import { useId, useState } from 'react';
-import type { DrByLocationMap } from '../../../../../shared/domain/armorDr.ts';
+import type { HitLocation } from '../../../../../shared/constants/hitLocations.ts';
+import type { ArmorFacing, DrByLocationMap } from '../../../../../shared/domain/armorDr.ts';
 import { effectiveDrAgainstAttack } from '../../../../../shared/domain/injuryCalc.ts';
+import { AppIcon } from '../../../../components/ui/AppIcon.tsx';
 import { locationLabel } from './armorViewOptions.ts';
+import './armor.css';
+
+interface Zone {
+  id: HitLocation;
+  side: 'left' | 'right';
+  y: number;
+  point: readonly [number, number];
+  d: string;
+}
 
 /** The reviewed rounded silhouette; left/right are the character's perspective. */
-const ZONES = [
+const FRONT: readonly Zone[] = [
   {
     id: 'skull',
     side: 'left',
@@ -111,10 +122,196 @@ const ZONES = [
     point: [252, 92],
     d: 'M252 88H273V96H252ZM287 88H308V96H287Z',
   },
-] as const;
+];
 
-/** The shared silhouette and callouts; callers supply either DR or attack
- * penalty semantics without duplicating the location interaction. */
+// The far limbs are staggered in profile so they remain selectable. The
+// mirrored view swaps anatomical sides, not just the drawing.
+const RIGHT: readonly Zone[] = [
+  { id: 'skull', side: 'left', y: 56, point: [247, 75], d: 'M246 84Q245 54 277 54Q309 54 310 84Z' },
+  {
+    id: 'face',
+    side: 'right',
+    y: 93,
+    point: [316, 103],
+    d: 'M247 89H309L319 104L310 107L307 121Q299 127 279 119L266 115Z',
+  },
+  { id: 'eye', side: 'left', y: 116, point: [296, 93], d: 'M294 88H308V96H294Z' },
+  { id: 'neck', side: 'left', y: 176, point: [261, 139], d: 'M265 120L292 129L298 152L256 150Z' },
+  {
+    id: 'arm_left',
+    side: 'right',
+    y: 157,
+    point: [350, 222],
+    d: 'M302 167Q320 168 327 187L357 251L374 326L351 332L328 260L300 211Z',
+  },
+  {
+    id: 'hand_left',
+    side: 'right',
+    y: 350,
+    point: [378, 352],
+    d: 'M352 338L375 332L385 363L380 377L369 380L360 368Z',
+  },
+  {
+    id: 'leg_left',
+    side: 'right',
+    y: 487,
+    point: [338, 472],
+    d: 'M273 368L308 356L341 452L350 555H319L294 460L259 405Z',
+  },
+  {
+    id: 'foot_left',
+    side: 'right',
+    y: 583,
+    point: [377, 588],
+    d: 'M320 563H350L385 585Q394 598 382 601H320Z',
+  },
+  {
+    id: 'torso',
+    side: 'right',
+    y: 220,
+    point: [331, 207],
+    d: 'M259 156L298 158Q335 179 332 222L317 264L310 311H235L242 254Q220 180 259 156Z',
+  },
+  {
+    id: 'vitals',
+    side: 'right',
+    y: 282,
+    point: [317, 233],
+    d: 'M292 216Q308 208 319 217L315 242L301 255L290 243Z',
+  },
+  {
+    id: 'groin',
+    side: 'right',
+    y: 412,
+    point: [310, 351],
+    d: 'M233 318H309L313 349L283 379L222 361Q218 338 233 318Z',
+  },
+  {
+    id: 'leg_right',
+    side: 'left',
+    y: 487,
+    point: [216, 482],
+    d: 'M222 368L278 385L266 452L233 556H200L215 465Z',
+  },
+  {
+    id: 'foot_right',
+    side: 'left',
+    y: 583,
+    point: [202, 585],
+    d: 'M200 563H233L267 586Q277 600 264 601H196Z',
+  },
+  {
+    id: 'arm_right',
+    side: 'left',
+    y: 240,
+    point: [219, 235],
+    d: 'M276 178Q252 163 239 191L207 249L174 330L197 340L240 263L281 207Q290 189 276 178Z',
+  },
+  {
+    id: 'hand_right',
+    side: 'left',
+    y: 352,
+    point: [165, 366],
+    d: 'M172 336L195 346L186 374L172 387L159 378L158 365Z',
+  },
+];
+
+const OPPOSITE: Partial<Record<HitLocation, HitLocation>> = {
+  arm_left: 'arm_right',
+  arm_right: 'arm_left',
+  hand_left: 'hand_right',
+  hand_right: 'hand_left',
+  leg_left: 'leg_right',
+  leg_right: 'leg_left',
+  foot_left: 'foot_right',
+  foot_right: 'foot_left',
+};
+
+function mirror(zone: Zone): Zone {
+  return {
+    ...zone,
+    side: zone.side === 'left' ? 'right' : 'left',
+    point: [560 - zone.point[0], zone.point[1]],
+  };
+}
+
+const BACK = FRONT.map((zone): Zone => {
+  const rear = mirror(zone);
+  switch (zone.id) {
+    case 'skull':
+      return { ...rear, d: 'M246 85Q246 54 280 54Q314 54 314 85Q314 124 280 124Q246 124 246 85Z' };
+    case 'face':
+    case 'eye':
+      // Occluded anatomy remains available through its named callout.
+      return { ...rear, d: '' };
+    case 'torso':
+      return {
+        ...rear,
+        d: 'M260 154Q280 170 300 154L333 166L336 201L320 257L324 309Q280 298 236 309L240 257L224 201L227 166Z',
+      };
+    case 'groin':
+      return { ...rear, d: 'M236 316Q280 305 324 316L326 355Q306 378 280 359Q254 378 234 355Z' };
+    default:
+      return rear;
+  }
+});
+
+// Space labels evenly down each side, independent of anatomical paint order.
+function layout(zones: readonly Zone[]) {
+  const rows = { left: 0, right: 0 };
+  const labels = [...zones]
+    .sort((a, b) => a.y - b.y)
+    .map((zone) => {
+      const row = zone.id.startsWith('foot_') ? 8 : ++rows[zone.side];
+      return { ...zone, row, y: 20 + ((row - 0.5) * 610) / 8 };
+    });
+  return { zones, labels };
+}
+
+const VIEWS = {
+  front: layout(FRONT),
+  right: layout(RIGHT),
+  back: layout(BACK),
+  left: layout(RIGHT.map((zone) => ({ ...mirror(zone), id: OPPOSITE[zone.id] ?? zone.id }))),
+};
+const TURNS: Record<ArmorFacing, [ArmorFacing, ArmorFacing]> = {
+  front: ['left', 'right'],
+  right: ['front', 'back'],
+  back: ['right', 'left'],
+  left: ['back', 'front'],
+};
+
+function Orientation({
+  facing,
+  onTurn,
+}: { facing: ArmorFacing; onTurn: (next: ArmorFacing) => void }) {
+  const turn = (index: 0 | 1) => {
+    const next = TURNS[facing][index];
+    return (
+      <button
+        type="button"
+        className="btn btn-ghost btn-square h-11 w-11"
+        aria-label={`Rotate to ${next} view`}
+        onClick={() => onTurn(next)}
+      >
+        <span className={index === 0 ? 'rotate-180' : ''}>
+          <AppIcon name="chevronRight" size={18} />
+        </span>
+      </button>
+    );
+  };
+  return (
+    <fieldset aria-label="Armor facing" className="flex items-center justify-center">
+      {turn(0)}
+      <span className="w-24 text-center text-sm font-medium" aria-live="polite">
+        {locationLabel(facing)} view
+      </span>
+      {turn(1)}
+    </fieldset>
+  );
+}
+
+/** Callouts own keyboard focus; the artwork provides larger pointer targets. */
 export function HitLocationMap({
   selected,
   onSelect,
@@ -122,13 +319,21 @@ export function HitLocationMap({
   ariaFor,
   title,
   className = '',
+  inherited = [],
+  facing = 'front',
+  onTurn,
+  custom = [],
   disabled = () => false,
   hatch = () => false,
 }: {
-  selected: string;
+  selected: string | readonly string[];
+  inherited?: readonly string[];
+  facing?: ArmorFacing;
+  onTurn?: (next: ArmorFacing) => void;
+  custom?: readonly string[];
   onSelect: (location: string) => void;
-  valueFor: (location: string) => string;
-  ariaFor: (location: string) => string;
+  valueFor?: (location: string) => string;
+  ariaFor?: (location: string) => string;
   title: string;
   className?: string;
   disabled?: (location: string) => boolean;
@@ -136,17 +341,15 @@ export function HitLocationMap({
 }) {
   const id = useId();
   const [hovered, setHovered] = useState<string | null>(null);
+  const { zones, labels } = VIEWS[facing];
+  const isSelected = (key: string) =>
+    typeof selected === 'string' ? selected === key : selected.includes(key);
+  const mirrored = facing === 'back' || facing === 'left';
   return (
-    <div className={`armor-map-container ${className}`}>
-      <div className="armor-orientation">
-        <span>Character’s right</span>
-        <span>Front view</span>
-        <span>Character’s left</span>
-      </div>
+    <fieldset aria-label={title} className={`armor-map-container ${className}`}>
+      {onTurn && <Orientation facing={facing} onTurn={onTurn} />}
       <div className="armor-map">
-        {/* biome-ignore lint/a11y/useSemanticElements: interactive SVG paths cannot be grouped with an HTML fieldset inside SVG. */}
-        <svg viewBox="0 20 560 610" role="group" aria-labelledby={`${id}-title`}>
-          <title id={`${id}-title`}>{title}</title>
+        <svg viewBox="0 20 560 610" aria-hidden="true">
           <defs>
             <pattern
               id={`${id}-open`}
@@ -160,62 +363,86 @@ export function HitLocationMap({
             </pattern>
           </defs>
           <g className="armor-leaders">
-            {ZONES.map((zone) => (
+            {labels.map((zone) => (
               <path
                 key={zone.id}
-                d={`M${zone.side === 'left' ? 120 : 440} ${zone.y}H${zone.side === 'left' ? Math.min(zone.point[0] - 15, 206) : Math.max(zone.point[0] + 15, 354)}L${zone.point.join(' ')}`}
+                d={`M${zone.side === 'left' ? 120 : 440} ${zone.y}L${zone.point.join(' ')}`}
               />
             ))}
           </g>
-          {ZONES.map((zone) => (
-            <path
-              key={zone.id}
-              d={zone.d}
-              data-location={zone.id}
-              className={`armor-zone ${selected === zone.id ? 'is-selected' : ''} ${hovered === zone.id ? 'is-hovered' : ''}`}
-              style={hatch(zone.id) ? { fill: `url(#${id}-open)` } : undefined}
-              role="button"
-              tabIndex={disabled(zone.id) ? -1 : 0}
-              aria-label={ariaFor(zone.id)}
-              aria-pressed={selected === zone.id}
-              aria-disabled={disabled(zone.id)}
-              onClick={() => {
-                if (!disabled(zone.id)) onSelect(zone.id);
-              }}
-              onKeyDown={(event) => {
-                if (!disabled(zone.id) && (event.key === 'Enter' || event.key === ' ')) {
-                  event.preventDefault();
-                  onSelect(zone.id);
-                }
-              }}
-              onPointerEnter={() => setHovered(zone.id)}
-              onPointerLeave={() => setHovered(null)}
-            />
-          ))}
+          <g transform={mirrored ? 'translate(560 0) scale(-1 1)' : undefined}>
+            {zones.map(
+              ({ id: key, d }) =>
+                d && (
+                  // biome-ignore lint/a11y/useKeyWithClickEvents: each path has a corresponding native button below.
+                  <path
+                    key={key}
+                    d={d}
+                    data-location={key}
+                    className={`armor-zone ${isSelected(key) ? 'is-selected' : ''} ${inherited.includes(key) ? 'is-inherited' : ''} ${hovered === key ? 'is-hovered' : ''}`}
+                    style={hatch(key) ? { fill: `url(#${id}-open)` } : undefined}
+                    aria-disabled={disabled(key)}
+                    onClick={(event) =>
+                      event.currentTarget.ownerDocument.getElementById(`${id}-${key}`)?.click()
+                    }
+                    onPointerEnter={() => setHovered(key)}
+                    onPointerLeave={() => setHovered(null)}
+                  />
+                ),
+            )}
+            {facing === 'back' && (
+              <path
+                className="armor-back"
+                d="M280 176V287M239 183Q242 217 266 218M321 183Q318 217 294 218M280 328V355"
+              />
+            )}
+          </g>
         </svg>
-        {ZONES.map((zone) => (
+        {labels.map((zone) => (
           <button
             key={zone.id}
+            id={`${id}-${zone.id}`}
             type="button"
-            className={`armor-callout ${zone.side} ${hovered === zone.id ? 'is-hovered' : ''}`}
-            style={{ top: `${((zone.y - 20) / 610) * 100}%` }}
-            aria-label={ariaFor(zone.id)}
-            aria-pressed={selected === zone.id}
+            className={`armor-callout ${zone.side} ${hovered === zone.id ? 'is-hovered' : ''} ${inherited.includes(zone.id) ? 'is-inherited' : ''}`}
+            style={{ gridRow: zone.row }}
+            aria-label={ariaFor?.(zone.id)}
+            aria-pressed={isSelected(zone.id)}
             disabled={disabled(zone.id)}
             onClick={() => onSelect(zone.id)}
+            onFocus={() => setHovered(zone.id)}
+            onBlur={() => setHovered(null)}
             onPointerEnter={() => setHovered(zone.id)}
             onPointerLeave={() => setHovered(null)}
           >
             <span>{locationLabel(zone.id)}</span>
-            <b>{valueFor(zone.id)}</b>
+            {valueFor && <b>{valueFor(zone.id)}</b>}
           </button>
         ))}
       </div>
-    </div>
+      {custom.length > 0 && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {custom.map((key) => (
+            <button
+              type="button"
+              key={key}
+              className={`btn h-auto min-h-11 max-w-full [overflow-wrap:anywhere] ${isSelected(key) ? 'btn-primary' : 'btn-outline'}`}
+              aria-label={ariaFor?.(key)}
+              aria-pressed={isSelected(key)}
+              onClick={() => onSelect(key)}
+            >
+              {locationLabel(key)} {valueFor?.(key)}
+            </button>
+          ))}
+        </div>
+      )}
+    </fieldset>
   );
 }
 
 export function ArmorLocationMap({
+  facing,
+  onTurn,
+  custom,
   map,
   type,
   divisor,
@@ -224,6 +451,9 @@ export function ArmorLocationMap({
   selected,
   onSelect,
 }: {
+  facing: ArmorFacing;
+  onTurn: (next: ArmorFacing) => void;
+  custom: readonly string[];
   map: DrByLocationMap;
   type: string;
   divisor: string;
@@ -236,6 +466,9 @@ export function ArmorLocationMap({
     effectiveDrAgainstAttack(type, map.get(location), divisor, protectNaturalDr);
   return (
     <HitLocationMap
+      facing={facing}
+      onTurn={onTurn}
+      custom={custom}
       selected={selected}
       onSelect={onSelect}
       title="Armor locations — select a zone or its label"

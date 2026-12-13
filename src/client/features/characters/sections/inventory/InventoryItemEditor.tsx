@@ -1,6 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { type ReactNode, useState } from 'react';
-import { HIT_LOCATIONS, locationLabel } from '../../../../../shared/constants/hitLocations.ts';
 import {
   inventoryAvailability,
   inventoryOnPlayer,
@@ -11,6 +10,7 @@ import type { EnchantmentRef, InventoryItemOut } from '../../../../../shared/sch
 import { LibraryAutocomplete } from '../../../../components/ui/LibraryAutocomplete.tsx';
 import { getLocalDb } from '../../../../db/dexie.ts';
 import { newClientId } from '../../../../sync/outbox.ts';
+import { ARMOR_DR_TYPES, ArmorCoverageEditor } from './ArmorFields.tsx';
 import { EnchantmentEntryDetails, type MechanicsDraftState } from './EnchantmentEntryDetails.tsx';
 import { mechanicsDraft } from './EnchantmentMechanicsForm.tsx';
 import { ItemField, type ItemFieldSpec } from './ItemField.tsx';
@@ -47,18 +47,6 @@ const check = (path: string, label: string, advanced = false): ItemFieldSpec => 
   kind: 'boolean',
   advanced,
 });
-const DR_TYPES = {
-  cut: 'Cutting',
-  imp: 'Impaling',
-  pi: 'Piercing',
-  pi_minus: 'Small piercing',
-  pi_plus: 'Large piercing',
-  pi_pp: 'Huge piercing',
-  burn: 'Burning',
-  corr: 'Corrosion',
-  fat: 'Fatigue',
-  tox: 'Toxic',
-};
 
 /** Equipped means worn or wielded, so it needs the item on the player. */
 function equippedSpec(item: InventoryItemOut, rows: readonly MovableRow[] | undefined) {
@@ -98,13 +86,15 @@ function fieldSpecs(
         check('armor.flexible', 'Flexible armor'),
         check('armor.concealable', 'Concealable inner layer'),
         number('weightReductionPercent', 'Lighten weight reduction (%)', true),
-        number('armor.drCrushing', 'Crushing DR', true, true),
         number('armor.db', 'Armor defense bonus', true, true),
-        ...Object.entries(DR_TYPES).map(([key, label]) =>
-          number(`armor.typedDr.${key}`, `${label} DR`, true, true),
+        ...ARMOR_DR_TYPES.map(([key, label]) =>
+          number(
+            key === 'cr' ? 'armor.drCrushing' : `armor.typedDr.${key}`,
+            `${label} DR`,
+            true,
+            true,
+          ),
         ),
-        check('armor.frontOnly', 'Front only', true),
-        check('armor.backOnly', 'Back only', true),
         text('armor.notes', 'Armor notes', true),
       ];
     case 'weapon':
@@ -182,77 +172,26 @@ function fieldSpecs(
 function ArmorLocations({ item, more }: { item: InventoryItemOut; more: boolean }) {
   const [custom, setCustom] = useState('');
   const { run, flash } = useItemAction(item);
-  const locations = item.armor?.locations ?? [];
-  const customLocations = locations.filter(
-    (location) => !(HIT_LOCATIONS as readonly string[]).includes(location),
-  );
-  function toggle(location: string) {
-    void run('change armor coverage', () =>
-      mutateItem(item.id, 'Armor coverage', (current) => {
-        if (!current.armor) throw new Error('Armor was removed');
-        const before = current.armor.locations;
-        return {
-          armor: {
-            ...current.armor,
-            locations: before.includes(location)
-              ? before.filter((value) => value !== location)
-              : [...before, location],
-          },
-        };
-      }),
-    );
-  }
+  if (!item.armor) return null;
   return (
-    <div className="field-rollback-flash space-y-3" {...flash.flashProps}>
-      <div className="label-eyebrow">Protected locations</div>
-      <div className="flex flex-wrap gap-2">
-        {[...HIT_LOCATIONS, ...customLocations].map((location) => (
-          <button
-            key={location}
-            type="button"
-            aria-pressed={locations.includes(location)}
-            onClick={() => toggle(location)}
-            className={`btn btn-sm ${locations.includes(location) ? 'btn-primary' : 'btn-ghost border-base-300'}`}
-          >
-            {locationLabel(location)}
-          </button>
-        ))}
-      </div>
-      <form
-        hidden={!more && !custom && customLocations.length === 0}
-        className="flex flex-wrap gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const location = custom.trim();
-          if (!location) return;
+    <div className="field-rollback-flash" {...flash.flashProps}>
+      <ArmorCoverageEditor
+        armor={item.armor}
+        custom={custom}
+        setCustom={setCustom}
+        showCustom={more}
+        onChange={(edit, done) =>
           void run(
-            'add armor location',
+            'change armor coverage',
             () =>
               mutateItem(item.id, 'Armor coverage', (current) => {
                 if (!current.armor) throw new Error('Armor was removed');
-                return {
-                  armor: {
-                    ...current.armor,
-                    locations: [...new Set([...current.armor.locations, location])],
-                  },
-                };
+                return { armor: edit(current.armor) };
               }),
-            () => setCustom(''),
-          );
-        }}
-      >
-        <input
-          aria-label="Custom location"
-          maxLength={40}
-          value={custom}
-          onChange={(event) => setCustom(event.target.value)}
-          placeholder="Custom location"
-          className="input input-sm input-bordered min-w-0"
-        />
-        <button type="submit" className="btn btn-sm" disabled={!custom.trim()}>
-          Add location
-        </button>
-      </form>
+            done,
+          )
+        }
+      />
     </div>
   );
 }

@@ -43,6 +43,18 @@ weaponData:
     fireEvent.change(screen.getByLabelText('Damage resistance (DR)'), {
       target: { value: '3' },
     });
+    const torso = screen.getByRole('button', { name: 'Torso' });
+    expect(torso).toHaveAttribute('aria-pressed', 'true');
+    const inherited = screen.getByRole('button', { name: 'Vitals, covered by torso' });
+    expect(inherited).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(inherited);
+    fireEvent.click(torso);
+    expect(screen.getByRole('button', { name: 'Vitals' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(torso);
+    fireEvent.click(screen.getByRole('button', { name: 'Vitals' }));
+    expect(screen.getByRole('button', { name: 'Vitals, covered by torso' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Left Arm' }));
+    expect(torso).toHaveAttribute('aria-pressed', 'true');
     fireEvent.change(screen.getByLabelText('damage'), { target: { value: 'sw+2 cut' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
 
@@ -52,7 +64,7 @@ weaponData:
         isArmor: true,
         armor: expect.objectContaining({
           dr: 3,
-          locations: ['torso'],
+          locations: ['torso', 'arm_left'],
           typedDr: { cut: 4 },
           frontOnly: true,
           drCrushing: 5,
@@ -80,7 +92,6 @@ weaponData:
           'name: Facing test armor\nisArmor: true\narmor: { dr: 2, locations: [torso], frontOnly: true, backOnly: true }',
       },
     });
-    fireEvent.click(screen.getByText('Equipment facets', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
     expect(screen.getByRole('alert')).toBeVisible();
     expect(onSubmit).not.toHaveBeenCalled();
@@ -110,8 +121,10 @@ describe('ArmorFacetEditor typed facets', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'All armor fields' }));
     fireEvent.change(screen.getByLabelText('Dr'), { target: { value: '6' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Front only' }));
     fireEvent.click(screen.getByRole('button', { name: 'Visual armor fields' }));
     expect(screen.getByLabelText('Damage resistance (DR)')).toHaveValue(6);
+    expect(screen.getByRole('radio', { name: 'Front only' })).toBeChecked();
   });
 
   it('offers armor overrides, custom coverage, and exclusive facing controls', () => {
@@ -123,10 +136,18 @@ describe('ArmorFacetEditor typed facets', () => {
         onChange={vi.fn()}
       />,
     );
-    expect(screen.getByLabelText('Crushing DR override')).toHaveValue(3);
     expect(screen.getByLabelText('Defense Bonus')).toHaveValue(1);
-    expect(screen.getByLabelText('Front only')).toBeChecked();
-    expect(screen.getByText('Damage-type DR overrides')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Front only' })).toBeChecked();
+    const overrides = screen.getByText('Damage-type DR overrides').closest('summary');
+    if (!overrides) throw new Error('Missing damage-type disclosure');
+    expect(overrides).toHaveTextContent('Crushing 3, Cutting 4');
+    expect(screen.getByLabelText('Crushing DR override')).not.toBeVisible();
+    fireEvent.click(overrides);
+    expect(screen.getByLabelText('Crushing DR override')).toHaveValue(3);
+    expect(screen.getByLabelText('Cutting DR')).toHaveValue(4);
+    fireEvent.change(screen.getByLabelText('Crushing DR override'), { target: { value: '0' } });
+    fireEvent.click(overrides);
+    expect(overrides).toHaveTextContent('Crushing 0, Cutting 4');
 
     fireEvent.change(screen.getByLabelText('Custom armor location'), {
       target: { value: 'Left vambrace rim' },
@@ -134,23 +155,39 @@ describe('ArmorFacetEditor typed facets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add location' }));
     expect(screen.getByRole('button', { name: 'Remove location Left vambrace rim' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Remove location Left vambrace rim' }));
-    fireEvent.click(screen.getByLabelText('Back only'));
-    expect(screen.getByLabelText('Front only')).not.toBeChecked();
-    expect(screen.getByLabelText('Back only')).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Back only' }));
+    expect(screen.getByRole('radio', { name: 'Front only' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Back only' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Unrestricted' }));
+    expect(screen.getByRole('radio', { name: 'Back only' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Unrestricted' })).toBeChecked();
   });
 
   it('announces and repairs imported conflicting armor facing flags', () => {
-    render(
-      <ArmorFacetEditor
-        text={'dr: 3\nlocations: [torso]\nfrontOnly: true\nbackOnly: true'}
-        onChange={vi.fn()}
-      />,
+    const { onSubmit } = renderForm();
+    fireEvent.change(screen.getByLabelText('Raw YAML'), {
+      target: {
+        value:
+          'name: Coat\nisArmor: true\narmor: { dr: 3, locations: [torso], frontOnly: true, backOnly: true }',
+      },
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Front only and Back only conflict');
+    expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add item' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Back only' }));
+    expect(screen.getByRole('radio', { name: 'Back only' })).toBeChecked();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        armor: expect.objectContaining({
+          dr: 3,
+          locations: ['torso'],
+          frontOnly: false,
+          backOnly: true,
+        }),
+      }),
     );
-    expect(screen.getByRole('alert')).toHaveTextContent('Choose Front only or Back only');
-    fireEvent.click(screen.getByLabelText('Front only'));
-    expect(screen.getByLabelText('Front only')).not.toBeChecked();
-    expect(screen.getByLabelText('Back only')).toBeChecked();
-    expect(screen.queryByText('Choose Front only or Back only, not both.')).not.toBeInTheDocument();
   });
 
   it('uses distinct descriptions for base DR errors in simultaneous drafts', () => {

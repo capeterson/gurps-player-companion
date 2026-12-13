@@ -22,12 +22,13 @@ import { AppIcon } from '../../../components/ui/AppIcon.tsx';
  * engine. Good enough for "did it work, and by how much."
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatDamageDice } from '../../../../shared/constants/damage.ts';
 import {
   HIT_LOCATION_AIM_PENALTY,
   type HitLocation,
+  locationLabel,
 } from '../../../../shared/constants/hitLocations.ts';
 import { convertDamageAdds, minBasicDamageFor } from '../../../../shared/domain/damageParse.ts';
 import {
@@ -46,7 +47,6 @@ import { formatSigned } from '../../../../shared/format/number.ts';
 import { newClientId } from '../../../sync/outbox.ts';
 import { SkillRulePreview } from './SkillRulePreview.tsx';
 import { HitLocationMap } from './combat/ArmorLocationMap.tsx';
-import { locationLabel } from './combat/armorViewOptions.ts';
 import { pushRoll } from './rollHistory.ts';
 import type { RollRequest } from './rollTypes.ts';
 import './combat/armor.css';
@@ -126,7 +126,17 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
   });
   const [aimSeconds, setAimSeconds] = useState(0);
   const [hitLocation, setHitLocation] = useState<HitLocation>('torso');
-  const [showHitMap, setShowHitMap] = useState(false);
+  const rollButton = useRef<HTMLButtonElement>(null);
+
+  // The default torso roll is one keypress away, just as it is one tap away.
+  useEffect(() => {
+    if (!request.attack) return;
+    const trigger = document.activeElement;
+    rollButton.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+    };
+  }, [request.attack]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -203,7 +213,6 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
   function selectLocation(location: HitLocation) {
     setHitLocation(location);
     setResult(null);
-    setShowHitMap(false);
   }
 
   function doRoll() {
@@ -255,6 +264,10 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
     });
   }
 
+  const heading = (
+    <h2 className="min-w-0 wrap-anywhere font-display text-2xl font-semibold">{request.label}</h2>
+  );
+
   // Portaled to <body>: rendered in place, the fixed overlay is trapped in
   // <main>'s stacking context and the sticky app header covers its top,
   // including the Close button.
@@ -274,17 +287,21 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
         className="absolute inset-0 cursor-default bg-transparent"
       />
       <div
-        className="card relative flex max-h-[min(92dvh,900px)] w-full flex-col overflow-hidden rounded-t-2xl shadow-arcane-lg md:w-[30rem] md:max-w-[calc(100dvw-3rem)] md:rounded-2xl"
+        className={`card relative flex max-h-[min(92dvh,900px)] w-full flex-col overflow-hidden rounded-t-2xl shadow-arcane-lg md:max-w-[calc(100dvw-3rem)] md:rounded-2xl ${attack?.ranged ? 'md:w-[52rem]' : 'md:w-[30rem]'}`}
         style={{
           background: 'var(--color-base-100)',
         }}
       >
         <div className="min-h-0 overflow-y-auto p-5 pb-3">
-          <div className="mb-3 flex items-center justify-between">
-            <p className="label-eyebrow flex items-center gap-2">
-              <AppIcon name="dice" size={18} />
-              {damage ? 'Roll damage' : 'Roll'}
-            </p>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            {attack ? (
+              heading
+            ) : (
+              <p className="label-eyebrow flex items-center gap-2">
+                <AppIcon name="dice" size={18} />
+                {damage ? 'Roll damage' : 'Roll'}
+              </p>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -295,9 +312,7 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
             </button>
           </div>
 
-          <h2 className="mb-3 min-w-0 wrap-anywhere font-display text-2xl font-semibold">
-            {request.label}
-          </h2>
+          {!attack && <div className="mb-3">{heading}</div>}
 
           {(request.rules?.length || request.action) && (
             <>
@@ -321,126 +336,159 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
               </p>
             </>
           )}
-          <div className="mb-3 flex items-baseline justify-center rounded-2xl border border-base-300/60 py-4">
-            {damage && effectiveDice ? (
-              <span
-                className="num font-bold leading-none"
-                style={{ fontSize: '2.5rem' }}
-                aria-label={`Damage formula ${formatDamageDice(effectiveDice)}${damageSuffix}`}
-              >
-                {formatDamageDice(effectiveDice)}
-                {damageSuffix && (
-                  <span className="text-base-content/60 text-2xl">{damageSuffix}</span>
-                )}
-              </span>
-            ) : (
-              <span
-                className="num font-bold leading-none"
-                style={{ fontSize: '4rem' }}
-                aria-label={`Effective target ${effectiveTarget}`}
-              >
-                {effectiveTarget}
-              </span>
-            )}
-          </div>
+          <div
+            className={
+              attack?.ranged
+                ? 'md:grid md:grid-cols-[minmax(0,3fr)_minmax(0,4fr)] md:gap-5'
+                : undefined
+            }
+          >
+            <div className="min-w-0">
+              {(!attack || attack.ranged) && (
+                <div
+                  className={`mb-3 items-baseline justify-center rounded-2xl border border-base-300/60 py-4 ${attack ? 'hidden md:flex' : 'flex'}`}
+                >
+                  {damage && effectiveDice ? (
+                    <span
+                      className="num font-bold leading-none"
+                      style={{ fontSize: '2.5rem' }}
+                      aria-label={`Damage formula ${formatDamageDice(effectiveDice)}${damageSuffix}`}
+                    >
+                      {formatDamageDice(effectiveDice)}
+                      {damageSuffix && (
+                        <span className="text-base-content/60 text-2xl">{damageSuffix}</span>
+                      )}
+                    </span>
+                  ) : (
+                    <span
+                      className="num font-bold leading-none"
+                      style={{ fontSize: '4rem' }}
+                      aria-label={`Effective target ${effectiveTarget}`}
+                    >
+                      {effectiveTarget}
+                    </span>
+                  )}
+                </div>
+              )}
 
-          {attack?.ranged && (
-            <section className="mb-4 space-y-2" aria-label="Range">
-              <div className="flex items-center justify-between gap-2">
-                <span className="label-eyebrow">Range</span>
-                {maxRange !== null && (
-                  <span className="text-xs text-base-content/60">Max {maxRange} yd</span>
-                )}
-              </div>
-              {maxRange !== null && bands.length > 0 ? (
-                <>
-                  <input
-                    className="range range-primary w-full"
-                    type="range"
-                    min={0}
-                    max={bands.length - 1}
-                    value={selectedBandIndex < 0 ? bands.length - 1 : selectedBandIndex}
-                    aria-label="Range band"
-                    aria-valuetext={`${distance} yards, ${formatSigned(rangeMod)} range penalty`}
-                    onChange={(event) =>
-                      selectDistance(bands[Number(event.target.value)]?.maxYards ?? distance)
-                    }
-                  />
-                  <div className="flex items-center gap-2">
-                    <label htmlFor="roll-distance" className="text-sm">
-                      Distance
-                    </label>
-                    <input
-                      id="roll-distance"
-                      className="input input-sm input-bordered w-24"
-                      type="number"
-                      min={attack.range?.minimumYards ?? 0.01}
-                      max={maxRange}
-                      step="any"
-                      value={distance}
-                      onChange={(event) => selectDistance(Number(event.target.value))}
-                    />
-                    <span className="text-sm">yd · {formatSigned(rangeMod)}</span>
+              {attack?.ranged && (
+                <section className="mb-4 space-y-2" aria-label="Range">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="label-eyebrow">Range</span>
+                    {maxRange !== null && (
+                      <span className="text-xs text-base-content/60">Max {maxRange} yd</span>
+                    )}
                   </div>
-                  {!rangeValid && (
-                    <p role="alert" className="text-xs text-error">
-                      Distance must be above 0 and no more than {maxRange} yd
-                      {attack.range?.minimumYards
-                        ? ` (minimum ${attack.range.minimumYards} yd)`
-                        : ''}
-                      .
+                  {maxRange !== null && bands.length > 0 ? (
+                    <>
+                      <input
+                        className="range range-primary w-full"
+                        type="range"
+                        min={0}
+                        max={bands.length - 1}
+                        value={selectedBandIndex < 0 ? bands.length - 1 : selectedBandIndex}
+                        aria-label="Range band"
+                        aria-valuetext={`${distance} yards, ${formatSigned(rangeMod)} range penalty`}
+                        onChange={(event) =>
+                          selectDistance(bands[Number(event.target.value)]?.maxYards ?? distance)
+                        }
+                      />
+                      <div className="flex items-center gap-2">
+                        <label htmlFor="roll-distance" className="text-sm">
+                          Distance
+                        </label>
+                        <input
+                          id="roll-distance"
+                          className="input input-sm input-bordered w-24"
+                          type="number"
+                          min={attack.range?.minimumYards ?? 0.01}
+                          max={maxRange}
+                          step="any"
+                          value={distance}
+                          onChange={(event) => selectDistance(Number(event.target.value))}
+                        />
+                        <span className="text-sm">yd · {formatSigned(rangeMod)}</span>
+                      </div>
+                      {!rangeValid && (
+                        <p role="alert" className="text-xs text-error">
+                          Distance must be above 0 and no more than {maxRange} yd
+                          {attack.range?.minimumYards
+                            ? ` (minimum ${attack.range.minimumYards} yd)`
+                            : ''}
+                          .
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-xs text-warning">
+                      Set weapon Range and required ST, if applicable, to use the slider. Apply a
+                      manual modifier below if needed.
                     </p>
                   )}
-                </>
-              ) : (
-                <p className="text-xs text-warning">
-                  Set weapon Range and required ST, if applicable, to use the slider. Apply a manual
-                  modifier below if needed.
-                </p>
+                </section>
               )}
-            </section>
-          )}
 
-          {attack?.ranged && (
-            <section className="mb-4 space-y-2" aria-label="Aim">
-              <p className="label-eyebrow">Aim</p>
-              <div className="flex flex-wrap gap-2">
-                {[0, 1, 2, 3].map((seconds) => (
-                  <button
-                    key={seconds}
-                    type="button"
-                    className={`btn btn-sm ${aimSeconds === seconds ? 'btn-primary' : 'btn-outline'}`}
-                    aria-pressed={aimSeconds === seconds}
-                    onClick={() => {
-                      setAimSeconds(seconds);
-                      setResult(null);
-                    }}
-                  >
-                    {seconds === 0 ? 'None' : seconds === 3 ? '3+ sec' : `${seconds} sec`}
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-base-content/60">
-                Acc {attack.accuracy} · Aim {formatSigned(aimMod)} (capped at twice Acc).
-              </p>
-            </section>
-          )}
+              {attack?.ranged && (
+                <section className="mb-4 space-y-2" aria-label="Aim">
+                  <p className="label-eyebrow">Aim</p>
+                  <div className="flex flex-wrap gap-2">
+                    {[0, 1, 2, 3].map((seconds) => (
+                      <button
+                        key={seconds}
+                        type="button"
+                        className={`btn btn-sm ${aimSeconds === seconds ? 'btn-primary' : 'btn-outline'}`}
+                        aria-pressed={aimSeconds === seconds}
+                        onClick={() => {
+                          setAimSeconds(seconds);
+                          setResult(null);
+                        }}
+                      >
+                        {seconds === 0 ? 'None' : seconds === 3 ? '3+ sec' : `${seconds} sec`}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-base-content/60">
+                    Acc {attack.accuracy} · Aim {formatSigned(aimMod)} (capped at twice Acc).
+                  </p>
+                </section>
+              )}
 
-          {attack && (
-            <section className="mb-4 space-y-2" aria-label="Hit location">
-              <p className="label-eyebrow">Hit location</p>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm w-full justify-between"
-                aria-expanded={showHitMap}
-                onClick={() => setShowHitMap((open) => !open)}
-              >
-                <span>
-                  {locationLabel(hitLocation)} {formatSigned(locationMod)}
+              <div className="mb-3 flex flex-wrap items-center justify-center gap-3">
+                {attack && <span className="text-sm">Other</span>}
+                <button
+                  type="button"
+                  className="btn btn-circle btn-sm"
+                  onClick={() => step(-1)}
+                  aria-label={damage ? 'Decrease damage adds' : 'Decrease modifier'}
+                >
+                  −
+                </button>
+                <span className="num w-20 text-center text-sm text-base-content/70">
+                  {damage
+                    ? `adds ${formatSigned(modifier)}`
+                    : attack
+                      ? formatSigned(modifier)
+                      : `${request.baseTarget} ${formatSigned(modifier)}`}
                 </span>
-                <span>{showHitMap ? 'Hide map' : 'Choose on map'}</span>
-              </button>
-              {showHitMap && (
+                <button
+                  type="button"
+                  className="btn btn-circle btn-sm"
+                  onClick={() => step(1)}
+                  aria-label={damage ? 'Increase damage adds' : 'Increase modifier'}
+                >
+                  +
+                </button>
+                {modifier !== 0 && (
+                  <button type="button" className="btn btn-ghost btn-xs" onClick={resetModifier}>
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {attack && (
+              <section className="min-w-0 space-y-2" aria-label="Hit location">
+                <p className="label-eyebrow">Hit location</p>
                 <HitLocationMap
                   selected={hitLocation}
                   onSelect={(loc) => selectLocation(loc as HitLocation)}
@@ -449,51 +497,9 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
                     `${locationLabel(loc)} ${formatSigned(HIT_LOCATION_AIM_PENALTY[loc as HitLocation])}`
                   }
                   title="Choose hit location"
-                  className="roll-hit-map"
                   disabled={(loc) => !attack.canTargetVitals && (loc === 'vitals' || loc === 'eye')}
                 />
-              )}
-            </section>
-          )}
-
-          {attack && (
-            <p className="mb-3 text-xs text-base-content/60">
-              Base {request.baseTarget} · Range {formatSigned(rangeMod)} · Aim{' '}
-              {formatSigned(aimMod)} · {locationLabel(hitLocation)} {formatSigned(locationMod)} ·
-              Other {formatSigned(modifier)}
-              {ruleBonus ? ` · Rules ${formatSigned(ruleBonus)}` : ''}
-            </p>
-          )}
-
-          <div className="mb-3 flex items-center justify-center gap-3">
-            {attack && <span className="text-sm">Other</span>}
-            <button
-              type="button"
-              className="btn btn-circle btn-sm"
-              onClick={() => step(-1)}
-              aria-label={damage ? 'Decrease damage adds' : 'Decrease modifier'}
-            >
-              −
-            </button>
-            <span className="num w-20 text-center text-sm text-base-content/70">
-              {damage
-                ? `adds ${formatSigned(modifier)}`
-                : attack
-                  ? formatSigned(modifier)
-                  : `${request.baseTarget} ${formatSigned(modifier)}`}
-            </span>
-            <button
-              type="button"
-              className="btn btn-circle btn-sm"
-              onClick={() => step(1)}
-              aria-label={damage ? 'Increase damage adds' : 'Increase modifier'}
-            >
-              +
-            </button>
-            {modifier !== 0 && (
-              <button type="button" className="btn btn-ghost btn-xs" onClick={resetModifier}>
-                Reset
-              </button>
+              </section>
             )}
           </div>
 
@@ -513,10 +519,21 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
           )}
         </div>
         <div
-          className="border-t border-base-300/60 p-4"
+          className="shrink-0 border-t border-base-300/60 p-4"
           style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
         >
+          {attack && (
+            <p className="mb-2 text-center text-xs text-base-content/70">
+              Base {request.baseTarget}
+              {attack.ranged && ` · Range ${formatSigned(rangeMod)} · Aim ${formatSigned(aimMod)}`}
+              {' · '}
+              {locationLabel(hitLocation)} {formatSigned(locationMod)} · Other{' '}
+              {formatSigned(modifier)}
+              {ruleBonus ? ` · Rules ${formatSigned(ruleBonus)}` : ''}
+            </p>
+          )}
           <button
+            ref={rollButton}
             type="button"
             className="btn btn-primary w-full"
             onClick={doRoll}
@@ -530,7 +547,9 @@ export function RollSheet({ request, characterId, onClose }: RollSheetProps) {
           </button>
         </div>
 
-        <div className="min-h-0 overflow-y-auto px-5 pb-4">
+        <div
+          className={`min-h-0 overflow-y-auto px-5 pb-4 empty:hidden ${attack ? 'max-h-[40dvh] shrink-0' : ''}`}
+        >
           {damageResult && (
             <div className="mt-3 space-y-1.5 rounded-2xl border border-base-300/60 p-4 text-center">
               <div className="flex flex-wrap items-center justify-center gap-1.5">

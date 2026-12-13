@@ -970,8 +970,7 @@ function StatusPanel({ character }: { character: CharacterDetail }) {
               content={
                 <span>
                   <strong>Trait DR</strong> shows unscoped innate protection. The Combat tab's
-                  Defense &amp; Damage Resistance readout combines it with armor and
-                  location-specific effects.
+                  Incoming attack map combines it with armor and location-specific effects.
                   <EffectSourcesList
                     effects={effects.filter((effect) => !effect.hitLocation)}
                     targets="dr"

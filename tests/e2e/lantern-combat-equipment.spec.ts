@@ -22,7 +22,7 @@ async function openFixture(page: Page, email: string, name: string) {
   await selectCharacterSection(page, 'Combat');
   const pane = page.getByRole('region', { name: 'Incoming attack' });
   await expect(pane).toBeVisible();
-  await pane.getByRole('combobox', { name: 'Hit location', exact: true }).scrollIntoViewIfNeeded();
+  await pane.getByLabel('Armor facing').scrollIntoViewIfNeeded();
   return pane;
 }
 
@@ -60,8 +60,8 @@ test('Kestrel layered armor produces cutting, crushing and extremity damage prev
   const pane = await openFixture(page, 'rowan@example.invalid', 'Kestrel Vale');
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    await pane.getByRole('combobox', { name: 'Hit location', exact: true }).selectOption('torso');
-    await pane.getByLabel('Armor facing').selectOption('front');
+    await pane.getByRole('button', { name: /^Torso, DR/ }).click();
+    await expect(pane.getByLabel('Armor facing')).toHaveText('Front view');
     await pane.getByRole('combobox', { name: 'Damage type', exact: true }).selectOption('cut');
     await pane.getByRole('combobox', { name: 'Armor penetration', exact: true }).selectOption('');
     const layers = pane.getByRole('list', { name: 'Protection layers' });
@@ -75,9 +75,7 @@ test('Kestrel layered armor produces cutting, crushing and extremity damage prev
     await pane.getByRole('combobox', { name: 'Damage type', exact: true }).selectOption('cr');
     dialog = await preview(page, pane, 10, '10 cr − DR 4 → 6 × 1 = 6 injury');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await pane
-      .getByRole('combobox', { name: 'Hit location', exact: true })
-      .selectOption('hand_left');
+    await pane.getByRole('button', { name: /^Left Hand, DR/ }).click();
     await pane.getByRole('combobox', { name: 'Damage type', exact: true }).selectOption('imp');
     await pane.getByRole('combobox', { name: 'Armor penetration', exact: true }).selectOption('2');
     dialog = await preview(
@@ -96,17 +94,41 @@ test('Bram directional plates feed distinct vitals and torso damage previews', a
 }, testInfo) => {
   const pane = await openFixture(page, 'bram@example.invalid', 'Bram Stonebridge');
   await pane.getByRole('combobox', { name: 'Damage type', exact: true }).selectOption('imp');
-  await pane.getByRole('combobox', { name: 'Hit location', exact: true }).selectOption('vitals');
+  const map = pane.getByRole('group', { name: /^Armor locations/ });
+  await map.locator('path[data-location="vitals"]').click();
+  await expect(map.getByRole('button', { name: /^Vitals, DR/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await pane.getByRole('combobox', { name: 'Armor penetration', exact: true }).selectOption('2');
   let dialog = await preview(page, pane, 12, '12 imp − DR 10/2=5 → 7 × 3 = 21 injury');
   await attachReviewScreenshot(page, testInfo, 'bram-vitals');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await pane.getByRole('combobox', { name: 'Hit location', exact: true }).selectOption('torso');
+  const rightArm = map.getByRole('button', { name: /^Right Arm, DR/ });
+  await rightArm.click();
+  const armOffset = () =>
+    map.locator('path[data-location="arm_right"]').evaluate((path) => {
+      const box = path.getBoundingClientRect();
+      const figure = path.closest('svg')?.getBoundingClientRect();
+      if (!figure) throw new Error('Missing anatomy figure');
+      return box.x + box.width / 2 - figure.x - figure.width / 2;
+    });
+  expect(await armOffset()).toBeLessThan(0);
   await pane.getByRole('combobox', { name: 'Armor penetration', exact: true }).selectOption('');
-  await pane.getByLabel('Armor facing').selectOption('back');
+  for (const side of ['Right', 'Back', 'Left', 'Front']) {
+    await map.getByRole('button', { name: `Rotate to ${side.toLowerCase()} view` }).click();
+    await expect(map.getByText(`${side} view`)).toBeVisible();
+    await expect(rightArm).toHaveAttribute('aria-pressed', 'true');
+    if (side === 'Back') expect(await armOffset()).toBeGreaterThan(0);
+    if (side === 'Front') expect(await armOffset()).toBeLessThan(0);
+    await attachReviewScreenshot(map, testInfo, `anatomy-${side}`);
+  }
+  await map.getByRole('button', { name: /^Torso, DR/ }).click();
+  await map.getByRole('button', { name: 'Rotate to right view' }).click();
+  await map.getByRole('button', { name: 'Rotate to back view' }).click();
   dialog = await preview(page, pane, 12, '12 imp − DR 8 → 4 × 2 = 8 injury');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await pane.getByLabel('Armor facing').selectOption('left');
+  await map.getByRole('button', { name: 'Rotate to left view' }).click();
   dialog = await preview(page, pane, 12, '12 imp − DR 5 → 7 × 2 = 14 injury');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 });

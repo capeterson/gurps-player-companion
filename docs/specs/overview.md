@@ -657,8 +657,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   shows a category-style count badge for every recursively contained item.
   Filter-driven ancestor expansion is temporary and does not change the saved choice.
   A deep link opens its ancestors without locking them; collapsing one dismisses the link. Equipped
-  armor and active innate DR are aggregated per hit location on the Combat tab's Defense &
-  Damage Resistance card. Each enchanted armor layer expands its base DR into nested enchantment
+  armor and active innate DR are aggregated per hit location in Combat → Incoming
+  attack. Each enchanted armor layer expands its base DR into nested enchantment
   contributions; highest-only conflicts are resolved across every equipped layer
   covering the selected hit location and retain suppressed sources visibly for an
   auditable total; the applied source needs no redundant "winning" badge.
@@ -686,7 +686,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   field is visible even with the disclosure closed, including numeric zero and
   checked flags; blank/unchecked fields can hide again after focus leaves.
   The field stays mounted in place so promotion does not steal focus. This
-  applies to armor typed DR, crushing DR, defense bonus, facing and notes;
+  applies to armor typed DR, crushing DR, defense bonus and notes;
   weapon ST, shield DB, structured ranged range (fixed yards or ST multiplier), alternate modes and notes; powerstone and
   magic-item notes; enchantment details; and basic notes. Item details hold one **Location** select (On the player, Stashed
   with its stash location combobox, or In a container) sharing the bulk Move menu's checks
@@ -697,7 +697,10 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   from a newer local library definition before applying them.
   Armor's **Flexible armor** and **Concealable inner layer** checkboxes are never
   hidden, because a valid inner layer needs both (B286).
-  Armor retains every canonical and custom hit location. Weapons retain
+  Inventory and library armor editors use the same multi-select body map,
+  distinguishing explicit coverage from vitals covered through the torso.
+  Custom locations remain editable, and one directional choice controls
+  whether coverage is unrestricted, front only or back only. Weapons retain
   damage, reach, parry, governing skill, optional shield side, ranged stats,
   and alternate attack modes. Powerstones and magic items retain their charge/energy state
   and shared validation. Legacy enchantment rows remain display metadata, while
@@ -826,7 +829,10 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     (`src/shared/domain/armorDr.ts`), complementing the Attacks card's
     hit-location aim presets. A rounded, generic SVG silhouette exposes all 15
     standard locations with clickable zones, keyboard selection, and linked
-    DR labels. The location picker also includes custom armor/innate locations.
+    DR labels. Each label is the single keyboard control for its region.
+    Custom armor/innate locations have additional labeled buttons. The figure
+    starts facing front; arrows turn it to either profile or the rear without
+    changing the selected location. Occluded locations remain available by name.
     Damage-type and penetration controls update the whole map and the selected
     location's layer breakdown. The same location/facing selection supplies armor
     DB to Dodge, Parry, and Block, so the displayed defense scores and armor context
@@ -992,10 +998,11 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     hit-location and Other controls. Fixed-yard and ST-multiplier ranges use a
     structured weapon value, with the speed/range slider stopping at the
     mode's resolved Max. Aim offers none, 1, 2 or 3+ seconds (Acc, Acc+1,
-    Acc+2, capped at twice base Acc); the defense section's body map supplies
+    Acc+2, capped at twice base Acc); the always-visible shared body map supplies
     hit-location penalties; compact screens place its location callouts in a
     touch-sized grid below the silhouette. Vitals and eyes are disabled for the current attack mode when
-    its damage cannot target them. **Alternate attack modes** render as labelled
+    its damage cannot target them. The default torso roll stays accessible
+    without scrolling through the map. **Alternate attack modes** render as labelled
     table rows and retain independent range and Accuracy. Attack-mode effects
     apply to the matching mode; unmatched selectors are diagnosed visibly.
   - **Roll sheet** — an ephemeral bottom-sheet/dialog roller with two

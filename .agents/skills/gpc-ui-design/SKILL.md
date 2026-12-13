@@ -95,6 +95,10 @@ expectations come from observed regressions and explicit user preferences.
   underline on phones) and keep hover tints faint; only open menus are opaque.
 - Extend the existing interaction for a utility. Follow AGENTS.md's rule against
   duplicate sorting, coverage, movement or other controls.
+- Use `HitLocationMap` for targeting and armor coverage. Keep the figure and
+  its callouts one keyboard interaction per location, not a second selector.
+  Incoming attacks start from the front; turning the figure changes direction,
+  never the character-relative identity of a selected limb.
 - When editing skill points, preview the net skill value and its actual
   contributors as the draft changes. Include the winning default, training,
   governing attribute and relevant adjustments; do not present a partial sum

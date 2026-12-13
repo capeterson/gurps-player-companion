@@ -188,7 +188,10 @@ describe('RollSheet', () => {
     };
     render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
     expect(screen.getByText('Max 150 yd')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Roll vs 24' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Torso +0', pressed: true })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Vitals -3' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Eyes -9' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Roll vs 24' })).toHaveFocus();
     const slider = screen.getByRole('slider', { name: 'Range band' });
     fireEvent.change(slider, { target: { value: slider.getAttribute('max') } });
     expect(screen.getByLabelText('Distance')).toHaveValue(150);
@@ -197,13 +200,37 @@ describe('RollSheet', () => {
     expect(screen.getByRole('button', { name: 'Roll vs 17' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '3+ sec' }));
     expect(screen.getByRole('button', { name: 'Roll vs 22' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: /Choose on map/ }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Skull -7' })[1] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Skull -7' }));
+    expect(screen.getByRole('button', { name: 'Skull -7', pressed: true })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Torso +0', pressed: false })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Roll vs 15' })).toBeVisible();
     fireEvent.click(screen.getByLabelText('Increase modifier'));
     expect(screen.getByRole('button', { name: 'Roll vs 16' })).toBeVisible();
     fireEvent.change(screen.getByLabelText('Distance'), { target: { value: '151' } });
     expect(screen.getByRole('button', { name: /Roll vs/ })).toBeDisabled();
+  });
+
+  it('rolls torso immediately and retargets melee attacks without losing Other', () => {
+    const request: RollRequest = {
+      label: 'Staff',
+      baseTarget: 14,
+      attack: { ranged: false, range: null, accuracy: 0, canTargetVitals: false },
+    };
+    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    expect(screen.queryByRole('button', { name: /Choose on map|Hide map/ })).toBeNull();
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Vitals -3' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Eyes -9' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Torso +0', pressed: true })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Roll vs 14' }));
+    expect(screen.getByText('vs 14')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skull -7' }));
+    expect(screen.queryByText('vs 14')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Roll vs 7' })).toBeEnabled();
+    fireEvent.click(screen.getByLabelText('Increase modifier'));
+    fireEvent.click(screen.getByRole('button', { name: 'Torso +0' }));
+    expect(screen.getByRole('button', { name: 'Roll vs 15' })).toBeEnabled();
   });
 
   it('keeps sub-yard ST-multiplier Max ranges reachable', () => {

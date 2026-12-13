@@ -255,6 +255,59 @@ test('library visual and raw editing plus package review stay usable at responsi
   await expect(page.locator('[data-field-path="calculation.outputs.0.min"]')).toHaveValue('0');
 
   await page.locator('summary').filter({ hasText: 'Equipment facets' }).click();
+  await page.getByRole('checkbox', { name: 'Armor item', exact: true }).check();
+  const coverage = page.getByRole('group', { name: 'Protected locations' });
+  const torso = coverage.getByRole('button', { name: 'Torso', exact: true });
+  await torso.click();
+  await expect(torso).toHaveAttribute('aria-pressed', 'true');
+  await expect(coverage.getByRole('button', { name: 'Vitals, covered by torso' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await coverage.getByRole('button', { name: 'Right Arm' }).press('Enter');
+  await coverage.getByRole('radio', { name: 'Back only' }).check();
+  // The shared map switches layouts at 360px of available space, inside the form padding.
+  await page.setViewportSize({ width: 390, height: 1000 });
+  const map = coverage.locator('.armor-map-container');
+  const edge = 390 - (await map.evaluate((element) => element.clientWidth)) + 360;
+  for (const width of [320, 390, edge - 1, edge, edge + 1, 639, 640, 641, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await coverage.scrollIntoViewIfNeeded();
+    await expect(coverage.getByRole('button', { name: 'Right Arm' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(coverage.getByRole('radio', { name: 'Back only' })).toBeChecked();
+    const callouts = map.getByRole('button');
+    await expect(callouts).toHaveCount(15);
+    const boxes = await callouts.evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().toJSON()),
+    );
+    for (const [index, box] of boxes.entries()) {
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.height).toBeGreaterThan(0);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(width);
+      for (const other of boxes.slice(index + 1)) {
+        expect(
+          box.right <= other.left ||
+            other.right <= box.left ||
+            box.bottom <= other.top ||
+            other.bottom <= box.top,
+        ).toBe(true);
+      }
+    }
+    if (width === 320 || Math.abs(width - edge) <= 1 || width === 640 || width === 1440) {
+      await captureReviewScreenshot(page, {
+        path: testInfo.outputPath(`library-armor-${width}.png`),
+        animations: 'disabled',
+      });
+    }
+  }
+  await page.getByText('Damage-type DR overrides', { exact: true }).click();
+  await page.getByLabel('Crushing DR override').fill('0');
+  await page.getByText('Damage-type DR overrides', { exact: true }).click();
+  await expect(page.getByText(/Crushing 0/)).toBeVisible();
   await page.getByRole('checkbox', { name: 'Weapon or shield' }).check();
   await page.getByLabel('Held side').selectOption('left');
   await page.getByRole('checkbox', { name: 'Ranged statistics' }).check();
@@ -301,7 +354,15 @@ test('library visual and raw editing plus package review stay usable at responsi
       }, campaign.id);
       return library.items.find(
         (item: { name: string }) => item.name === 'Responsive weapon and calculation probe renamed',
-      )?.weightLbs;
+      );
     })
-    .toBe(1.5);
+    .toMatchObject({
+      weightLbs: 1.5,
+      armor: {
+        locations: ['torso', 'arm_right'],
+        drCrushing: 0,
+        frontOnly: false,
+        backOnly: true,
+      },
+    });
 });

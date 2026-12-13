@@ -143,10 +143,50 @@ describe('inline inventory editing', () => {
     });
     const editor = await armorEditor(user);
 
-    for (const label of ['Left Arm', 'Right Leg', 'Eyes', 'Tail Feathers']) {
+    for (const label of ['Left Arm', 'Right Leg', 'Eyes']) {
       expect(editor.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true');
     }
     expect(editor.queryByRole('button', { name: 'arm_left' })).not.toBeInTheDocument();
+    const remove = editor.getByRole('button', { name: 'Remove location Tail Feathers' });
+    expect(remove).toHaveTextContent('Tail Feathers');
+    await user.click(remove);
+    await waitFor(() => expect(remove).not.toBeInTheDocument());
+    await user.click(editor.getByRole('button', { name: 'More options' }));
+    await user.type(editor.getByLabelText('Custom armor location'), 'Wing tip{Enter}');
+    expect(await editor.findByRole('button', { name: 'Remove location Wing tip' })).toBeVisible();
+    expect((await stored()).armor?.locations).toEqual(['arm_left', 'leg_right', 'eye', 'Wing tip']);
+  });
+
+  it('updates coverage and facing together without saving inherited vitals as a second location', async () => {
+    const user = await setup({
+      armor: armorData.parse({ locations: ['torso'], frontOnly: true, backOnly: true }),
+    });
+    const editor = await armorEditor(user);
+    expect(editor.getByRole('alert')).toHaveTextContent('Front only and Back only conflict');
+    expect(editor.queryByRole('radio', { checked: true })).toBeNull();
+    const front = editor.getByRole('radio', { name: 'Front only' });
+    const back = editor.getByRole('radio', { name: 'Back only' });
+    const arm = editor.getByRole('button', { name: 'Right Arm' });
+    expect(editor.getByRole('button', { name: 'Vitals, covered by torso' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    fireEvent.click(front);
+    fireEvent.click(arm);
+    fireEvent.click(back);
+    await waitFor(() => expect(back).toBeChecked());
+    expect(editor.queryByRole('alert')).toBeNull();
+    expect(front).not.toBeChecked();
+    expect(arm).toHaveAttribute('aria-pressed', 'true');
+    expect((await stored()).armor).toMatchObject({
+      locations: ['torso', 'arm_right'],
+      frontOnly: false,
+      backOnly: true,
+    });
+    const unrestricted = editor.getByRole('radio', { name: 'Unrestricted' });
+    await user.click(unrestricted);
+    await waitFor(() => expect(unrestricted).toBeChecked());
+    expect((await stored()).armor).toMatchObject({ frontOnly: false, backOnly: false });
   });
 
   it('keeps Equipped in item details without exposing a duplicate Worn field', async () => {

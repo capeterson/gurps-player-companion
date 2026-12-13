@@ -302,6 +302,18 @@ and defenses in defenses. A collection redesign should reuse the existing
 sheet destination rather than introduce another navigation surface. Magic
 collections use plain headings; details and editors open only on explicit actions.
 
+### Hit locations
+
+The body map owns location selection in Incoming attack, attack rolls and
+armor coverage. Its anatomical regions and labeled buttons share one action
+and one keyboard stop per location. At container widths up to 360px the
+buttons form a touch-sized grid below the figure. Left and right always mean
+the character’s own sides. Incoming attack starts at the front; turning the
+figure updates directional protection and defenses, not the selected body
+part. Attack rolls show targeting modifiers directly. Armor editors allow
+multiple selections and distinguish inherited protection from explicit
+coverage without adding locations to the saved definition.
+
 ## Tables are shared architecture
 
 Use `components/ui/Table.tsx` for data tables. `TableHeader` supplies column

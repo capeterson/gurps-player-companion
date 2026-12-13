@@ -755,6 +755,19 @@ test('inline inventory categories toggle and retain populated advanced fields on
   const chip = page.getByRole('button', { name: 'Armor settings for Reachable item' });
   await expect(editor).toBeVisible();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
+  const coverage = editor.getByRole('group', { name: 'Protected locations' });
+  await expect(coverage.getByRole('radio', { name: 'Unrestricted' })).toBeChecked();
+  const torso = coverage.getByRole('button', { name: 'Torso', exact: true });
+  await torso.press('Space');
+  await expect(torso).toHaveAttribute('aria-pressed', 'true');
+  await expect(coverage.getByRole('button', { name: 'Vitals, covered by torso' })).toBeVisible();
+  await coverage.getByRole('button', { name: 'Left Arm' }).click();
+  await coverage.getByRole('radio', { name: 'Back only' }).click();
+  await expect(coverage.getByRole('radio', { name: 'Back only' })).toBeChecked();
+  await expect(coverage.getByRole('button', { name: 'Left Arm' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await editor.getByRole('button', { name: 'More options' }).click();
   await editor.getByLabel('Crushing DR', { exact: true }).fill('0');
   await editor.getByRole('button', { name: 'Fewer options' }).click();
@@ -764,6 +777,12 @@ test('inline inventory categories toggle and retain populated advanced fields on
   await expect(editor).toBeHidden();
   await chip.click();
   await expect(editor.getByLabel('Crushing DR', { exact: true })).toHaveValue('0');
+  await expect(coverage.getByRole('radio', { name: 'Back only' })).toBeChecked();
+  await expect(torso).toHaveAttribute('aria-pressed', 'true');
+  await expect(coverage.getByRole('button', { name: 'Left Arm' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await editor.getByLabel('Crushing DR', { exact: true }).fill('');
   await editor.getByRole('heading', { name: 'Armor', exact: true }).click();
   await expect(editor.getByLabel('Crushing DR', { exact: true })).toBeHidden();
