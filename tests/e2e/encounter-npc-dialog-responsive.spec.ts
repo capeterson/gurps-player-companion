@@ -1,4 +1,5 @@
 import { type Locator, type Page, expect, test } from '@playwright/test';
+import { ensureThemeMode } from './header-theme';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const VIEWPORTS = [
@@ -37,6 +38,7 @@ async function createCampaign(page: Page) {
 }
 
 async function expectTopmost(target: Locator) {
+  await target.scrollIntoViewIfNeeded();
   await expect(target).toBeVisible();
   const hitTarget = await target.evaluate((element) => {
     const box = element.getBoundingClientRect();
@@ -46,7 +48,7 @@ async function expectTopmost(target: Locator) {
   expect(hitTarget).toBe(true);
 }
 
-test('detailed NPC dialog stays above the sticky header and inside every viewport', async ({
+test('one inline NPC draft expands in place and editing stays above the sticky header', async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
@@ -57,15 +59,72 @@ test('detailed NPC dialog stays above the sticky header and inside every viewpor
   await expect(page.getByRole('heading', { name: 'Encounters' })).toBeVisible();
   await page.getByRole('button', { name: 'New encounter' }).click();
   await expect(page).toHaveURL(/\/campaigns\/[^/]+\/encounters\/[^/]+$/);
-  await page.getByRole('button', { name: 'Detailed NPC' }).click();
+  const draft = page.getByRole('form', { name: 'Add NPC' });
+  const visibility = draft.getByLabel('Hidden from players');
+  const disclosure = draft.getByText('Additional details');
+  const add = draft.getByRole('button', { name: 'Add NPC' });
+  await draft.getByLabel('NPC name').fill('Responsive NPC');
+  await draft.getByLabel('Max HP').fill('27');
+  await visibility.check();
+  await disclosure.click();
+  await draft.getByLabel('Basic Speed').fill('5.75');
+  await draft.getByLabel('NPC notes').fill('Guard the north gate');
+  await disclosure.click();
 
-  const dialog = page.getByRole('dialog');
+  for (const viewport of VIEWPORTS) {
+    await page.setViewportSize(viewport);
+    for (const expanded of [false, true]) {
+      if (expanded) await disclosure.click();
+      await expect(visibility).toBeChecked();
+      await expect(add).toBeVisible();
+      if (expanded) await expect(draft.getByLabel('NPC notes')).toHaveValue('Guard the north gate');
+      else await expect(draft.getByLabel('NPC notes')).toBeHidden();
+      const bounds = await draft.evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect();
+        const fields = [...element.querySelectorAll('input,textarea,button,summary')]
+          .filter((node) => node.checkVisibility())
+          .map((node) => node.getBoundingClientRect());
+        return {
+          contained: fields.every((box) => box.left >= left - 1 && box.right <= right + 1),
+          overlap: fields.some((a, i) =>
+            fields
+              .slice(i + 1)
+              .some(
+                (b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top,
+              ),
+          ),
+        };
+      });
+      expect(bounds).toEqual({ contained: true, overlap: false });
+      if ([320, 640, 1024].includes(viewport.width)) {
+        await captureReviewScreenshot(page, {
+          path: testInfo.outputPath(
+            `npc-draft-${viewport.width}-${expanded ? 'open' : 'closed'}.png`,
+          ),
+          animations: 'disabled',
+          fullPage: true,
+        });
+      }
+      if (expanded) await disclosure.click();
+    }
+  }
+  await add.click();
+  const npc = page.getByRole('article').filter({ hasText: 'Responsive NPC' });
+  await expect(npc).toContainText('HP 27 / 27');
+  await expect(visibility).not.toBeChecked();
+  await ensureThemeMode(page, 'Dark');
+  await npc.getByRole('button', { name: 'Edit', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit NPC' });
   const modalBox = dialog.locator('.modal-box');
-  const title = dialog.getByRole('heading', { name: 'Add NPC' });
+  const title = dialog.getByRole('heading', { name: 'Edit NPC' });
   const name = dialog.getByRole('textbox', { name: 'NPC name' });
   const basicSpeed = dialog.getByRole('spinbutton', { name: 'Basic Speed' });
   const cancel = dialog.getByRole('button', { name: 'Cancel' });
   await expect(dialog).toBeVisible();
+  await expect(name).toHaveValue('Responsive NPC');
+  await expect(basicSpeed).toHaveValue('5.75');
+  await expect(dialog.getByLabel('Hidden from players')).toBeChecked();
+  await expect(dialog.getByLabel('NPC notes')).toHaveValue('Guard the north gate');
 
   for (const viewport of VIEWPORTS) {
     await test.step(`${viewport.width}×${viewport.height}`, async () => {
@@ -119,18 +178,10 @@ test('detailed NPC dialog stays above the sticky header and inside every viewpor
   }
 
   await page.setViewportSize({ width: 320, height: 568 });
-  await name.fill('Responsive NPC');
-  await dialog.getByRole('button', { name: 'Add NPC', exact: true }).click();
-  await expect(dialog).toBeHidden();
-  const npc = page.getByRole('article').filter({ hasText: 'Responsive NPC' });
-  await expect(npc).toBeVisible();
-  await npc.getByRole('button', { name: 'Edit', exact: true }).click();
-  const editDialog = page.getByRole('dialog');
-  await expect(editDialog.getByRole('heading', { name: 'Edit NPC' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(editDialog).toBeHidden();
+  await expect(dialog).toBeHidden();
   await npc.getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(editDialog.getByRole('heading', { name: 'Edit NPC' })).toBeVisible();
-  await editDialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(editDialog).toBeHidden();
+  await expect(title).toBeVisible();
+  await cancel.click();
+  await expect(dialog).toBeHidden();
 });

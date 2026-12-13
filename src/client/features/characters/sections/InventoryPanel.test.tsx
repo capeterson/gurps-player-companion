@@ -232,6 +232,30 @@ describe('Inventory location and equipment controls', () => {
     });
   });
 
+  it('explains unavailable gear, including contents of a zero-quantity container', async () => {
+    renderPanel(undefined, {
+      canWrite: true,
+      inventory: [
+        { ...item(PACK_ID, 'Backpack', null, { container: true }), quantity: 0 },
+        item('apple', 'Apple', PACK_ID),
+        item('tent', 'Tent', null, { worn: false }),
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Expand contents' }));
+    for (const [name, reason] of [
+      ['Backpack', 'Unavailable at quantity zero.'],
+      ['Apple', 'Unavailable because a container has quantity zero.'],
+      ['Tent', 'Unavailable while stashed.'],
+    ] as const) {
+      const status = screen.getByRole('button', { name: `Cannot equip ${name}` });
+      fireEvent.click(status);
+      expect(screen.getByRole('tooltip')).toHaveTextContent(reason);
+      expect(row(name)).toHaveAttribute('aria-selected', 'false');
+      fireEvent.keyDown(status, { key: 'Escape' });
+    }
+    expect(await getLocalDb().outbox.count()).toBe(0);
+  });
+
   it('clears Equipped when a selected item moves to Stashed', async () => {
     const sword = item('equipped-sword', 'Equipped sword', null, { weapon: true, equipped: true });
     await getLocalDb().characterInventory.put({ ...sword, revision: 1 });

@@ -189,16 +189,92 @@ describe('inline inventory editing', () => {
     expect((await stored()).armor).toMatchObject({ frontOnly: false, backOnly: false });
   });
 
-  it('keeps Equipped in item details without exposing a duplicate Worn field', async () => {
-    const user = await setup();
+  it('equips from the row without selecting it or duplicating the toggle in item details', async () => {
+    const user = await setup({ equipped: false });
+    const toggle = screen.getByRole('button', { name: 'Equipped: Coat', pressed: false });
+    await user.click(toggle);
+    await waitFor(async () => expect((await stored()).equipped).toBe(true));
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('region', { name: /Coat:/ })).toBeNull();
+    expect(await getLocalDb().outbox.toArray()).toMatchObject([
+      { entityId: ID, fieldPath: 'equipped', attemptedValue: true, prevValue: false },
+    ]);
+
     await user.click(screen.getByRole('button', { name: 'Edit Coat' }));
     const editor = screen.getByRole('region', { name: 'Coat: Item details' });
-
-    expect(within(editor).getByRole('checkbox', { name: 'Equipped' })).toBeChecked();
-    expect(within(editor).queryByRole('checkbox', { name: 'Worn' })).not.toBeInTheDocument();
-
-    await user.click(within(editor).getByRole('checkbox', { name: 'Equipped' }));
+    expect(within(editor).queryByRole('checkbox', { name: /Equipped|Worn/ })).toBeNull();
+    toggle.focus();
+    await user.keyboard(' ');
     await waitFor(async () => expect((await stored()).equipped).toBe(false));
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle).toHaveFocus();
+    expect(editor).toBeVisible();
+    expect(selection).not.toHaveBeenCalled();
+  });
+
+  it('keeps later toggle and quantity edits when the first local save is slow', async () => {
+    const user = await setup();
+    await user.click(screen.getByRole('button', { name: 'Edit Coat' }));
+    const toggle = screen.getByRole('button', { name: 'Equipped: Coat' });
+    const original = mutations.writeItemPath;
+    const { promise: barrier, resolve: release } = Promise.withResolvers<void>();
+    vi.spyOn(mutations, 'writeItemPath').mockImplementationOnce(async (...args) => {
+      await original(...args);
+      await barrier;
+    });
+    await user.click(toggle);
+    await waitFor(async () => expect((await stored()).equipped).toBe(false));
+    await user.keyboard('{Enter}');
+    await change('Quantity', '3');
+    await waitFor(async () =>
+      expect(await stored()).toMatchObject({ equipped: false, quantity: 3 }),
+    );
+    await act(async () => release());
+    await waitFor(async () =>
+      expect(await stored()).toMatchObject({ equipped: true, quantity: 3 }),
+    );
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('flashes the toggle and names the item on local failure and server rejection', async () => {
+    const user = await setup();
+    const db = getLocalDb();
+    const toggle = screen.getByRole('button', { name: 'Equipped: Coat' });
+    vi.spyOn(db.outbox, 'add').mockRejectedValueOnce(new Error('storage unavailable'));
+    await user.click(toggle);
+    await screen.findByText("Couldn't save Coat: Equipped — storage unavailable");
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'));
+    expect(toggle).toHaveAttribute('data-flashing', 'true');
+    const parity = toggle.getAttribute('data-flash-parity');
+    expect((await stored()).equipped).toBe(true);
+    expect(await db.outbox.count()).toBe(0);
+
+    await user.click(toggle);
+    await waitFor(async () => expect((await stored()).equipped).toBe(false));
+    await act(async () => rejectAll('Permission changed'));
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'));
+    expect(toggle).toHaveAttribute('data-flashing', 'true');
+    expect(toggle).not.toHaveAttribute('data-flash-parity', parity);
+    expect(toggle.closest('tr')).toHaveAttribute('data-flashing', 'true');
+    expect((await stored()).equipped).toBe(true);
+    expect(await db.rejectionToasts.toArray()).toMatchObject([
+      { fieldPath: 'equipped', humanName: 'Coat: Equipped', reason: 'Permission changed' },
+    ]);
+  });
+
+  it('can clear a legacy off-player Equipped flag without enabling re-equipping', async () => {
+    const user = await setup({ worn: false });
+    const toggle = screen.getByRole('button', { name: 'Equipped: Coat', pressed: true });
+    expect(toggle).toHaveAccessibleDescription('Unavailable while stashed.');
+    await user.click(toggle);
+    const reason = await screen.findByRole('button', { name: 'Cannot equip Coat' });
+    await user.click(reason);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Unavailable while stashed.');
+    expect((await stored()).equipped).toBe(false);
+    expect(await getLocalDb().outbox.toArray()).toMatchObject([
+      { fieldPath: 'equipped', attemptedValue: false },
+    ]);
+    expect(selection).not.toHaveBeenCalled();
   });
 
   it('toggles the same category closed with click or keyboard, without removing it or selecting the row', async () => {
@@ -679,6 +755,11 @@ describe('inline inventory editing', () => {
     expect(armorIcon).toBeVisible();
     await user.hover(armorIcon);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Armor DR 2');
+    const status = screen.getByRole('button', { name: 'Equipped: Coat (read only)' });
+    expect(status).not.toHaveAttribute('aria-pressed');
+    await user.click(status);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Equipped · Read only');
+    expect(await getLocalDb().outbox.count()).toBe(0);
     expect(
       screen.queryByRole('button', { name: /settings for|Add category|Edit Coat/ }),
     ).toBeNull();
@@ -969,12 +1050,9 @@ describe('item location', () => {
       expect(await stored()).toMatchObject({ worn: false, equipped: false }),
     );
     // Moving off the player unequips; Equipped explains why it is unavailable.
-    const equipped = editor.getByRole('checkbox', { name: 'Equipped' });
-    await waitFor(() => {
-      expect(equipped).toBeDisabled();
-      expect(equipped).not.toBeChecked();
-    });
-    expect(equipped).toHaveAccessibleDescription('Move the item on the player to equip it.');
+    const equipped = await screen.findByRole('button', { name: 'Cannot equip Coat' });
+    await user.hover(equipped);
+    expect(equipped).toHaveAccessibleDescription(/Unavailable while stashed/);
     await change('Stash location', 'Inn room');
     await waitFor(async () => expect((await stored()).externalLocation).toBe('Inn room'));
 
@@ -982,7 +1060,9 @@ describe('item location', () => {
     await waitFor(async () =>
       expect(await stored()).toMatchObject({ parentId: null, worn: true, externalLocation: null }),
     );
-    await waitFor(() => expect(editor.getByRole('checkbox', { name: 'Equipped' })).toBeEnabled());
+    expect(
+      await screen.findByRole('button', { name: 'Equipped: Coat', pressed: false }),
+    ).toBeEnabled();
     expect(editor.queryByLabelText('Stash location')).toBeNull();
 
     // Entering a container re-parents the row, so it is the last step here.

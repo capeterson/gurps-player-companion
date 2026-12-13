@@ -327,20 +327,53 @@ export function armorLayerStacks(
   return [...stacks.values()];
 }
 
+/** Only legal stacks outside the head contribute to the layering penalty. */
+export function armorLayerAffectsDx(stack: ArmorLayerStack): boolean {
+  return (
+    !stack.invalid &&
+    stack.locations.some((location) => !['skull', 'face', 'eye', 'eyes', 'head'].includes(location))
+  );
+}
+
+export interface ArmorLayerMessage {
+  message: string;
+  /** Local sheet only. Offsets in message are recorded while writing each owned name. */
+  inventoryLinks?: { id: string; start: number; end: number }[];
+}
+
+export function armorLayerMessage(
+  stacks: readonly ArmorLayerStack[],
+  prefix: string,
+  suffix: string,
+  linkItems = false,
+): ArmorLayerMessage {
+  let message = prefix;
+  const links: ArmorLayerMessage['inventoryLinks'] = linkItems ? [] : undefined;
+  for (const [index, stack] of stacks.entries()) {
+    if (index) message += ' ';
+    for (const [i, item] of stack.items.entries()) {
+      message += i ? ', “' : '“';
+      const name = item.name ?? 'Armor';
+      if (item.id)
+        links?.push({ id: item.id, start: message.length, end: message.length + name.length });
+      message += `${name}”`;
+    }
+    message += ` at ${stack.locations.map(locationLabel).join(', ')}`;
+    if (stack.invalid) {
+      message +=
+        stack.items.length > 2
+          ? ': at most two layers may overlap'
+          : ': an inner layer must be flexible and concealable';
+    }
+    message += '.';
+  }
+  message += suffix;
+  return links ? { message, inventoryLinks: links } : { message };
+}
+
 /** Describe the implicated pieces without blaming unrelated armor or facings. */
 export function describeArmorLayerStacks(stacks: readonly ArmorLayerStack[]): string {
-  return stacks
-    .map((stack) => {
-      const names = stack.items.map((item) => `“${item.name ?? 'Armor'}”`).join(', ');
-      const locations = stack.locations.map(locationLabel).join(', ');
-      const reason = stack.invalid
-        ? stack.items.length > 2
-          ? ': at most two layers may overlap'
-          : ': an inner layer must be flexible and concealable'
-        : '';
-      return `${names} at ${locations}${reason}.`;
-    })
-    .join(' ');
+  return armorLayerMessage(stacks, '', '').message;
 }
 
 /** B286: at most an outer layer and a flexible, concealable inner layer.
@@ -353,17 +386,7 @@ export function armorLayering(
 ): { dxPenalty: number; invalidLocations: string[] } {
   const stacks = armorLayerStacks(items, facing, rules.limits ?? true);
   return {
-    dxPenalty:
-      (rules.dxPenalty ?? true) &&
-      stacks.some(
-        (stack) =>
-          !stack.invalid &&
-          stack.locations.some(
-            (location) => !['skull', 'face', 'eye', 'eyes', 'head'].includes(location),
-          ),
-      )
-        ? 1
-        : 0,
+    dxPenalty: (rules.dxPenalty ?? true) && stacks.some(armorLayerAffectsDx) ? 1 : 0,
     invalidLocations: [
       ...new Set(stacks.filter((stack) => stack.invalid).flatMap((stack) => stack.locations)),
     ],

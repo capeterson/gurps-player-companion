@@ -58,6 +58,7 @@ test('Kestrel layered armor produces cutting, crushing and extremity damage prev
   page,
 }, testInfo) => {
   const pane = await openFixture(page, 'rowan@example.invalid', 'Kestrel Vale');
+  await pane.locator('summary').filter({ hasText: 'Armor penetration' }).click();
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await pane.getByRole('button', { name: /^Torso, DR/ }).click();
@@ -93,6 +94,8 @@ test('Bram directional plates feed distinct vitals and torso damage previews', a
   page,
 }, testInfo) => {
   const pane = await openFixture(page, 'bram@example.invalid', 'Bram Stonebridge');
+  const penetration = pane.locator('summary').filter({ hasText: 'Armor penetration' });
+  await penetration.click();
   await pane.getByRole('combobox', { name: 'Damage type', exact: true }).selectOption('imp');
   const map = pane.getByRole('group', { name: /^Armor locations/ });
   await map.locator('path[data-location="vitals"]').click();
@@ -101,6 +104,9 @@ test('Bram directional plates feed distinct vitals and torso damage previews', a
     'true',
   );
   await pane.getByRole('combobox', { name: 'Armor penetration', exact: true }).selectOption('2');
+  await penetration.click();
+  await expect(penetration).toContainText('Divisor (2)');
+  await expect(pane.getByRole('combobox', { name: 'Armor penetration' })).toBeHidden();
   let dialog = await preview(page, pane, 12, '12 imp − DR 10/2=5 → 7 × 3 = 21 injury');
   await attachReviewScreenshot(page, testInfo, 'bram-vitals');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -114,6 +120,7 @@ test('Bram directional plates feed distinct vitals and torso damage previews', a
       return box.x + box.width / 2 - figure.x - figure.width / 2;
     });
   expect(await armOffset()).toBeLessThan(0);
+  await penetration.click();
   await pane.getByRole('combobox', { name: 'Armor penetration', exact: true }).selectOption('');
   for (const side of ['Right', 'Back', 'Left', 'Front']) {
     await map.getByRole('button', { name: `Rotate to ${side.toLowerCase()} view` }).click();

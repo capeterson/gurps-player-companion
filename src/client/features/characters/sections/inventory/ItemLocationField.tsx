@@ -17,7 +17,7 @@ import {
 } from './inventoryMoves.ts';
 
 /** The character's stored inventory rows, live from Dexie. */
-export function useInventoryRows(characterId: string): MovableRow[] | undefined {
+function useInventoryRows(characterId: string): MovableRow[] | undefined {
   return useLiveQuery(
     async () =>
       (await getLocalDb()

@@ -94,8 +94,8 @@ test('equips, explains and restores loadouts, with overlays inside the viewport'
   await menuButton(page).click();
   await loadoutRow(page, LONG_NAME).getByRole('menuitem', { name: 'Equip' }).click();
   await expect(page.getByText('1 equipped, 2 unequipped, 1 moved.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Equipped: Bow' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Equipped: Sword' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Equipped: Bow', pressed: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Equipped: Sword', pressed: false })).toBeVisible();
   const active = menuButton(page).getByText(LONG_NAME);
   await expect(active).toHaveClass(/font-semibold/);
 
@@ -123,8 +123,8 @@ test('equips, explains and restores loadouts, with overlays inside the viewport'
   await menuButton(page).click();
   await page.getByRole('menuitem', { name: 'Restore Last Equipped' }).click();
   await expect(page.getByText(/^Restored Last Equipped:/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Equipped: Sword' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Equipped: Shield' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Equipped: Sword', pressed: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Equipped: Shield', pressed: true })).toBeVisible();
   await expect(menuButton(page)).toHaveText('Loadouts ▾');
   await expect
     .poll(async () => {
@@ -175,7 +175,7 @@ test('creates, edits and reorders loadouts, and equips offline', async ({
   await menuButton(page).click();
   await loadoutRow(page, 'Travel').getByRole('menuitem', { name: 'Equip' }).click();
   await expect(page.getByText(/^Equipped Travel:/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Equipped: Bow' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Equipped: Bow', pressed: true })).toBeVisible();
   await context.setOffline(false);
   await expect
     .poll(

@@ -224,7 +224,7 @@ it('warns on illegal torso layers, applies valid torso DX penalty, and exempts h
     createdAt: timestamp,
     updatedAt: timestamp,
   });
-  const build = (inventory: CharacterDetailInput['inventory']) =>
+  const build = (inventory: CharacterDetailInput['inventory'], linkWarningItems = false) =>
     buildCharacterDetail({
       character,
       traits: [],
@@ -235,6 +235,7 @@ it('warns on illegal torso layers, applies valid torso DX penalty, and exempts h
       inventory,
       combat: null,
       campaign: null,
+      linkWarningItems,
     });
   const invalid = build([
     armor('Brigandine vest', 'torso', false),
@@ -246,6 +247,35 @@ it('warns on illegal torso layers, applies valid torso DX penalty, and exempts h
   expect(layerWarning).toMatchObject({ severity: 'warn' });
   expect(layerWarning?.message).toContain('“Brigandine vest”, “Mail shirt” at Torso, Vitals');
   expect(layerWarning?.message).toContain('inner layer must be flexible and concealable');
+  expect(layerWarning).not.toHaveProperty('inventoryLinks');
+  const trickyName = 'Coat “A”, “B” at Torso';
+  const mixed = build(
+    [
+      { ...armor('shell', 'torso', false), name: trickyName },
+      { ...armor('liner', 'torso', false), name: trickyName },
+      { ...armor('stored', 'torso', false), name: trickyName, equipped: false },
+      armor('outer-helm', 'skull', false),
+      armor('inner-cap', 'skull', true, true),
+      armor('sleeve', 'arm_left', false),
+      armor('padded-sleeve', 'arm_left', true, true),
+    ],
+    true,
+  );
+  function linkedItems(code: string) {
+    const warning = mixed.warnings.find((entry) => entry.code === code);
+    return warning?.inventoryLinks?.map(({ id, start, end }) => [
+      id,
+      warning.message.slice(start, end),
+    ]);
+  }
+  expect(linkedItems('inventory.armor_layers')).toEqual([
+    ['shell', trickyName],
+    ['liner', trickyName],
+  ]);
+  expect(linkedItems('inventory.armor_layer_dx')).toEqual([
+    ['sleeve', 'sleeve'],
+    ['padded-sleeve', 'padded-sleeve'],
+  ]);
   expect(aggregateDrByLocation(invalid.inventory).has('torso')).toBe(false);
 
   const dismissed = buildCharacterDetail({

@@ -13,17 +13,14 @@ import {
   innateDrCoversLocation,
   layeredArmorDrContributions,
   naturalSkullDr,
-  resolveArmorDb,
   resolveDr,
 } from '../../../../../shared/domain/armorDr.ts';
-import { pickShield } from '../../../../../shared/domain/defenseCalc.ts';
 import {
   effectiveDrAgainstAttack,
   parseArmorDivisor,
   woundingMultiplier,
 } from '../../../../../shared/domain/injuryCalc.ts';
 import { availableEquipment } from '../../../../../shared/domain/inventoryAvailability.ts';
-import { magicalDefenseBonus } from '../../../../../shared/domain/inventoryDefenseBonus.ts';
 import { formatSigned } from '../../../../../shared/format/number.ts';
 import { AppIcon } from '../../../../components/ui/AppIcon.tsx';
 import { FoldSection } from '../../../../components/ui/FoldSection.tsx';
@@ -150,11 +147,6 @@ export function DrSummaryCard({
   const dr = resolveDr(type, map.get(location));
   const effective = effectiveDrAgainstAttack(type, map.get(location), divisor, protectNaturalDr);
   const multiplier = woundingMultiplier(type, location);
-  const shield = pickShield(character.inventory, selectedFacing);
-  const shieldDb = shield?.db ?? 0;
-  const armorDb = resolveArmorDb(character.inventory, location, selectedFacing);
-  const magicalDb = magicalDefenseBonus(character.inventory);
-  const totalDb = shieldDb + (armorDb?.db ?? 0) + magicalDb;
   const layers = known
     ? equipment.filter(
         (item) =>
@@ -268,9 +260,18 @@ export function DrSummaryCard({
                     />
                   </label>
                 )}
-                <label className="flex flex-col gap-1">
-                  <span className="label-eyebrow">Armor penetration</span>
+                <details className="space-y-2">
+                  <summary className="cursor-pointer py-1 text-sm font-medium [overflow-wrap:anywhere]">
+                    Armor penetration
+                    {divisor && (
+                      <span className="ml-2 text-primary">
+                        {ARMOR_DIVISORS.find(([value]) => value === divisor)?.[1] ??
+                          `Divisor ${divisor}`}
+                      </span>
+                    )}
+                  </summary>
                   <select
+                    aria-label="Armor penetration"
                     className="select select-sm select-bordered w-full"
                     value={customDivisor ? '__custom' : divisor}
                     onChange={(e) => {
@@ -286,19 +287,22 @@ export function DrSummaryCard({
                     ))}
                     <option value="__custom">Custom divisor…</option>
                   </select>
-                </label>
-                {customDivisor && (
-                  <label className="flex flex-col gap-1">
-                    <span className="label-eyebrow">Custom armor divisor</span>
-                    <input
-                      className="input input-sm input-bordered"
-                      value={divisor}
-                      onChange={(event) => setDivisor(event.target.value)}
-                      placeholder="e.g. (2) or 0.5"
-                      aria-invalid={!validDivisor}
-                    />
-                  </label>
-                )}
+                  {customDivisor && (
+                    <label className="flex flex-col gap-1">
+                      <span className="label-eyebrow">Custom armor divisor</span>
+                      <input
+                        className="input input-sm input-bordered"
+                        value={divisor}
+                        onChange={(event) => setDivisor(event.target.value)}
+                        placeholder="e.g. (2) or 0.5"
+                        aria-invalid={!validDivisor}
+                      />
+                    </label>
+                  )}
+                  <p className="text-xs text-muted">
+                    Use the effective divisor after Hardened DR or other special defenses.
+                  </p>
+                </details>
                 {!validDivisor && (
                   <p role="alert" className="text-xs text-error">
                     Enter a positive armor divisor, such as 2 or (0.5).
@@ -320,8 +324,10 @@ export function DrSummaryCard({
                   <strong className="num text-4xl text-primary" aria-label="Selected effective DR">
                     {known ? effective : '—'}
                   </strong>
-                  <span className="text-sm text-muted">
-                    DR against {DAMAGE_TYPES.find(([value]) => value === type)?.[1]}
+                  <span className="min-w-0 text-sm text-muted [overflow-wrap:anywhere]">
+                    DR
+                    {type &&
+                      ` against ${DAMAGE_TYPES.find(([value]) => value === type)?.[1] ?? type}`}
                   </span>
                 </div>
                 {known && divisor && (
@@ -331,59 +337,21 @@ export function DrSummaryCard({
                       : `Before penetration: ${dr} DR. After penetration: ${effective} DR.`}
                   </p>
                 )}
-                <p className="text-xs text-muted mt-2">
-                  {protectNaturalDr
-                    ? 'House rule: armor penetration leaves innate and skull DR intact.'
-                    : 'Standard rules: armor penetration also reduces innate and skull DR.'}
+                <p className="text-sm mt-2">
+                  Injury = penetrating damage × <strong className="num">{multiplier}</strong>
                 </p>
-                <p className="text-sm mt-3">
-                  Penetrating damage × <strong className="num">{multiplier}</strong> injury
-                </p>
-                <p className="text-xs text-muted">
-                  The location modifier replaces the damage-type modifier; it does not multiply it
-                  again.
-                </p>
-                <div className="mt-3 border-t border-base-300 pt-3">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-sm font-medium">Defense bonus</span>
-                    <strong className="num text-lg">
-                      {totalDb !== 0 ? formatSigned(totalDb) : '—'}
-                    </strong>
-                  </div>
-                  {magicalDb !== 0 && (
-                    <p className="text-xs text-muted">
-                      Enchanted DB {formatSigned(magicalDb)} (M67)
-                    </p>
-                  )}
-                  <p className="text-xs text-muted">
-                    {armorDb ? (
-                      <>
-                        Armor DB +{armorDb.db} from{' '}
-                        <InventoryAnchorLink itemId={armorDb.itemId}>
-                          {armorDb.itemName}
-                        </InventoryAnchorLink>
-                      </>
-                    ) : (
-                      'No manual armor Deflect DB'
-                    )}
-                    {shieldDb > 0 && shield ? (
-                      <>
-                        {' '}
-                        · Shield DB +{shieldDb} from{' '}
-                        {shield.id ? (
-                          <InventoryAnchorLink itemId={shield.id}>
-                            {shield.name}
-                          </InventoryAnchorLink>
-                        ) : (
-                          shield.name
-                        )}
-                      </>
-                    ) : (
-                      ''
-                    )}
-                    . Applied to Dodge, Parry, and Block; DB never reduces damage.
+                <details className="mt-2 text-xs text-muted">
+                  <summary className="cursor-pointer py-1">Injury rules</summary>
+                  <p>
+                    {protectNaturalDr
+                      ? 'House rule: armor penetration leaves innate and skull DR intact.'
+                      : 'Standard rules: armor penetration also reduces innate and skull DR.'}
                   </p>
-                </div>
+                  <p>
+                    Location modifiers replace the damage-type multiplier rather than stacking with
+                    it.
+                  </p>
+                </details>
               </div>
               {known && (
                 <div>
@@ -528,9 +496,6 @@ export function DrSummaryCard({
                     )}
                 </div>
               )}
-              <p className="text-xs text-muted">
-                Use the attack’s effective divisor after Hardened DR or other special defenses.
-              </p>
               {bumpHp && hpMax != null && canWrite && (
                 <button
                   type="button"

@@ -690,7 +690,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   weapon ST, shield DB, structured ranged range (fixed yards or ST multiplier), alternate modes and notes; powerstone and
   magic-item notes; enchantment details; and basic notes. Item details hold one **Location** select (On the player, Stashed
   with its stash location combobox, or In a container) sharing the bulk Move menu's checks
-  and unequip rules; Equipped is disabled with a reason off the player. Linked
+  and unequip rules. Linked
   items name their library item and offer **Unlink**. Enchantments edit full typed
   effects, levels, applicability and combining in a validated form; linked ones
   stay read-only until **Make independent** and preview **Review update** changes
@@ -713,7 +713,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   Library templates still populate the quick-add form, and its small optional
   category/equipped controls and location selector remain available; detailed editing uses the
   new item's category icons.
-  Every category has its own icon; Equipped uses a separate tooltip icon left of the name; containers expand from a Container icon with a small chevron.
+  Every category has its own icon. The Equipped icon left of an item's name
+  toggles it directly, without opening the editor. Off-player and read-only
+  rows explain the status instead. Containers expand from a Container icon with a small chevron.
   Container expansion keeps its chevron, and each
   nesting level indents one step with a faint guide line under its parent's
   chevron; a collapsed container shows its contained-item count. Below 640px
@@ -854,6 +856,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     and asks for basic damage. Failed active-defense rolls also offer **Incoming damage…**,
     which closes the roll sheet and opens that same dialog with the selected attack
     context. Successful defenses and other checks do not offer this action.
+    **Armor penetration** starts collapsed and shows the chosen divisor or
+    Ignore DR in its summary. The effective DR and injury multiplier stay
+    visible, with calculation explanations under **Injury rules**.
     Presets include armor divisors and Ignore DR;
     custom types and divisors are edited in the workspace. The campaign's **House rules**
     setting `protectNaturalDr` defaults **on** for existing/new campaigns and
@@ -903,24 +908,15 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     destruction requires at least twice the crippling amount. The hint describes
     severing for cutting damage and generic destruction for other damage types. Conditions
     remain manual. Torso, skull, and eye-to-brain injuries are uncapped.
-  - **Active defenses** — an icon-labelled table alongside the body map inside
-    Incoming attack, using its selected hit location and facing,
-    with sortable Defense, Governing skill, and
-    Final columns plus a device-local custom order that supports drag-and-drop and
-    keyboard arrow reordering. The column headers are the only explicit sort controls;
-    on narrow screens the skill and base score move under the defense name to keep
-    the final defense roll visible. Choosing a numeric defense records its name
-    and current score in the attack workspace. Changing the location, facing,
-    or score clears that selection, as does applying injury. The roll result
-    and situational modifiers remain a player
-    decision; incoming damage is an explicit path when the attack hits.
-    dragging or using the row handles returns the table to custom order. Attacks and
-    defenses share the canonical `DragHandle` control and its `⠿` glyph so reorder
-    affordances stay visually consistent. Source
-    breakdowns stay collapsed on their rows; current restrictions and All-Out Defense
-    choices remain visible. Move is not a defense and is omitted. Dodge includes
-    the encumbrance-penalty breakdown and no invented minimum),
-    Parry per equipped weapon, and Block. A weapon's governing skill is
+  - **Active defenses** — a fixed list alongside the body map inside Incoming
+    attack. Dodge, available parries and Block show their rollable scores
+    directly. The governing skill opens the breakdown, including encumbrance
+    where relevant. Unavailable options are grouped separately; restrictions
+    and All-Out Defense choices remain visible. A single Defense bonus
+    disclosure identifies contributing equipment. Choosing a score records the
+    defense in the workspace; changing location, facing or score, or applying
+    injury, clears that selection. Situational modifiers and applying damage
+    remain player decisions. A weapon's governing skill is
     resolved via `resolveWeaponSkill` (`src/shared/domain/defenseCalc.ts`):
     an explicit `weaponData.skill` binding (exact case-insensitive
     name match, shown as "Skill 'X' not on sheet" if missing) takes
@@ -933,9 +929,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     "Shield"-named skill; that shield's DB then adds to Dodge, every
     Parry, and Block (B287), along with the single highest **armor DB** from
     available equipped armor (Deflect has no location/facing restriction, M67)
-    (`armorData.db`, resolved by `resolveArmorDb`) — the captions identify the
-    winning source. Armor DB is defense-only; the incoming-damage dialog shows
-    it for context but never subtracts it as DR. Every numeric
+    (`armorData.db`, resolved by `resolveArmorDb`). DB is shown only in
+    active defenses, not in damage or injury calculations. Every numeric
     defense opens the roll sheet. Active derived Parry/Block modifiers are
     added once after halving skill, through the shared defense helpers;
     Dodge already includes its derived modifier. Captions show these totals,
@@ -1025,7 +1020,10 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     tapping a skill/spell level in those tables opens the identical
     roller.
 - **Warnings**: derived rule-violation banners the user can dismiss.
-  Armor-layer warnings identify the conflicting items and affected body parts.
+  Overview groups active and dismissed warnings. Combat and Inventory show
+  relevant encumbrance and armor warnings; Skills shows the armor DX penalty.
+  Armor-layer warnings link the conflicting pieces and name affected body
+  parts. Attribute warnings link to the corresponding score.
   Missing linked-rule notices name the owned traits and skills that pause
   calculations on player sheets, GM cards and encounter quick actions.
   Beyond the attribute-range and campaign-cap rules, this includes HP
@@ -1220,11 +1218,15 @@ settings sections; switching sections retains drafts.
     - **Encounter tracker**: campaign pages list active and ended encounters;
      owners/managers can select PCs from the campaign roster, create and fully
      edit NPC combatants, reorder combatants (including Wait reslots), end
-     combat. Detailed NPC creation/editing uses a native modal above the sticky
-     header, with viewport-bounded height and internal scrolling; Escape closes it.
-      Owners/managers can advance turns while combat is active and maintain or
-    acknowledge timed effects. Effect add/edit supports templates, manual
-    round/minute/hour/indefinite durations, known-spell prefills, maintenance
+     combat. Add NPC uses a single inline form with name, maximum HP,
+     **Hidden from players**, and optional **Additional details**. Existing NPCs
+     open in an edit dialog. NPCs and players' own PCs share HP and condition
+     controls; PCs also have FP controls. Drag the initiative handle or use its
+     arrow keys to reorder, or choose Wait to move to the end.
+     Owners/managers can advance turns while combat is active and maintain or
+    acknowledge timed effects. After target and optional caster, the effect name
+    accepts free text or suggests templates and the caster's known spells.
+    Effect add/edit supports manual round/minute/hour/indefinite durations, maintenance
     costs, and optional PC-sheet links. Effect forms also use native modals above
     the sticky header, with internal scrolling and Escape dismissal.
     Expiry acknowledgement/removal confirms
@@ -1546,6 +1548,9 @@ src/
                  and the optional Try without an account action
     features/preview/PreviewEntryPage.tsx  `/preview`: starts a guest session
     lib/guestSession.ts  Guest session state, renewal and local write refusal
+    features/encounters/  EncounterPage (campaign tracker and effects), Initiative,
+                 NpcForm, CombatQuickActions and PlayerCharacterQuickActions
+    features/characters/WarningsPanel.tsx  Overview warning list and tab-specific notices
     features/characters/CampaignAssignmentControl.tsx  Overview campaign link,
                  pencil warning, dropdown and final local-first confirmation
     features/settings/AppearanceSection.tsx  Settings theme pickers

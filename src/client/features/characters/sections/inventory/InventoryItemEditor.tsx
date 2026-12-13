@@ -1,9 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { type ReactNode, useState } from 'react';
-import {
-  inventoryAvailability,
-  inventoryOnPlayer,
-} from '../../../../../shared/domain/inventoryAvailability.ts';
 import { weaponModes } from '../../../../../shared/domain/weaponModes.ts';
 import type { LibraryEnchantmentOut } from '../../../../../shared/schemas/campaignLibrary.ts';
 import type { EnchantmentRef, InventoryItemOut } from '../../../../../shared/schemas/inventory.ts';
@@ -15,9 +11,7 @@ import { EnchantmentEntryDetails, type MechanicsDraftState } from './Enchantment
 import { mechanicsDraft } from './EnchantmentMechanicsForm.tsx';
 import { ItemField, type ItemFieldSpec } from './ItemField.tsx';
 import { ItemLibraryLink } from './ItemLibraryLink.tsx';
-import { useInventoryRows } from './ItemLocationField.tsx';
 import { ENCHANTMENT_APPLICABILITY_LABELS } from './enchantmentText.ts';
-import type { MovableRow } from './inventoryMoves.ts';
 import {
   CATEGORY_LABELS,
   type ItemCategory,
@@ -48,26 +42,7 @@ const check = (path: string, label: string, advanced = false): ItemFieldSpec => 
   advanced,
 });
 
-/** Equipped means worn or wielded, so it needs the item on the player. */
-function equippedSpec(item: InventoryItemOut, rows: readonly MovableRow[] | undefined) {
-  const spec = check('equipped', 'Equipped');
-  // An item equipped elsewhere (legacy data) can always be unequipped.
-  if (!rows || item.equipped || inventoryAvailability(rows).get(item.id)?.carried) return spec;
-  return {
-    ...spec,
-    disabled: true,
-    hint:
-      inventoryOnPlayer(rows).get(item.id) === false
-        ? 'Move the item on the player to equip it.'
-        : 'Set a quantity above 0 to equip it.',
-  };
-}
-
-function fieldSpecs(
-  item: InventoryItemOut,
-  section: ItemSection,
-  rows: readonly MovableRow[] | undefined,
-): ItemFieldSpec[] {
+function fieldSpecs(item: InventoryItemOut, section: ItemSection): ItemFieldSpec[] {
   switch (section) {
     case 'basics':
       return [
@@ -76,7 +51,6 @@ function fieldSpecs(
         number('weightLbs', 'Weight (lb)'),
         number('cost', 'Cost'),
         { path: 'location', label: 'Location', kind: 'location' },
-        equippedSpec(item, rows),
         text('notes', 'Notes', true),
       ];
     case 'armor':
@@ -528,8 +502,7 @@ export function InventoryItemEditor({
   const [spellName, setSpellName] = useState('');
   const { run, pending, flash } = useItemAction(item);
   const active = categories(item);
-  const rows = useInventoryRows(item.characterId);
-  const specs = fieldSpecs(item, section, rows);
+  const specs = fieldSpecs(item, section);
   const category = section === 'basics' || section === 'add' ? null : section;
   let content: ReactNode;
   if (section === 'add') {

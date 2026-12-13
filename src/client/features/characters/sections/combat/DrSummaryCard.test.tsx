@@ -16,6 +16,9 @@ function makeCharacter(
 ): CharacterDetail {
   return {
     id: 'char-1',
+    derived: { hp: 10, fp: 10, dodge: 9, basicMove: 5, effectiveSt: 10 },
+    encumbrance: { level: 0, dodgePenalty: 0, moveMultiplier: 1, label: 'None', ratio: 0 },
+    skills: [],
     houseRules: campaignHouseRules.parse({ protectNaturalDr: false }),
     inventory: armor.map((a, i) => ({
       id: `a${i}`,
@@ -183,21 +186,6 @@ describe('DrSummaryCard', () => {
   });
   it('combines defense bonus context with damage resistance controls', () => {
     const character = makeCharacter([{ dr: 4, locations: ['torso'] }]);
-    character.derived = {
-      hp: 10,
-      fp: 10,
-      dodge: 9,
-      basicMove: 5,
-      effectiveSt: 10,
-    } as CharacterDetail['derived'];
-    character.encumbrance = {
-      level: 0,
-      dodgePenalty: 0,
-      moveMultiplier: 1,
-      label: 'None',
-      ratio: 1,
-    } as CharacterDetail['encumbrance'];
-    character.skills = [];
     const item = character.inventory[0];
     if (!item?.armor) throw new Error('missing armor fixture');
     item.name = 'Deflect Plate';
@@ -209,19 +197,14 @@ describe('DrSummaryCard', () => {
       'aria-expanded',
       'true',
     );
-    expect(screen.getByRole('table', { name: 'Defenses' })).toBeVisible();
+    expect(screen.getByRole('list', { name: 'Defenses' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Incoming attack' }));
-    expect(screen.queryByRole('table', { name: 'Defenses' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Defenses' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Armor facing')).not.toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Incoming attack' }));
-    expect(screen.getByRole('table', { name: 'Defenses' })).toBeVisible();
-    expect(
-      screen
-        .getAllByRole('link', { name: 'Deflect Plate' })
-        .find((link) => link.closest('p')?.textContent?.includes('Armor DB +2 from Deflect Plate'))
-        ?.closest('p'),
-    ).toHaveTextContent('Armor DB +2 from Deflect Plate');
-    expect(screen.getByText(/Applied to Dodge, Parry, and Block/)).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Defenses' })).toBeVisible();
+    fireEvent.click(screen.getByText('Defense bonus +2'));
+    expect(screen.getByText(/2 armor DB/)).toHaveTextContent('+ 2 armor DB (Deflect Plate)');
     expect(screen.getByLabelText('Armor facing')).toHaveTextContent('Front view');
     expect(screen.queryByRole('combobox', { name: 'Armor facing' })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Hit location' })).not.toBeInTheDocument();
@@ -236,7 +219,7 @@ describe('DrSummaryCard', () => {
     expect(onFacingChange).toHaveBeenCalledWith('back');
   });
 
-  it('uses the selected facing for both DR and armor DB', () => {
+  it('changes directional DR without removing magical armor DB', () => {
     const character = makeCharacter([
       { dr: 4, locations: ['torso'] },
       { dr: 2, locations: ['torso'] },
@@ -248,15 +231,12 @@ describe('DrSummaryCard', () => {
 
     render(<DrSummaryCard character={character} />);
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('6');
-    expect(screen.getAllByRole('link', { name: 'Front plate' })[0]?.closest('p')).toHaveTextContent(
-      'Armor DB +1 from Front plate',
-    );
-
+    fireEvent.click(screen.getByText('Defense bonus +1'));
+    expect(screen.getByText(/1 armor DB/)).toHaveTextContent('Front plate');
     fireEvent.click(screen.getByRole('button', { name: 'Rotate to left view' }));
     expect(screen.getByLabelText('Selected effective DR')).toHaveTextContent('4');
-    expect(screen.getAllByRole('link', { name: 'Front plate' })[0]?.closest('p')).toHaveTextContent(
-      'Armor DB +1 from Front plate',
-    );
+    expect(screen.getByText(/1 armor DB/)).toHaveTextContent('Front plate');
+    expect(screen.getByRole('button', { name: 'Dodge 10' })).toBeVisible();
   });
 
   it('clears a selected defense when its score changes and after injury is applied', async () => {
@@ -311,17 +291,18 @@ describe('DrSummaryCard', () => {
     } as CharacterDetail['inventory'][number]);
 
     render(<DrSummaryCard character={character} />);
-    expect(screen.getByRole('link', { name: 'Left Shield' }).closest('p')).toHaveTextContent(
-      'Shield DB +2 from Left Shield',
-    );
+    fireEvent.click(screen.getByText('Defense bonus +2'));
+    expect(screen.getByText(/2 DB/)).toHaveTextContent('Left Shield');
+    expect(screen.getByRole('button', { name: 'Dodge 11' })).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Rotate to right view' }));
     expect(screen.queryByRole('link', { name: 'Left Shield' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dodge 9' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Rotate to back view' }));
     fireEvent.click(screen.getByRole('button', { name: 'Rotate to left view' }));
-    expect(screen.getByRole('link', { name: 'Left Shield' }).closest('p')).toHaveTextContent(
-      'Shield DB +2 from Left Shield',
-    );
+    fireEvent.click(screen.getByText('Defense bonus +2'));
+    expect(screen.getByText(/2 DB/)).toHaveTextContent('Left Shield');
+    expect(screen.getByRole('button', { name: 'Dodge 11' })).toBeVisible();
   });
 
   it.each(['cr', 'imp', 'burn', 'cut', ' CUT '])(
@@ -436,7 +417,6 @@ describe('DrSummaryCard', () => {
   ] as const)('caps actual HP loss for a destroyed %s', async (location, cap) => {
     const character = makeCharacter([]);
     character.id = '0193b3c0-f1f0-7000-8000-00000000d046';
-    character.derived = { hp: 10, fp: 10 } as CharacterDetail['derived'];
     character.combat = null;
     function Sheet() {
       const patch = useCombatPatch(character);
@@ -470,7 +450,7 @@ describe('DrSummaryCard', () => {
         armored ? [{ dr: 4, locations: ['torso'], typedDr: { cut: 5 } }] : [],
       );
       character.id = '0193b3c0-f1f0-7000-8000-00000000d044';
-      character.derived = { hp: 30, fp: 10 } as CharacterDetail['derived'];
+      character.derived.hp = 30;
       character.combat = null;
       character.effects = resolveEffects(
         [
@@ -749,9 +729,13 @@ describe('DrSummaryCard', () => {
     second.name = 'Deflect Plate';
     second.armor = { ...second.armor, db: 3 };
     render(<DrSummaryCard character={character} canWrite hpMax={20} bumpHp={bumpHp} />);
+    fireEvent.click(screen.getByText('Defense bonus +3'));
+    expect(screen.getByText(/3 armor DB/)).toHaveTextContent('Deflect Plate');
     fireEvent.click(screen.getByRole('button', { name: /Incoming damage/ }));
     fireEvent.change(screen.getByLabelText('Basic damage'), { target: { value: '10' } });
-    expect(screen.getByText(/Armor DB 3 \(Deflect Plate\).*defense only/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('dialog', { hidden: true })).queryByText(/DB/),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Apply −10 HP' }));
     expect(bumpHp).toHaveBeenCalledWith(-10);
   });
@@ -836,7 +820,7 @@ it.each([
   async (enabled, divisor, dr, injury) => {
     const character = makeCharacter([{ dr: 4, locations: ['skull'] }]);
     character.id = '0193b3c0-f1f0-7000-8000-00000000d048';
-    character.derived = { hp: 100, fp: 10 } as CharacterDetail['derived'];
+    character.derived.hp = 100;
     character.combat = null;
     character.houseRules = campaignHouseRules.parse({ protectNaturalDr: enabled });
     character.effects = resolveEffects(

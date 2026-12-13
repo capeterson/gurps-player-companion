@@ -228,10 +228,11 @@ test('Combat names illegal armor in the warning and incoming damage dialog acros
         headers: { authorization: `Bearer ${token}` },
       });
       expect(response.ok(), await response.text()).toBeTruthy();
-      return response.json() as Promise<{ id: string }>;
+      const result: { id: string } | { item: { id: string } } = await response.json();
+      return 'item' in result ? result.item : result;
     }
 
-    campaignId = (await post('/campaigns', { name: `Armor warnings ${id}` })).id;
+    campaignId = (await post('/campaigns', { name: `Armor warnings ${id}`, pointTarget: 150 })).id;
     characterId = (await post('/characters', { name: 'Layering Test Defender', campaignId })).id;
     for (const armor of [
       { name: longArmorName, dr: 4 },
@@ -257,10 +258,14 @@ test('Combat names illegal armor in the warning and incoming damage dialog acros
     const warningsToggle = page.getByRole('button', { name: /Warnings/ });
     if ((await warningsToggle.getAttribute('aria-expanded')) !== 'true')
       await warningsToggle.click();
-    const sheetWarning = page.getByText(
-      new RegExp(`“${longArmorName}”, “Mail shirt” at Torso, Left Arm, Vitals`),
-    );
+    const warnings = page.getByRole('region', { name: 'Character warnings' });
+    const sheetWarning = warnings.getByRole('status').filter({ hasText: 'Armor DR' });
+    const unspent = warnings.getByRole('status').filter({ hasText: 'Unspent points' });
+    await expect(unspent).toContainText('150 pts unspent.');
     await expect(sheetWarning).toBeVisible();
+    await expect(sheetWarning).toContainText(
+      `“${longArmorName}”, “Mail shirt” at Torso, Left Arm, Vitals`,
+    );
     await expect(sheetWarning).not.toContainText('arm_left');
     await sheetWarning.scrollIntoViewIfNeeded();
     await page
@@ -274,7 +279,89 @@ test('Combat names illegal armor in the warning and incoming damage dialog acros
       animations: 'disabled',
     });
 
+    await unspent.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(unspent).toHaveCount(0);
+    await warnings.getByText('1 dismissed').click();
+    await warnings.getByRole('button', { name: 'Restore' }).click();
+    await expect(unspent).toContainText('150 pts unspent.');
+
     await selectCharacterSection(page, 'Combat');
+    await expect(warningsToggle).toHaveCount(0);
+    await expect(warnings).not.toContainText('unspent');
+    const vest = sheetWarning.getByRole('link', { name: longArmorName, exact: true });
+    const mail = sheetWarning.getByRole('link', { name: 'Mail shirt', exact: true });
+    await expect(vest).toHaveAttribute(
+      'href',
+      `/characters/${characterId}#inventory-${inventoryIds[0]}`,
+    );
+    await expect(mail).toHaveAttribute(
+      'href',
+      `/characters/${characterId}#inventory-${inventoryIds[1]}`,
+    );
+    for (const width of [320, 375, 767, 768, 769, 1279, 1280, 1281]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect(vest).toBeVisible();
+      await expect(mail).toBeVisible();
+      await expect(sheetWarning.getByRole('button', { name: 'Dismiss' })).toBeVisible();
+      const bounds = await sheetWarning.evaluate((banner) => {
+        const rect = banner.getBoundingClientRect();
+        const dismiss = banner.querySelector('button')?.getBoundingClientRect();
+        if (!dismiss) throw new Error('Missing Dismiss control');
+        const links = Array.from(banner.querySelectorAll('a')).flatMap((link) =>
+          Array.from(link.getClientRects()),
+        );
+        return {
+          left: rect.left,
+          right: rect.right,
+          controlsFit: [...links, dismiss].every(
+            (box) =>
+              box.left >= rect.left - 1 &&
+              box.right <= rect.right + 1 &&
+              box.top >= rect.top - 1 &&
+              box.bottom <= rect.bottom + 1,
+          ),
+          overlap: links.some(
+            (box) =>
+              box.right > dismiss.left &&
+              box.left < dismiss.right &&
+              box.top < dismiss.bottom &&
+              box.bottom > dismiss.top,
+          ),
+        };
+      });
+      expect(bounds.left).toBeGreaterThanOrEqual(0);
+      expect(bounds.right).toBeLessThanOrEqual(width);
+      expect(bounds.controlsFit).toBe(true);
+      expect(bounds.overlap).toBe(false);
+      if (width === 320 || width === 1280) {
+        for (const theme of ['daybreak-lens', 'corona-obsidian', 'heliolance']) {
+          await page
+            .locator('html')
+            .evaluate((node, name) => node.setAttribute('data-theme', name), theme);
+          await attachReviewScreenshot(warnings, testInfo, `combat-warnings-${width}-${theme}`, {
+            animations: 'disabled',
+          });
+        }
+      }
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
+    await mail.click();
+    await expect(page.locator('.sheet-section-heading')).toHaveText('Inventory');
+    await expect(page.locator(`#inventory-${inventoryIds[1]}`)).toBeInViewport();
+    await expect(warnings).not.toContainText('unspent');
+    await vest.click();
+    await expect(page.locator(`#inventory-${inventoryIds[0]}`)).toBeInViewport();
+    await expect(page).toHaveURL(new RegExp(`#inventory-${inventoryIds[0]}$`));
+
+    for (const section of ['Skills', 'Traits', 'Magic', 'History']) {
+      await selectCharacterSection(page, section);
+      await expect(page.locator('.sheet-section-heading')).toHaveText(section);
+      await expect(warnings).toHaveCount(0);
+    }
+
+    await selectCharacterSection(page, 'Combat');
+    await sheetWarning.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(warnings).toHaveCount(0);
     const warning = page.getByText(/DR unavailable: resolve overlapping armor layers/);
     await expect(warning).toContainText(
       `“${longArmorName}”, “Mail shirt” at Torso, Left Arm, Vitals`,

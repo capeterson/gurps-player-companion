@@ -19,9 +19,6 @@ export interface ItemFieldSpec {
   /** Existing values offered by a free-entry combobox. */
   suggestions?: readonly string[];
   emptyChoiceLabel?: string;
-  /** Short explanation shown under the control, e.g. why it is unavailable. */
-  hint?: string;
-  disabled?: boolean;
 }
 
 export function hasFieldValue(value: unknown): boolean {
@@ -99,11 +96,8 @@ function ScalarItemField({
       draft.commit();
       setFocused(false);
     },
-    disabled: spec.disabled,
     'aria-invalid': draft.error != null,
-    'aria-describedby':
-      [draft.error ? `${id}-error` : '', spec.hint ? `${id}-hint` : ''].filter(Boolean).join(' ') ||
-      undefined,
+    'aria-describedby': draft.error ? `${id}-error` : undefined,
   };
 
   return (
@@ -183,11 +177,6 @@ function ScalarItemField({
             />
           )}
         </label>
-      )}
-      {spec.hint && (
-        <p id={`${id}-hint`} className="text-xs text-base-content/60 mt-1">
-          {spec.hint}
-        </p>
       )}
       {draft.error && (
         <p id={`${id}-error`} className="text-xs text-error mt-1">

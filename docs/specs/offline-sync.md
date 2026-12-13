@@ -240,7 +240,9 @@ works offline.**
    all-or-nothing helpers with one history `batchId`. Moves (bulk menu, drag and
    drop, and the item editor's Location select) share `inventoryMoves.ts`, which
    reads the stored tree, applies the server's self/container/cycle checks and
-   enqueues the unequips before the location fields in one transaction. The
+   enqueues the unequips before the location fields in one transaction.
+   Moving from a carried container to the player sets the root's carried
+   location before detaching so replay never briefly stashes and unequips it. The
    Location select is a `useDraftField` keyed on `worn` that also flashes on
    `parentId`/`externalLocation` rollbacks. An enchantment's effects form and
    **Make independent**/**Update** actions replace one entry of the `enchantments`

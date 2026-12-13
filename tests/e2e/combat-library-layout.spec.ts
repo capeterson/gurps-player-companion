@@ -264,12 +264,12 @@ for (const width of [320, 1280]) {
     await expect(incomingAttack).toBeVisible();
     const attackFold = page.getByRole('button', { name: 'Incoming attack' });
     await expect(attackFold).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('table', { name: 'Defenses' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Defenses' })).toBeVisible();
     await attackFold.click();
-    await expect(page.getByRole('table', { name: 'Defenses' })).toBeHidden();
+    await expect(page.getByRole('list', { name: 'Defenses' })).toBeHidden();
     await expect(page.getByLabel('Armor facing')).toBeHidden();
     await attackFold.click();
-    await expect(page.getByRole('table', { name: 'Defenses' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Defenses' })).toBeVisible();
     await expect(page.getByLabel('Armor facing')).toBeVisible();
     await expect(page.getByLabel('Armor facing')).toHaveText('Front view');
     await expect(
@@ -281,6 +281,25 @@ for (const width of [320, 1280]) {
     await incomingAttack.getByRole('button', { name: /^Torso, DR/ }).press('Space');
     await expect(arm).toHaveAttribute('aria-pressed', 'false');
     await expect(page.getByText('Active defenses', { exact: true })).toBeVisible();
+    const defenses = incomingAttack.getByRole('list', { name: 'Defenses' });
+    await expect(incomingAttack.getByRole('table')).toHaveCount(0);
+    await expect(incomingAttack.getByRole('combobox', { name: 'Armor penetration' })).toBeHidden();
+    await defenses.getByText('Basic Speed').click();
+    await expect(defenses.getByText(/Base .*DB \+3/)).toBeVisible();
+    await defenses.getByText('Basic Speed').click();
+    const bonus = incomingAttack.getByText('Defense bonus +3');
+    await bonus.click();
+    await expect(
+      incomingAttack.getByText(/2 armor DB/).getByRole('link', { name: 'Deflect vest' }),
+    ).toBeVisible();
+    await bonus.click();
+    await incomingAttack.getByText('Injury rules').click();
+    await expect(incomingAttack.getByText(/Location modifiers replace/)).toBeVisible();
+    await incomingAttack.getByText('Injury rules').click();
+    await incomingAttack
+      .locator('.armor-defenses')
+      .evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await attachReviewScreenshot(page, testInfo, `gameplay-defenses-${width}`);
     for (const removedText of [
       'Select a zone or use Hit location. Hatched zones have no DR.',
       'Choose a defense score to roll it, or continue to damage if the attack hits.',
@@ -328,9 +347,8 @@ for (const width of [320, 1280]) {
             ).toBe(true);
           }
         }
-        const defenseTable = incomingAttack.getByRole('table', { name: 'Defenses' });
-        const viewport = defenseTable.locator('..');
-        const score = defenseTable.getByRole('button', { name: /^Dodge \d+$/ });
+        const viewport = defenses.locator('..');
+        const score = defenses.getByRole('button', { name: /^Dodge \d+$/ });
         await expect(score).toBeVisible();
         const [viewportBox, scoreBox] = await Promise.all([
           viewport.boundingBox(),

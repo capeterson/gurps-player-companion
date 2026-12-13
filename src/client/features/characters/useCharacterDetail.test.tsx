@@ -198,6 +198,14 @@ describe('durable character mechanics', () => {
       'Calculated stats and rolls are paused until their definitions sync.',
     );
     expect(banner).toHaveTextContent("a missing library entry may need the GM's attention");
+    expect(within(banner).queryByRole('link')).toBeNull();
+    bannerView.rerender(<MechanicsUnavailable character={detail} linkTraits />);
+    expect(within(banner).getByRole('link', { name: 'Reflexes' })).toHaveAttribute(
+      'href',
+      `#trait-${TRAIT}`,
+    );
+    expect(within(banner).queryByRole('link', { name: 'Sword (Pistol)' })).toBeNull();
+    expect(banner).toHaveTextContent('skill “Sword (Pistol)”');
     bannerView.rerender(
       <MechanicsUnavailable
         character={{
@@ -797,7 +805,17 @@ describe('durable character mechanics', () => {
     );
 
     await waitFor(() => expect(screen.getByText('Point target exceeded')).toBeInTheDocument());
-    expect(screen.getByText(/“Brigandine vest”, “Mail shirt” at Torso, Vitals/)).toBeVisible();
+    const warning = screen.getByText(/Resolve overlapping armor layers in Inventory/);
+    expect(warning).toBeVisible();
+    expect(warning).toHaveTextContent('“Brigandine vest”, “Mail shirt” at Torso, Vitals');
+    expect(within(warning).getByRole('link', { name: 'Brigandine vest' })).toHaveAttribute(
+      'href',
+      `/characters/${CID}#inventory-${CID}-armor-outer`,
+    );
+    expect(within(warning).getByRole('link', { name: 'Mail shirt' })).toHaveAttribute(
+      'href',
+      `/characters/${CID}#inventory-${CID}-armor-inner`,
+    );
     expect(screen.getByText('Legacy: Some old warning')).toBeInTheDocument();
     expect(screen.queryByText('points.over_target')).not.toBeInTheDocument();
     expect(screen.queryByText('legacy.some_old-warning')).not.toBeInTheDocument();

@@ -23,15 +23,8 @@ import type {
   CharacterDetail,
   ResolvedEffectOut,
 } from '../../../../../shared/schemas/character.ts';
-import { DragHandle } from '../../../../components/ui/DragHandle.tsx';
-import { Table, TableBody, TableHeader } from '../../../../components/ui/Table.tsx';
 import { InventoryAnchorLink } from '../../InventoryAnchorLink.tsx';
 import type { RollRequest } from '../rollTypes.ts';
-import {
-  type DefenseSort,
-  readDefenseTablePreferences,
-  saveDefenseTablePreferences,
-} from './defenseTablePreferences.ts';
 import {
   ModifierBreakdownContent,
   WeaponEffectDiagnostics,
@@ -71,7 +64,6 @@ interface DefenseRow {
   label: string;
   skill: string;
   beforeDb: number | string;
-  db: number | null;
   final: number | string;
   rollTarget?: number | undefined;
   reason?: string | null;
@@ -82,45 +74,11 @@ function modifierCaption(value: number): string {
   return value ? ` ${value > 0 ? '+' : '−'} ${Math.abs(value)} defense modifiers` : '';
 }
 
-function compareText(left: string, right: string): number {
-  return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
-}
-
-function sortRows(rows: DefenseRow[], sort: DefenseSort, descending: boolean): DefenseRow[] {
-  if (sort === 'custom') return rows;
-  const direction = descending ? -1 : 1;
-  return [...rows].sort((left, right) => {
-    if (sort === 'final') {
-      const leftNumber = typeof left.final === 'number' ? left.final : null;
-      const rightNumber = typeof right.final === 'number' ? right.final : null;
-      if (leftNumber == null || rightNumber == null) {
-        if (leftNumber == null && rightNumber == null) return compareText(left.label, right.label);
-        return leftNumber == null ? 1 : -1;
-      }
-      return (leftNumber - rightNumber) * direction;
-    }
-    const result =
-      sort === 'skill'
-        ? compareText(left.skill, right.skill) || compareText(left.label, right.label)
-        : compareText(left.label, right.label);
-    return result * direction;
-  });
-}
-
-function reorderRows(rows: DefenseRow[], order: readonly string[]): DefenseRow[] {
-  const positions = new Map(order.map((id, index) => [id, index]));
-  return [...rows].sort((left, right) => {
-    const leftPosition = positions.get(left.id) ?? Number.MAX_SAFE_INTEGER;
-    const rightPosition = positions.get(right.id) ?? Number.MAX_SAFE_INTEGER;
-    return leftPosition - rightPosition;
-  });
-}
-
 export function DefensesCard(props: DefensesCardProps) {
-  return <DefenseTable key={props.character.id} {...props} />;
+  return <DefenseList key={props.character.id} {...props} />;
 }
 
-function DefenseTable({
+function DefenseList({
   character,
   openRoll,
   onDefenseUsed,
@@ -131,12 +89,6 @@ function DefenseTable({
   facing,
 }: DefensesCardProps) {
   const effects = character.effects ?? [];
-  const initialPreferences = readDefenseTablePreferences(character.id);
-  const [customOrder, setCustomOrder] = useState(initialPreferences.order);
-  const [sort, setSort] = useState<DefenseSort>(initialPreferences.sort);
-  const [descending, setDescending] = useState(initialPreferences.descending);
-  const [saveFailed, setSaveFailed] = useState(false);
-  const [draggedId, setDraggedId] = useState<string | null>(null);
   const [defenseOption, setDefenseOption] = useState<AllOutDefenseOption>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: changing character or maneuver ends this local turn option.
@@ -159,8 +111,7 @@ function DefenseTable({
   const shieldDb = shield?.db ?? 0;
   const armorDbSource = resolveArmorDb(character.inventory, hitLocation, facing);
   const magicalDb = magicalDefenseBonus(character.inventory);
-  const armorDb = (armorDbSource?.db ?? 0) + magicalDb;
-  const db = shieldDb + armorDb;
+  const db = shieldDb + (armorDbSource?.db ?? 0) + magicalDb;
   const dbCaption = (
     <>
       {shield && shieldDb > 0 && (
@@ -191,20 +142,6 @@ function DefenseTable({
 
   const dodgeBeforeDb = effectiveDodge(character.derived.dodge, character.encumbrance.dodgePenalty);
   const dodge = state.defense('dodge', dodgeBeforeDb, defenseOption, db);
-  const dodgeParts: string[] = [];
-  if (character.encumbrance.dodgePenalty !== 0) {
-    dodgeParts.push(
-      `${character.derived.dodge} base − ${-character.encumbrance.dodgePenalty} ${character.encumbrance.label} encumbrance`,
-    );
-  }
-  const dodgeCaption =
-    dodgeParts.length > 0 || shieldDb > 0 || armorDb !== 0 ? (
-      <>
-        {dodgeParts.join(' ')}
-        {dbCaption}
-      </>
-    ) : undefined;
-
   const skillCandidates = character.skills.map((skill) => ({
     name: skillDisplayName(skill.name, skill.specialization),
     level: skill.effectiveLevel ?? skill.level,
@@ -302,11 +239,13 @@ function DefenseTable({
       label: 'Dodge',
       skill: 'Basic Speed',
       beforeDb: dodgeBeforeDb,
-      db,
       final: dodge ?? '—',
       rollTarget: dodge ?? undefined,
       reason: state.reason('dodge'),
-      detail: dodgeCaption,
+      detail:
+        character.encumbrance.dodgePenalty !== 0
+          ? `${character.derived.dodge} base − ${-character.encumbrance.dodgePenalty} ${character.encumbrance.label} encumbrance`
+          : null,
     },
     ...parryRows.map((row): DefenseRow => {
       const final =
@@ -318,14 +257,12 @@ function DefenseTable({
         label: `Parry (${row.name})`,
         skill: row.skill,
         beforeDb: row.value ?? '—',
-        db: row.value == null ? null : db,
         final,
         rollTarget: typeof final === 'number' && !reason ? final : undefined,
         reason,
         detail: (
           <>
             {row.caption}
-            {dbCaption}
             {row.value != null && (
               <ModifierBreakdownContent
                 baseLabel="Weapon Parry"
@@ -358,7 +295,6 @@ function DefenseTable({
       label: `Block (${shield.name})`,
       skill: blockResolution.name,
       beforeDb,
-      db,
       final,
       rollTarget: typeof final === 'number' && !reason ? final : undefined,
       reason,
@@ -366,7 +302,6 @@ function DefenseTable({
         <>
           via {blockResolution.name}–{blockResolution.level}
           {modifierCaption(character.derived.blockMod)}
-          {dbCaption}
           <ModifierBreakdownContent
             baseLabel="Shield Block"
             baseValue={blockFromSkill(blockResolution.level)}
@@ -390,231 +325,89 @@ function DefenseTable({
     }
   }, [selectedDefenseId, selectedDefenseTarget, selectedRowTarget, onDefenseInvalidated]);
 
-  const orderedRows = reorderRows(rows, customOrder);
-  const visibleRows = sortRows(orderedRows, sort, descending);
-
-  function persist(nextOrder = customOrder, nextSort = sort, nextDescending = descending) {
-    setSaveFailed(
-      !saveDefenseTablePreferences(character.id, {
-        order: nextOrder,
-        sort: nextSort,
-        descending: nextDescending,
-      }),
+  const available: ReactNode[] = [];
+  const unavailable: ReactNode[] = [];
+  for (const row of rows) {
+    const target = row.rollTarget;
+    const label = row.itemId ? (
+      <InventoryAnchorLink itemId={row.itemId} className="link link-hover font-medium">
+        {row.label}
+      </InventoryAnchorLink>
+    ) : (
+      <span className="font-medium">{row.label}</span>
     );
-  }
-
-  function toggleSort(nextSort: Exclude<DefenseSort, 'custom'>) {
-    const nextDescending = sort === nextSort ? !descending : false;
-    setSort(nextSort);
-    setDescending(nextDescending);
-    persist(customOrder, nextSort, nextDescending);
-  }
-
-  function moveRow(rowId: string, offset: number) {
-    const current = visibleRows.map((row) => row.id);
-    const from = current.indexOf(rowId);
-    const to = Math.max(0, Math.min(current.length - 1, from + offset));
-    if (from < 0 || from === to) return;
-    const [moved] = current.splice(from, 1);
-    if (moved == null) return;
-    current.splice(to, 0, moved);
-    setCustomOrder(current);
-    setSort('custom');
-    setDescending(false);
-    persist(current, 'custom', false);
-  }
-
-  function dropBefore(targetId: string) {
-    if (!draggedId || draggedId === targetId) return;
-    const current = visibleRows.map((row) => row.id);
-    const from = current.indexOf(draggedId);
-    const to = current.indexOf(targetId);
-    if (from < 0 || to < 0) return;
-    current.splice(from, 1);
-    current.splice(from < to ? to - 1 : to, 0, draggedId);
-    setCustomOrder(current);
-    setSort('custom');
-    setDescending(false);
-    persist(current, 'custom', false);
-    setDraggedId(null);
-  }
-
-  function sortButton(label: string, value: Exclude<DefenseSort, 'custom'>, className?: string) {
-    return (
-      <button
-        type="button"
-        className={`btn btn-ghost btn-xs h-auto min-h-0 justify-start px-0 py-1 font-semibold${className ? ` ${className}` : ''}`}
-        onClick={() => toggleSort(value)}
-        aria-label={`Sort by ${label}`}
-      >
-        {value === 'skill' ? (
-          <>
-            <span className="hidden sm:inline">{label}</span>
-            <span className="sm:hidden">Skill</span>
-          </>
-        ) : (
-          label
-        )}
-        {sort === value ? (descending ? ' ↓' : ' ↑') : ''}
-      </button>
+    if (target == null) {
+      unavailable.push(
+        <li key={row.id} className="py-2">
+          {label}
+          {!row.reason && (
+            <>
+              {' '}
+              — <span>{row.final}</span>
+            </>
+          )}
+          {row.detail && <div className="text-xs text-muted">{row.detail}</div>}
+        </li>,
+      );
+      continue;
+    }
+    available.push(
+      <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 py-1">
+        <div className="min-w-0 self-center">
+          {label}
+          <details className="text-xs text-muted">
+            <summary
+              className="cursor-pointer py-1"
+              aria-label={`Breakdown for ${row.label}: ${row.skill}`}
+            >
+              {row.skill}
+            </summary>
+            <div className="space-y-1 pb-2">
+              <p>
+                Base {row.beforeDb}
+                {db !== 0 && ` · DB ${formatSigned(db)}`}
+              </p>
+              {row.detail}
+            </div>
+          </details>
+        </div>
+        <button
+          type="button"
+          className="btn btn-soft btn-primary num min-h-11 min-w-11 text-lg font-bold"
+          aria-label={`${row.label} ${target}`}
+          onClick={() => {
+            onDefenseUsed?.({ id: row.id, label: row.label, target });
+            openRoll({ label: row.label, baseTarget: target });
+          }}
+        >
+          {target}
+        </button>
+      </li>,
     );
   }
 
   return (
-    <div className="space-y-3" aria-label="Active defenses">
-      <div className="overflow-x-auto rounded-xl border border-base-300">
-        <Table
-          preferenceKey={`${character.id}:defenses`}
-          className="table table-sm w-full"
-          aria-label="Defenses"
-        >
-          <thead>
-            <tr>
-              <th className="w-8 max-sm:w-6 max-sm:px-1" aria-label="Custom order" />
-              <TableHeader
-                column="defense"
-                label="Defense"
-                className="max-sm:px-1"
-                aria-sort={sort === 'defense' ? (descending ? 'descending' : 'ascending') : 'none'}
-              >
-                {sortButton('Defense', 'defense')}
-              </TableHeader>
-              <TableHeader
-                column="skill"
-                label="Governing skill"
-                className="max-sm:hidden"
-                aria-sort={sort === 'skill' ? (descending ? 'descending' : 'ascending') : 'none'}
-              >
-                {sortButton('Governing skill', 'skill')}
-              </TableHeader>
-              <TableHeader
-                column="beforeDb"
-                label="Before DB"
-                className="text-right whitespace-nowrap max-sm:hidden"
-              />
-              <TableHeader column="db" label="DB" className="text-right" />
-              <TableHeader
-                column="final"
-                label="Final"
-                className="text-right max-sm:px-1"
-                aria-sort={sort === 'final' ? (descending ? 'descending' : 'ascending') : 'none'}
-              >
-                {sortButton('Final', 'final', 'w-full justify-end')}
-              </TableHeader>
-            </tr>
-          </thead>
-          {visibleRows.map((row) => {
-            const customIndex = orderedRows.findIndex((candidate) => candidate.id === row.id);
-            return (
-              <TableBody
-                filterValues={{
-                  defense: row.label,
-                  skill: row.skill,
-                  beforeDb: row.beforeDb,
-                  db: row.db == null ? '—' : formatSigned(row.db, { zero: 'plain' }),
-                  final: row.final,
-                }}
-                key={row.id}
-                aria-label={row.label}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                }}
-                onDrop={() => dropBefore(row.id)}
-                className={
-                  draggedId === row.id
-                    ? 'opacity-50'
-                    : selectedDefenseId === row.id
-                      ? 'bg-primary/10'
-                      : undefined
-                }
-              >
-                <tr>
-                  <td className="px-2 max-sm:px-1">
-                    <DragHandle
-                      aria-label={`Reorder row ${customIndex + 1}`}
-                      data-position={customIndex}
-                      onDragStart={(event) => {
-                        event.dataTransfer.setData('text/plain', row.id);
-                        event.dataTransfer.effectAllowed = 'move';
-                        setDraggedId(row.id);
-                      }}
-                      onDragEnd={() => setDraggedId(null)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'ArrowUp') {
-                          event.preventDefault();
-                          moveRow(row.id, -1);
-                        } else if (event.key === 'ArrowDown') {
-                          event.preventDefault();
-                          moveRow(row.id, 1);
-                        }
-                      }}
-                    />
-                  </td>
-                  <th scope="row" className="min-w-44 max-sm:min-w-20 max-sm:px-1 align-top">
-                    {row.itemId ? (
-                      <InventoryAnchorLink
-                        itemId={row.itemId}
-                        className="link link-hover font-medium"
-                      >
-                        {row.label}
-                      </InventoryAnchorLink>
-                    ) : (
-                      <span className="font-medium">{row.label}</span>
-                    )}
-                    <span className="block text-xs text-muted sm:hidden">
-                      {row.skill} · Base {row.beforeDb}
-                    </span>
-                    {row.detail && (
-                      <details className="mt-1 font-normal text-[11px] text-base-content/60">
-                        <summary className="cursor-pointer select-none">Breakdown</summary>
-                        <div className="mt-1 max-w-xs whitespace-normal">{row.detail}</div>
-                      </details>
-                    )}
-                  </th>
-                  <td className="min-w-32 align-top text-xs max-sm:hidden">{row.skill}</td>
-                  <td className="num text-right align-top max-sm:hidden">{row.beforeDb}</td>
-                  <td className="num text-right align-top">
-                    {row.db == null ? '—' : formatSigned(row.db, { zero: 'plain' })}
-                  </td>
-                  <td className="text-right align-top max-sm:px-1">
-                    {row.reason ? (
-                      <span className="inline-block text-left text-xs">
-                        <span>{row.label} — unavailable</span>
-                        <span className="block text-muted">{row.reason}</span>
-                      </span>
-                    ) : row.rollTarget != null ? (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm num min-h-8 text-lg font-bold text-primary"
-                        aria-label={`${row.label} ${row.rollTarget}`}
-                        onClick={() => {
-                          if (row.rollTarget != null) {
-                            onDefenseUsed?.({
-                              id: row.id,
-                              label: row.label,
-                              target: row.rollTarget,
-                            });
-                            openRoll({ label: row.label, baseTarget: row.rollTarget });
-                          }
-                        }}
-                      >
-                        {row.final}
-                      </button>
-                    ) : (
-                      <span className="num font-semibold">{row.final}</span>
-                    )}
-                  </td>
-                </tr>
-              </TableBody>
-            );
-          })}
-        </Table>
-      </div>
-
-      {saveFailed && (
-        <output className="block text-xs text-warning">
-          This device could not save the defense table order.
-        </output>
+    <div className="space-y-2 text-sm [overflow-wrap:anywhere]">
+      {available.length > 0 && (
+        <ul aria-label="Defenses" className="divide-y divide-base-300">
+          {available}
+        </ul>
+      )}
+      {(shieldDb > 0 || magicalDb !== 0 || armorDbSource) && (
+        <details className="text-xs">
+          <summary className="cursor-pointer py-1 font-medium">
+            Defense bonus {formatSigned(db, { zero: 'plain' })}
+          </summary>
+          <p className="text-muted">{dbCaption}</p>
+        </details>
+      )}
+      {unavailable.length > 0 && (
+        <details className="text-sm text-muted">
+          <summary className="cursor-pointer py-1">
+            Unavailable defenses ({unavailable.length})
+          </summary>
+          <ul className="divide-y divide-base-300">{unavailable}</ul>
+        </details>
       )}
       {state.notes.length > 0 && (
         <p className="text-xs text-base-content/70">{state.notes.join(' · ')}</p>
@@ -653,7 +446,6 @@ function DefenseTable({
         )}
         inventory={character.inventory}
       />
-      <p className="text-[11px] text-base-content/50">Shield DB assumes a covered attack.</p>
     </div>
   );
 }

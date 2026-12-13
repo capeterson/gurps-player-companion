@@ -14,9 +14,24 @@ const encounter = vi.hoisted(() => ({
   trackerEnabled: true as boolean | undefined,
 }));
 
-vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => [] }));
+vi.mock('dexie-react-hooks', () => ({
+  useLiveQuery: () => [
+    {
+      id: 'spell',
+      characterId: 'mage',
+      name: 'Stunned',
+      duration: '3 minutes',
+      maintenanceCost: 2,
+    },
+    { id: 'other', characterId: 'mage', name: 'Haze', duration: 'variable', maintenanceCost: null },
+  ],
+}));
 vi.mock('../../components/MediaImage.tsx', () => ({ MediaImage: () => null }));
-vi.mock('../characters/useCharacterDetail.ts', () => ({ useCampaignCharactersList: () => [] }));
+vi.mock('../characters/useCharacterDetail.ts', () => ({
+  useCampaignCharactersList: () => [],
+  useCharacterDetail: () => undefined,
+}));
+vi.mock('../characters/useCharacterAccess.ts', () => ({ useCharacterAccessLocal: () => ({}) }));
 vi.mock('./useEncounters.ts', () => ({
   useEncounter: () => ({ data: encounter.data, isLoading: false, error: null }),
 }));
@@ -193,6 +208,117 @@ describe('EncounterPage', () => {
     vi.mocked(encountersApi.updateCombatant).mockResolvedValue({});
   });
 
+  it('keeps one hidden NPC draft through disclosure changes and a rejected create', async () => {
+    vi.mocked(encountersApi.createCombatant)
+      .mockRejectedValueOnce(new Error('Name taken'))
+      .mockResolvedValueOnce({});
+    renderPage();
+    const form = within(await screen.findByRole('form', { name: 'Add NPC' }));
+    const name = form.getByLabelText('NPC name');
+    const hidden = form.getByLabelText('Hidden from players');
+    const submit = form.getByRole('button', { name: 'Add NPC' });
+    fireEvent.change(name, { target: { value: 'Rook' } });
+    fireEvent.change(form.getByLabelText('Max HP'), { target: { value: '23' } });
+    fireEvent.click(hidden);
+    fireEvent.click(form.getByText('Additional details'));
+    fireEvent.change(form.getByLabelText('Basic Speed'), { target: { value: '6.25' } });
+    fireEvent.change(form.getByLabelText('NPC conditions'), {
+      target: { value: 'On Fire, Lost voice' },
+    });
+    fireEvent.click(form.getByText('Additional details'));
+    expect(encountersApi.createCombatant).not.toHaveBeenCalled();
+    fireEvent.click(submit);
+    await screen.findByText('Name taken');
+    expect(name).toHaveValue('Rook');
+    expect(hidden).toBeChecked();
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.change(name, { target: { value: 'Rook II' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(name).toHaveValue(''));
+    expect(hidden).not.toBeChecked();
+    expect(encountersApi.createCombatant).toHaveBeenLastCalledWith(
+      'campaign',
+      'encounter',
+      expect.objectContaining({
+        kind: 'npc',
+        name: 'Rook II',
+        basicSpeed: 6.25,
+        hiddenFromPlayers: true,
+        maxHp: 23,
+        currentHp: 23,
+        conditions: ['On Fire', 'Lost voice'],
+      }),
+    );
+  });
+
+  it('composes rapid condition taps without blocking HP or rewriting arbitrary conditions', async () => {
+    const [npc] = makeEncounter().combatants;
+    if (!npc) throw new Error('missing combatant');
+    encounter.data = makeEncounter({
+      combatants: [{ ...npc, conditions: ['On Fire', 'Lost voice', 'Animal, frightened'] }],
+    });
+    const first = Promise.withResolvers<unknown>();
+    vi.mocked(encountersApi.updateCombatant).mockReturnValueOnce(first.promise);
+    renderPage();
+    const onFire = await screen.findByRole('button', { name: 'On Fire', pressed: true });
+    const stunned = screen.getByRole('button', { name: 'Stunned' });
+    fireEvent.click(onFire);
+    fireEvent.click(stunned);
+    fireEvent.click(screen.getByRole('button', { name: 'Bleeding' }));
+    expect(onFire).toHaveAttribute('aria-pressed', 'false');
+    expect(stunned).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'FP +1' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'HP +1' }));
+    expect(encountersApi.updateCombatant).toHaveBeenCalledTimes(2);
+    expect(encountersApi.updateCombatant).toHaveBeenLastCalledWith(
+      'campaign',
+      'encounter',
+      'target',
+      { currentHp: 11 },
+    );
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    expect(screen.getByText('Lost voice · Animal, frightened')).toBeVisible();
+    first.resolve({});
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled());
+    expect(encountersApi.updateCombatant).toHaveBeenCalledTimes(3);
+    expect(encountersApi.updateCombatant).toHaveBeenLastCalledWith(
+      'campaign',
+      'encounter',
+      'target',
+      {
+        conditions: ['Lost voice', 'Animal, frightened', 'stunned', 'bleeding'],
+      },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const edit = within(screen.getByRole('dialog'));
+    expect(edit.getByLabelText('Current HP')).toHaveValue(11);
+    fireEvent.change(edit.getByLabelText('NPC notes'), { target: { value: 'Track this' } });
+    fireEvent.click(edit.getByRole('button', { name: 'Save NPC' }));
+    await waitFor(() =>
+      expect(encountersApi.updateCombatant).toHaveBeenLastCalledWith(
+        'campaign',
+        'encounter',
+        'target',
+        expect.objectContaining({
+          currentHp: 11,
+          conditions: ['Lost voice', 'Animal, frightened', 'stunned', 'bleeding'],
+          notes: 'Track this',
+        }),
+      ),
+    );
+  });
+
+  it('rolls a rejected condition back to its last accepted state with a visible reason', async () => {
+    vi.mocked(encountersApi.updateCombatant).mockRejectedValueOnce(new Error('Offline'));
+    renderPage();
+    const stunned = await screen.findByRole('button', { name: 'Stunned' });
+    fireEvent.click(stunned);
+    expect(stunned).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText("Couldn't save Target conditions — Offline")).toBeVisible();
+    expect(stunned).toHaveAttribute('aria-pressed', 'false');
+    expect(stunned.closest('[data-flashing="true"]')).not.toBeNull();
+  });
+
   it('serializes rapid NPC HP decrements against the latest intended value', async () => {
     let resolveFirst: (() => void) | undefined;
     vi.mocked(encountersApi.updateCombatant)
@@ -263,6 +389,8 @@ describe('EncounterPage', () => {
       { currentHp: 9 },
     );
 
+    expect(await screen.findByText("Couldn't save Target HP — save failed")).toBeVisible();
+    expect(screen.getByText('HP 10 / 10')).toHaveAttribute('data-flashing', 'true');
     // A later tap resumes from the last committed value (10 → 9), proving the
     // failed save rolled back and was never silently retried with a stale number.
     fireEvent.click(decrement);
@@ -293,18 +421,25 @@ describe('EncounterPage', () => {
     });
     renderPage();
 
-    const [moveDown] = await screen.findAllByRole('button', { name: 'Move down' });
-    if (!moveDown) throw new Error('missing move down button');
-    fireEvent.click(moveDown);
-    await waitFor(() => expect(encountersApi.updateCombatant).toHaveBeenCalledTimes(1));
-    // While that reslot is pending the button is disabled, so a second tap cannot
-    // recompute from the stale snapshot and re-send the same order key.
-    await waitFor(() => expect(moveDown).toBeDisabled());
-    fireEvent.click(moveDown);
+    const handle = await screen.findByRole('button', { name: 'Reorder Target' });
+    fireEvent.keyDown(handle, { key: 'ArrowUp' });
+    expect(encountersApi.updateCombatant).not.toHaveBeenCalled();
+    fireEvent.keyDown(handle, { key: 'ArrowDown' });
+    await waitFor(() =>
+      expect(encountersApi.updateCombatant).toHaveBeenCalledWith(
+        'campaign',
+        'encounter',
+        'target',
+        { orderKey: 30 },
+      ),
+    );
+    await waitFor(() => expect(handle).toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.keyDown(handle, { key: 'ArrowDown' });
     expect(encountersApi.updateCombatant).toHaveBeenCalledTimes(1);
 
     resolveMove?.();
-    await waitFor(() => expect(moveDown).not.toBeDisabled());
+    await waitFor(() => expect(handle).toHaveAttribute('aria-disabled', 'false'));
+    expect(await screen.findByText('Target moved to position 2.')).toBeInTheDocument();
   });
 
   it('omits blank optional fields when creating an effect', async () => {
@@ -312,11 +447,9 @@ describe('EncounterPage', () => {
     await screen.findByRole('button', { name: 'Add effect' });
     fireEvent.click(screen.getByRole('button', { name: 'Add effect' }));
     const dialog = screen.getByRole('dialog');
-    const [nameInput] = within(dialog).getAllByRole('textbox');
-    const [, , targetSelect] = within(dialog).getAllByRole('combobox');
-    if (!nameInput || !targetSelect) throw new Error('effect dialog fields are missing');
+    const nameInput = within(dialog).getByRole('combobox', { name: 'Effect name' });
+    expect(within(dialog).getByRole('combobox', { name: 'Target' })).toHaveValue('target');
     fireEvent.change(nameInput, { target: { value: 'Haste' } });
-    fireEvent.change(targetSelect, { target: { value: 'target' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add effect' }));
 
     await waitFor(() => expect(encountersApi.createEffect).toHaveBeenCalled());
@@ -325,6 +458,57 @@ describe('EncounterPage', () => {
       name: 'Haste',
       duration: { unit: 'rounds', amount: 1 },
     });
+  });
+
+  it('distinguishes spell and template names, replacing only prefill fields before explicit save', async () => {
+    const [npc] = makeEncounter().combatants;
+    if (!npc) throw new Error('missing combatant');
+    encounter.data = makeEncounter({
+      combatants: [npc, { ...npc, id: 'caster', name: 'Mage', kind: 'pc', characterId: 'mage' }],
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add effect' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const target = dialog.getByRole('combobox', { name: 'Target' });
+    const caster = dialog.getByRole('combobox', { name: 'Caster (optional)' });
+    const name = dialog.getByRole('combobox', { name: 'Effect name' });
+    const duration = dialog.getByLabelText('Duration');
+    const maintenance = dialog.getByLabelText('Maintenance FP/min');
+    const condition = dialog.getByLabelText('Link condition on PC sheet');
+    fireEvent.change(target, { target: { value: 'target' } });
+    fireEvent.change(dialog.getByLabelText('Notes'), { target: { value: 'South gate' } });
+    fireEvent.change(name, { target: { value: 'Stun' } });
+    fireEvent.mouseDown(await dialog.findByRole('option', { name: /Stunned Template/ }));
+    expect(duration).toHaveValue('indefinite');
+    expect(condition).toHaveValue('stunned');
+    fireEvent.change(caster, { target: { value: 'caster' } });
+    const spellName = dialog.getByRole('combobox', { name: 'Effect name' });
+    fireEvent.click(spellName);
+    fireEvent.mouseDown(await dialog.findByRole('option', { name: /Stunned Caster spell/ }));
+    expect(spellName).toHaveValue('Stunned');
+    expect(duration).toHaveValue('minutes');
+    expect(dialog.getByLabelText('Amount')).toHaveValue(3);
+    expect(maintenance).toHaveValue(2);
+    expect(condition).toHaveValue('');
+    fireEvent.click(spellName);
+    fireEvent.mouseDown(await dialog.findByRole('option', { name: /Stunned Template/ }));
+    expect(maintenance).toHaveValue(null);
+    fireEvent.change(spellName, { target: { value: 'Haz' } });
+    fireEvent.mouseDown(await dialog.findByRole('option', { name: /Haze Caster spell/ }));
+    expect(duration).toHaveValue('rounds');
+    expect(dialog.getByLabelText('Amount')).toHaveValue(1);
+    expect(encountersApi.createEffect).not.toHaveBeenCalled();
+    fireEvent.change(spellName, { target: { value: 'Haze at dawn' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Add effect' }));
+    await waitFor(() =>
+      expect(encountersApi.createEffect).toHaveBeenCalledWith('campaign', 'encounter', {
+        name: 'Haze at dawn',
+        duration: { unit: 'rounds', amount: 1 },
+        targetCombatantId: 'target',
+        casterCombatantId: 'caster',
+        notes: 'South gate',
+      }),
+    );
   });
 
   it('does not clean up a linked sheet effect when deletion or acknowledgement fails', async () => {

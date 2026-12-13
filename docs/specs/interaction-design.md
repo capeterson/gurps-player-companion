@@ -235,6 +235,12 @@ encounter quick actions and calculation previews. Campaign house-rule failures
 are identified separately. Modifier-group conflicts name the group and selected
 modifiers; staged package blockers list the invalid entries by category.
 
+Overview owns the full warning list, including dismissal history. Elsewhere,
+show only active advisories that affect the current task: encumbrance and
+armor in Inventory and Combat, and armor DX penalties in Skills. Attribute
+labels and named armor pieces link to the affected entries. Keep calculation
+blockers visible even when the related advisory is dismissed.
+
 ## Named protection sources
 
 Incoming attack's **Protection before penetration** lists eligible innate DR by
@@ -301,6 +307,16 @@ or another display for the same mechanical utility. Keep movement in movement
 and defenses in defenses. A collection redesign should reuse the existing
 sheet destination rather than introduce another navigation surface. Magic
 collections use plain headings; details and editors open only on explicit actions.
+
+### Active defenses and damage
+
+Incoming attack lists rollable Dodge, Parry and Block in that order. The
+score rolls; the governing skill reveals the math, and the equipment name
+links to Inventory. There are no sorting or reordering controls. Unavailable
+defenses and defense bonus sources have their own disclosures. Current
+restrictions remain visible. Armor penetration defaults to normal and
+collapses to its active selection. Injury rules expand beside the result;
+invalid inputs and calculation blockers stay visible when details close.
 
 ### Hit locations
 
@@ -502,7 +518,14 @@ Below 1280px, large current/maximum HP and FP values may wrap between the two
 numbers, and warnings wrap within their pool button so the adjacent header
 controls stay clear; from 1280px the pool buttons stay on one line.
 
-Detailed encounter NPC and effect forms open in the native dialog top layer, above the
+Add NPC is one inline form. Visibility is a first-class choice alongside
+name and maximum HP. Expanding Additional details preserves those values.
+PC and NPC cards use the same HP steps and condition toggles. One handle
+supports both dragging and keyboard ordering; Wait moves to the last slot.
+The effect name field offers templates and known spells from the chosen
+caster alongside free entry. Picking a suggestion prefills editable fields.
+
+Encounter NPC editing and effect forms open in the native dialog top layer, above the
 sticky app header. Their height stays within the dynamic viewport, with internal
 scrolling for long forms, and Escape closes the dialog and its controlled state.
 Closed native dialogs are removed from layout, so their previous viewport
@@ -560,15 +583,16 @@ existing stash locations as you type but keeps any new value as entered), and th
 and its contents are never offered. Every move — this select, the bulk **Move to**
 menu and drag and drop — goes through `inventory/inventoryMoves.ts`, which applies
 the same patches, self/container/cycle checks and unequips anything the move takes
-off the player. Off the player, the editor's Equipped checkbox is disabled with a
-note saying why (an already equipped legacy item can still be unequipped).
+off the player. The row's Equipped button toggles the item directly, without
+selecting the row. The editor has no second checkbox. Off-player and read-only
+items explain their status instead (a legacy equipped item can still be unequipped).
 There is no additional Worn control, filter or status badge. The stored/API `worn` field remains a legacy
 root-location flag for compatibility, not an equipment status. Every applied
 category has its own distinct icon (Armor, Weapon/Shield, Container, Powerstone,
 Magic item, Enchantments); no category is hidden by a priority icon. Category
 icons open the existing editor and reveal names/details on hover or focus through
 `InfoTooltip`, portaled above the table so clipping ancestors cannot hide content.
-Equipped uses a separate icon with a tooltip, left of the name in its own reserved slot so names stay aligned. Containers show the Container icon with a small chevron in the leading slot as the expand control; container settings open from a cog beside the name.
+The Equipped icon has a reserved slot left of the name so names stay aligned. Containers show the Container icon with a small chevron in the leading slot as the expand control; container settings open from a cog beside the name.
 Read-only category icons retain labels and tooltips, with the existing Details action.
 The move menu
 wraps long container names, scrolls internally, and uses shared viewport collision
@@ -615,7 +639,7 @@ short line under the affected attack. Each mode with attack, Accuracy or damage
 effects, or an ST shortfall, gets one **✦** control: a portaled, scrollable
 `InfoTooltip` with titled Attack, Accuracy and Damage breakdowns
 (`ModifierTooltip`). Column headers are the only sort controls and handles are
-always present, as in Active defenses; moving a weapon while sorted turns the
+always present; moving a weapon while sorted turns the
 visible order into the custom order. Damage-bonus effects (enchantments such as
 Flaming Weapon) are listed under the damage chip as signed lines (`+2 Flaming
 Weapon`) in addition to the ✦ breakdown. The **Dual-Weapon Attack** chip above
