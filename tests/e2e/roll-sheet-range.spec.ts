@@ -93,7 +93,7 @@ test('ranged attack sheet combines Aim, bounded range, body map and a reachable 
   const roll = sheet.getByRole('button', { name: /Roll vs -?\d+/ });
   const skull = sheet.getByRole('button', { name: 'Skull -7' });
   const torso = sheet.getByRole('button', { name: 'Torso +0' });
-  const distance = sheet.getByLabel('Distance');
+  const distance = sheet.getByRole('spinbutton', { name: 'Distance', exact: true });
   const capture = (name: string) =>
     captureReviewScreenshot(page, {
       path: testInfo.outputPath(`roll-sheet-${name}.png`),
@@ -126,9 +126,27 @@ test('ranged attack sheet combines Aim, bounded range, body map and a reachable 
         await capture(`torso-result-${width}`);
       }
 
-      const slider = sheet.getByRole('slider', { name: 'Range band' });
-      await expect(slider).toHaveAttribute('aria-valuetext', /yards, .*range penalty/);
-      await distance.fill('30');
+      await distance.clear();
+      await expect(distance).toHaveValue('');
+      await distance.fill('24');
+      await expect(sheet.getByText('Over 20 through 30 yd')).toBeVisible();
+      await expect(sheet.getByText(/Base .*24 yd -7/)).toBeInViewport({ ratio: 0.99 });
+      await sheet.getByRole('button', { name: 'Range penalty -7' }).click();
+      const tip = page.getByRole('tooltip').filter({ hasText: 'Speed/Range Table' });
+      await expect(tip).toContainText('24 yd uses the 30 yd row (-7)');
+      await expect(tip).toBeInViewport({ ratio: 0.99 });
+      const box = await tip.boundingBox();
+      if (!box) throw new Error('Missing range explanation');
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(box.y + box.height).toBeLessThanOrEqual(height);
+      await capture(`penalty-${width}`);
+      await distance.focus();
+      await sheet.getByLabel('Next range band').click();
+      await expect(distance).toHaveValue('50');
+      await sheet.getByLabel('Previous range band').click();
+      await expect(distance).toHaveValue('30');
       await sheet.getByRole('button', { name: '3+ sec' }).click();
       await expect(roll).toHaveText(`Roll vs ${base - 2}`);
       if (width === 320 || width === 768) {
@@ -152,21 +170,44 @@ test('ranged attack sheet combines Aim, bounded range, body map and a reachable 
       await capture(`target-${width}`);
 
       await distance.fill('151');
-      await expect(roll).toBeDisabled();
+      await expect(sheet.getByRole('button', { name: 'Enter a valid distance' })).toBeDisabled();
       await distance.fill('150');
+      await expect(sheet.getByText(/Half damage at this distance/)).toBeVisible();
       await expect(roll).toBeEnabled();
       await expect(roll).toHaveText(`Roll vs ${base - 13}`);
+      await sheet.getByRole('button', { name: 'Eyes -9' }).click();
+      await sheet.getByRole('button', { name: 'None' }).click();
+      const blocked = sheet.getByRole('button', {
+        name: `Skill ${base - 20} — minimum 3 to attack`,
+      });
+      await expect(blocked).toBeDisabled();
+      await expect(blocked).toBeInViewport({ ratio: 0.99 });
+      if (width === 320 || width === 1280) await capture(`blocked-${width}`);
       await page.keyboard.press('Escape');
       await expect(sheet).not.toBeVisible();
       await expect(trigger).toBeFocused();
     });
   }
 
+  await trigger.click();
+  await distance.fill('24.5');
+  await sheet.getByRole('button', { name: '3+ sec' }).click();
+  await sheet.getByLabel('Increase modifier').click();
+  await roll.click();
+  await distance.fill('45');
+  await page.keyboard.press('Escape');
+  await trigger.click();
+  await expect(distance).toHaveValue('24.5');
+  await expect(roll).toHaveText(`Roll vs ${base - 7}`);
+  await expect(roll).toBeFocused();
+  await page.keyboard.press('Escape');
+
   await ensureThemeMode(page, 'Dark');
   await page.setViewportSize({ width: 575, height: 900 });
   await page.reload();
   await selectCharacterSection(page, 'Combat');
   await trigger.click();
+  await expect(distance).toHaveValue('2');
   await distance.fill('30');
   await sheet.getByRole('button', { name: '3+ sec' }).click();
   await expect(sheet.getByRole('button', { name: '3+ sec' })).toHaveAttribute(

@@ -1000,8 +1000,14 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     tooltip lists the Attack (including the ST arithmetic), Accuracy and Damage
     breakdowns with their source names. Attack rolls open separate range, Aim,
     hit-location and Other controls. Fixed-yard and ST-multiplier ranges use a
-    structured weapon value, with the speed/range slider stopping at the
-    mode's resolved Max. Aim offers none, 1, 2 or 3+ seconds (Acc, Acc+1,
+    structured weapon value. Enter exact yards or step between adjacent B550
+    bands with chevrons. The range penalty explains the table lookup, and the
+    sticky summary includes distance. The sheet shows known Min, ½D and Max,
+    flags half damage at or beyond ½D, and blocks empty or out-of-range rolls.
+    Unknown limits don't prevent a distance penalty. The last rolled distance
+    carries across attacks on the open character sheet, even when a new mode
+    requires a correction. Unrolled edits, Aim and Other don't carry over.
+    Aim offers none, 1, 2 or 3+ seconds (Acc, Acc+1,
     Acc+2, capped at twice base Acc); the always-visible shared body map supplies
     hit-location penalties; compact screens place its location callouts in a
     touch-sized grid below the silhouette. Vitals and eyes are disabled for the current attack mode when
@@ -1013,6 +1019,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     variants sharing one shell. Check rolls show the effective target and a
     `Roll vs N` action. Attack rolls combine range, Aim, hit location, rule
     bonuses and an Other modifier; the controls remain independently adjustable.
+    Below effective skill 3, the attack action shows the calculated value and
+    the minimum instead of allowing a roll (B345). Active defenses are exempt.
     Long roll labels wrap inside the sheet, and the Roll action stays reachable
     while controls and results scroll. Defense and skill
     rolls retain the generic modifier stepper and optional presets. Defense

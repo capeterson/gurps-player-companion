@@ -192,8 +192,10 @@ describe('RollSheet', () => {
     expect(screen.getByRole('button', { name: 'Vitals -3' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Eyes -9' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Roll vs 24' })).toHaveFocus();
-    const slider = screen.getByRole('slider', { name: 'Range band' });
-    fireEvent.change(slider, { target: { value: slider.getAttribute('max') } });
+    fireEvent.change(screen.getByLabelText('Distance'), { target: { value: '100' } });
+    expect(screen.getByText(/Half damage at this distance/)).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Next range band'));
+    expect(screen.getByLabelText('Next range band')).toBeDisabled();
     expect(screen.getByLabelText('Distance')).toHaveValue(150);
     expect(screen.getByRole('button', { name: 'Roll vs 13' })).toBeVisible();
     fireEvent.change(screen.getByLabelText('Distance'), { target: { value: '30' } });
@@ -207,7 +209,91 @@ describe('RollSheet', () => {
     fireEvent.click(screen.getByLabelText('Increase modifier'));
     expect(screen.getByRole('button', { name: 'Roll vs 16' })).toBeVisible();
     fireEvent.change(screen.getByLabelText('Distance'), { target: { value: '151' } });
-    expect(screen.getByRole('button', { name: /Roll vs/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Enter a valid distance' })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Beyond maximum range of 150 yd');
+  });
+
+  it('respects a partial first and last band without changing an out-of-range remembered distance', () => {
+    const request = {
+      label: 'Range',
+      baseTarget: 16,
+      attack: {
+        ranged: true,
+        range: { minimumYards: 8, maxYards: 24, halfDamageYards: 22 },
+        accuracy: 1,
+        canTargetVitals: false,
+      },
+    };
+    render(
+      <RollSheet request={request} lastDistance={37} characterId="char-1" onClose={() => {}} />,
+    );
+    const input = screen.getByLabelText('Distance');
+    const previous = screen.getByLabelText('Previous range band');
+    const next = screen.getByLabelText('Next range band');
+    expect(input).toHaveValue(37);
+    expect(screen.getByRole('alert')).toHaveTextContent('Beyond maximum range of 24 yd');
+    fireEvent.click(previous);
+    expect(input).toHaveValue(24);
+    fireEvent.change(input, { target: { value: '21.5' } });
+    expect(next).toBeDisabled();
+    expect(screen.queryByText(/Half damage at this distance/)).toBeNull();
+    fireEvent.click(previous);
+    expect(input).toHaveValue(20);
+    fireEvent.click(next);
+    expect(input).toHaveValue(24);
+    fireEvent.change(input, { target: { value: '7' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Minimum range is 8 yd');
+    fireEvent.click(next);
+    expect(input).toHaveValue(8);
+    expect(previous).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Roll vs 12' })).toBeEnabled();
+  });
+
+  it('keeps an empty draft and computes the penalty even without known limits', () => {
+    const request = {
+      label: 'Range',
+      baseTarget: 16,
+      attack: { ranged: true, range: null, accuracy: 1, canTargetVitals: false },
+    };
+    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    expect(screen.getByText(/Range limits unknown/)).toBeVisible();
+    const input = screen.getByLabelText('Distance');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue(null);
+    expect(screen.getByRole('button', { name: 'Enter a valid distance' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: '24' } });
+    expect(screen.getByText(/24 yd -7 · Aim/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Roll vs 9' })).toBeEnabled();
+    fireEvent.click(screen.getByLabelText('Next range band'));
+    expect(input).toHaveValue(50);
+  });
+
+  it('blocks the modified attack at -2 and 2, but permits 3 without clamping', () => {
+    const request = {
+      label: 'Reed Shot',
+      baseTarget: 15,
+      attack: {
+        ranged: true,
+        range: { minimumYards: null, maxYards: 154, halfDamageYards: 99 },
+        accuracy: 4,
+        canTargetVitals: true,
+      },
+    };
+    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Distance'), { target: { value: '154' } });
+    fireEvent.click(screen.getByRole('button', { name: '1 sec' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Eyes -9' }));
+    const blocked = screen.getByRole('button', {
+      name: 'Skill -2 — minimum 3 to attack',
+    });
+    expect(blocked).toBeDisabled();
+    fireEvent.click(blocked);
+    expect(screen.queryByText('vs -2')).toBeNull();
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByLabelText('Increase modifier'));
+    expect(screen.getByRole('button', { name: /Skill 2 —/ })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Increase modifier'));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll vs 3' }));
+    expect(screen.getByText('vs 3')).toBeVisible();
   });
 
   it('rolls torso immediately and retargets melee attacks without losing Other', () => {
@@ -253,10 +339,8 @@ describe('RollSheet', () => {
     expect(screen.getByText('Max 0.5 yd')).toBeVisible();
     expect(screen.getByLabelText('Distance')).toHaveValue(0.5);
     expect(screen.getByRole('button', { name: 'Roll vs 12' })).toBeEnabled();
-    expect(screen.getByLabelText('Range band')).toHaveAttribute(
-      'aria-valuetext',
-      '0.5 yards, +0 range penalty',
-    );
+    expect(screen.getByLabelText('Previous range band')).toBeDisabled();
+    expect(screen.getByLabelText('Next range band')).toBeDisabled();
   });
 
   it('rolls damage dice when the request carries a damage payload', () => {

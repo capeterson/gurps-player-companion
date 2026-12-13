@@ -2,8 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { rangedRange } from '../schemas/inventory.ts';
 import {
   formatRangedRange,
-  rangeBandsThrough,
-  rangePenaltyForYards,
+  rangeBandForYards,
   resolveRangedRange,
   upgradeLegacyRange,
   upgradeLegacyWeaponRanges,
@@ -40,13 +39,23 @@ describe('structured weapon Range', () => {
     expect(formatRangedRange(bow)).toBe('×10/×15 ST');
   });
 
-  it('uses B550 bands through the exact weapon Max', () => {
-    expect(rangePenaltyForYards(2)).toBe(0);
-    expect(rangePenaltyForYards(3)).toBe(-1);
-    expect(rangePenaltyForYards(30)).toBe(-7);
-    expect(rangePenaltyForYards(150)).toBe(-11);
-    expect(rangeBandsThrough(175).at(-1)).toEqual({ maxYards: 175, penalty: -12 });
-    expect(rangeBandsThrough(10).at(-1)).toEqual({ maxYards: 10, penalty: -4 });
+  it('keeps exact boundaries in the lower band and advances across decades', () => {
+    expect(rangeBandForYards(0.5)).toEqual({ lower: 0, upper: 2, next: 3, penalty: 0 });
+    for (let decade = 0; decade <= 8; decade++) {
+      const scale = 10 ** decade;
+      for (const [i, upper] of [2, 3, 5, 7, 10, 15].entries()) {
+        const boundary = upper * scale;
+        const band = rangeBandForYards(boundary);
+        expect(band.upper).toBe(boundary);
+        expect(band.penalty).toBe(0 - (6 * decade + i));
+        expect(rangeBandForYards(boundary + 0.1)).toMatchObject({
+          lower: boundary,
+          upper: band.next,
+          penalty: band.penalty - 1,
+        });
+      }
+    }
+    expect(rangeBandForYards(24)).toEqual({ lower: 20, upper: 30, next: 50, penalty: -7 });
   });
 
   it('upgrades old notation once and preserves unknown text for repair', () => {
