@@ -23,6 +23,7 @@ import { RollSheet } from './RollSheet.tsx';
 import { SkillPointsBreakdown } from './SkillPointsBreakdown.tsx';
 import { ProseActionPreview } from './SkillRulePreview.tsx';
 import { ModifierBreakdownContent, skillEffectsForRow } from './combat/weaponEffectView.tsx';
+import { ENTRY_EDIT_BUTTON_CLASS, ENTRY_NAME_BUTTON_CLASS } from './entryRowControls.ts';
 import type { RollRequest } from './rollTypes.ts';
 import {
   type SkillSort,
@@ -547,7 +548,8 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
   const hasConfiguredRules = Boolean(skill.libraryMechanics || skill.procedures);
   const hasAdvancedDetails = hasConfiguredRules || skill.techLevel != null;
   const hasDetails = Boolean(skill.notes) || hasConfiguredRules || skill.raceGranted === true;
-  const expanded = mode !== 'closed';
+  const expanded = mode === 'details' ? hasDetails : mode === 'edit' && canWrite;
+  const nameLabel = `${displayName}${skill.techLevel != null ? ` / TL${skill.techLevel}` : ''}`;
 
   const deletion = useConfirmedEntityDelete({
     entityClass: 'character_skill',
@@ -571,41 +573,52 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
         id={`skill-${skill.id}`}
         className={`${expanded ? 'bg-primary/5 ' : ''}scroll-mt-24 target:!bg-primary/20 target:outline target:outline-2 target:outline-primary`}
       >
-        <td className="w-11 px-0 text-center sm:w-9 sm:px-2">
-          {(canWrite || hasDetails) && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs min-h-11 min-w-11 px-1 text-base-content/60 sm:min-h-0 sm:min-w-0"
-              onClick={() => onMode(expanded ? 'closed' : 'details')}
-              aria-expanded={expanded}
-              aria-label={`${expanded ? 'Hide' : 'View'} ${displayName}`}
-            >
-              <AppIcon name={expanded ? 'chevronDown' : 'chevronRight'} size={16} />
-            </button>
-          )}
-        </td>
-        <td className="min-w-0 py-2 pl-1 sm:pl-2">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span className="min-w-0 break-words font-medium">
-              {displayName}
-              {skill.techLevel != null ? ` / TL${skill.techLevel}` : ''}
-            </span>
-            {modifierTooltip}
-          </span>
-          <span className="mt-0.5 block text-[10px] text-base-content/60 sm:hidden">
-            {skill.attribute}/{skill.difficulty}
-          </span>
-          {skill.prerequisiteStatus && skill.prerequisiteStatus !== 'met' && (
-            <span className="block break-words text-xs text-warning">
-              {skill.prerequisiteStatus === 'unknown' ? 'Check prerequisites' : 'Unmet'}:{' '}
-              {skill.prerequisiteMessages?.join('; ')}
-            </span>
-          )}
-          {skill.defaultConditionMessages?.length ? (
-            <span className="block break-words text-xs text-base-content/70">
-              Defaults: {skill.defaultConditionMessages.join('; ')}
-            </span>
-          ) : null}
+        <td className="min-w-0 py-2">
+          <div className="flex min-w-0 items-start gap-1">
+            <div className="min-w-0 flex-1">
+              <span className="flex min-w-0 items-center gap-1.5">
+                {hasDetails ? (
+                  <button
+                    type="button"
+                    className={ENTRY_NAME_BUTTON_CLASS}
+                    onClick={() => onMode(mode === 'details' ? 'closed' : 'details')}
+                    aria-expanded={mode === 'details'}
+                    aria-label={`View ${nameLabel}`}
+                  >
+                    {nameLabel}
+                  </button>
+                ) : (
+                  <span className="min-w-0 break-words font-medium">{nameLabel}</span>
+                )}
+                {modifierTooltip}
+              </span>
+              <span className="mt-0.5 block text-[10px] text-base-content/60 sm:hidden">
+                {skill.attribute}/{skill.difficulty}
+              </span>
+              {skill.prerequisiteStatus && skill.prerequisiteStatus !== 'met' && (
+                <span className="block break-words text-xs text-warning">
+                  {skill.prerequisiteStatus === 'unknown' ? 'Check prerequisites' : 'Unmet'}:{' '}
+                  {skill.prerequisiteMessages?.join('; ')}
+                </span>
+              )}
+              {skill.defaultConditionMessages?.length ? (
+                <span className="block break-words text-xs text-base-content/70">
+                  Defaults: {skill.defaultConditionMessages.join('; ')}
+                </span>
+              ) : null}
+            </div>
+            {canWrite && (
+              <button
+                type="button"
+                className={ENTRY_EDIT_BUTTON_CLASS}
+                onClick={() => onMode(mode === 'edit' ? 'closed' : 'edit')}
+                aria-expanded={mode === 'edit'}
+                aria-label={`Edit ${displayName}`}
+              >
+                <AppIcon name="edit" size={16} />
+              </button>
+            )}
+          </div>
         </td>
         <td className="w-0 overflow-hidden p-0 text-center text-xs text-base-content/70 sm:w-auto sm:px-3">
           <span className="hidden sm:inline">
@@ -650,8 +663,8 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
       </tr>
       {expanded && (
         <tr>
-          <td colSpan={5} className="border-b border-base-300 bg-base-200 p-0">
-            {mode === 'edit' && canWrite ? (
+          <td colSpan={4} className="border-b border-base-300 bg-base-200 p-0">
+            {mode === 'edit' ? (
               <div className="space-y-3 px-3 py-4 md:px-14 md:py-5">
                 <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_7rem_6rem_5rem] md:gap-3">
                   <fieldset className="fieldset min-w-0 p-0">
@@ -768,37 +781,20 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
                   >
                     Delete skill
                   </button>
-                  <button type="button" className="btn btn-sm" onClick={() => onMode('details')}>
+                  <button type="button" className="btn btn-sm" onClick={() => onMode('closed')}>
                     Done
                   </button>
                 </footer>
                 {deletion.dialog}
               </div>
             ) : (
-              <div className="flex items-start gap-3 px-3 py-4 text-sm md:px-14 md:py-5">
-                <div className="min-w-0 flex-1 space-y-3">
-                  {skill.raceGranted && (
-                    <p>Included in your race. Change this purchase through Race in Overview.</p>
-                  )}
-                  {skill.notes && <Markdown source={skill.notes} />}
-                  {hasConfiguredRules && (
-                    <SkillConfiguredDetails
-                      skill={skill}
-                      displayName={displayName}
-                      onRoll={onRoll}
-                    />
-                  )}
-                  {!hasDetails && <p className="text-base-content/60">No notes.</p>}
-                </div>
-                {canWrite && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-square btn-sm min-h-11 min-w-11 sm:min-h-0 sm:min-w-0"
-                    onClick={() => onMode('edit')}
-                    aria-label={`Edit ${displayName}`}
-                  >
-                    <AppIcon name="edit" size={16} />
-                  </button>
+              <div className="space-y-3 px-3 py-4 text-sm md:px-14 md:py-5">
+                {skill.raceGranted && (
+                  <p>Included in your race. Change this purchase through Race in Overview.</p>
+                )}
+                {skill.notes && <Markdown source={skill.notes} />}
+                {hasConfiguredRules && (
+                  <SkillConfiguredDetails skill={skill} displayName={displayName} onRoll={onRoll} />
                 )}
               </div>
             )}
@@ -949,9 +945,6 @@ function SkillsTable({
               <caption className="sr-only">Character skills. Sort with column headings.</caption>
               <thead>
                 <tr>
-                  <th scope="col" className="w-11 px-0 sm:w-9 sm:px-2">
-                    <span className="sr-only">Details</span>
-                  </th>
                   <SortableHeader
                     label="Skill"
                     sort="name"

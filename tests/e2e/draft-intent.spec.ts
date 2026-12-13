@@ -123,7 +123,6 @@ for (const kind of ['character', 'trait'] as const) {
     let input = characterName;
     if (kind === 'trait') {
       await selectCharacterSection(page, 'Traits');
-      await page.getByRole('button', { name: 'View Trait A' }).click();
       await page.getByRole('button', { name: 'Edit Trait A' }).click();
       input = page.locator('input[aria-label$=" name"]').filter({ visible: true }).last();
     }
@@ -176,7 +175,7 @@ for (const kind of ['character', 'trait'] as const) {
       ).toHaveValue(newer);
     } else {
       await selectCharacterSection(page, 'Traits');
-      await expect(page.getByRole('button', { name: `View ${newer}` })).toBeVisible();
+      await expect(page.getByRole('button', { name: `Edit ${newer}` })).toBeVisible();
     }
     await expect(toast).toBeVisible({ timeout: 20_000 });
   });

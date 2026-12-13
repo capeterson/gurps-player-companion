@@ -178,6 +178,26 @@ test('nested inventory names and expanded item controls stay in view at supporte
       await expect(titles[index]).toHaveText([PACK_NAME, POUCH_NAME, CASE_NAME, ITEM_NAME][index]);
     }
     for (const settingsButton of containerSettings) await expect(settingsButton).toBeVisible();
+    // One leading control identifies and expands each container; the trailing
+    // action only opens settings and leaves the contents expanded.
+    for (const index of [0, 1, 2]) {
+      const toggle = rows[index].getByRole('button', { name: /^(Expand|Collapse) contents$/ });
+      await expect(toggle).toHaveCount(1);
+      const [toggleBox, titleBox] = await Promise.all([geometry(toggle), geometry(titles[index])]);
+      expect(toggleBox.right).toBeLessThanOrEqual(titleBox.x + 1);
+    }
+    await containerSettings[0].click();
+    const containerEditor = page.getByRole('region', { name: `${PACK_NAME}: Container` });
+    await expect(containerEditor).toBeVisible();
+    await expect(rows[0].getByRole('button', { name: 'Collapse contents' })).toBeVisible();
+    await containerEditor.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(containerEditor).toBeHidden();
+    // Encumbrance and Basic Lift appear once, in the summary above the lists.
+    await expect(page.getByText(/^BL \d/)).toHaveCount(1);
+    const totals = page.getByText('Totals', { exact: true }).locator('xpath=..');
+    await expect(totals).toContainText('raw');
+    await expect(totals).toContainText('cost');
+    await expect(totals).not.toContainText(/BL|encumbrance/i);
     await rows[3].getByRole('button', { name: `Edit ${ITEM_NAME}` }).click();
     const editor = page.getByRole('region', { name: `${ITEM_NAME}: Item details`, exact: true });
     const nameInput = editor.getByLabel('Name', { exact: true });

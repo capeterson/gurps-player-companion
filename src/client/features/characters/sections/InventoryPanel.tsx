@@ -1193,14 +1193,12 @@ export function InventoryPanel({
 
           <div className="flex flex-wrap items-baseline gap-4 border-t border-base-300/60 pt-3 text-xs">
             <span className="label-eyebrow">Totals</span>
-            <span className="num">
-              <span className="text-base-content/40">encumbrance </span>
-              <span className="font-semibold text-base-content">
-                {character.libraryEffectsKnown === false
-                  ? 'unavailable'
-                  : `${formatEquipmentNumber(encumbrance.playerWeightLbs)} lb`}
+            {character.libraryEffectsKnown === false && (
+              <span className="num">
+                <span className="text-base-content/40">encumbrance </span>
+                <span className="font-semibold text-base-content">unavailable</span>
               </span>
-            </span>
+            )}
             <span className="num">
               <span className="text-base-content/40">raw </span>
               {formatEquipmentNumber(sumRaw)} lb
@@ -1209,12 +1207,6 @@ export function InventoryPanel({
               <span className="text-base-content/40">cost </span>
               {formatEquipmentNumber(totalCost)}
             </span>
-            {character.libraryEffectsKnown !== false && (
-              <span className="num text-base-content/40">
-                BL {formatEquipmentNumber(encumbrance.basicLift)} →{' '}
-                {LEVEL_LABELS[encumbrance.level]}
-              </span>
-            )}
           </div>
         </div>
       )}

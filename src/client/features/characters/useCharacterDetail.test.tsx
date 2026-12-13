@@ -452,9 +452,11 @@ describe('durable character mechanics', () => {
       `/characters/${CID}#trait-${TRAIT}`,
     );
     expect(screen.getByRole('button', { name: 'View Reflexes' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Edit Reflexes' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit Reflexes' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     expect(screen.queryByRole('heading', { name: 'Edit Reflexes' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'View Reflexes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit Reflexes' }));
     expect(screen.getByText('Source & rules')).toBeVisible();
   });

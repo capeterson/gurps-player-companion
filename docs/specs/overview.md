@@ -356,7 +356,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   surfaces the six secondary stats (HP, Will, Per, FP, Basic Speed, Basic
   Move) with their effective values and per-stat ✦ temp-modifier
   popovers; amber values, deltas and ✦ buttons appear only for an active temporary boost, never for permanent purchases. The **Status** card shows derived combat values not displayed
-  elsewhere — Dodge, Basic Lift, and Thr / Sw. Current HP/FP live in the
+  elsewhere — Dodge, Basic Lift, and Thr / Sw; Parry + and Block + appear only when
+  nonzero. The sheet has no separate All characters link; the global Character
+  destination covers it, and a read-only badge sits beside the identity heading. Current HP/FP live in the
   persistent **Current Status** controls; the **Show status header** preference can
   also show posture, maneuver, and conditions there. The sheet's top row no longer duplicates the six secondary
   numbers. Temporary ST/HT boosts
@@ -440,8 +442,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   only to attack, damage and Accuracy; global item effects reach each mode once.
   The sheet presents traits in one compact searchable table that mirrors Skills:
   Trait, Type, Points, and Level headings sort in place, Type folds into the trait
-  row on narrow screens. A chevron in the first column expands the row's details,
-  where a pencil opens the editor. Sort order is a device-only per-character preference.
+  row on narrow screens. The trait name opens its read-only details; the pencil
+  beside it opens the editor directly. Sort order is a device-only per-character preference.
   Adding is collapsed until requested, and one full-width row editor opens at a
   time. The summary row supplies the name, so the editor starts with its fields.
   Notes, source rules, modifiers, and custom mechanics remain available
@@ -457,7 +459,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   Attr/Dif, Points, and Level headings sort in place; the narrower mobile table
   folds Attr/Dif into the skill row while keeping its visible headings clickable.
   Sort order is a device-only per-character preference, survives reloads, and clears on
-  logout. A first-column chevron expands each row's details and a pencil there opens one full-width inline editor; the add form stays collapsed
+  logout. The skill name opens its read-only details, the level rolls, and the pencil beside the name opens one full-width inline editor directly; the add form stays collapsed
   until requested. Hovering or focusing its points input previews the net level
   as points are typed, with an attribute/training/default/modifier breakdown and
   clickable contributor links. The tooltip wraps and scrolls within the viewport;
@@ -639,8 +641,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   loadout open an inline editor (name, item checklist, delete). Read-only viewers
   see names only. See [equipment-loadouts.md](equipment-loadouts.md). Collapsing a
   container or type section deselects what it hides, including a deep-linked
-  item's highlight, and pressing outside the panel clears the selection and highlight. Both encumbrance summaries
-  use player-carried weight, excluding stashed items; the raw weight total covers all items.
+  item's highlight, and pressing outside the panel clears the selection and highlight. The top
+  summary owns carried weight, Basic Lift and encumbrance (player-carried, excluding stashed
+  items); the footer adds only the raw weight of all items and total cost.
   On the player and Stashed each sort independently by Item, Qty, Wt or Cost
   (price × quantity, including a container's contents); contents sort within their
   container, and each list's sort is remembered per character on this device and
@@ -715,8 +718,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   new item's category icons.
   Every category has its own icon. The Equipped icon left of an item's name
   toggles it directly, without opening the editor. Off-player and read-only
-  rows explain the status instead. Containers expand from a Container icon with a small chevron.
-  Container expansion keeps its chevron, and each
+  rows explain the status instead. A container's single leading package-and-chevron control
+  is both its identity and its expand/collapse button; its settings open from a gear
+  category action. Each
   nesting level indents one step with a faint guide line under its parent's
   chevron; a collapsed container shows its contained-item count. Below 640px
   each item is a compact two-line row: name and category icons on the left, weight over

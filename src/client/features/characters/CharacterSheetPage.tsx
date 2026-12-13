@@ -927,39 +927,52 @@ function StatusPanel({ character }: { character: CharacterDetail }) {
           }
           value={d.dodge}
         />
-        <Stat
-          singleLine
-          label={
-            <InfoTooltip
-              content={
-                <span>
-                  <strong>Parry mod</strong> is added to per-weapon parry rolls (weapon parry =
-                  (skill/2)+3 + this mod). Hides when zero.
-                  <EffectSourcesList effects={effects} targets="parry" introLabel="Trait sources" />
-                </span>
-              }
-            >
-              <span>Parry +</span>
-            </InfoTooltip>
-          }
-          value={formatSigned(d.parryMod)}
-        />
-        <Stat
-          singleLine
-          label={
-            <InfoTooltip
-              content={
-                <span>
-                  <strong>Block mod</strong> is added to per-shield block rolls. Hides when zero.
-                  <EffectSourcesList effects={effects} targets="block" introLabel="Trait sources" />
-                </span>
-              }
-            >
-              <span>Block +</span>
-            </InfoTooltip>
-          }
-          value={formatSigned(d.blockMod)}
-        />
+        {d.parryMod !== 0 && (
+          <Stat
+            singleLine
+            label={
+              <InfoTooltip
+                content={
+                  <span>
+                    <strong>Parry mod</strong> is added to per-weapon parry rolls (weapon parry =
+                    (skill/2)+3 + this mod). Shown only when nonzero.
+                    <EffectSourcesList
+                      effects={effects}
+                      targets="parry"
+                      introLabel="Trait sources"
+                    />
+                  </span>
+                }
+              >
+                <span>Parry +</span>
+              </InfoTooltip>
+            }
+            value={formatSigned(d.parryMod)}
+          />
+        )}
+        {d.blockMod !== 0 && (
+          <Stat
+            singleLine
+            label={
+              <InfoTooltip
+                content={
+                  <span>
+                    <strong>Block mod</strong> is added to per-shield block rolls. Shown only when
+                    nonzero.
+                    <EffectSourcesList
+                      effects={effects}
+                      targets="block"
+                      introLabel="Trait sources"
+                    />
+                  </span>
+                }
+              >
+                <span>Block +</span>
+              </InfoTooltip>
+            }
+            value={formatSigned(d.blockMod)}
+          />
+        )}
         <Stat
           singleLine
           label={
@@ -1253,7 +1266,17 @@ function IdentityHero({
   return (
     <div className="grid items-end">
       <div className="min-w-0">
-        <p className="label-eyebrow">Player Character · 4e</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="label-eyebrow">Player Character · 4e</p>
+          {!canWrite && (
+            <span
+              className="badge badge-ghost badge-sm"
+              title="You can view this sheet but not edit it"
+            >
+              read-only
+            </span>
+          )}
+        </div>
         {canWrite ? (
           <input
             aria-label="character name"
@@ -1480,20 +1503,6 @@ export function CharacterSheetPage() {
       userId={me.data?.id}
     >
       <div className="space-y-6 sheet-with-navigation">
-        <nav className="flex items-center gap-2 text-sm">
-          <Link to="/characters" className="link link-hover text-muted">
-            ← All characters
-          </Link>
-          {!canWrite && (
-            <span
-              className="badge badge-ghost badge-sm"
-              title="You can view this sheet but not edit it"
-            >
-              read-only
-            </span>
-          )}
-        </nav>
-
         <IdentityHero character={character} canWrite={canWrite} compact={tab === 'Combat'} />
 
         {tab === 'Overview' && warnings}

@@ -252,7 +252,7 @@ plain text. Armor layers and natural skull protection retain their existing rows
 
 A trait link selects the Traits destination, opens its folded panel, reveals the
 owned row despite search/column filters, and highlights it. Editing remains an
-explicit action. Trait and skill rows share one model: a chevron in the first column expands a read-only view (rendered Markdown description, source rules and effects; "No notes." when empty), and for editors a pencil inside that view opens the form, whose Done returns to the view while the chevron collapses the row. There are no Details/Edit text buttons or actions column. The Description field is a Markdown editor. `SheetAnchorLink` shares the router-aware anchor behavior with
+explicit action. Trait and skill rows share one model: the entry name toggles a read-only view (rendered Markdown description, source rules and effects; a name with nothing to show is plain text), the level rolls, and for editors a pencil at the end of the name cell opens the form directly; selecting it again or Done closes the row. There is no leading chevron column, no Details/Edit text buttons and no actions column. The Description field is a Markdown editor. `SheetAnchorLink` shares the router-aware anchor behavior with
 existing equipment links and supports ordinary anchors outside a router.
 
 ## One heading and one interaction per purpose
@@ -270,7 +270,8 @@ The utility column holds the non-folding Points card (a header-only data card
 whose total opens the bucket breakdown in a tooltip), the non-folding
 Encumbrance card (the same stat-card chrome, with its tier badge in the header
 and the carry bar inside), and Conditional effects, which shows only its heading
-when folded. Status uses a four-column grid with single-line labels. In two
+when folded. Status uses a four-column grid with single-line labels; Parry + and
+Block + are shown only when nonzero. In two
 columns, Status and the utility column end on the same line: the Encumbrance
 card stretches to fill the remaining column height while Points and Conditional
 effects keep their content height. Conditional effects owns its fold and
@@ -592,7 +593,7 @@ category has its own distinct icon (Armor, Weapon/Shield, Container, Powerstone,
 Magic item, Enchantments); no category is hidden by a priority icon. Category
 icons open the existing editor and reveal names/details on hover or focus through
 `InfoTooltip`, portaled above the table so clipping ancestors cannot hide content.
-The Equipped icon has a reserved slot left of the name so names stay aligned. Containers show the Container icon with a small chevron in the leading slot as the expand control; container settings open from a cog beside the name.
+The Equipped icon has a reserved slot left of the name so names stay aligned. A container's leading package icon and chevron form one control that identifies it and expands or collapses it; container settings open from a gear beside the name.
 Read-only category icons retain labels and tooltips, with the existing Details action.
 The move menu
 wraps long container names, scrolls internally, and uses shared viewport collision

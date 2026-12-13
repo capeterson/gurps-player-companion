@@ -602,6 +602,35 @@ describe('Inventory container disclosure', () => {
     expect(screen.queryByRole('table', { name: 'Worn inventory' })).not.toBeInTheDocument();
   });
 
+  it('uses one leading control to expand a container and keeps its settings separate', async () => {
+    renderPanel(undefined, { canWrite: true });
+    const backpack = row('Backpack');
+
+    expect(within(backpack).getAllByRole('button', { name: /contents$/ })).toHaveLength(1);
+    fireEvent.click(within(backpack).getByRole('button', { name: 'Expand contents' }));
+    expect(screen.getByText('Apple')).toBeVisible();
+    expect(within(backpack).getByRole('button', { name: 'Collapse contents' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Backpack: Container' })).toBeNull();
+
+    fireEvent.click(
+      within(backpack).getByRole('button', { name: 'Container settings for Backpack' }),
+    );
+    expect(await screen.findByRole('region', { name: 'Backpack: Container' })).toBeVisible();
+    expect(screen.getByText('Apple')).toBeVisible();
+  });
+
+  it('reports encumbrance once in the summary and keeps only extra totals in the footer', () => {
+    renderPanel();
+
+    expect(screen.getAllByText(/\bBL\b/)).toHaveLength(1);
+    expect(screen.getByText('BL 20 lbs')).toBeVisible();
+    expect(screen.getAllByText('Encumbrance', { exact: false })).toHaveLength(1);
+    const footer = screen.getByText('Totals').parentElement as HTMLElement;
+    expect(footer).toHaveTextContent('raw 6 lb');
+    expect(footer).toHaveTextContent('cost 6');
+    expect(footer).not.toHaveTextContent(/BL|encumbrance|None/i);
+  });
+
   it('remembers expansion on this device without forcing nested containers open', () => {
     const first = renderPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Expand contents' }));

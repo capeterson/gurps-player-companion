@@ -28,6 +28,7 @@ import { PricingResolver } from '../../library/PricingResolver.tsx';
 import { RepriceEntry } from '../../library/RepriceEntry.tsx';
 import { pricingDisplayValue } from '../../library/pricingDisplay.ts';
 import { LibraryMechanicsNote } from './LibraryMechanicsNote.tsx';
+import { ENTRY_EDIT_BUTTON_CLASS, ENTRY_NAME_BUTTON_CLASS } from './entryRowControls.ts';
 import {
   type TraitSort,
   readTraitTablePreferences,
@@ -775,11 +776,11 @@ function TraitRow({
   const hasCustomEffects = (trait.customEffects ?? []).some(
     (effect) => activeEffectsEnabled || !effect.conditionGroup,
   );
-  const expanded = mode !== 'closed';
   // Mount the Markdown editor on first edit, then keep it so drafts survive closing.
   const [editorMounted, setEditorMounted] = useState(false);
   if (mode === 'edit' && !editorMounted) setEditorMounted(true);
   const hasDetails = Boolean(trait.notes) || hasSourceRules || hasCustomEffects;
+  const expanded = mode === 'details' ? hasDetails : mode === 'edit' && canWrite;
 
   const deletion = useConfirmedEntityDelete({
     entityClass: 'character_trait',
@@ -809,29 +810,43 @@ function TraitRow({
         aria-current={highlighted ? true : undefined}
         className={`${highlighted ? 'bg-primary/20 outline outline-2 outline-primary ' : expanded ? 'bg-primary/5 ' : ''}scroll-mt-24 target:!bg-primary/20 target:outline target:outline-2 target:outline-primary`}
       >
-        <td className="w-11 px-0 text-center sm:w-9 sm:px-2">
-          {(canWrite || hasDetails) && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs min-h-11 min-w-11 px-1 text-base-content/60 sm:min-h-0 sm:min-w-0"
-              onClick={() => onMode(expanded ? 'closed' : 'details')}
-              aria-expanded={expanded}
-              aria-label={`${expanded ? 'Hide' : 'View'} ${trait.name}`}
-            >
-              <AppIcon name={expanded ? 'chevronDown' : 'chevronRight'} size={16} />
-            </button>
-          )}
-        </td>
-        <td className="min-w-0 py-2 pl-1 sm:pl-2">
-          <span className="block min-w-0 break-words font-medium">{trait.name}</span>
-          <span className="mt-0.5 block text-[10px] capitalize text-base-content/60 sm:hidden">
-            {traitKindLabel(trait.kind)}
-          </span>
-          {trait.variantName && (
-            <span className="block break-words text-[10px] italic text-base-content/60">
-              {trait.variantName}
-            </span>
-          )}
+        <td className="min-w-0 py-2">
+          <div className="flex min-w-0 items-start gap-1">
+            <div className="min-w-0 flex-1">
+              {hasDetails ? (
+                <button
+                  type="button"
+                  className={`${ENTRY_NAME_BUTTON_CLASS} block`}
+                  onClick={() => onMode(mode === 'details' ? 'closed' : 'details')}
+                  aria-expanded={mode === 'details'}
+                  aria-label={`View ${trait.name}`}
+                >
+                  {trait.name}
+                </button>
+              ) : (
+                <span className="block min-w-0 break-words font-medium">{trait.name}</span>
+              )}
+              <span className="mt-0.5 block text-[10px] capitalize text-base-content/60 sm:hidden">
+                {traitKindLabel(trait.kind)}
+              </span>
+              {trait.variantName && (
+                <span className="block break-words text-[10px] italic text-base-content/60">
+                  {trait.variantName}
+                </span>
+              )}
+            </div>
+            {canWrite && (
+              <button
+                type="button"
+                className={ENTRY_EDIT_BUTTON_CLASS}
+                onClick={() => onMode(mode === 'edit' ? 'closed' : 'edit')}
+                aria-expanded={mode === 'edit'}
+                aria-label={`Edit ${trait.name}`}
+              >
+                <AppIcon name="edit" size={16} />
+              </button>
+            )}
+          </div>
         </td>
         <td className="w-0 overflow-hidden p-0 text-center text-xs capitalize text-base-content/70 sm:w-32 sm:px-3">
           <span className="hidden sm:inline">{traitKindLabel(trait.kind)}</span>
@@ -843,7 +858,7 @@ function TraitRow({
       </tr>
       {canWrite && (
         <tr hidden={mode !== 'edit'}>
-          <td colSpan={5} className="border-b border-base-300 bg-base-200 p-0">
+          <td colSpan={4} className="border-b border-base-300 bg-base-200 p-0">
             <div className="space-y-3 px-3 py-4 md:px-14 md:py-5">
               <RepriceEntry section="traits" entry={trait} />
               <div
@@ -933,7 +948,7 @@ function TraitRow({
                 >
                   Delete trait
                 </button>
-                <button type="button" className="btn btn-sm" onClick={() => onMode('details')}>
+                <button type="button" className="btn btn-sm" onClick={() => onMode('closed')}>
                   Done
                 </button>
               </footer>
@@ -942,36 +957,20 @@ function TraitRow({
           </td>
         </tr>
       )}
-      {mode === 'details' && (
+      {mode === 'details' && hasDetails && (
         <tr>
-          <td colSpan={5} className="border-b border-base-300 bg-base-200 p-0">
-            <div className="flex items-start gap-3 px-3 py-4 text-sm md:px-14 md:py-5">
-              <div className="min-w-0 flex-1 space-y-3">
-                {trait.notes && <Markdown source={trait.notes} />}
-                {hasSourceRules && (
-                  <TraitConfiguredDetails
-                    trait={trait}
-                    activeEffectsEnabled={activeEffectsEnabled}
-                  />
-                )}
-                {hasCustomEffects && (
-                  <TraitCustomEffects
-                    trait={trait}
-                    inventory={inventory}
-                    activeEffectsEnabled={activeEffectsEnabled}
-                  />
-                )}
-                {!hasDetails && <p className="text-base-content/60">No notes.</p>}
-              </div>
-              {canWrite && (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-square btn-sm min-h-11 min-w-11 sm:min-h-0 sm:min-w-0"
-                  onClick={() => onMode('edit')}
-                  aria-label={`Edit ${trait.name}`}
-                >
-                  <AppIcon name="edit" size={16} />
-                </button>
+          <td colSpan={4} className="border-b border-base-300 bg-base-200 p-0">
+            <div className="space-y-3 px-3 py-4 text-sm md:px-14 md:py-5">
+              {trait.notes && <Markdown source={trait.notes} />}
+              {hasSourceRules && (
+                <TraitConfiguredDetails trait={trait} activeEffectsEnabled={activeEffectsEnabled} />
+              )}
+              {hasCustomEffects && (
+                <TraitCustomEffects
+                  trait={trait}
+                  inventory={inventory}
+                  activeEffectsEnabled={activeEffectsEnabled}
+                />
               )}
             </div>
           </td>
@@ -1137,9 +1136,6 @@ function TraitsTable({
               <caption className="sr-only">Character traits. Sort with column headings.</caption>
               <thead>
                 <tr>
-                  <th scope="col" className="w-11 px-0 sm:w-9 sm:px-2">
-                    <span className="sr-only">Details</span>
-                  </th>
                   <SortableHeader
                     label="Trait"
                     sort="name"

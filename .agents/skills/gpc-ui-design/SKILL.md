@@ -95,6 +95,9 @@ expectations come from observed regressions and explicit user preferences.
   underline on phones) and keep hover tints faint; only open menus are opaque.
 - Extend the existing interaction for a utility. Follow AGENTS.md's rule against
   duplicate sorting, coverage, movement or other controls.
+- Collection rows use one vocabulary: the name reads details, the level or
+  score rolls, the pencil edits immediately, and contributor names navigate.
+  Do not add a separate disclosure column or require opening details to edit.
 - Use `HitLocationMap` for targeting and armor coverage. Keep the figure and
   its callouts one keyboard interaction per location, not a second selector.
   Incoming attacks start from the front; turning the figure changes direction,

@@ -78,7 +78,7 @@ export interface InventoryRowProps {
 export const CATEGORY_ICONS: Record<ItemCategory, AppIconName> = {
   armor: 'defense',
   weapon: 'combat',
-  container: 'inventory',
+  container: 'container',
   powerstone: 'powerstone',
   magicItem: 'magicItem',
   enchantments: 'modifier',
@@ -387,8 +387,9 @@ export function InventoryRow(props: InventoryRowProps) {
                     className="inventory-slot inventory-expand gap-0 overflow-visible rounded text-base-content/70 hover:bg-base-300/60"
                     aria-expanded={contentsOpen}
                     aria-label={contentsOpen ? 'Collapse contents' : 'Expand contents'}
+                    title={`Container${reductionLabel ? ` ${reductionLabel}` : ''}`}
                   >
-                    <AppIcon name="inventory" size={14} />
+                    <AppIcon name={contentsOpen ? 'containerOpen' : 'container'} size={14} />
                     <span className="text-base-content/60" aria-hidden>
                       <AppIcon name={contentsOpen ? 'chevronDown' : 'chevronRight'} size={10} />
                     </span>
@@ -398,7 +399,7 @@ export function InventoryRow(props: InventoryRowProps) {
                     className="inventory-slot gap-0 overflow-visible text-base-content/70"
                     title={`Container${reductionLabel ? ` ${reductionLabel}` : ''}`}
                   >
-                    <AppIcon name="inventory" size={14} />
+                    <AppIcon name={hasChildren ? 'containerOpen' : 'container'} size={14} />
                     {hasChildren && (
                       <span className="text-base-content/45" aria-hidden>
                         <AppIcon name="chevronDown" size={10} />
@@ -440,6 +441,8 @@ export function InventoryRow(props: InventoryRowProps) {
               <span className="inventory-item-title font-medium">{item.name}</span>
             </span>
             <span className="inventory-item-badges flex min-w-0 flex-wrap items-center gap-1">
+              {/* The leading package is the container's identity and its
+                  expand control; this action only opens its settings. */}
               {item.isContainer &&
                 canEdit &&
                 categoryIcon(
@@ -452,7 +455,7 @@ export function InventoryRow(props: InventoryRowProps) {
                       </span>
                     )}
                   </>,
-                  contentsOpen ? 'containerOpen' : 'container',
+                  'settings',
                 )}
               {hasChildren && !contentsOpen && (
                 <span
