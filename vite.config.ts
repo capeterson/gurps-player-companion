@@ -5,6 +5,7 @@ import tailwind from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { type Plugin, defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { devSyncSocket } from './src/build/devSyncSocket.ts';
 import { createPwaAssets } from './src/build/pwaAssets.ts';
 
 /**
@@ -66,6 +67,7 @@ function stripPwaFromAdmin(): Plugin {
 }
 
 export default defineConfig(async () => {
+  const apiEntry = 'src/server/dev-entry.ts';
   const pwa = await createPwaAssets(resolve(__dirname, 'public'));
   return {
     root: 'src/client',
@@ -109,9 +111,10 @@ export default defineConfig(async () => {
       // Mount the Hono API into the Vite dev server: requests to `/api/*`
       // are dispatched to `src/server/dev-entry.ts`; everything else falls
       // through to Vite for SPA serving + HMR. Single port, single process.
+      devSyncSocket(apiEntry),
       devServer({
         adapter: bunAdapter,
-        entry: 'src/server/dev-entry.ts',
+        entry: apiEntry,
         exclude: [
           /^\/(?!api(?:[/?]|$)|media(?:[/?]|$)|mcp(?:[/?]|$)|\.well-known(?:[/?]|$)|oauth\/(?:authorize|token|revoke|register)(?:[/?]|$)).*/,
         ],

@@ -27,7 +27,7 @@ import { type WsBroadcast, subscribe } from '../services/wsBus.ts';
 // biome-ignore lint/suspicious/noExplicitAny: cross-adapter shape
 type UpgradeFn = (handler: (c: Context) => WsHandler) => any;
 
-interface WsHandler {
+export interface WsHandler {
   onOpen?: (event: unknown, ws: WsConn) => void | Promise<void>;
   onMessage?: (event: { data: string | ArrayBuffer }, ws: WsConn) => void | Promise<void>;
   onClose?: (event: unknown, ws: WsConn) => void | Promise<void>;
