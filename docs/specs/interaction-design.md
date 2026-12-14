@@ -7,6 +7,7 @@ data, while the local mirror and outbox remain the data path. Languages and
 Techniques apply these patterns alongside the Skills and Traits tables.
 
 UI implementation and review starts with the project-local
+[application-wide interaction standards](../../.agents/skills/gpc-interaction-standards/SKILL.md) and
 [gpc-ui-design skill](../../.agents/skills/gpc-ui-design/SKILL.md), which records
 the user's established expectations and lessons from observed regressions.
 
