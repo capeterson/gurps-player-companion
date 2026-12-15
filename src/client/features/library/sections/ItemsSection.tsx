@@ -5,7 +5,12 @@ import { ItemForm } from '../ItemForm.tsx';
 import type { LibrarySectionConfig } from '../LibrarySection.tsx';
 import { pricingDisplayValue } from '../pricingDisplay.ts';
 import { useLibraryEntryMutations } from '../useLocalLibrary.ts';
-import { CrudLibrarySection, type LibrarySectionShellProps } from './CrudLibrarySection.tsx';
+import {
+  CrudLibrarySection,
+  type LibrarySectionShellProps,
+  closeLibraryForm,
+  saveLibraryEntry,
+} from './CrudLibrarySection.tsx';
 
 function categoryLabel(category: string): string {
   const label = category.trim() || 'general';
@@ -69,12 +74,9 @@ export function ItemsSection(shell: LibrarySectionShellProps) {
         <ItemForm
           key={row?.id ?? 'new'}
           {...(row ? { initial: row } : {})}
-          isPending={row ? crud.update.isPending : crud.create.isPending}
-          error={(row ? crud.update.error : crud.create.error)?.message ?? null}
-          onSubmit={(body) =>
-            row ? crud.update.mutate({ id: row.id, body }) : crud.create.mutate(body)
-          }
-          onCancel={() => (row ? crud.setEditId(null) : crud.setAddOpen(false))}
+          isPending={false}
+          onSubmit={saveLibraryEntry(crud, row)}
+          onCancel={() => closeLibraryForm(crud, row)}
           definitions={shell.library.enchantments}
         />
       )}

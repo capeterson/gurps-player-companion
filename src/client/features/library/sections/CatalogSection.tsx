@@ -7,21 +7,23 @@ import type { LocalLibraryModifier, LocalLibrarySource } from '../../../db/dexie
 import { LibraryEntryEditor } from '../LibraryEntryEditor.tsx';
 import type { LibrarySectionConfig } from '../LibrarySection.tsx';
 import { useLibraryEntryMutations } from '../useLocalLibrary.ts';
-import { CrudLibrarySection, type LibrarySectionShellProps } from './CrudLibrarySection.tsx';
+import {
+  CrudLibrarySection,
+  type LibrarySectionShellProps,
+  closeLibraryForm,
+  saveLibraryEntry,
+} from './CrudLibrarySection.tsx';
+
 function CatalogForm({
   section,
   initial,
   onSubmit,
   onCancel,
-  error,
-  pending,
 }: {
   section: 'sources' | 'modifiers';
   initial: LocalLibrarySource | LocalLibraryModifier | null;
-  onSubmit: (body: LibrarySourceCreate | LibraryModifierCreate) => void;
+  onSubmit: (body: LibrarySourceCreate | LibraryModifierCreate) => Promise<void>;
   onCancel: () => void;
-  error: string | undefined;
-  pending: boolean;
 }) {
   return (
     <LibraryEntryEditor<LibrarySourceCreate | LibraryModifierCreate>
@@ -29,8 +31,7 @@ function CatalogForm({
       initial={initial ?? undefined}
       onSubmit={onSubmit}
       onCancel={onCancel}
-      error={error}
-      isPending={pending}
+      isPending={false}
     />
   );
 }
@@ -94,12 +95,8 @@ export function CatalogSection({
           key={row?.id ?? 'new'}
           section={section}
           initial={row}
-          pending={row ? crud.update.isPending : crud.create.isPending}
-          error={(row ? crud.update.error : crud.create.error)?.message}
-          onSubmit={(body) =>
-            row ? crud.update.mutate({ id: row.id, body }) : crud.create.mutate(body)
-          }
-          onCancel={() => (row ? crud.setEditId(null) : crud.setAddOpen(false))}
+          onSubmit={saveLibraryEntry(crud, row)}
+          onCancel={() => closeLibraryForm(crud, row)}
         />
       )}
     />

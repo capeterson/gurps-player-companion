@@ -210,7 +210,7 @@ test('account and compact character menus remain touch reachable through resize 
     expect((menuBounds?.x ?? 0) + (menuBounds?.width ?? 0)).toBeGreaterThanOrEqual(
       (triggerBounds?.x ?? 0) + (triggerBounds?.width ?? 0) - 8,
     );
-    const logout = menu.getByRole('button', { name: 'Logout', exact: true });
+    const logout = menu.getByRole('button', { name: 'Sign out', exact: true });
     await expectReachableAfterScroll(page, logout);
     await trigger.tap();
 
@@ -262,7 +262,7 @@ test('account and compact character menus remain touch reachable through resize 
     await expectOverlayInsideVisualViewport(page, compactMenu);
     await expectReachableAfterScroll(
       page,
-      compactMenu.getByRole('button', { name: 'Logout', exact: true }),
+      compactMenu.getByRole('button', { name: 'Sign out', exact: true }),
     );
     if (scale === 1.5) {
       await captureReviewScreenshot(page, {
@@ -284,7 +284,7 @@ test('account and compact character menus remain touch reachable through resize 
     await expectOverlayInsideVisualViewport(page, compactMenu);
     await expectReachableAfterScroll(
       page,
-      compactMenu.getByRole('button', { name: 'Logout', exact: true }),
+      compactMenu.getByRole('button', { name: 'Sign out', exact: true }),
     );
     await settleViewport(page);
     await captureReviewScreenshot(page, {
@@ -292,7 +292,7 @@ test('account and compact character menus remain touch reachable through resize 
       animations: 'disabled',
     });
     if (scale === 2) {
-      await compactMenu.getByRole('button', { name: 'Logout', exact: true }).tap();
+      await compactMenu.getByRole('button', { name: 'Sign out', exact: true }).tap();
       await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 });
       await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible();
       await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
@@ -360,7 +360,7 @@ test('account and compact character menus remain touch reachable through resize 
     );
     await expect(accountMenu).toContainText(email);
     await expectOverlayInsideVisualViewport(page, accountMenu);
-    await expectReachableAfterScroll(page, accountMenu.getByRole('button', { name: 'Logout' }));
+    await expectReachableAfterScroll(page, accountMenu.getByRole('button', { name: 'Sign out' }));
     await userMenuTrigger.tap();
   }
 
@@ -375,7 +375,7 @@ test('account and compact character menus remain touch reachable through resize 
     await settleViewport(page);
     await expect(accountMenu).toContainText(email);
     await expectOverlayInsideVisualViewport(page, accountMenu);
-    await expectReachableAfterScroll(page, accountMenu.getByRole('button', { name: 'Logout' }));
+    await expectReachableAfterScroll(page, accountMenu.getByRole('button', { name: 'Sign out' }));
     if (scale === 1.5) {
       await captureReviewScreenshot(page, {
         path: testInfo.outputPath('account-menu-pinch-150.png'),
@@ -391,13 +391,13 @@ test('account and compact character menus remain touch reachable through resize 
     await settleViewport(page);
     await expect(accountMenu).toContainText(email);
     await expectOverlayInsideVisualViewport(page, accountMenu);
-    await expectReachableAfterScroll(page, accountMenu.getByRole('button', { name: 'Logout' }));
+    await expectReachableAfterScroll(page, accountMenu.getByRole('button', { name: 'Sign out' }));
     await captureReviewScreenshot(page, {
       path: testInfo.outputPath(`account-menu-portrait-scale-${scale}.png`),
       animations: 'disabled',
     });
   }
-  await accountMenu.getByRole('button', { name: 'Logout' }).tap();
+  await accountMenu.getByRole('button', { name: 'Sign out' }).tap();
   await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 });
   await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible();
   await cdp.detach();

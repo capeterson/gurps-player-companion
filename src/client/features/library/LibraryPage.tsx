@@ -22,30 +22,49 @@ import {
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   type LibraryGraph,
-  libraryEditionDecisions,
   mergeLibraryGraph,
   validateLibraryGraph,
 } from '../../../shared/domain/libraryGraph.ts';
-import { canAdoptLibraryEntry, libraryEntryKey } from '../../../shared/domain/libraryIdentity.ts';
-import type { ImportResult, LibraryYamlDoc } from '../../../shared/schemas/campaignLibrary.ts';
+import { canAdoptLibraryEntry } from '../../../shared/domain/libraryIdentity.ts';
+import {
+  type ImportResult,
+  type LibraryImportExpectation,
+  type LibraryYamlDoc,
+  libraryImportConflictBody,
+} from '../../../shared/schemas/campaignLibrary.ts';
 import {
   importSourceReferences,
   previewSourceBooks,
 } from '../../../shared/yaml/sourceReferences.ts';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog.tsx';
 import { getLocalDb } from '../../db/dexie.ts';
+import { useDraftSummaries } from '../../drafts/useDraftIndicators.ts';
 import { useAppHeaderBottom } from '../../hooks/useAppHeaderBottom.ts';
 import { ApiError, api, apiFetch } from '../../lib/api.ts';
 import { editingFocusBounds } from '../../lib/editingFocusBounds.ts';
 import { readActiveUser } from '../../sync/activeUser.ts';
 import { journalCampaignMutation } from '../../sync/onlineMutationLog.ts';
 import { getSyncOrchestrator } from '../../sync/orchestrator.ts';
+import { libraryDraftKind } from './LibraryEntryEditor.tsx';
 import {
   type LibraryImportMode,
   LibraryImportOptions,
   SourcebookSelection,
 } from './LibraryImportOptions.tsx';
 import { LibraryPackageEditor, type PackageReview } from './LibraryPackageEditor.tsx';
+import { DraftMarker } from './LibrarySection.tsx';
+import type { LibraryEditorSection } from './libraryEditorSchemas.ts';
+import {
+  type EditionReview,
+  REVIEW_SECTIONS,
+  type SectionReview,
+  type SettingReview,
+  describeImportConflicts,
+  libraryImportExpectation,
+  reviewCampaignSettings,
+  reviewEditionDecisions,
+  reviewLibraryImport,
+} from './libraryImportReview.ts';
 import { librarySearchWords } from './librarySearch.ts';
 import { ActiveEffectsSection } from './sections/ActiveEffectsSection.tsx';
 import { CatalogSection } from './sections/CatalogSection.tsx';
@@ -89,6 +108,33 @@ const SECTIONS: readonly { key: SectionKey; label: string }[] = [
   { key: 'enchantments', label: 'Enchantments' },
   { key: 'activeEffects', label: 'Active Effects' },
 ];
+
+const LIBRARY_DRAFT_KINDS = SECTIONS.map(({ key }) => libraryDraftKind(key));
+
+/** Everything a confirmed import sends; captured at review so later control changes cannot alter it. */
+interface ImportSnapshot {
+  campaignId: string;
+  yaml: string;
+  mode: 'merge' | 'replace';
+  sourceKeys: string[] | null;
+  applyCampaignSettings: boolean;
+  excludeSections: LibraryEditorSection[];
+  expected: LibraryImportExpectation;
+}
+
+const IMPORT_NAMES_SHOWN = 8;
+
+/** The entries behind a count, so a reviewer sees what a Replace would remove or change. */
+function ImportNames({ label, names }: { label: string; names: readonly string[] }) {
+  if (names.length === 0) return null;
+  const more = names.length - IMPORT_NAMES_SHOWN;
+  return (
+    <span className="block min-w-0 break-words text-sm opacity-80">
+      {label}: {names.slice(0, IMPORT_NAMES_SHOWN).join(', ')}
+      {more > 0 && ` and ${more} more`}
+    </span>
+  );
+}
 
 function parseSection(value: string | null): SectionKey {
   return SECTIONS.some((section) => section.key === value) ? (value as SectionKey) : 'traits';
@@ -139,6 +185,24 @@ export function LibraryPage({
   const words = useMemo(() => librarySearchWords(deferredSearch), [deferredSearch]);
   const [expandedId, setExpandedId] = useState<string | null>(() => params.get('open'));
   const [revealId, setRevealId] = useState<string | null>(() => params.get('open'));
+  // The `q` and `open` values the page state and URL last agreed on. A URL that
+  // moves away from them (Back, Forward, a same-page link) is adopted, never
+  // overwritten by a pending search write.
+  const urlQuery = params.get('q') ?? '';
+  const urlOpen = params.get('open');
+  const syncedQuery = useRef(urlQuery);
+  const syncedOpen = useRef(urlOpen);
+  useEffect(() => {
+    if (urlQuery === syncedQuery.current) return;
+    syncedQuery.current = urlQuery;
+    setSearch(urlQuery);
+  }, [urlQuery]);
+  useEffect(() => {
+    if (urlOpen === syncedOpen.current) return;
+    syncedOpen.current = urlOpen;
+    setExpandedId(urlOpen);
+    setRevealId(urlOpen);
+  }, [urlOpen]);
 
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -154,12 +218,16 @@ export function LibraryPage({
     [setParams],
   );
   // Keep the search linkable without rewriting history on every keystroke.
+  // Adopting a URL change updates `search`, which cancels a pending write.
   useEffect(() => {
-    const trimmed = deferredSearch.trim();
-    if ((paramsRef.current.get('q') ?? '') === trimmed) return;
-    const timer = setTimeout(() => updateParams({ q: trimmed || null }, true), 300);
+    const trimmed = search.trim();
+    if (trimmed === syncedQuery.current) return;
+    const timer = setTimeout(() => {
+      syncedQuery.current = trimmed;
+      updateParams({ q: trimmed || null }, true);
+    }, 300);
     return () => clearTimeout(timer);
-  }, [deferredSearch, updateParams]);
+  }, [search, updateParams]);
 
   const expandedRef = useRef(expandedId);
   expandedRef.current = expandedId;
@@ -167,6 +235,7 @@ export function LibraryPage({
     (id: string) => {
       const next = expandedRef.current === id ? null : id;
       setExpandedId(next);
+      syncedOpen.current = next;
       updateParams({ open: next }, true);
     },
     [updateParams],
@@ -325,42 +394,38 @@ export function LibraryPage({
   const [importError, setImportError] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [pendingImport, setPendingImport] = useState<{
-    campaignId: string;
-    fileName: string;
-    yaml: string;
-    mode: 'merge' | 'replace';
-    sourceKeys: string[] | null;
-    applyCampaignSettings: boolean;
-    counts: { label: string; incoming: number; removed: number | null }[];
-    blocked: number;
-    editionDecisions: ReturnType<typeof libraryEditionDecisions>;
-  } | null>(null);
+  const [pendingImport, setPendingImport] = useState<
+    | (ImportSnapshot & {
+        fileName: string;
+        sections: SectionReview[];
+        blocked: number;
+        editionDecisions: EditionReview[];
+        settings: SettingReview[];
+      })
+    | null
+  >(null);
 
   useEffect(() => {
     setPendingImport((current) => (current?.campaignId === campaignId ? current : null));
   }, [campaignId]);
 
   const importMutation = useMutation({
-    mutationFn: (snap: {
-      campaignId: string;
-      yaml: string;
-      mode: 'merge' | 'replace';
-      sourceKeys: string[] | null;
-      applyCampaignSettings: boolean;
-    }) =>
-      journalCampaignMutation(
+    mutationFn: (snap: ImportSnapshot) => {
+      const body = {
+        yaml: snap.yaml,
+        mode: snap.mode,
+        ...(snap.sourceKeys ? { sourceKeys: snap.sourceKeys } : {}),
+        applyCampaignSettings: snap.applyCampaignSettings,
+        ...(snap.excludeSections.length ? { excludeSections: snap.excludeSections } : {}),
+        expected: snap.expected,
+      };
+      return journalCampaignMutation(
         {
           entityId: snap.campaignId,
           command: 'patch',
           method: 'POST',
           path: `/campaigns/${snap.campaignId}/library/import`,
-          body: {
-            yaml: snap.yaml,
-            mode: snap.mode,
-            ...(snap.sourceKeys ? { sourceKeys: snap.sourceKeys } : {}),
-            applyCampaignSettings: snap.applyCampaignSettings,
-          },
+          body,
           source: 'Library import',
           humanName: 'library imported',
           before: { name: campaigns?.find((c) => c.id === snap.campaignId)?.name },
@@ -368,14 +433,10 @@ export function LibraryPage({
         () =>
           api<ImportResult>(`/campaigns/${snap.campaignId}/library/import`, {
             method: 'POST',
-            body: {
-              yaml: snap.yaml,
-              mode: snap.mode,
-              ...(snap.sourceKeys ? { sourceKeys: snap.sourceKeys } : {}),
-              applyCampaignSettings: snap.applyCampaignSettings,
-            },
+            body,
           }),
-      ),
+      );
+    },
     onSuccess: (result) => {
       setPendingImport(null);
       setImportError(null);
@@ -390,6 +451,20 @@ export function LibraryPage({
     },
     onError: (err) => {
       setImportMessage(null);
+      const conflict =
+        err instanceof ApiError ? libraryImportConflictBody.safeParse(err.body) : null;
+      if (conflict?.success) {
+        // The reviewed preview no longer describes what would be applied. Pull
+        // the newer rows so a package can update itself or a file can be reviewed again.
+        setPendingImport(null);
+        setImportError(
+          `The library changed after this import was reviewed: ${describeImportConflicts(
+            conflict.data.conflicts,
+          )}. Review it again.`,
+        );
+        void getSyncOrchestrator().triggerCursorPull();
+        return;
+      }
       setImportError(err instanceof ApiError ? err.message : 'Import failed');
     },
   });
@@ -434,9 +509,16 @@ export function LibraryPage({
       const { yaml, fileName, doc: parsed } = candidate;
       const sourceKeys =
         parsed.scope?.sourceKeys ?? (review ? review.sourceKeys : selectedImportKeys);
-      const portableIncoming = sourceKeys
+      const excludeSections = review?.excludeSections ?? [];
+      const scopedLibrary: Partial<LibraryYamlDoc['library']> = sourceKeys
         ? sourceScopedLibrary(parsed.library, sourceKeys)
         : parsed.library;
+      // Excluded categories are dropped exactly as the server drops them.
+      const portableIncoming = Object.fromEntries(
+        Object.entries(scopedLibrary).filter(
+          ([section]) => !excludeSections.includes(section as LibraryEditorSection),
+        ),
+      ) as Partial<LibraryYamlDoc['library']>;
       if (!localLibrary)
         throw new Error('Wait for the current library before validating an import');
       const incoming = importSourceReferences(
@@ -448,56 +530,13 @@ export function LibraryPage({
         : undefined;
       const mode = review?.mode ?? importMode;
       const applySettings = !sourceKeys && (review?.applyCampaignSettings ?? applyCampaignSettings);
-      if (mode === 'replace' && !localLibrary) {
-        throw new Error('Reload the current library before replacing it');
-      }
-      const sections = [
-        ['Sources', 'sources', (entry: { id?: string | undefined }) => entry.id ?? ''],
-        ['Modifiers', 'modifiers', libraryEntryKey],
-        ['Traits', 'traits', libraryEntryKey],
-        ['Skills', 'skills', libraryEntryKey],
-        ['Spells', 'spells', libraryEntryKey],
-        ['Items', 'items', libraryEntryKey],
-        ['Enchantments', 'enchantments', libraryEntryKey],
-        ['Active effects', 'activeEffects', libraryEntryKey],
-        ['Races', 'races', libraryEntryKey],
-        ['Languages', 'languages', libraryEntryKey],
-        ['Techniques', 'techniques', libraryEntryKey],
-        ['Styles', 'styles', libraryEntryKey],
-      ] as const;
-      if (!localLibrary)
-        throw new Error('Wait for the current library before validating an import');
-      validateLibraryGraph(
-        mergeLibraryGraph(localLibrary, incoming as LibraryGraph, mode, scopedIds),
-      );
+      validateLibraryGraph(mergeLibraryGraph(localLibrary, incoming, mode, scopedIds));
       const blocked = Object.values(incoming)
         .flat()
         .filter((entry) => entry != null && !canAdoptLibraryEntry(entry)).length;
-      const selectedSourceIds = scopedIds && new Set(scopedIds);
-      const preview = sections.flatMap(([label, key, naturalKey]) => {
-        const incomingRows = incoming[key];
-        // Omitted optional sections are intentionally untouched by Replace.
-        if (!incomingRows) return [];
-        const current = localLibrary?.[key];
-        const incomingKeys = new Set(incomingRows.map((entry) => naturalKey(entry as never)));
-        return [
-          {
-            label,
-            incoming: incomingRows.length,
-            removed:
-              mode === 'replace' && current
-                ? current.filter(
-                    (entry) =>
-                      (!selectedSourceIds ||
-                        (key !== 'sources' &&
-                          'sourceId' in entry &&
-                          selectedSourceIds.has(String(entry.sourceId)))) &&
-                      !incomingKeys.has(naturalKey(entry as never)),
-                  ).length
-                : null,
-          },
-        ];
-      });
+      const scopeSourceIds = scopedIds && new Set(scopedIds);
+      const campaignBlock = applySettings ? parsed.campaign : undefined;
+      const campaignKeys = Object.keys(campaignBlock ?? {}).filter((key) => key !== 'name');
       setImportError(null);
       setImportMessage(null);
       setPendingImport({
@@ -507,9 +546,31 @@ export function LibraryPage({
         sourceKeys,
         mode,
         applyCampaignSettings: applySettings,
-        counts: preview,
+        excludeSections,
+        // A package was authored against its own baseline; a file against the
+        // library shown in this review. Either way, newer changes are refused.
+        expected:
+          review?.expected ??
+          libraryImportExpectation({
+            current: localLibrary,
+            sections: REVIEW_SECTIONS.filter((section) => incoming[section] !== undefined),
+            scopeSourceIds,
+            campaign: currentCampaign as Record<string, unknown> | null,
+            campaignKeys,
+          }),
+        sections: reviewLibraryImport({
+          current: localLibrary,
+          incoming,
+          mode,
+          scopeSourceIds,
+          excludeSections,
+        }),
         blocked,
-        editionDecisions: libraryEditionDecisions(localLibrary, incoming as LibraryGraph),
+        editionDecisions: reviewEditionDecisions(localLibrary, incoming),
+        settings: reviewCampaignSettings(
+          campaignBlock,
+          currentCampaign as Record<string, unknown> | null,
+        ),
       });
     } catch (error) {
       setPendingImport(null);
@@ -549,6 +610,24 @@ export function LibraryPage({
       }
     })();
   }
+
+  // Section chips mark unsaved creation drafts and drafts of existing entries.
+  const draftSummaries = useDraftSummaries({ campaignId, kind: LIBRARY_DRAFT_KINDS });
+  const sectionsWithDrafts = useMemo(() => {
+    const marked = new Set<SectionKey>();
+    if (!draftSummaries?.length) return marked;
+    for (const { key } of SECTIONS) {
+      const kind = libraryDraftKind(key);
+      const ids = new Set(library[key].map((entry) => entry.id));
+      if (
+        draftSummaries.some(
+          (draft) => draft.kind === kind && (draft.entityId === null || ids.has(draft.entityId)),
+        )
+      )
+        marked.add(key);
+    }
+    return marked;
+  }, [draftSummaries, library]);
 
   const shell = (key: SectionKey): LibrarySectionShellProps => ({
     campaignId,
@@ -712,6 +791,8 @@ export function LibraryPage({
               mode: pendingImport.mode,
               sourceKeys: pendingImport.sourceKeys,
               applyCampaignSettings: pendingImport.applyCampaignSettings,
+              excludeSections: pendingImport.excludeSections,
+              expected: pendingImport.expected,
             });
           }}
         >
@@ -721,13 +802,34 @@ export function LibraryPage({
               : 'The entire file will be imported.'}
           </p>
           <ul className="mt-2 space-y-1" aria-label="Import preview">
-            {pendingImport?.counts.map((row) => (
-              <li key={row.label}>
-                {row.label}: {row.incoming} in file
-                {row.removed !== null && ` · ${row.removed} to remove`}
+            {pendingImport?.sections.map((review) => (
+              <li key={review.section} className="min-w-0 break-words">
+                {review.excluded ? (
+                  <>{review.label}: left unchanged</>
+                ) : (
+                  <>
+                    {review.label}: {review.incoming} in file
+                    {review.removed?.length ? ` · ${review.removed.length} to remove` : null}
+                    <ImportNames label="Adds" names={review.added} />
+                    <ImportNames label="Changes" names={review.changed} />
+                    <ImportNames label="Removes" names={review.removed ?? []} />
+                  </>
+                )}
               </li>
             ))}
           </ul>
+          {pendingImport?.settings.length ? (
+            <ul className="mt-2 space-y-1" aria-label="Campaign settings">
+              {pendingImport.settings.map((setting) => (
+                <li key={setting.key} className="min-w-0 break-words">
+                  {setting.label}
+                  {setting.before !== null && setting.after !== null
+                    ? `: ${setting.before} → ${setting.after}`
+                    : ' changes'}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {pendingImport?.blocked ? (
             <p>
               {pendingImport.blocked} incomplete or reference{' '}
@@ -741,6 +843,18 @@ export function LibraryPage({
               {pendingImport.editionDecisions.length === 1 ? 'decision' : 'decisions'} will be
               applied.
             </p>
+          ) : null}
+          {pendingImport?.editionDecisions.length ? (
+            <ul className="space-y-1" aria-label="Edition decisions">
+              {pendingImport.editionDecisions.map((decision) => (
+                <li key={`${decision.label}:${decision.name}`} className="min-w-0 break-words">
+                  {decision.label}: {decision.name} —{' '}
+                  {decision.decision === 'update_edition'
+                    ? 'updates the existing edition'
+                    : 'adds a separate edition'}
+                </li>
+              ))}
+            </ul>
           ) : null}
           {importError && (
             <p role="alert" className="alert alert-error mt-2">
@@ -786,6 +900,7 @@ export function LibraryPage({
             >
               {label}{' '}
               <span className="num text-dim ml-1">{localLibrary ? library[key].length : '—'}</span>
+              {sectionsWithDrafts.has(key) && <DraftMarker />}
             </button>
           ))}
         </div>

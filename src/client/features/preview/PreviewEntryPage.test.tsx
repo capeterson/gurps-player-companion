@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { type ReactElement, StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tokenStore } from '../../lib/tokenStore.ts';
@@ -15,14 +16,13 @@ function jsonResponse(status: number, body: unknown = {}) {
   });
 }
 
-function renderAt(path: string) {
+function renderAt(path: string, home: ReactElement = <LandingPage />) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={home} />
         <Route path="/preview" element={<PreviewEntryPage />} />
         <Route path="/campaigns/:id" element={<h1>Campaign page</h1>} />
-        <Route path="/home" element={<h1>Signed-in home</h1>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -111,5 +111,84 @@ describe('Try without an account', () => {
     expect(await screen.findByRole('heading', { name: 'Signed-in home' })).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(tokenStore.read()?.accessToken).toBe('mine');
+  });
+
+  it('does not replace a session created while the preview request was in flight', async () => {
+    let release: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockReturnValue(
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+      ),
+    );
+    const view = renderAt('/preview');
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+
+    // The visitor signs in elsewhere (another tab or page) before the guest token arrives.
+    tokenStore.write({ accessToken: 'mine', refreshToken: 'refresh', accessTokenExpiresIn: 900 });
+    view.unmount();
+    release(
+      jsonResponse(200, {
+        accessToken: 'guest',
+        accessTokenExpiresIn: 7200,
+        campaignId: CAMPAIGN_ID,
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(tokenStore.read()?.accessToken).toBe('mine');
+    expect(tokenStore.read()?.guest).toBeUndefined();
+  });
+
+  it('keeps a signed-in session when a still-mounted start resolves late', async () => {
+    let release: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockReturnValue(
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+      ),
+    );
+    renderAt('/preview', <h1>Signed-in home</h1>);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    tokenStore.write({ accessToken: 'mine', refreshToken: 'refresh', accessTokenExpiresIn: 900 });
+    release(
+      jsonResponse(200, {
+        accessToken: 'guest',
+        accessTokenExpiresIn: 7200,
+        campaignId: CAMPAIGN_ID,
+      }),
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Signed-in home' })).toBeInTheDocument();
+    expect(tokenStore.read()?.accessToken).toBe('mine');
+  });
+
+  it('starts one guest session under StrictMode', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(200, {
+        accessToken: 'guest',
+        accessTokenExpiresIn: 7200,
+        campaignId: CAMPAIGN_ID,
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/preview']}>
+          <Routes>
+            <Route path="/preview" element={<PreviewEntryPage />} />
+            <Route path="/campaigns/:id" element={<h1>Campaign page</h1>} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Campaign page' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(tokenStore.read()?.guest).toEqual({ campaignId: CAMPAIGN_ID });
   });
 });

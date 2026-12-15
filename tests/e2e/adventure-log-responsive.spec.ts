@@ -180,7 +180,7 @@ test('unbroken adventure-log titles wrap inside their cards', async ({ page }, t
 
         if (viewport.width === 568 && viewport.height === 320) {
           for (const action of [
-            form.getByRole('button', { name: 'Cancel', exact: true }),
+            form.getByRole('button', { name: 'Close', exact: true }),
             form.getByRole('button', { name: 'Save changes', exact: true }),
           ]) {
             await action.scrollIntoViewIfNeeded();
@@ -211,7 +211,7 @@ test('unbroken adventure-log titles wrap inside their cards', async ({ page }, t
       });
     }
 
-    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await form.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: '+ New entry' }).click();
     const newForm = page.getByRole('form', { name: 'New adventure log entry' });
     await newForm.getByRole('button', { name: 'Edit raw markdown' }).click();
@@ -281,7 +281,7 @@ test('unbroken adventure-log titles wrap inside their cards', async ({ page }, t
         }
       });
     }
-    await newForm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await newForm.getByRole('button', { name: 'Close', exact: true }).click();
 
     const tableCard = page.getByRole('article').filter({
       has: page.getByRole('heading', { name: tableTitle, exact: true }),
@@ -302,7 +302,7 @@ test('unbroken adventure-log titles wrap inside their cards', async ({ page }, t
     await expect(tableForm).toHaveCount(0);
     await tableCard.getByRole('button', { name: `Edit ${tableTitle}` }).click();
     await expect(tableForm.locator('textarea.rich-text-source-input')).toHaveValue(editedTable);
-    await tableForm.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await tableForm.getByRole('button', { name: 'Close', exact: true }).click();
   } finally {
     try {
       if (campaignId) await pool.query('delete from campaigns where id=$1', [campaignId]);

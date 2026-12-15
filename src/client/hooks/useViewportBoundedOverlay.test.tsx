@@ -142,6 +142,50 @@ describe('useViewportBoundedOverlay', () => {
     expect(measure).toHaveBeenCalledTimes(count);
     vi.unstubAllGlobals();
   });
+  it('remeasures when an opening scale transition settles so the full-size edge stays inside', () => {
+    vi.stubGlobal(
+      'visualViewport',
+      Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 0, width: 320, height: 568 }),
+    );
+    // A 224px menu anchored to a trigger ending at 316px, first measured at
+    // daisyUI's 95% opening scale around its centre, then at full size.
+    let scale = 0.95;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const shift =
+        Number.parseFloat(this.style.getPropertyValue('--viewport-overlay-shift-x')) || 0;
+      const centre = 204 + shift;
+      const half = 112 * scale;
+      return {
+        left: centre - half,
+        top: 56,
+        right: centre + half,
+        bottom: 456,
+        width: 2 * half,
+        height: 400,
+        x: centre - half,
+        y: 56,
+        toJSON: () => ({}),
+      };
+    });
+    render(<LateOverlay mounted />);
+    const overlay = screen.getByRole('list', { name: 'Late overlay' });
+    // Mid-transition the scaled box fits, so no shift is applied yet.
+    expect(overlay.style.getPropertyValue('--viewport-overlay-shift-x')).toBe('');
+
+    scale = 1;
+    // A child's transition (e.g. an item hover tint) is not the overlay settling.
+    screen.getByText('Settings').dispatchEvent(new Event('transitionend', { bubbles: true }));
+    expect(overlay.style.getPropertyValue('--viewport-overlay-shift-x')).toBe('');
+
+    overlay.dispatchEvent(new Event('transitionend'));
+    expect(overlay.style.getPropertyValue('--viewport-overlay-shift-x')).toBe('-4px');
+    const settled = overlay.getBoundingClientRect();
+    expect(settled.left).toBeGreaterThanOrEqual(8);
+    expect(settled.right).toBeLessThanOrEqual(312);
+  });
+
   it('measures a ref that mounts after the hook and releases its listeners', () => {
     const originalHeight = window.innerHeight;
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 768 });

@@ -120,7 +120,7 @@ export function LandingPage() {
               src="/screenshots/armor-desktop.png"
               alt="Sunbolt Combat section showing armor coverage, active defenses, and damage protection."
               width="1224"
-              height="1180"
+              height="853"
               loading="lazy"
             />
             <figcaption className="px-6 py-4 text-sm text-muted">
@@ -133,7 +133,7 @@ export function LandingPage() {
               src="/screenshots/inventory-desktop.png"
               alt="Sunbolt inventory with carried equipment and nested containers."
               width="1224"
-              height="1650"
+              height="1814"
               loading="lazy"
             />
             <figcaption className="px-6 py-4 text-sm text-muted">

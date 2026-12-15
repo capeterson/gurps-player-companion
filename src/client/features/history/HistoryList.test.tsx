@@ -108,3 +108,26 @@ it('requests authorized detail only when its row is opened', async () => {
   expect(loadDetails).toHaveBeenCalledOnce();
   expect(loadDetails).toHaveBeenCalledWith(allowed);
 });
+
+it('keeps loaded history and marks it stale when a refresh fails', () => {
+  render(
+    <HistoryList {...props} scope="campaign" error={new Error('HTTP 500')} onRetry={vi.fn()} />,
+  );
+  expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load history");
+  expect(screen.getByText(/newer entries may be missing/)).toBeVisible();
+  expect(screen.getByText('Event campaign')).toBeVisible();
+});
+
+it('does not claim there is no history when the first read failed', () => {
+  render(
+    <HistoryList
+      {...props}
+      events={[]}
+      scope="campaign"
+      error={new Error('HTTP 500')}
+      onRetry={vi.fn()}
+    />,
+  );
+  expect(screen.queryByText('No history yet.')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+});

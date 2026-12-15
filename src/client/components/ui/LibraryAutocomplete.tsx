@@ -1,34 +1,46 @@
-import { useViewportBoundedOverlay } from '../../hooks/useViewportBoundedOverlay.ts';
 /**
- * Roll-our-own combobox for picking library entries.
+ * Free-text name input that suggests campaign library entries.
  *
- * Behavior:
- * - Debounces the query, fetches suggestions, opens a dropdown.
- * - ↑/↓ navigate, Enter picks the highlighted option, Esc closes.
- * - Click-outside closes the dropdown.
- * - Free-text submission (Enter without highlight) is allowed via the
- *   parent's `onSubmit` — this component only calls `onPick` when an
- *   option is actively selected.
+ * Built on the shared `PickerCombobox`: typing reports through `onChange`,
+ * choosing an entry reports only through `onPick` (parents set their own name
+ * there, so a pick never clears the library link they just captured). The
+ * query is debounced; results from an earlier query remain visible but cannot
+ * be chosen until the current query's results arrive. A failed lookup shows
+ * an error rather than looking like "no matches".
  *
- * Mirrors the legacy gurps-player-web `LibraryAutocomplete`. The
- * generic `T` is the option type (a library trait, skill, or item).
+ * Same-named entries from different publications are told apart by the
+ * publication label the fetcher registers with `labelLibraryOptionEdition`.
  */
 
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
-import { createPortal } from 'react-dom';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { Text } from 'react-aria-components';
+import { PickerCombobox, type PickerInputProps } from './PickerCombobox.tsx';
+
+const optionEditions = new WeakMap<object, string>();
+
+/**
+ * Marks an option with the human publication label that distinguishes it from
+ * same-named options. The option object itself is left untouched, so picks
+ * still carry exactly the library row.
+ */
+export function labelLibraryOptionEdition(option: object, label: string): void {
+  optionEditions.set(option, label);
+}
+
+export function editionOf(option: unknown): string | undefined {
+  return typeof option === 'object' && option !== null ? optionEditions.get(option) : undefined;
+}
+
+function nameOf(option: unknown): string | undefined {
+  if (typeof option !== 'object' || option === null || !('name' in option)) return undefined;
+  return typeof option.name === 'string' ? option.name : undefined;
+}
+
+const FAILURE_MESSAGE = 'Couldn’t load library suggestions.';
 
 interface Props<T> {
-  /** Current text value of the input. */
   sourceSelection?: { allSources: boolean; onChange: (value: boolean) => void } | undefined;
+  /** Current text value of the input. */
   value: string;
   /** Called whenever the user types. */
   onChange: (v: string) => void;
@@ -47,10 +59,17 @@ interface Props<T> {
   placeholder?: string;
   className?: string;
   /** Forwarded to the inner <input>. */
-  inputProps?: React.InputHTMLAttributes<HTMLInputElement>;
+  inputProps?: PickerInputProps;
   /** Disable the input + dropdown. */
   disabled?: boolean;
   'aria-label'?: string;
+}
+
+interface Results<T> {
+  query: string;
+  fetchOptions: (query: string) => Promise<T[]>;
+  options: T[];
+  failed: boolean;
 }
 
 export function LibraryAutocomplete<T>({
@@ -66,176 +85,91 @@ export function LibraryAutocomplete<T>({
   placeholder,
   className = '',
   inputProps,
-  disabled,
+  disabled = false,
   'aria-label': ariaLabel,
 }: Props<T>) {
-  const [options, setOptions] = useState<T[]>([]);
-  const [open, setOpen] = useState(false);
-  const [highlight, setHighlight] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [results, setResults] = useState<Results<T> | null>(null);
+  const [pending, setPending] = useState(false);
+  const active = !disabled && value.length >= minChars;
 
-  const listId = useId();
-  const overlayRef = useViewportBoundedOverlay<HTMLDivElement>(open && options.length > 0);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: option text changes the measured overlay height.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const element = overlayRef.current;
-      const anchor = inputRef.current;
-      if (!element || !anchor) return;
-      if (anchor.closest('details:not([open]), [hidden]')) {
-        setOpen(false);
-        return;
-      }
-      const rect = anchor.getBoundingClientRect();
-      const visual = window.visualViewport;
-      const top = visual?.offsetTop ?? 0;
-      const height = visual?.height ?? window.innerHeight;
-      element.style.width = `${rect.width}px`;
-      element.style.left = `${rect.left}px`;
-      element.style.maxHeight = `${Math.max(0, Math.min(256, height - 16))}px`;
-      element.style.top = `${Math.max(top + 8, Math.min(rect.bottom + 4, top + height - element.getBoundingClientRect().height - 8))}px`;
-    };
-    place();
-    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
-    if (inputRef.current) resizeObserver?.observe(inputRef.current);
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    document.addEventListener('toggle', place, true);
-    window.visualViewport?.addEventListener('resize', place);
-    window.visualViewport?.addEventListener('scroll', place);
-    return () => {
-      resizeObserver?.disconnect();
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-      document.removeEventListener('toggle', place, true);
-      window.visualViewport?.removeEventListener('resize', place);
-      window.visualViewport?.removeEventListener('scroll', place);
-    };
-  }, [open, options, overlayRef]);
-
-  // Debounced fetch.  Each keystroke schedules a timer; the previous
-  // timer is cleared so only the last keystroke's request fires.
-  // `cancelled` guards against state writes from a stale query that
-  // settles after the user kept typing.
+  // Each keystroke restarts the debounce; `cancelled` drops a stale query
+  // that settles after the user kept typing.
   useEffect(() => {
-    if (disabled) return;
-    if (value.length < minChars) {
-      setOptions([]);
+    if (!active) {
+      setResults(null);
+      setPending(false);
       return;
     }
     let cancelled = false;
-    setLoading(true);
+    setPending(true);
     const timer = setTimeout(() => {
       fetchOptions(value)
-        .then((opts) => {
-          if (cancelled) return;
-          setOptions(opts);
-          setHighlight(0);
-          setOpen(opts.length > 0);
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setOptions([]);
-          setOpen(false);
-        })
+        .then(
+          (options) => {
+            if (!cancelled) setResults({ query: value, fetchOptions, options, failed: false });
+          },
+          () => {
+            if (!cancelled) setResults({ query: value, fetchOptions, options: [], failed: true });
+          },
+        )
         .finally(() => {
-          if (!cancelled) setLoading(false);
+          if (!cancelled) setPending(false);
         });
     }, debounceMs);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [value, minChars, debounceMs, fetchOptions, disabled]);
+  }, [active, value, debounceMs, fetchOptions]);
 
-  // Click-outside closes the dropdown.
-  useEffect(() => {
-    if (!open) return;
-    function onClickOutside(e: MouseEvent) {
-      if (!containerRef.current) return;
-      if (e.target instanceof Node && containerRef.current.contains(e.target)) return;
-      if (e.target instanceof Node && overlayRef.current?.contains(e.target)) return;
-      setOpen(false);
-    }
-    document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
-  }, [open, overlayRef]);
+  const current =
+    results !== null && results.query === value && results.fetchOptions === fetchOptions;
+  const options = results?.options ?? [];
 
-  const pick = useCallback(
-    (opt: T) => {
-      // Only `onPick` fires here. Calling `onChange` after `onPick` would
-      // race with the caller's typical "clear pickedLibraryId on free-text
-      // edit" handler — both run in the same React event, the clear wins,
-      // and the parent ends up with the option value but no library FK
-      // (and, for traits, no captured catalogue entry → modifier picker
-      // disappears). The contract is now: parents that want the input to
-      // reflect the pick must call their own `setName(opt.name)` inside
-      // `onPick` (all current callers already do).
-      onPick(opt);
-      setOpen(false);
+  const renderLabelledOption = useCallback(
+    (option: T, highlighted: boolean) => {
+      const edition = editionOf(option);
+      if (!edition) return renderOption(option, highlighted);
+      return (
+        <>
+          <Text slot="label" className="block">
+            {renderOption(option, highlighted)}
+          </Text>
+          <Text slot="description" className="block text-xs text-base-content/70">
+            {edition}
+          </Text>
+        </>
+      );
     },
-    [onPick],
+    [renderOption],
+  );
+  const optionText = useCallback(
+    (option: T) => {
+      const name = nameOf(option) ?? getOptionKey(option);
+      const edition = editionOf(option);
+      return edition ? `${name}, ${edition}` : name;
+    },
+    [getOptionKey],
   );
 
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-      if (options.length > 0) setOpen(true);
-      return;
-    }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setHighlight((h) => Math.min(options.length - 1, h + 1));
-      return;
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setHighlight((h) => Math.max(0, h - 1));
-      return;
-    }
-    if (e.key === 'Enter') {
-      if (open && options[highlight]) {
-        e.preventDefault();
-        pick(options[highlight]);
-      }
-      return;
-    }
-    if (e.key === 'Escape') {
-      // Dismiss only the suggestions, not an enclosing modal dialog.
-      if (open && options.length > 0) e.preventDefault();
-      setOpen(false);
-    }
-  };
-
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
-      <input
-        {...inputProps}
-        ref={inputRef}
-        aria-label={ariaLabel}
-        aria-autocomplete="list"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        aria-activedescendant={
-          open && options[highlight]
-            ? `${listId}-opt-${getOptionKey(options[highlight])}`
-            : undefined
-        }
-        autoComplete="off"
-        type="text"
-        className={`input input-bordered input-sm w-full ${inputProps?.className ?? ''}`}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onFocus={() => {
-          if (options.length > 0) setOpen(true);
-        }}
-        onKeyDown={onKeyDown}
-        placeholder={placeholder}
-        disabled={disabled}
-      />
+    <PickerCombobox<T>
+      aria-label={ariaLabel}
+      value={value}
+      onChange={onChange}
+      onPick={onPick}
+      options={options}
+      staleOptions={!current}
+      failureMessage={current && results.failed ? FAILURE_MESSAGE : null}
+      busy={pending && options.length === 0}
+      getOptionKey={getOptionKey}
+      getOptionText={optionText}
+      renderOption={renderLabelledOption}
+      placeholder={placeholder}
+      className={className}
+      inputProps={inputProps}
+      disabled={disabled}
+    >
       {sourceSelection && (
         <button
           type="button"
@@ -246,62 +180,6 @@ export function LibraryAutocomplete<T>({
           Other sources
         </button>
       )}
-      {open &&
-        options.length > 0 &&
-        createPortal(
-          /*
-           * ARIA combobox/listbox idiom: the listbox lives outside the
-           * input's keyboard tab order (tabIndex=-1) and is driven via
-           * the input's onKeyDown above + aria-activedescendant.  Each
-           * option is a real `<button>` so the click is a native
-           * interaction — that gives us keyboard parity for free.
-           *
-           * `role="listbox"` and `role="option"` are exactly the ARIA
-           * pattern for a combobox; biome's `useSemanticElements` rule
-           * doesn't have a native HTML element it can suggest here, so
-           * we suppress it inline rather than fight the spec.
-           */
-          <div
-            id={listId}
-            ref={overlayRef}
-            // biome-ignore lint/a11y/useSemanticElements: ARIA listbox is the spec for combobox dropdowns; <select> doesn't support free-text input.
-            role="listbox"
-            tabIndex={-1}
-            className="fixed z-[100] max-w-[min(calc(100dvw-1rem),var(--viewport-overlay-available-width,calc(100dvw-1rem)))] max-h-[calc(100dvh-1rem)] translate-x-[var(--viewport-overlay-shift-x,0px)] overflow-auto break-words rounded-md border border-base-300 bg-base-100 py-1 shadow-lg"
-          >
-            {options.map((opt, i) => {
-              const highlighted = i === highlight;
-              return (
-                <button
-                  type="button"
-                  key={getOptionKey(opt)}
-                  id={`${listId}-opt-${getOptionKey(opt)}`}
-                  // biome-ignore lint/a11y/useSemanticElements: ARIA option is the spec for listbox children; <button role="option"> is the standard combobox idiom.
-                  role="option"
-                  aria-selected={highlighted}
-                  className={`block w-full cursor-pointer text-left px-3 py-1.5 text-sm ${
-                    highlighted ? 'bg-primary/10 text-base-content' : ''
-                  }`}
-                  onMouseEnter={() => setHighlight(i)}
-                  onMouseDown={(e) => {
-                    // mousedown not click, so the input doesn't lose focus
-                    // and trigger an unrelated blur-handler before we pick.
-                    e.preventDefault();
-                    pick(opt);
-                  }}
-                >
-                  {renderOption(opt, highlighted)}
-                </button>
-              );
-            })}
-          </div>,
-          inputRef.current?.closest('dialog') ?? document.body,
-        )}
-      {loading && options.length === 0 && value.length >= minChars && (
-        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-base-content/50">
-          …
-        </span>
-      )}
-    </div>
+    </PickerCombobox>
   );
 }

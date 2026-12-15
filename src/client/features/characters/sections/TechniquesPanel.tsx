@@ -14,6 +14,7 @@ import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.
 import { RollLevelChip } from '../../../components/ui/RollLevelChip.tsx';
 import { SkillReferenceCombobox } from '../../../components/ui/SkillReferenceCombobox.tsx';
 import { Table, TableBody, TableHeader } from '../../../components/ui/Table.tsx';
+import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS } from '../../../hooks/useDraftField.ts';
 import { useFlashGroup } from '../../../hooks/useFlashGroup.ts';
 import { RollSheet } from './RollSheet.tsx';
@@ -29,6 +30,11 @@ import {
   useEntityTextField,
 } from './useEntityRowPatch.ts';
 import { useLibraryFetcher } from './useLibraryFetcher.ts';
+import {
+  type SheetCreationDraft,
+  creationToggleLabel,
+  useSheetCreationDraft,
+} from './useSheetCreationDraft.ts';
 
 interface AddTechniqueFormProps {
   characterId: string;
@@ -36,20 +42,43 @@ interface AddTechniqueFormProps {
   characterSkills: CharacterDetail['skills'];
   canWrite: boolean;
   submission: UseAddEntityFormReturn;
+  creation: SheetCreationDraft<TechniqueCreationValues>;
+  errors: TechniqueCreationErrors;
+  setErrors: (errors: TechniqueCreationErrors) => void;
 }
 
-interface TechniqueSnapshot {
+type TechniqueCreationValues = {
   name: string;
-  nameRaw: string;
   defaultSkillName: string;
-  defaultSkillNameRaw: string;
   difficulty: TechniqueDifficulty;
-  points: number;
-  pointsRaw: string;
-  defaultModifier: number;
-  defaultModifierRaw: string;
-  maxLevel: number | null;
+  points: string;
+  /** '' means "defaults at full skill" (0). Blank is the display form of 0. */
+  defaultModifier: string;
   libraryTechniqueId: string | null;
+  /** The picked library technique's level cap. */
+  maxLevel: number | null;
+};
+
+const TECHNIQUE_CREATION_DEFAULTS: TechniqueCreationValues = {
+  name: '',
+  defaultSkillName: '',
+  difficulty: 'A',
+  points: '1',
+  defaultModifier: '',
+  libraryTechniqueId: null,
+  maxLevel: null,
+};
+
+interface TechniqueCreationErrors {
+  points: string | null;
+  defaultModifier: string | null;
+}
+
+const NO_TECHNIQUE_ERRORS: TechniqueCreationErrors = { points: null, defaultModifier: null };
+
+function describeTechniqueDraft(values: TechniqueCreationValues): string {
+  const name = values.name.trim();
+  return name ? `new technique ${name}` : 'new technique';
 }
 
 function AddTechniqueForm({
@@ -58,17 +87,13 @@ function AddTechniqueForm({
   characterSkills,
   canWrite,
   submission,
+  creation,
+  errors,
+  setErrors,
 }: AddTechniqueFormProps) {
-  const [name, setName] = useState('');
-  const [defaultSkillName, setDefaultSkillName] = useState('');
-  const [difficulty, setDifficulty] = useState<TechniqueDifficulty>('A');
-  const [points, setPoints] = useState('1');
-  // '' means "defaults at full skill" (0). Blank is the display form of 0.
-  const [defaultModifier, setDefaultModifier] = useState('');
-  const [pickedLibraryId, setPickedLibraryId] = useState<string | null>(null);
-  const [pickedMaxLevel, setPickedMaxLevel] = useState<number | null>(null);
-  const [pointsError, setPointsError] = useState<string | null>(null);
-  const [defaultError, setDefaultError] = useState<string | null>(null);
+  const { draft, values, setField, setValues } = creation;
+  const { name, defaultSkillName, difficulty, points, defaultModifier } = values;
+  const { points: pointsError, defaultModifier: defaultError } = errors;
 
   const { fetchOptions, allSources, setAllSources } = useLibraryFetcher<LibraryTechniqueOut>(
     'techniques',
@@ -76,33 +101,14 @@ function AddTechniqueForm({
   );
   const { creating, flashProps, submit: submitEntity } = submission;
 
-  async function submit(snap: TechniqueSnapshot) {
-    await submitEntity(
-      {
-        name: snap.name,
-        defaultSkillName: snap.defaultSkillName,
-        difficulty: snap.difficulty,
-        points: snap.points,
-        defaultModifier: snap.defaultModifier,
-        ...(snap.maxLevel != null ? { maxLevel: snap.maxLevel } : {}),
-        characterId,
-        ...(snap.libraryTechniqueId ? { libraryTechniqueId: snap.libraryTechniqueId } : {}),
-      },
-      () => {
-        // AGENTS.md rule 1: only clear a field whose *current* value still
-        // matches what we submitted (functional setter = live state).
-        setName((cur) => (cur === snap.nameRaw ? '' : cur));
-        setDefaultSkillName((cur) => (cur === snap.defaultSkillNameRaw ? '' : cur));
-        setPoints((cur) => (cur === snap.pointsRaw ? '1' : cur));
-        setDefaultModifier((cur) => (cur === snap.defaultModifierRaw ? '' : cur));
-        // The library-derived cap follows the pick guard: a pick made
-        // during the in-flight create must survive.
-        setPickedLibraryId((cur) => (cur === snap.libraryTechniqueId ? null : cur));
-        setPickedMaxLevel((cur) => (cur === snap.maxLevel ? null : cur));
-        setPointsError(null);
-        setDefaultError(null);
-      },
-    );
+  async function submit(snapshot: TechniqueCreationValues, attempted: Record<string, unknown>) {
+    await submitEntity(attempted, () => {
+      // AGENTS.md rule 1: only fields still holding the submitted value
+      // reset; an edit or library pick made during the await survives,
+      // including its library-derived cap.
+      creation.clearSubmitted(snapshot);
+      setErrors(NO_TECHNIQUE_ERRORS);
+    });
   }
 
   if (!canWrite) return null;
@@ -110,19 +116,15 @@ function AddTechniqueForm({
   return (
     <form
       {...flashProps}
-      className="field-rollback-flash grid grid-cols-2 items-end gap-3 rounded-box border border-base-300 bg-base-200 p-3 sm:grid-cols-4"
+      className={`field-rollback-flash grid grid-cols-2 items-end gap-3 rounded-box border border-base-300 bg-base-200 p-3 sm:grid-cols-4 ${draftAccentClass(draft.dirty)}`}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!name.trim() || !defaultSkillName.trim()) return;
+        if (!creation.ready || !name.trim() || !defaultSkillName.trim()) return;
         // Never silently substitute 1 for an invalid points draft; block
         // the submit and keep the typed value for correction instead.
-        if (points.trim() === '') {
-          setPointsError('Points must be an integer between 0 and 100');
-          return;
-        }
         const parsed = Number(points);
-        if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100) {
-          setPointsError('Points must be an integer between 0 and 100');
+        if (points.trim() === '' || !Number.isInteger(parsed) || parsed < 0 || parsed > 100) {
+          setErrors({ ...errors, points: 'Points must be an integer between 0 and 100' });
           return;
         }
         // Blank default modifier = defaults at full skill (0).
@@ -130,24 +132,23 @@ function AddTechniqueForm({
         if (defaultModifier.trim() !== '') {
           parsedDefault = Number(defaultModifier);
           if (!Number.isInteger(parsedDefault) || parsedDefault < -99 || parsedDefault > 0) {
-            setDefaultError('Default must be 0 or a negative integer (e.g. -6)');
+            setErrors({
+              points: null,
+              defaultModifier: 'Default must be 0 or a negative integer (e.g. -6)',
+            });
             return;
           }
         }
-        setPointsError(null);
-        setDefaultError(null);
-        void submit({
+        setErrors(NO_TECHNIQUE_ERRORS);
+        void submit(values, {
           name: name.trim(),
-          nameRaw: name,
           defaultSkillName: defaultSkillName.trim(),
-          defaultSkillNameRaw: defaultSkillName,
           difficulty,
           points: parsed,
-          pointsRaw: points,
           defaultModifier: parsedDefault,
-          defaultModifierRaw: defaultModifier,
-          maxLevel: pickedMaxLevel,
-          libraryTechniqueId: pickedLibraryId,
+          ...(values.maxLevel != null ? { maxLevel: values.maxLevel } : {}),
+          characterId,
+          ...(values.libraryTechniqueId ? { libraryTechniqueId: values.libraryTechniqueId } : {}),
         });
       }}
     >
@@ -158,23 +159,27 @@ function AddTechniqueForm({
         {campaignId ? (
           <LibraryAutocomplete<LibraryTechniqueOut>
             value={name}
-            onChange={(v) => {
-              setName(v);
-              setPickedLibraryId(null);
-              setPickedMaxLevel(null);
-              setDefaultModifier('');
-            }}
-            onPick={(opt) => {
-              setName(opt.name);
-              setDefaultSkillName(opt.defaultSkillName);
-              setDifficulty(opt.difficulty);
-              setPickedLibraryId(opt.id);
-              // Carry the library technique's default line + level cap
-              // onto the row so the roll target starts at the correct
-              // penalty and investing points can't exceed its maximum.
-              setPickedMaxLevel(opt.maxLevel ?? null);
-              setDefaultModifier(opt.defaultModifier === 0 ? '' : String(opt.defaultModifier));
-            }}
+            onChange={(v) =>
+              setValues({
+                name: v,
+                libraryTechniqueId: null,
+                maxLevel: null,
+                defaultModifier: '',
+              })
+            }
+            onPick={(opt) =>
+              setValues({
+                name: opt.name,
+                defaultSkillName: opt.defaultSkillName,
+                difficulty: opt.difficulty,
+                libraryTechniqueId: opt.id,
+                // Carry the library technique's default line + level cap
+                // onto the row so the roll target starts at the correct
+                // penalty and investing points can't exceed its maximum.
+                maxLevel: opt.maxLevel ?? null,
+                defaultModifier: opt.defaultModifier === 0 ? '' : String(opt.defaultModifier),
+              })
+            }
             fetchOptions={fetchOptions}
             sourceSelection={
               campaignId && setAllSources ? { allSources, onChange: setAllSources } : undefined
@@ -196,7 +201,7 @@ function AddTechniqueForm({
             aria-labelledby="add-technique-name-label"
             className="input input-bordered input-sm w-full min-w-0"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => setField('name', e.target.value)}
             placeholder="e.g. Feint"
           />
         )}
@@ -206,7 +211,7 @@ function AddTechniqueForm({
         <SkillReferenceCombobox
           aria-label="Defaults from"
           value={defaultSkillName}
-          onChange={setDefaultSkillName}
+          onChange={(value) => setField('defaultSkillName', value)}
           campaignId={campaignId}
           characterSkills={characterSkills}
           placeholder="e.g. Broadsword"
@@ -217,7 +222,7 @@ function AddTechniqueForm({
         <select
           className="select select-bordered select-sm w-full min-w-0"
           value={difficulty}
-          onChange={(e) => setDifficulty(e.target.value as TechniqueDifficulty)}
+          onChange={(e) => setField('difficulty', e.target.value as TechniqueDifficulty)}
         >
           {TECHNIQUE_DIFFICULTIES.map((d) => (
             <option key={d} value={d}>
@@ -235,8 +240,8 @@ function AddTechniqueForm({
           className="input input-bordered input-sm num w-full min-w-0"
           value={defaultModifier}
           onChange={(e) => {
-            setDefaultModifier(e.target.value);
-            setDefaultError(null);
+            setField('defaultModifier', e.target.value);
+            setErrors({ ...errors, defaultModifier: null });
           }}
           placeholder="0"
         />
@@ -247,13 +252,23 @@ function AddTechniqueForm({
           className="input input-bordered input-sm num w-full min-w-0"
           value={points}
           onChange={(e) => {
-            setPoints(e.target.value);
-            setPointsError(null);
+            setField('points', e.target.value);
+            setErrors({ ...errors, points: null });
           }}
         />
       </label>
-      <div className="col-span-2 flex justify-end sm:col-span-4">
-        <button type="submit" className="btn btn-sm btn-primary" disabled={creating}>
+      <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 sm:col-span-4">
+        <DraftStatus draft={draft} className="mr-auto" />
+        {draft.dirty && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={creation.requestDiscard}>
+            Discard draft
+          </button>
+        )}
+        <button
+          type="submit"
+          className="btn btn-sm btn-primary"
+          disabled={creating || !creation.ready}
+        >
           {creating ? 'Adding…' : 'Add technique'}
         </button>
       </div>
@@ -287,6 +302,7 @@ function TechniqueRow({
     technique.id,
     characterId,
     technique.name,
+    { canWrite },
   );
 
   const nameField = useEntityNameField(rowPatch, technique.name);
@@ -505,11 +521,24 @@ function TechniquesTable({
   canWrite,
 }: { character: CharacterDetail; canWrite: boolean }) {
   const [showAdd, setShowAdd] = useState(false);
+  const [creationErrors, setCreationErrors] = useState(NO_TECHNIQUE_ERRORS);
   const addId = useId();
   const submission = useAddEntityForm({
     entityClass: 'character_technique',
     characterId: character.id,
     label: 'technique',
+  });
+  const creation = useSheetCreationDraft({
+    collection: 'technique',
+    characterId: character.id,
+    campaignId: character.campaignId ?? null,
+    enabled: canWrite,
+    defaults: TECHNIQUE_CREATION_DEFAULTS,
+    describe: describeTechniqueDraft,
+    onDiscarded: () => {
+      setCreationErrors(NO_TECHNIQUE_ERRORS);
+      setShowAdd(false);
+    },
   });
   const [rollRequest, setRollRequest] = useState<RollRequest | null>(null);
   const total = character.techniques.reduce((sum, entry) => sum + entry.points, 0);
@@ -532,19 +561,23 @@ function TechniquesTable({
             aria-controls={addId}
             onClick={() => setShowAdd((current) => !current)}
           >
-            {showAdd ? 'Close add form' : '+ Add technique'}
+            {creationToggleLabel(showAdd, creation.draft.dirty, 'technique')}
           </button>
         )}
       </header>
       <div id={addId} hidden={!showAdd || !canWrite} className="pb-3">
         <AddTechniqueForm
           submission={submission}
+          creation={creation}
+          errors={creationErrors}
+          setErrors={setCreationErrors}
           characterId={character.id}
           campaignId={character.campaignId ?? null}
           canWrite={canWrite}
           characterSkills={character.skills}
         />
       </div>
+      {creation.discardDialog}
       {character.techniques.length === 0 ? (
         <p className="pb-4 text-sm text-base-content/60">No techniques yet.</p>
       ) : (

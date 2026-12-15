@@ -152,6 +152,49 @@ function renderPanel(
 }
 
 describe('SkillsPanel', () => {
+  it('keeps a blank, fractional or out-of-range points draft instead of defaulting it', async () => {
+    renderPanel({ ...makeCharacter([]), campaignId: null }, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a skill name.');
+    expect(screen.getByLabelText('Skill')).toHaveFocus();
+
+    fireEvent.change(screen.getByLabelText('Skill'), { target: { value: 'Brawling' } });
+    const pts = screen.getByLabelText('Pts');
+    for (const [raw, message] of [
+      ['', 'Enter points (0 for none).'],
+      ['1.5', 'Enter a whole number.'],
+      ['1001', 'Must be between 0 and 1000.'],
+      ['-1', 'Must be between 0 and 1000.'],
+    ] as const) {
+      fireEvent.change(pts, { target: { value: raw } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(message);
+      expect(pts).toHaveValue(raw);
+      expect(pts).toHaveFocus();
+    }
+    expect(enqueueCreate).not.toHaveBeenCalled();
+
+    fireEvent.change(pts, { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(enqueueCreate).toHaveBeenCalledOnce());
+    expect(enqueueCreate.mock.calls[0]?.[0].attemptedValue).toMatchObject({ points: 0 });
+  });
+
+  it('omits its own heading only when hosted under a fold heading', () => {
+    const view = renderPanel(makeCharacter([]), false);
+    expect(screen.getByRole('heading', { name: 'Skills & abilities' })).toBeInTheDocument();
+    view.unmount();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <SkillsPanel character={makeCharacter([])} canWrite={false} hideHeading />
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByRole('heading', { name: 'Skills & abilities' })).not.toBeInTheDocument();
+    expect(screen.getByText('0 skills')).toBeInTheDocument();
+  });
+
   it('allows a custom skill after a picked character becomes campaignless', async () => {
     const view = renderPanel(
       { ...makeCharacter([]), campaignId: '0193b3c0-f1f0-7000-8000-00000000c002' },
@@ -159,8 +202,8 @@ describe('SkillsPanel', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Pick Pistol' }));
     view.rerender(<SkillsPanel character={makeCharacter([])} canWrite />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await screen.findByText(/Couldn't add skill.*Campaign changed/);
+    // The campaignless character has its own draft; the pick never carries over.
+    expect(screen.getByLabelText('Skill')).toHaveValue('');
     fireEvent.change(screen.getByLabelText('Skill'), { target: { value: 'Custom' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(enqueueCreate).toHaveBeenCalledOnce());
@@ -175,7 +218,7 @@ describe('SkillsPanel', () => {
       localLibraryMechanics: null,
     });
   });
-  it('rejects a previous campaign pick without discarding the draft', async () => {
+  it('keeps a campaign pick in its own campaign draft when the character changes campaign', async () => {
     const view = renderPanel(
       { ...makeCharacter([]), campaignId: '0193b3c0-f1f0-7000-8000-00000000c002' },
       true,
@@ -184,17 +227,16 @@ describe('SkillsPanel', () => {
     view.rerender(
       <SkillsPanel character={{ ...makeCharacter([]), campaignId: 'other-campaign' }} canWrite />,
     );
+    expect(screen.getByLabelText('Skill')).toHaveValue('');
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await screen.findByText(/Couldn't add skill.*Campaign changed/);
     expect(enqueueCreate).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('Skill')).toHaveValue('Guns');
-    expect(screen.getByLabelText('Skill').closest('form')).toHaveAttribute('data-flashing', 'true');
     view.rerender(
       <SkillsPanel
         character={{ ...makeCharacter([]), campaignId: '0193b3c0-f1f0-7000-8000-00000000c002' }}
         canWrite
       />,
     );
+    expect(screen.getByLabelText('Skill')).toHaveValue('Guns');
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(enqueueCreate).toHaveBeenCalledOnce());
     expect(enqueueCreate.mock.calls[0]?.[0].localLibraryMechanics.campaignId).toBe(

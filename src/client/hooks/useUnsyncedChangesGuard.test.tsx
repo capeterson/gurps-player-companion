@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getLocalDb } from '../db/dexie.ts';
+import { useWorkingDraft } from '../drafts/useWorkingDraft.ts';
 import { api } from '../lib/api.ts';
 import { beginPendingToggle } from '../lib/pendingToggles.ts';
 import { clearPendingThemePreferences, getThemeState, setThemePreference } from '../lib/theme.ts';
@@ -302,4 +303,70 @@ it('prompts for pending account toggles and revokes them on confirmed discard', 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Discard and sign out' }));
   await waitFor(() => expect(onSignOut).toHaveBeenCalled());
   expect(pending.isActive()).toBe(false);
+});
+
+function OpenDraftEditor() {
+  const draft = useWorkingDraft<{ title: string }>({
+    scope: {
+      campaignId: 'c1',
+      characterId: null,
+      kind: 'adventure_log.entry',
+      target: { creationKey: 'new' },
+    },
+    latest: { title: '' },
+    label: 'New entry',
+  });
+  return (
+    <input
+      aria-label="Entry title"
+      value={draft.values?.title ?? ''}
+      onChange={(event) => draft.setField('title', event.target.value)}
+    />
+  );
+}
+
+it('asks before signing out when a stored explicit-save draft exists', async () => {
+  const now = new Date().toISOString();
+  await getLocalDb().workingDrafts.put({
+    id: 'draft-1',
+    accountId: 'a1',
+    sessionId: 's1',
+    campaignId: 'c1',
+    characterId: '',
+    kind: 'adventure_log.entry',
+    entityId: 'e1',
+    creationKey: '',
+    label: 'Session 4',
+    changes: { body: 'Unsaved recap' },
+    base: { body: '' },
+    version: 1,
+    writerId: 'w1',
+    createdAt: now,
+    updatedAt: now,
+  });
+  const { onSignOut } = mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Discard unsaved changes and sign out?',
+  });
+  expect(dialog).toHaveTextContent('unsaved drafts');
+  expect(onSignOut).not.toHaveBeenCalled();
+  expect(await getLocalDb().workingDrafts.count()).toBe(1);
+});
+
+it('asks before signing out when an open editor holds changes only in memory', async () => {
+  // The test token carries no account, so the draft cannot be stored on the device.
+  render(
+    <ToastProvider>
+      <OpenDraftEditor />
+    </ToastProvider>,
+  );
+  const { onSignOut } = mount();
+  const input = await screen.findByRole('textbox', { name: 'Entry title' });
+  fireEvent.change(input, { target: { value: 'Half-typed title' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  expect(
+    await screen.findByRole('dialog', { name: 'Discard unsaved changes and sign out?' }),
+  ).toBeVisible();
+  expect(onSignOut).not.toHaveBeenCalled();
 });

@@ -44,8 +44,16 @@ vi.mock('../../../sync/outbox.ts', () => ({
 const CHAR_ID = '0193b3c0-f1f0-7000-8000-00000000e001';
 const SKILL_ID = '0193b3c0-f1f0-7000-8000-00000000e002';
 
-function SkillLikeRow({ name, points }: { name: string; points: number }) {
-  const rowPatch = useEntityRowPatch('character_skill', SKILL_ID, CHAR_ID, name);
+function SkillLikeRow({
+  name,
+  points,
+  canWrite = true,
+}: {
+  name: string;
+  points: number;
+  canWrite?: boolean;
+}) {
+  const rowPatch = useEntityRowPatch('character_skill', SKILL_ID, CHAR_ID, name, { canWrite });
   const nameField = useEntityNameField(rowPatch, name);
   const pointsField = useEntityPointsField(rowPatch, name, points, (s) => {
     const n = Number(s);
@@ -116,6 +124,30 @@ describe('useEntityRowPatch', () => {
       ),
     );
     await waitFor(() => expect(input.value).toBe('Fencing'));
+  });
+
+  it('read-only rows show each new value without reading storage or saving', async () => {
+    // No stored row: a storage-backed field would toast "Couldn't refresh".
+    await getLocalDb().characterSkills.delete(SKILL_ID);
+    const view = (name: string, points: number) => (
+      <ToastProvider>
+        <SkillLikeRow name={name} points={points} canWrite={false} />
+      </ToastProvider>
+    );
+    const { rerender } = render(view('Broadsword', 8));
+    rerender(view('Shortsword', 12));
+    const name = screen.getByLabelText('Shortsword name') as HTMLInputElement;
+    await waitFor(() => expect(name.value).toBe('Shortsword'));
+    expect((screen.getByLabelText('Shortsword points') as HTMLInputElement).value).toBe('12');
+
+    fireEvent.change(name, { target: { value: 'Fencing' } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(name.value).toBe('Shortsword'));
+    expect(
+      screen.getByText(/Couldn't save Shortsword name — You can only view this character/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
+    expect(enqueueFieldPatch).not.toHaveBeenCalled();
   });
 
   it('save failure: rollback to server value, toast, flash', async () => {

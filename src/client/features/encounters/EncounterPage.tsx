@@ -23,8 +23,12 @@ import type {
 } from '../../../shared/schemas/encounter.ts';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog.tsx';
 import { LibraryAutocomplete } from '../../components/ui/LibraryAutocomplete.tsx';
+import { QueryReadError } from '../../components/ui/QueryReadError.tsx';
 import { type LocalCharacter, type LocalCharacterSpell, getLocalDb } from '../../db/dexie.ts';
 import { useDialogState } from '../../hooks/useDialogState.ts';
+import { ApiError } from '../../lib/api.ts';
+import { NetworkUnavailableError, isNetworkError } from '../../lib/networkErrors.ts';
+import { isAccessLostError, isReadPaused } from '../../lib/readState.ts';
 import { useToasts } from '../../lib/toast.tsx';
 import { CampaignWorkspaceHeader } from '../campaigns/CampaignWorkspaceHeader.tsx';
 import { useCampaignWorkspace } from '../campaigns/useCampaignWorkspace.ts';
@@ -36,6 +40,8 @@ import { encounterKeys, encountersApi } from './encountersApi.ts';
 import { useEncounter } from './useEncounters.ts';
 
 function problem(error: unknown) {
+  if (isNetworkError(error))
+    return 'Offline — encounter changes need a connection. Try again once reconnected.';
   return error instanceof Error ? error.message : 'Request failed';
 }
 
@@ -78,7 +84,15 @@ function EncounterTracker({ id, encounterId }: { id: string; encounterId: string
   if (encounter.isLoading || workspace.isLoading)
     return <p className="text-sm text-base-content/60">Loading encounter...</p>;
   if (!workspace.campaign)
-    return <p className="alert alert-error">{workspace.error?.message ?? 'Campaign not found.'}</p>;
+    return workspace.error instanceof ApiError && workspace.error.status === 404 ? (
+      <p className="alert alert-error">{workspace.error.message || 'Campaign not found.'}</p>
+    ) : (
+      <QueryReadError
+        label="campaign"
+        error={workspace.error ?? new NetworkUnavailableError()}
+        onRetry={() => void queryClient.refetchQueries({ queryKey: ['campaigns', id] })}
+      />
+    );
   if (!workspace.campaign?.experimentalTurnTracker)
     return (
       <div className="mx-auto max-w-[96rem] space-y-6">
@@ -92,11 +106,24 @@ function EncounterTracker({ id, encounterId }: { id: string; encounterId: string
         </section>
       </div>
     );
-  if (!encounter.data)
+  const accessLost = encounter.isError && isAccessLostError(encounter.error);
+  if (!encounter.data || accessLost)
     return (
-      <p className="alert alert-error">{problem(encounter.error) || 'Encounter not found.'}</p>
+      <div className="mx-auto max-w-[96rem] space-y-5">
+        <CampaignWorkspaceHeader campaignId={id} workspace={workspace} />
+        {encounter.error instanceof ApiError && encounter.error.status === 404 ? (
+          <p className="alert alert-error">Encounter not found.</p>
+        ) : (
+          <QueryReadError
+            label="encounter"
+            error={encounter.error ?? new NetworkUnavailableError()}
+            onRetry={() => void encounter.refetch()}
+          />
+        )}
+      </div>
     );
   const data = encounter.data;
+  const readStale = encounter.isError || isReadPaused(encounter);
   const activeName =
     data.combatants.find((row) => row.id === data.activeCombatantId)?.name ?? 'No active combatant';
   const addPc = () => {
@@ -156,6 +183,18 @@ function EncounterTracker({ id, encounterId }: { id: string; encounterId: string
   return (
     <div className="mx-auto max-w-[96rem] space-y-5 [&>section]:max-w-5xl">
       <CampaignWorkspaceHeader campaignId={id} workspace={workspace} />
+      {readStale && (
+        <div className="max-w-5xl space-y-1">
+          <QueryReadError
+            label="encounter"
+            error={encounter.isError ? encounter.error : new NetworkUnavailableError()}
+            onRetry={() => void encounter.refetch()}
+          />
+          <p className="text-xs text-muted">
+            Showing the last loaded round and turn order; it may be out of date.
+          </p>
+        </div>
+      )}
       <header className="card card-border flex max-w-5xl flex-wrap items-center justify-between gap-3 p-4">
         <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
           <p className="label-eyebrow">Encounter</p>
@@ -641,7 +680,7 @@ function EffectDialog({
               renderOption={(entry) => (
                 <span className="flex flex-wrap items-baseline justify-between gap-x-2">
                   <span className="min-w-0 [overflow-wrap:anywhere]">{entry.name}</span>
-                  <span className="text-xs text-base-content/70">
+                  <span className="text-xs text-muted">
                     {'characterId' in entry ? 'Caster spell' : 'Template'}
                   </span>
                 </span>

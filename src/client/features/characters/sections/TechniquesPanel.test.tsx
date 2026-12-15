@@ -140,7 +140,9 @@ function openTechniqueEditor(name = 'Feint') {
 }
 
 function openAddTechniqueForm() {
-  fireEvent.click(screen.getByRole('button', { name: '+ Add technique' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: /^(\+ Add technique|Resume technique draft)$/ }),
+  );
 }
 
 beforeEach(() => {
@@ -405,7 +407,7 @@ describe('TechniquesPanel add form', () => {
 
     await act(async () => rejectCreate?.(new Error('outbox unavailable')));
 
-    const addButton = screen.getByRole('button', { name: '+ Add technique' });
+    const addButton = screen.getByRole('button', { name: 'Resume technique draft' });
     await waitFor(() =>
       expect(addButton.closest('header')).toHaveAttribute('data-flashing', 'true'),
     );

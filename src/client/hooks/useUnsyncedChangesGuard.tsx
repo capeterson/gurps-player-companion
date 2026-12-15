@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog.tsx';
 import { getLocalDb } from '../db/dexie.ts';
+import { settleOpenDrafts } from '../drafts/useWorkingDraft.ts';
 import { discardPendingToggles, hasPendingToggles } from '../lib/pendingToggles.ts';
 import { getThemeState } from '../lib/theme.ts';
 import { useToasts } from '../lib/toast.tsx';
@@ -50,12 +51,24 @@ export function useUnsyncedChangesGuard() {
     const next = { intent, action, sessionId: tokenStore.read()?.sessionId };
     try {
       const db = getLocalDb();
+      // Explicit-save drafts are unsaved work too, and the purge removes them.
+      // Open editors first store their last keystrokes; changes they could
+      // not store (memory-only, or a failed write) count as well.
+      const hasMemoryOnlyDrafts = await settleOpenDrafts();
       const hasUnsyncedChanges = await db.transaction(
         'r',
-        [db.outbox, db.mediaUploads],
-        async () => (await db.outbox.count()) > 0 || (await db.mediaUploads.count()) > 0,
+        [db.outbox, db.mediaUploads, db.workingDrafts],
+        async () =>
+          (await db.outbox.count()) > 0 ||
+          (await db.mediaUploads.count()) > 0 ||
+          (await db.workingDrafts.count()) > 0,
       );
-      if (hasUnsyncedChanges || getThemeState().pending || hasPendingToggles(next.sessionId)) {
+      if (
+        hasMemoryOnlyDrafts ||
+        hasUnsyncedChanges ||
+        getThemeState().pending ||
+        hasPendingToggles(next.sessionId)
+      ) {
         setRequest(next);
       } else {
         await execute(next);
@@ -94,7 +107,7 @@ export function useUnsyncedChangesGuard() {
     >
       <p>
         This device has changes that have not been saved to the server. Continuing permanently
-        discards all unsynced edits and image files on this device.
+        discards all unsynced edits, unsaved drafts and image files on this device.
       </p>
       <p className="mt-2">
         Keep editing to sync your changes first. Unsaved images can also be exported from the sync

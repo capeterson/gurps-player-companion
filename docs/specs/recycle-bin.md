@@ -117,7 +117,10 @@ no new client protocol.
 ## Interface
 
 - Characters page: owners get a `⋯` actions menu on each card with **Delete…**
-  (a confirmation that states the 30 days; the toast offers **Undo**). The menu
+  (a confirmation that states the 30 days; the toast offers **Undo** for 15 seconds,
+  paused on hover or focus). Offline the toast has no **Undo**: it says the character
+  was deleted on this device, to reconnect to finish, and that once synced it can be
+  restored from the recycle bin within 30 days. The menu
   uses the shared viewport-bounded overlay. Campaign settings → Danger zone →
   **Delete campaign…** uses the same confirmation wording and Undo.
 - **Recycle bin** in the account menu and the compact hamburger menu opens

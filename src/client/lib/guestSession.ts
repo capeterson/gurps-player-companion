@@ -6,7 +6,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { guestSession } from '../../shared/schemas/auth.ts';
+import { type GuestSession, guestSession } from '../../shared/schemas/auth.ts';
 import { type TokenSnapshot, tokenStore } from './tokenStore.ts';
 
 export const GUEST_READ_ONLY_MESSAGE =
@@ -19,7 +19,11 @@ export class GuestReadOnlyError extends Error {
   }
 }
 
-export function isGuestSnapshot(snapshot: TokenSnapshot | null): boolean {
+export type GuestTokenSnapshot = TokenSnapshot & {
+  readonly guest: { readonly campaignId: string };
+};
+
+export function isGuestSnapshot(snapshot: TokenSnapshot | null): snapshot is GuestTokenSnapshot {
   return Boolean(snapshot?.guest);
 }
 
@@ -69,14 +73,25 @@ export async function requestGuestToken() {
   return guestSession.parse(await response.json());
 }
 
-/** Begins a preview session; any signed-in session must have ended first. */
-export async function startGuestSession(): Promise<string> {
-  const session = await requestGuestToken();
+/**
+ * Adopts a requested guest token only when no session exists. A delayed or
+ * abandoned start never replaces a signed-in session (or another guest one);
+ * it reports the session that is actually in effect.
+ */
+export function adoptGuestToken(
+  session: GuestSession,
+): { kind: 'guest'; campaignId: string } | { kind: 'signed-in' } {
+  const current = tokenStore.read();
+  if (current) {
+    return isGuestSnapshot(current)
+      ? { kind: 'guest', campaignId: current.guest.campaignId }
+      : { kind: 'signed-in' };
+  }
   tokenStore.write({
     accessToken: session.accessToken,
     refreshToken: '',
     accessTokenExpiresIn: session.accessTokenExpiresIn,
     guest: { campaignId: session.campaignId },
   });
-  return session.campaignId;
+  return { kind: 'guest', campaignId: session.campaignId };
 }

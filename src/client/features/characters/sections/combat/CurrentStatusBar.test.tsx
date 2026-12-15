@@ -239,7 +239,7 @@ describe('Current Status', () => {
     fireEvent.click(hpButton);
     expect(screen.getByRole('slider', { name: 'Set HP' })).toHaveClass('range');
     expect(screen.getByText(/HT roll per day/)).toBeInTheDocument();
-    expect(screen.getByText(/certain death is −60 HP/)).toHaveClass('text-base-content/45');
+    expect(screen.getByText(/certain death is −60 HP/)).toHaveClass('text-xs', 'text-dim');
 
     fireEvent.click(fpButton);
     expect(screen.queryByRole('slider', { name: 'Set HP' })).not.toBeInTheDocument();

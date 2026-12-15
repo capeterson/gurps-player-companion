@@ -946,3 +946,100 @@ describe('useDraftField', () => {
     tokenStore.clear();
   });
 });
+
+describe('useDraftField Escape', () => {
+  function TextField({ onSave }: { onSave: (v: string) => Promise<unknown> }) {
+    const field = useDraftField<string>({ name: 'Name', serverValue: 'Saved', onSave });
+    return <input aria-label="Name" className={DRAFT_FIELD_CLASS} {...field.inputProps} />;
+  }
+
+  /** Escape keydowns that reached the document (where dialogs and menus listen). */
+  function watchEscapes() {
+    const seen = vi.fn();
+    const listener = (event: KeyboardEvent) => seen(event.key);
+    document.addEventListener('keydown', listener);
+    return { seen, stop: () => document.removeEventListener('keydown', listener) };
+  }
+
+  it('cancels an uncommitted edit without saving it on blur', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const escapes = watchEscapes();
+    render(
+      <Wrap>
+        <TextField onSave={onSave} />
+      </Wrap>,
+    );
+    const input = screen.getByLabelText('Name') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Typo' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input.value).toBe('Saved');
+    // The cancel consumed Escape, so an enclosing dialog stays open.
+    expect(escapes.seen).not.toHaveBeenCalled();
+    escapes.stop();
+    fireEvent.blur(input);
+    await act(async () => {});
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('lets Escape through when there is nothing to cancel', () => {
+    const escapes = watchEscapes();
+    render(
+      <Wrap>
+        <TextField onSave={vi.fn()} />
+      </Wrap>,
+    );
+    fireEvent.keyDown(screen.getByLabelText('Name'), { key: 'Escape' });
+    expect(escapes.seen).toHaveBeenCalledWith('Escape');
+    escapes.stop();
+  });
+
+  it('never cancels a commit that is still saving; only text typed after it', async () => {
+    let release!: () => void;
+    const onSave = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    render(
+      <Wrap>
+        <TextField onSave={onSave} />
+      </Wrap>,
+    );
+    const input = screen.getByLabelText('Name') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Committed' } });
+    fireEvent.blur(input);
+    expect(onSave).toHaveBeenCalledWith('Committed');
+    fireEvent.change(input, { target: { value: 'Committed, then more' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input.value).toBe('Committed');
+    await act(async () => release());
+    fireEvent.blur(input);
+    await act(async () => {});
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe('Committed');
+  });
+
+  it('rolls back to the saved value when the commit it returned to fails', async () => {
+    let reject!: (error: Error) => void;
+    const onSave = vi.fn(
+      () =>
+        new Promise<void>((_, fail) => {
+          reject = fail;
+        }),
+    );
+    render(
+      <Wrap>
+        <TextField onSave={onSave} />
+      </Wrap>,
+    );
+    const input = screen.getByLabelText('Name') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Taken' } });
+    fireEvent.blur(input);
+    fireEvent.change(input, { target: { value: 'Taken again' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await act(async () => reject(new Error('name is taken')));
+    await waitFor(() => expect(input.value).toBe('Saved'));
+    expect(await screen.findByText(/Couldn't save Name — name is taken/)).toBeInTheDocument();
+  });
+});

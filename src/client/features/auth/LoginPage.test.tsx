@@ -190,4 +190,30 @@ describe('LoginPage', () => {
     await user.click(screen.getByRole('button', { name: /^sign in$/i }));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true }));
   });
+
+  it('explains settings re-authentication and returns to the security section', async () => {
+    vi.mocked(api).mockResolvedValue(fakeTokens);
+    const user = userEvent.setup();
+    renderLogin('/settings#api-keys', 'settings-reauthentication');
+    expect(screen.getByText(/Sign in again to continue with your security settings/)).toBeVisible();
+    await user.type(screen.getByLabelText(/email/i), 'test@example.com');
+    await user.type(screen.getByLabelText(/password/i), 'password123');
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith('/settings#api-keys', { replace: true }),
+    );
+  });
+
+  it('announces sign-in failures as alerts, including passkey failures', async () => {
+    vi.mocked(api).mockRejectedValue(new ApiError(401, 'invalid credentials'));
+    const user = userEvent.setup();
+    renderLogin();
+    await user.type(screen.getByLabelText(/email/i), 'test@example.com');
+    await user.type(screen.getByLabelText(/password/i), 'wrong');
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('invalid credentials');
+
+    await user.click(screen.getByRole('button', { name: /use a passkey/i }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('invalid credentials'));
+  });
 });

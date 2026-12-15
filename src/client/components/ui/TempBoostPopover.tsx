@@ -235,7 +235,7 @@ function Section({
     <div className="mb-3">
       <div className="flex items-baseline justify-between mb-1">
         <span className="label-eyebrow">{title}</span>
-        {hint && <span className="text-[10px] text-dim">{hint}</span>}
+        {hint && <span className="text-xs text-dim">{hint}</span>}
       </div>
       <div className="flex items-center gap-1.5">
         <button

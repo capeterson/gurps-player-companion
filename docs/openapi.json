@@ -34425,6 +34425,382 @@
                   "applyCampaignSettings": {
                     "type": "boolean",
                     "default": false
+                  },
+                  "excludeSections": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "modifiers",
+                        "traits",
+                        "skills",
+                        "spells",
+                        "items",
+                        "languages",
+                        "techniques",
+                        "styles",
+                        "enchantments",
+                        "activeEffects",
+                        "races"
+                      ]
+                    },
+                    "maxItems": 11
+                  },
+                  "expected": {
+                    "type": "object",
+                    "properties": {
+                      "entries": {
+                        "type": "object",
+                        "properties": {
+                          "sources": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "modifiers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "traits": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "skills": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "spells": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "languages": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "techniques": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "styles": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "enchantments": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "activeEffects": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "races": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          }
+                        },
+                        "default": {}
+                      },
+                      "campaign": {
+                        "type": "object",
+                        "properties": {
+                          "description": {
+                            "nullable": true
+                          },
+                          "pointTarget": {
+                            "nullable": true
+                          },
+                          "disadvantageCap": {
+                            "nullable": true
+                          },
+                          "quirkCap": {
+                            "nullable": true
+                          },
+                          "manaLevel": {
+                            "nullable": true
+                          },
+                          "techLevel": {
+                            "nullable": true
+                          },
+                          "skillPrerequisitePolicy": {
+                            "nullable": true
+                          },
+                          "houseRules": {
+                            "nullable": true
+                          },
+                          "enforceAttributeCaps": {
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -34786,6 +35162,80 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The library changed in the import scope after the import was reviewed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "section": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "sources",
+                                  "modifiers",
+                                  "traits",
+                                  "skills",
+                                  "spells",
+                                  "items",
+                                  "languages",
+                                  "techniques",
+                                  "styles",
+                                  "enchantments",
+                                  "activeEffects",
+                                  "races"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "campaign"
+                                ]
+                              }
+                            ]
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "change": {
+                            "type": "string",
+                            "enum": [
+                              "added",
+                              "changed",
+                              "removed"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "section",
+                          "id",
+                          "name",
+                          "change"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "conflicts"
+                  ]
                 }
               }
             }

@@ -106,13 +106,20 @@ export function HistoryList({
   const groups = useMemo(() => groupIntoBatches(filtered), [filtered]);
 
   if (isLoading) {
-    return <p className="text-sm text-base-content/50 p-4">Loading history…</p>;
+    return <p className="text-sm text-muted p-4">Loading history…</p>;
   }
 
   return (
     <div className="space-y-3">
       {error != null && onRetry && (
-        <QueryReadError label="history" error={error} onRetry={onRetry} />
+        <div className="space-y-1">
+          <QueryReadError label="history" error={error} onRetry={onRetry} />
+          {events.length > 0 && (
+            <p className="text-xs text-muted">
+              Showing the last loaded history; newer entries may be missing.
+            </p>
+          )}
+        </div>
       )}
       {/* Filter bar */}
       <div className="flex flex-wrap gap-2 items-center">
@@ -156,7 +163,7 @@ export function HistoryList({
 
       {/* History list */}
       {groups.length === 0 && !error ? (
-        <p className="text-sm text-base-content/50 p-4 text-center">
+        <p className="text-sm text-muted p-4 text-center">
           {search || entityFilter || opFilter ? 'No matches.' : 'No history yet.'}
         </p>
       ) : groups.length > 0 ? (

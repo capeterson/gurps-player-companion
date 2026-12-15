@@ -37,7 +37,20 @@ instead of raw connection-error alerts. See [offline-sync.md](offline-sync.md).
 App updates always use the existing persistent toast with a **Reload** button.
 The page never reloads automatically, including after a sync-protocol rejection;
 the user chooses when to interrupt their work. Required updates pause sync and
-retain queued edits until that choice.
+retain queued edits until that choice. Required and optional updates share one
+toast id and **Reload** button; a required update's wording says the app must
+update before it can sync, and a later optional update never downgrades it.
+Dismissing the toast does not forget a required update: the sync dialog then
+replaces **Sync now** with **Reload** (**Reloading…** once pressed) and a short
+note, also when the requirement appears while the dialog is open. Queued edits
+stay in the outbox until the click.
+
+Toasts announce by severity: failures are `role="alert"` in an assertive live
+region, routine success and info messages are `role="status"` in a polite one.
+Hover and keyboard focus each pause a toast's auto-dismiss timer, which resumes
+with the time left; focus moving between the toast's own buttons keeps it
+paused. Pushing a toast with an existing id restarts its countdown instead of
+letting the old timer dismiss the replacement.
 
 ## Character cards
 
@@ -61,7 +74,10 @@ feed, including when it appears below the cards on narrow viewports.
 
 Character cards on the Characters page carry a `⋯` menu (owners only) with
 **Delete…**; the confirmation states that the character goes to the recycle bin and
-is permanently deleted after 30 days, and the success toast offers **Undo**. The
+is permanently deleted after 30 days, and the success toast offers **Undo** for
+15 seconds (the countdown pauses on hover or focus). Offline there is no **Undo**:
+the toast says the character was deleted on this device, to reconnect to finish,
+and that once synced it can be restored from the recycle bin within 30 days. The
 Recycle bin lives at `/recycle-bin`, reached from **Recycle bin** in the account
 menu and the compact hamburger menu (see [recycle-bin.md](recycle-bin.md)).
 
@@ -354,8 +370,18 @@ never server fields or outbox operations. Action columns are ordinary headers.
 Wrap each summary and its editor in one `TableBody` with declarative
 `filterValues`, so a filter hides both together and leaves draft state
 mounted. Values describe the owned row, not text scraped from editor inputs.
-The framework supplies the accessible filter menu, active indicators,
-no-match message, and **Clear all filters** action.
+The framework supplies the accessible filter menu and **Clear all filters**.
+An **Active filters** group shows one chip per column filter (for example
+`Type: Advantage, Disadvantage`, `Points: ≥ 6`, `(Blank)`); a chip removes only its
+filter and returns focus to a remaining chip or heading button, including for
+columns hidden at compact widths. Chips and Clear are at least 24px tall (44px on
+coarse pointers). An owner that has its own search passes `searchRows` (the subset
+of `filterRows` its search leaves in play) so counts and the no-match message
+combine search and column filters (“No rows match the search and column
+filters.”) while filter options still come from every source row. An owner that
+shows its own count passes `onMatchCountChange`, and the table then omits “N of M
+shown”. Inventory sums both tables for its header count and counts only directly
+matching items, not the ancestor containers kept visible.
 
 Languages have independent language, spoken, written, and points filters.
 Techniques have technique, default skill, difficulty, default modifier,
@@ -408,12 +434,233 @@ The owned trait-effects editor also counts invalid nested edits as newer intent.
 An older empty save or removal cannot close or rebuild that newer draft when
 it succeeds or fails. Explicit removal closes only its own settled draft.
 
+Add forms for skills and traits never substitute silent defaults: a blank name,
+or points/level outside the permitted range, shows an inline alert and moves
+focus to the offending field (skill points 0–1000, skill tech level 0–12, trait
+points −1000 to 1000, trait level 0 to the trait's maximum or 99). The row points
+editors enforce the same ranges, and a blank is never read as 0. Under a sheet
+`FoldSection` the Skills and Traits panels pass `hideHeading` so the section title
+is not repeated; standalone use such as the MCP viewer keeps its heading.
+
+Numeric drafts keep their raw text. The energy-payment dialog requires whole
+numbers, energy 0–999 and each source's spend between 0 and what that source holds;
+an invalid or blank value is never read as 0 or clamped, an inline alert names the
+problem and **Pay** is disabled. A blank energy field offers no **Record free cast**
+until it holds an explicit 0, and a second **Pay** click while paying is ignored.
+The solo tracker and active-effects forms validate names, whole-number durations of
+at least 1 and maintenance values the same way and focus the first invalid field
+(maintenance 0 is saved; blank saves none). Removing an active effect or tracker
+effect offers an **Undo** toast that restores the whole instance at its old
+position, and the buttons are named “Remove {effect}”.
+
 Language creation keeps the fluency-based suggested points and explicit
 override. Technique creation keeps its library default skill, difficulty,
 default modifier, and optional level cap. Their controls clarify those values
 without changing the shared calculation rules.
 
+## Working drafts for explicit-save forms
+
+Forms with an explicit Save (adventure-log entries, library entries, sheet
+creation forms for traits, skills, techniques, languages, spells and items) keep
+a device-local working draft in the `workingDrafts` Dexie table
+(`src/client/drafts/`). Drafts are not sync-backed: they never enter the outbox,
+`/sync`, history or the server. On a field saved automatically by `useDraftField`,
+Escape cancels only uncommitted input, including in description, trait notes and
+structured range fields. It never undoes a queued save. A working draft is
+scoped by account, campaign, character, kind and target
+(an edited entity or a creation slot), stores only the fields that differ from
+the saved values, and survives reload and navigation. Editing back to the saved
+value clears it. Guests and sessions with no account keep drafts in memory only.
+An inactive editor reads no account or device storage. In particular, embedded
+read-only MCP sheets work in an opaque sandbox: their row fields display the
+supplied values without trying to refresh from IndexedDB or enqueue a save.
+
+`useWorkingDraft` merges upstream changes to other fields automatically and
+reports a conflict only where the draft and the saved row both changed the same
+field; the conflict review offers **Keep mine** / **Use current** per field.
+Committing refuses while conflicts are unresolved; a failed save keeps the draft
+and form open. Edits made while a save is in flight remain as a draft rebased on
+the saved values. Discarding asks **Discard changes to {label}?** with **Discard
+changes** and **Keep editing** (Escape keeps editing) when the draft has changes.
+Closing a creation form only hides it; **Discard draft** is the explicit action.
+Draft rows show a muted **Unsaved changes** status and a subtle primary edge, and
+a resume pencil is labelled “Resume draft: {label}”.
+
+Draft kinds are lowercase dotted ids: `adventure_log.entry`, `library.<section>`
+(for example `library.active_effects`) and `sheet.create.<collection>` (trait, skill,
+technique, language, spell, item). A creation form owns one slot, `creationKey:
+'new'`; an edit draft is keyed by the entity id.
+
+**Closing and resuming.** Closing a form only hides it; the draft stays on this
+device and the toggle or row pencil reads as resuming it (**Resume {noun} draft**,
+**Resume draft: {label}**). Reloading, navigating away, switching characters (each
+character has its own creation draft) and returning all resume it. Pending
+keystrokes are flushed on a short delay and on page hide or unmount. Typing
+during the initial read takes precedence over stored fields; submission waits
+for that read to finish. Returning to a stored draft reloads the device copy.
+If typing continues while a new adventure log entry is being created, the
+newer text becomes an edit of that entry, not a second new entry. Saving
+through a creation form submits, then clears only the fields whose live value
+still equals what was submitted, so text typed during a slow save remains a
+draft; a failed save keeps the form and draft. If the device cannot store a draft
+the status reads “Unsaved changes — not stored on this device”, and a discard the
+device cannot store keeps the form and draft open with an error toast.
+
+**Raw text and limits.** Drafts keep what was typed, not a parsed value: a numeric
+field holds its raw text (a partial value such as `1e` survives close and reload),
+and a library entry's raw YAML is kept with the draft (never saved) so unreadable
+or half-typed YAML survives. Validation errors are not stored. Range and format
+limits (for example skill points 0–1000, trait levels) are enforced when saving,
+never by clamping the draft, and a blank is never read as 0.
+
+**Conflicts.** A draft stores only the fields that differ from the saved row and the
+saved value each had when it diverged. Changes to other fields merge in
+automatically; a field edited in the draft and changed upstream since it diverged
+shows **Changed elsewhere — review before saving** with **Your draft** and
+**Current** per field and **Keep mine** / **Use current**. Save is blocked until
+each is resolved. A log-entry edit draft whose entry was deleted says so and offers
+discard.
+
+**Where drafts are shown.** Unfinished creation drafts are marked on the character
+sheet by a small primary pencil on the destination that owns them (trait → Traits;
+skill, technique, language → Skills; spell → Magic; item → Inventory) and, in the
+sheet and mobile navigation, a hidden “Unfinished draft” description that leaves
+names and counts unchanged. Collapsed Traits, Skills, Techniques and Languages
+headings show the same pencil (`FoldSection` `hasDraft`); Spells and Items headings
+do not. In a campaign the **Library** and **Adventure log** tabs show a dot (with
+“(unsaved draft)” text for screen readers) when that campaign holds a library or
+log draft, and library and log rows with a draft use the resume pencil.
+
+**Access loss and sign-out.** When the sync cursor shows the account can no longer
+read a campaign, character or library entry (membership ended, the entry became
+Restricted), its drafts are **deleted**, not suspended, and the lost scope is
+recorded so an editor that is still open ignores further edits instead of writing
+the draft back. Regaining access does not bring a deleted draft back; the form
+starts from the saved values. A draft for a locally created, not-yet-synced
+campaign or character is kept. Signing out counts every stored draft, and any
+change held only in memory (a guest, a failed write), as unsaved work in its
+confirmation; **Keep editing** leaves everything in place, and confirming purges
+them with the other local stores. Drafts are per account and session: a tab that
+signed out or into another account stops writing.
+
+## Adventure log drafts
+
+Creating or editing a log entry uses a working draft. The form shows the draft edge
+and status, **Close** (keeps the draft), **Discard draft**, and the discard
+confirmation; an entry row pencil with a draft reads “Resume draft: …”, and a
+stored new-entry draft shows **Resume draft**. A draft that conflicts with a newer
+saved entry shows the **Changed elsewhere** review and blocks Save. If you keep
+typing while a create is saving, the form continues as an edit of the created
+entry so a second save cannot duplicate it. Point-award recipients default to a
+snapshot of the roster taken when the form opened. Shared-entry notifications link
+to `/campaigns/:id/log#entry-<id>`: the page reveals and focuses that entry, or
+says it is no longer available.
+
+## Recovery and read states
+
+An online-only read that fails or is waiting for a connection shows
+`QueryReadError` with **Retry**, not an empty state: the Encounter page, the
+campaign encounter panel, the GM change feed and the history list distinguish
+“could not load” from “nothing here”, and an encounter 404 still says it was not
+found. When a refresh fails with data already loaded, the last authorized data
+stays visible with a stale note (“Showing the last loaded round and turn order; it
+may be out of date”). `lib/readState.ts` separates a paused read from a failure and
+recognises 401/403/404 as lost access, where retained data is dropped. GM cards
+with no combat data say “Combat state not loaded” rather than “No active
+conditions”. Online-only encounter writes that fail for connection reasons toast
+that they need a connection. Secondary GM text uses the semantic `text-muted`
+token.
+
+## Account security and settings
+
+Creating a passkey or an API key needs a recent primary sign-in. A 403 for that
+reason shows an inline notice with **Sign in again**, which goes to `/login` with
+`reason: 'settings-reauthentication'` and returns to `/settings#passkeys` or
+`#api-keys`, where the page scrolls to the hash. The API-key name is held in
+`sessionStorage` across the sign-in with the account id and an expiry; it is
+restored once, only for the same account, and discarded when expired or for another
+account. The user presses **Create API key** again
+and nothing retries automatically. Passkey removal uses a named confirmation and each
+button is “Remove passkey {name}”. Passkey, API-key and connected-app lists share
+`SecurityListStatus`: loading, offline, error with **Retry**, and a stale note when
+a refresh fails over retained rows. Sign-in, registration, reset, forgot-password
+and OAuth-consent errors are `role="alert"`; the login page explains a settings
+re-authentication.
+
+A guest start that finishes late or was abandoned never replaces an existing
+session: only the currently mounted run adopts the token (including under React
+StrictMode), and an already signed-in visitor goes home.
+
+## Header menus, focus and sign-out
+
+The header's destinations are **Characters** and **Campaigns** (the breadcrumb's
+first level reads the same, then `›` the entity name and, in a campaign, the page
+label). Both header menus (the account menu and the compact character hamburger)
+and the notification bell use `useDropdownMenu`: opening one closes the others, an
+outside press or focus closes it, Escape closes it and returns focus to the
+trigger, and navigating (or choosing a menu link) closes it. The menu entry reads
+**Sign out** (**Exit preview** for guests).
+
+A **Skip to main content** button is the first focusable element in the player and
+admin apps. It focuses `<main id="main-content" tabIndex="-1">` without adding a
+history entry. `useRouteFocusAndScroll` makes a route change behave like a page
+load: the new page starts at the top with focus on its heading (or the main
+landmark), Back and Forward restore the earlier scroll position, and a same-path
+change, a hash link, an open modal or focus already inside the page leave scroll and
+focus alone.
+
+The notification menu says “Loading notifications…” on its first load rather than
+“You're all caught up.”; when a refresh fails or the device is offline, retained rows
+keep showing with a note that they may be out of date.
+
+Sign out (player and admin) goes through `useUnsyncedChangesGuard`, which counts
+queued outbox work, media uploads, pending theme preferences, stored drafts and
+memory-only drafts, and confirms before discarding them. The shared steps in
+`lib/localSessionCleanup.ts` (revoke the refresh token, clear device-local
+preferences and table filters) do not import the sync orchestrator: the player
+app wipes Dexie through its fenced `orchestrator.purge()`, and the admin bundle
+wipes it directly with `clearLocalStoresWithoutSync`.
+
+## Admin app navigation
+
+Served by the same process as a separate bundle: `/admin` (Overview), `/admin/users`
+and `/admin/users/:id`, `/admin/campaigns` and `/admin/campaigns/:id`,
+`/admin/media`, and `/admin/login` (sign-in returns to the requested admin page,
+default `/admin/users`). `/login` redirects to `/admin/login`; any other
+non-admin path leaves for `/` by a full navigation. **Back to app** and the brand
+are hard links to `/`. The admin header has the skip button, route focus and scroll
+behavior, and the guarded **Sign out** described above.
+
+## Campaign invitations
+
+The invite panel resolves an exact email first, then a unique display name
+(case-insensitive). An ambiguous display name returns 409 asking for the
+invitee's email, without naming candidates. Each send snapshots the trimmed handle
+and role; Enter or repeated clicks while a send is in flight are ignored, and on
+success the form clears only if the draft still equals the snapshot, so text typed
+during a slow send survives. The success toast reads “Invited {name} ({email}) as
+{role}”; an error keeps the draft.
+
+## Rich text editing
+
+`RichTextEditor` adds and edits links through a themed `LinkDialog` instead of
+`window.prompt`: **Link address**, **Text to display**, **Apply**, **Cancel**, and
+**Remove link** when editing. It renders in a portal so Enter never submits a
+surrounding form, starts focus in the address, and returns focus and the selection
+to the editor on close. Bare hosts get `https://`; only http, https, mailto and tel
+are accepted and anything else shows an inline `role="alert"` error. In raw mode
+the toolbar works on the textarea (bold, italic, strikethrough, heading, lists,
+quote, code block, link) through `markdownSourceEdit.ts`, and the mode toggle is
+labelled **Markdown** or **Rich text**. The rich surface and textarea share one
+`id`, accessible name (`aria-label` or the new `aria-labelledby`) and visible focus
+ring.
+
 ## Responsive layout and accessibility
+
+Compact controls (drag handles, temporary-boost buttons, filter chips) have a 24px
+minimum target, growing to 44px on coarse pointers. Meaningful secondary text uses
+`text-muted` or `text-dim` at 12px or larger; only tight, non-essential labels
+(status-bar range labels, chevrons, avatar initials, `.row.head`) stay at 10px.
 
 The public landing hero scales its headline through the 640px breakpoint so
 the two advertised phrases remain on their intended lines at tablet and desktop
@@ -473,7 +720,7 @@ a quieter violet afterimage. The spell sits behind the app header's translucent
 reflection, and its trailing light fades so it does not compete with the controls.
 Section bands and sheet navigation carry only a quieter reflection and a fine rim;
 rows, forms, and open menus stay matte.
-The current Character or Campaign destination has no fill, so the spell stays
+The current Characters or Campaigns destination has no fill, so the spell stays
 visible behind the navigation: from 640px a fine glass-rim outline marks it,
 and below 640px (where the labels have no padding) a 2px primary underline sits
 under the label, while a soft veil fades the spell behind the labels. Hover uses
@@ -488,7 +735,7 @@ The compact character bar is, left to right: the brand mark, HP, FP, sync, the
 bell (not for guests) and an icon-only hamburger at the far right ("Open
 navigation for <character>"), each 44px. Its panel opens right-aligned and
 viewport-bounded. It starts with the signed-in user's name and email, followed
-by destinations, Settings, the light/dark item and Logout, and does not repeat
+by destinations, Settings, the light/dark item and Sign out, and does not repeat
 the character name. The light/dark control is never a header button: it is a
 menu item in that panel and in the desktop account menu (labelled for the mode
 it switches to, e.g. "Dark mode").
@@ -496,8 +743,8 @@ The compact header shows the wordmark from 640px. HP and FP stay adjacent and ea
 tops out at 8rem. When the notification bell is absent its track takes no space.
 On non-character phones the utility targets are 44px; below 768px the account trigger
 is icon-only, with the account name and email in its menu. Escape returns focus to the trigger.
-From 1280px a character page's header is a single 60px row: brand mark, Character
-and Campaign navigation, then HP, FP, a divider, sync, the bell and the account menu
+From 1280px a character page's header is a single 60px row: brand mark, Characters
+and Campaigns navigation, then HP, FP, a divider, sync, the bell and the account menu
 ("Signed in as" shows from 1536px). The row never wraps: the navigation group
 takes the leftover width (28rem minimum) and the character name truncates first;
 HP, FP and the right-hand controls keep their natural width. The HP/FP buttons are 36px tall, the height of the navigation
@@ -580,7 +827,22 @@ container or type section deselects the items it hides and clears a deep link
 inside it, and a press anywhere outside the inventory panel (portaled overlays
 from the panel count as inside) clears both. A deep link reveals its target's
 containers without locking them open. Inventory is not folded: the sheet tab already titles
-it, so it renders without a `FoldSection` disclosure. Carried contents inherit their root's
+it, so it renders without a `FoldSection` disclosure.
+Each row an editor can change has a **Select {item}** checkbox beside its pencil
+(Space toggles it; Shift+Space or Shift-click selects a range), in addition to the
+existing row click and Ctrl/Cmd-click. Ranges follow the rows currently shown after
+sorting, filtering, folding and grouping (`useRangeSelect(visibleIds)` reads the
+list when the user acts); a Shift gesture whose anchor is hidden acts as a plain
+click. Hiding a selected row by any means (column filter, search, fold, deletion)
+deselects it, and search keeps selections that remain visible rather than clearing
+them all. Bulk **Delete** confirms exactly the selection visible when it was pressed:
+the title is **Delete {item}?** for one item or **Delete N items?**, the first five
+names appear with quantities behind **Show N more** / **Show fewer**, and unselected
+contents of deleted containers are listed with where they go (On the player,
+Stashed, or another container). The add dialog labels every field persistently:
+**Item name**, **Quantity**, **Weight (lb)**, **Cost ($)** and **Location**; the
+library search placeholder is “Type to search the library”. The **Move to** menu's
+Stashed entry has no extra tag. Carried contents inherit their root's
 location. Equipped means worn or wielded for use and is valid only on the
 player; the add form disables Equipped for a Stashed or stashed-container
 location. The item-details editor has one **Location** select (On the player,
@@ -735,7 +997,18 @@ names, and form fields have programmatically associated labels. Icon-only
 actions keep a descriptive accessible name and a usable touch target.
 
 Library selection uses `LibraryAutocomplete`; governing skills use
-`SkillReferenceCombobox`. Their shared portals and viewport collision handling
+`SkillReferenceCombobox`. Both build on `PickerCombobox` (React Aria ComboBox).
+Picking reports only through `onPick`, so a pick never clears the caller's
+library link; the list stays closed after a pick, Escape or blur until the user
+types or refocuses. Results for an earlier query stay visible but cannot be
+selected while the current query loads; a failed lookup shows an error instead
+of looking like “no matches”. Arrow keys wrap and move through long lists with
+focus staying in the input. The list scrolls in either direction to keep the
+announced option visible without moving the page. Library results rank prefix, then substring, then
+tag, hide Restricted entries, show only the preferred edition until **Other
+sources** is on, and label same-named entries by publication in an accessible
+description. Their shared portals (into an enclosing dialog when there is
+one) and viewport collision handling
 keep suggestions above navigation and inside the visual viewport. A closed
 form or folded section must not leave an autocomplete floating over the page.
 See the overlay rules in [AGENTS.md](../../AGENTS.md): dynamic viewport size
@@ -743,7 +1016,9 @@ limits alone do not establish containment.
 The shared overlay hook measures available visual-viewport width before collision
 handling; each overlay combines that cap with its existing width limit so pinch
 zoom can shrink it and zooming out can restore it. Ref attachment installs the
-measurement listeners even when a panel mounts after its parent hook.
+measurement listeners even when a panel mounts after its parent hook. The
+hook remeasures after an opening animation or transition so a scaled menu's
+final edges, not just its initial bounds, stay inside the viewport.
 Downward-opening panels can opt into the shared overlay hook's available-height
 measurement. The notification bell, account menu, compact character/app menu,
 and posture/maneuver/conditions panels use it to scroll within the remaining
@@ -787,6 +1062,11 @@ without sheet navigation. Container contents reuse nested read-only inventory
 rows, and `LibrarySkillDetails` is shared with the campaign library's disclosures.
 Its section controls wrap at narrow widths. It does not render a sheet dock or
 app header, and all inherited overlays remain bounded to the iframe viewport.
+In the embedded character view, an inventory link from item spells or a powerstone
+switches to Inventory, expands the closed container holding the item, highlights
+and scrolls to it (again on a repeated link), and clears the hash when dismissed;
+the panel stays read-only. A link to an item the character lacks is ignored. Only
+`#inventory-…` anchors are resolved there; skill, trait and spell anchors are not.
 
 Panel tests assert visible summaries, Add/Edit disclosures, preserved drafts,
 read-only behavior, create/delete payloads, validation, roll access, and the
@@ -807,6 +1087,13 @@ are inspected alongside bounding-box and overlap assertions.
 | Combat attack ledger and modifier breakdowns | `src/client/features/characters/sections/combat/AttacksCard.tsx`, `weaponEffectView.tsx` |
 | Inventory responsive item layout | `src/client/features/characters/sections/InventoryPanel.tsx`, `InventoryRow.tsx`, `inventory/inventory.css` |
 | Draft serialization and rollback feedback | `src/client/hooks/useDraftField.ts`, `src/client/features/characters/sections/useEntityRowPatch.ts` |
+| Explicit-save working drafts | `src/client/drafts/` (`useWorkingDraft`, `DraftUi`, `useDraftIndicators`), `useSheetCreationDraft.ts` |
+| Inventory range selection | `src/client/hooks/useRangeSelect.ts`, `InventoryPanel.tsx`, `InventoryRow.tsx` |
+| Rich-text links and source-mode toolbar | `src/client/components/markdown/RichTextEditor.tsx`, `LinkDialog.tsx`, `markdownSourceEdit.ts` |
+| Header menus and route focus/scroll | `src/client/hooks/useDropdownMenu.ts`, `useRouteFocusAndScroll.ts` |
+| Read-failure vs paused-read classification | `src/client/lib/readState.ts`, `components/ui/QueryReadError.tsx` |
+| Security list status and re-authentication | `src/client/features/settings/SecurityListStatus.tsx`, `recentAuth.tsx` |
+| Toasts and update prompt | `src/client/lib/toast.tsx`, `components/SwUpdatePrompt.tsx`, `src/sw/registerSW.ts` |
 | Visible rollback feedback for closed disclosures | `src/client/hooks/useFlashGroup.ts`, `useFlashState.ts` |
 | Creation and confirmed deletion | `src/client/features/characters/sections/useAddEntityForm.ts`, `useConfirmedEntityDelete.tsx` |
 | Library and governing-skill selection | `src/client/components/ui/LibraryAutocomplete.tsx`, `SkillReferenceCombobox.tsx` |
@@ -855,6 +1142,14 @@ Malformed YAML stays visible and blocks saving until repaired or explicitly
 replaced with the last readable draft. Readable but invalid shapes remain editable
 and receive actionable validation on Save. Manual Save validates the complete
 entry before the existing local-first whole-entry outbox mutation.
+
+A staged package or imported file is reviewed against the library as it was when
+review began. Review lists the named entries and campaign settings that will be
+added, replaced or removed. If the library changes in the package's scope before
+confirmation (here or on another device), the import is refused with a message
+naming the changes, the preview is closed, a cursor pull fetches the newer rows,
+and a staged package offers the differences to rebase or replace deliberately.
+Excluded categories are left exactly as they are.
 
 Armor and weapons retain their visual editors; their detail toggle opens complete
 typed fields. Nested controls do not add a second raw YAML utility. The package

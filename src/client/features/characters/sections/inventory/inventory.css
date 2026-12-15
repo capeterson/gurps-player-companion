@@ -215,9 +215,9 @@
   }
 
   .inventory-table .inventory-item-row > td:last-child:not([data-label]) > .btn {
+    /* The button's coarse-pointer minimums can grow both dimensions. */
     width: 36px;
     height: 36px;
-    min-height: 36px;
     padding: 0;
   }
 

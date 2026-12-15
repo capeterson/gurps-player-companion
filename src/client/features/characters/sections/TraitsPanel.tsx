@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { locationLabel } from '../../../../shared/constants/hitLocations.ts';
 import { computeTraitCost } from '../../../../shared/domain/traitCost.ts';
 import { formatSigned } from '../../../../shared/format/number.ts';
@@ -19,9 +19,9 @@ import {
   applyModifierToggle,
 } from '../../../components/ui/LibraryModifierPicker.tsx';
 import { Table, TableBody } from '../../../components/ui/Table.tsx';
+import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../../hooks/useDraftField.ts';
 import { useExperimentalActiveEffects } from '../../../hooks/useExperimentalActiveEffects.ts';
-import { intParser } from '../../../lib/parsers.ts';
 import { useCampaignHouseRules } from '../../campaigns/useCampaignHouseRules.ts';
 import { EffectsEditor, effectPreview } from '../../library/EffectsEditor.tsx';
 import { PricingResolver } from '../../library/PricingResolver.tsx';
@@ -42,6 +42,11 @@ import {
   useEntityRowPatch,
 } from './useEntityRowPatch.ts';
 import { useLibraryFetcher } from './useLibraryFetcher.ts';
+import {
+  type SheetCreationDraft,
+  creationToggleLabel,
+  useSheetCreationDraft,
+} from './useSheetCreationDraft.ts';
 import {
   SortableHeader,
   compareOptionalLevel,
@@ -64,6 +69,15 @@ function traitKindLabel(kind: TraitKind): string {
   return kind.replaceAll('_', ' ');
 }
 
+function traitFilterValues(trait: TraitOut) {
+  return {
+    name: trait.name,
+    kind: traitKindLabel(trait.kind),
+    points: trait.points,
+    level: trait.level,
+  };
+}
+
 /**
  * Kinds the add form may create. `language` was moved out of
  * character_traits in migration 0028 (first-class character_languages
@@ -77,6 +91,41 @@ interface AddTraitFormProps {
   characterId: string;
   campaignId: string | null;
   canWrite: boolean;
+  creation: SheetCreationDraft<TraitCreationValues>;
+}
+
+type TraitCreationValues = {
+  name: string;
+  kind: TraitKind;
+  points: string;
+  /** Library entry id (for the FK) and the full entry (for the modifier picker). */
+  pickedLibraryId: string | null;
+  pickedTrait: LibraryTraitOut | null;
+  selectedModifiers: string[];
+  /** Level input draft (string for tolerance to mid-edit blank value). */
+  levelDraft: string;
+  /** Selected variant name; null = base form. */
+  variantName: string | null;
+  pricing: PricingResolution | null;
+  resolvedModifiers: AppliedTraitModifier[];
+};
+
+const TRAIT_CREATION_DEFAULTS: TraitCreationValues = {
+  name: '',
+  kind: 'advantage',
+  points: '0',
+  pickedLibraryId: null,
+  pickedTrait: null,
+  selectedModifiers: [],
+  levelDraft: '',
+  variantName: null,
+  pricing: null,
+  resolvedModifiers: [],
+};
+
+function describeTraitDraft(values: TraitCreationValues): string {
+  const name = values.name.trim();
+  return name ? `new trait ${name}` : 'new trait';
 }
 
 interface TraitSnapshot {
@@ -89,6 +138,7 @@ interface TraitSnapshot {
   pointsRaw: string;
   /** Trait level (when the library entry has pointsPerLevel). */
   level: number | null;
+  levelRaw: string;
   /** Selected library variant name, or null for the base form. */
   variantName: string | null;
   libraryTraitId: string | null;
@@ -125,35 +175,63 @@ function previewLeveledCost(
   return computeTraitCost(withVariant, selectedModifiers, limitationCapPercent);
 }
 
-function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) {
-  const [pricing, setPricing] = useState<PricingResolution | null>(null);
-  const [resolvedModifiers, setResolvedModifiers] = useState<AppliedTraitModifier[]>([]);
+type IntCheck = { value: number } | { error: string };
+
+/** Whole-number draft check that never reads blank or junk as 0. */
+function checkInt(raw: string, min: number, max: number, blank: string): IntCheck {
+  const text = raw.trim();
+  if (text === '') return { error: blank };
+  const n = Number(text);
+  if (!Number.isInteger(n)) return { error: 'Enter a whole number.' };
+  if (n < min || n > max) return { error: `Must be between ${min} and ${max}.` };
+  return { value: n };
+}
+
+function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitFormProps) {
+  const { draft, values, setField, setValues } = creation;
+  const {
+    name,
+    kind,
+    points,
+    pickedLibraryId,
+    pickedTrait,
+    selectedModifiers,
+    levelDraft,
+    variantName,
+    pricing,
+    resolvedModifiers,
+  } = values;
   const [resolverOpen, setResolverOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<TraitKind>('advantage');
-  const [points, setPoints] = useState('0');
-  // When the user picks a library entry both the id (for the FK) and
-  // the full entry (for the modifier picker) are captured here.  The
-  // entry is dropped whenever the user types past the prefilled name.
-  const [pickedLibraryId, setPickedLibraryId] = useState<string | null>(null);
-  const [pickedTrait, setPickedTrait] = useState<LibraryTraitOut | null>(null);
-  const [selectedModifiers, setSelectedModifiers] = useState<readonly string[]>([]);
-  /** Level input draft (string for tolerance to mid-edit blank value). */
-  const [levelDraft, setLevelDraft] = useState<string>('');
-  /** Selected variant name; null = base form. */
-  const [variantName, setVariantName] = useState<string | null>(null);
+  const [attempted, setAttempted] = useState(false);
+  // A discarded or fully reverted draft also clears its validation prompts.
+  useEffect(() => {
+    if (!draft.dirty) {
+      setAttempted(false);
+      setResolverOpen(false);
+    }
+  }, [draft.dirty]);
+  const formRef = useRef<HTMLFormElement>(null);
+  const levelInput = useRef<HTMLInputElement>(null);
+  const pointsInput = useRef<HTMLInputElement>(null);
+  const nameError = useId();
+  const levelErrorId = useId();
+  const pointsErrorId = useId();
+  // The picked library entry is dropped whenever the user types past the
+  // prefilled name.
   const draftVersion = useRef(0);
   const editName = (value: string) => {
     draftVersion.current++;
-    setName(value);
-    setPricing(null);
-    setResolvedModifiers([]);
     setResolverOpen(false);
-    setPickedLibraryId(null);
-    setPickedTrait(null);
-    setSelectedModifiers([]);
-    setLevelDraft('');
-    setVariantName(null);
+    setValues({
+      name: value,
+      pricing: null,
+      resolvedModifiers: [],
+      pickedLibraryId: null,
+      pickedTrait: null,
+      selectedModifiers: [],
+      levelDraft: '',
+      variantName: null,
+    });
   };
 
   const { limitationCapPercent } = useCampaignHouseRules(campaignId);
@@ -174,10 +252,12 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
 
   const isLeveled = pickedTrait?.pointsPerLevel != null;
   const hasVariants = (pickedTrait?.variants?.length ?? 0) > 0;
-  const parsedLevel = (() => {
-    const n = Number.parseInt(levelDraft, 10);
-    return Number.isFinite(n) && n >= 0 ? n : 0;
-  })();
+  const levelMax = pickedTrait?.maxLevel ?? 99;
+  const levelCheck: IntCheck | null = isLeveled
+    ? checkInt(levelDraft, 0, levelMax, 'Enter a level (0 or more).')
+    : null;
+  // Only previews a cost while the draft is invalid; submission is blocked in that case.
+  const parsedLevel = levelCheck && 'value' in levelCheck ? levelCheck.value : 0;
   const selectedVariant: TraitVariant | null =
     pickedTrait?.variants?.find((v) => v.name === variantName) ?? null;
 
@@ -197,6 +277,26 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
           ],
           limitationCapPercent,
         )
+      : null;
+
+  const usePreview =
+    livePoints !== null &&
+    (pricing !== null ||
+      resolvedModifiers.length > 0 ||
+      selectedModifiers.length > 0 ||
+      isLeveled ||
+      selectedVariant !== null);
+  const pointsCheck: IntCheck = usePreview
+    ? checkInt(String(livePoints), -1000, 1000, 'Enter points (0 for none).')
+    : checkInt(points, -1000, 1000, 'Enter points (0 for none).');
+  const nameMissing = !name.trim();
+  const levelError =
+    levelCheck && 'error' in levelCheck && (attempted || levelDraft.trim() !== '')
+      ? levelCheck.error
+      : null;
+  const pointsError =
+    'error' in pointsCheck && (attempted || usePreview || points.trim() !== '')
+      ? pointsCheck.error
       : null;
 
   async function submit(snap: TraitSnapshot) {
@@ -223,21 +323,23 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
         modifiers: [...modifiers, ...snap.resolvedModifiers],
       },
       () => {
-        // A library pick and its name, level, variant, modifiers, and points
-        // form one draft. Any edit after submit preserves the entire draft.
+        // A library pick and its name, level, variant, modifiers, pricing and
+        // points form one draft. Any edit after submit preserves the entire
+        // draft; otherwise each field resets only while it still holds the
+        // submitted value.
         if (draftVersion.current === snap.draftVersion) {
-          setName((cur) => (cur === snap.nameRaw ? '' : cur));
-          setPoints((cur) => (cur === snap.pointsRaw ? '0' : cur));
-          setPickedLibraryId((cur) => (cur === snap.libraryTraitId ? null : cur));
-          setPickedTrait((cur) => (cur === snap.pickedTrait ? null : cur));
-          setSelectedModifiers((cur) =>
-            cur.length === snap.selectedModifierNames.length &&
-            cur.every((name, index) => name === snap.selectedModifierNames[index])
-              ? []
-              : cur,
-          );
-          setLevelDraft('');
-          setVariantName((cur) => (cur === snap.variantName ? null : cur));
+          creation.clearSubmitted({
+            name: snap.nameRaw,
+            kind: snap.kind,
+            points: snap.pointsRaw,
+            pickedLibraryId: snap.libraryTraitId,
+            pickedTrait: snap.pickedTrait,
+            selectedModifiers: [...snap.selectedModifierNames],
+            levelDraft: snap.levelRaw,
+            variantName: snap.variantName,
+            pricing: snap.pricingResolution,
+            resolvedModifiers: snap.resolvedModifiers,
+          });
         }
       },
       snap.pickedTrait && snap.libraryTraitId
@@ -255,44 +357,44 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
 
   return (
     <form
+      ref={formRef}
       {...flashProps}
-      className="field-rollback-flash flex flex-col gap-2 p-3 bg-base-100/40 border border-base-300 rounded"
+      className={`field-rollback-flash flex flex-col gap-2 p-3 bg-base-100/40 border border-base-300 rounded ${draftAccentClass(draft.dirty)}`}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!name.trim()) return;
-        if (pickedTrait?.calculation && !pricing) {
+        if (creating || !creation.ready) return;
+        if (pickedTrait?.calculation && !pricing && !nameMissing) {
           setResolverOpen(true);
           return;
         }
+        const levelBad = levelCheck !== null && 'error' in levelCheck;
+        if (nameMissing || levelBad || 'error' in pointsCheck) {
+          setAttempted(true);
+          const target = nameMissing
+            ? formRef.current?.querySelector<HTMLElement>(
+                '[aria-labelledby="add-trait-name-label"]',
+              )
+            : levelBad
+              ? levelInput.current
+              : pointsInput.current;
+          target?.focus();
+          return;
+        }
+        setAttempted(false);
         // When the modifier picker is active, prefer the live cost
         // preview over whatever's in the points input — the user's
         // intent is "what the picker says" once they've toggled
         // anything.  If they haven't (livePoints === pickedTrait.basePoints
         // and selectedModifiers is empty), the field still works.
-        const pParsed = Number(points);
-        // Prefer the leveled/variant/modifier-aware live preview whenever
-        // the library context provides one — the user's intent is "what
-        // the picker / level / variant says".  Falls back to the typed
-        // Pts field for plain non-library traits.
-        const usePreview =
-          livePoints !== null &&
-          (pricing !== null ||
-            resolvedModifiers.length > 0 ||
-            selectedModifiers.length > 0 ||
-            isLeveled ||
-            selectedVariant !== null);
-        const submittedPoints = usePreview
-          ? (livePoints as number)
-          : Number.isFinite(pParsed)
-            ? pParsed
-            : 0;
+        const submittedPoints = (pointsCheck as { value: number }).value;
         void submit({
           name: name.trim(),
           nameRaw: name,
           kind,
           points: submittedPoints,
           pointsRaw: points,
-          level: isLeveled ? parsedLevel : null,
+          level: levelCheck ? (levelCheck as { value: number }).value : null,
+          levelRaw: levelDraft,
           variantName,
           libraryTraitId: pickedLibraryId,
           selectedModifierNames: selectedModifiers,
@@ -314,10 +416,13 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
           onCancel={() => setResolverOpen(false)}
           onResolve={(resolution, modifiers) => {
             draftVersion.current++;
-            setPricing(resolution);
-            setResolvedModifiers(modifiers);
-            if (typeof resolution.inputs.level === 'number')
-              setLevelDraft(String(resolution.inputs.level));
+            setValues({
+              pricing: resolution,
+              resolvedModifiers: modifiers,
+              ...(typeof resolution.inputs.level === 'number'
+                ? { levelDraft: String(resolution.inputs.level) }
+                : {}),
+            });
             setResolverOpen(false);
           }}
         />
@@ -338,19 +443,21 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
               onChange={editName}
               onPick={(opt) => {
                 draftVersion.current++;
-                setName(opt.name);
-                setKind(opt.kind);
-                setPoints(String(opt.basePoints));
-                setPickedLibraryId(opt.id);
-                setPickedTrait(opt);
-                setPricing(null);
-                setResolvedModifiers([]);
                 setResolverOpen(true);
-                setSelectedModifiers([]);
-                // Default level to 1 for leveled traits (most useful starting
-                // value); leave blank otherwise so the input stays out of the way.
-                setLevelDraft(opt.pointsPerLevel != null ? '1' : '');
-                setVariantName(null);
+                setValues({
+                  name: opt.name,
+                  kind: opt.kind,
+                  points: String(opt.basePoints),
+                  pickedLibraryId: opt.id,
+                  pickedTrait: opt,
+                  pricing: null,
+                  resolvedModifiers: [],
+                  selectedModifiers: [],
+                  // Default level to 1 for leveled traits (most useful starting
+                  // value); leave blank otherwise so the input stays out of the way.
+                  levelDraft: opt.pointsPerLevel != null ? '1' : '',
+                  variantName: null,
+                });
               }}
               fetchOptions={fetchOptions}
               sourceSelection={
@@ -361,7 +468,7 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="truncate">
                     {o.name}
-                    <span className="ml-1 text-[10px] uppercase tracking-wider text-base-content/50">
+                    <span className="ml-1 text-xs uppercase tracking-wider text-muted">
                       {o.kind.replace('_', ' ')}
                     </span>
                   </span>
@@ -374,16 +481,27 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
                 </span>
               )}
               placeholder="e.g. Combat Reflexes"
-              inputProps={{ 'aria-labelledby': 'add-trait-name-label' }}
+              inputProps={{
+                'aria-labelledby': 'add-trait-name-label',
+                'aria-invalid': attempted && nameMissing,
+                ...(attempted && nameMissing ? { 'aria-describedby': nameError } : {}),
+              }}
             />
           ) : (
             <input
               aria-labelledby="add-trait-name-label"
+              aria-invalid={attempted && nameMissing}
+              aria-describedby={attempted && nameMissing ? nameError : undefined}
               className="input input-bordered input-sm"
               value={name}
               onChange={(e) => editName(e.target.value)}
               placeholder="e.g. Combat Reflexes"
             />
+          )}
+          {attempted && nameMissing && (
+            <span id={nameError} role="alert" className="text-error text-xs">
+              Enter a trait name.
+            </span>
           )}
         </div>
         <label className="form-control">
@@ -393,7 +511,7 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
             value={kind}
             onChange={(e) => {
               draftVersion.current++;
-              setKind(e.target.value as TraitKind);
+              setField('kind', e.target.value as TraitKind);
             }}
           >
             {CREATABLE_TRAIT_KINDS.map((k) => (
@@ -416,39 +534,69 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
               Level
             </span>
             <input
+              ref={levelInput}
               type="number"
               min="0"
-              max={pickedTrait?.maxLevel ?? 99}
+              max={levelMax}
               className="input input-bordered input-sm num"
+              aria-invalid={levelError !== null}
+              aria-describedby={levelError ? levelErrorId : undefined}
               value={levelDraft}
               onChange={(e) => {
                 draftVersion.current++;
-                setLevelDraft(e.target.value);
+                setField('levelDraft', e.target.value);
               }}
               aria-label="Trait level"
             />
+            {levelError && (
+              <span id={levelErrorId} role="alert" className="text-error text-xs">
+                {levelError}
+              </span>
+            )}
           </label>
         )}
-        <label className="form-control w-20">
-          <span className="label-text text-xs">Pts</span>
-          <input
-            className="input input-bordered input-sm num"
-            value={livePoints !== null ? String(livePoints) : points}
-            readOnly={livePoints !== null}
-            onChange={(e) => {
-              draftVersion.current++;
-              setPoints(e.target.value);
-            }}
-            title={
-              livePoints !== null
-                ? 'Computed from base + level + variant + modifiers. Edit those inputs to change.'
-                : 'Free-form point cost.'
-            }
-          />
-        </label>
-        <button type="submit" className="btn btn-sm btn-primary" disabled={creating}>
+        <div className="form-control w-20">
+          <label className="form-control">
+            <span className="label-text text-xs">Pts</span>
+            <input
+              ref={pointsInput}
+              aria-invalid={pointsError !== null}
+              aria-describedby={pointsError ? pointsErrorId : undefined}
+              className="input input-bordered input-sm num"
+              value={livePoints !== null ? String(livePoints) : points}
+              readOnly={livePoints !== null}
+              onChange={(e) => {
+                draftVersion.current++;
+                setField('points', e.target.value);
+              }}
+              title={
+                livePoints !== null
+                  ? 'Computed from base + level + variant + modifiers. Edit those inputs to change.'
+                  : 'Free-form point cost.'
+              }
+            />
+          </label>
+          {pointsError && (
+            <span id={pointsErrorId} role="alert" className="text-error text-xs">
+              {pointsError}
+            </span>
+          )}
+        </div>
+        <button
+          type="submit"
+          className="btn btn-sm btn-primary"
+          disabled={creating || !creation.ready}
+        >
           {creating ? 'Adding…' : 'Add'}
         </button>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <DraftStatus draft={draft} className="mr-auto" />
+        {draft.dirty && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={creation.requestDiscard}>
+            Discard draft
+          </button>
+        )}
       </div>
       {hasVariants && pickedTrait !== null && (
         <label className="form-control">
@@ -458,7 +606,7 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
             value={variantName ?? ''}
             onChange={(e) => {
               draftVersion.current++;
-              setVariantName(e.target.value || null);
+              setField('variantName', e.target.value || null);
             }}
           >
             <option value="">(base form)</option>
@@ -482,7 +630,7 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
           {selectedVariant?.description && (
             <Markdown
               source={selectedVariant.description}
-              className="mt-1 text-[11px] text-dim leading-snug"
+              className="mt-1 text-xs text-dim leading-snug"
             />
           )}
         </label>
@@ -509,9 +657,9 @@ function AddTraitForm({ characterId, campaignId, canWrite }: AddTraitFormProps) 
             selectedNames={selectedModifiers}
             onToggle={(modName) => {
               draftVersion.current++;
-              setSelectedModifiers((prev) =>
-                applyModifierToggle(pickedTrait.availableModifiers, prev, modName),
-              );
+              setField('selectedModifiers', [
+                ...applyModifierToggle(pickedTrait.availableModifiers, selectedModifiers, modName),
+              ]);
             }}
           />
         )}
@@ -755,17 +903,18 @@ function TraitRow({
   onMode,
 }: TraitRowProps) {
   const activeEffectsEnabled = useExperimentalActiveEffects(campaignId, activeEffectsSnapshot);
-  const rowPatch = useEntityRowPatch('character_trait', trait.id, characterId, trait.name);
+  const rowPatch = useEntityRowPatch('character_trait', trait.id, characterId, trait.name, {
+    canWrite,
+  });
 
   const nameField = useEntityNameField(rowPatch, trait.name);
   // Unbounded (no min/max) — matches the previous inline validator,
   // which only checked "is this an integer."
-  const pointsField = useEntityPointsField(
-    rowPatch,
-    trait.name,
-    trait.points,
-    intParser(Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY),
-  );
+  const pointsField = useEntityPointsField(rowPatch, trait.name, trait.points, (raw) => {
+    const checked = checkInt(raw, -1000, 1000, 'Enter points (0 for none).');
+    if ('error' in checked) throw new Error(checked.error.replace(/\.$/, '').toLowerCase());
+    return checked.value;
+  });
   const notesField = useDraftField<string | null>({
     name: `${trait.name} notes`,
     serverValue: trait.notes ?? null,
@@ -827,11 +976,11 @@ function TraitRow({
               ) : (
                 <span className="block min-w-0 break-words font-medium">{trait.name}</span>
               )}
-              <span className="mt-0.5 block text-[10px] capitalize text-base-content/60 sm:hidden">
+              <span className="mt-0.5 block text-xs capitalize text-muted sm:hidden">
                 {traitKindLabel(trait.kind)}
               </span>
               {trait.variantName && (
-                <span className="block break-words text-[10px] italic text-base-content/60">
+                <span className="block break-words text-xs italic text-muted">
                   {trait.variantName}
                 </span>
               )}
@@ -914,6 +1063,7 @@ function TraitRow({
                     value={notesField.value}
                     onChange={notesField.setValue}
                     onBlur={notesField.inputProps.onBlur}
+                    onKeyDown={notesField.inputProps.onKeyDown}
                     data-flashing={notesField.inputProps['data-flashing']}
                     data-flash-parity={notesField.inputProps['data-flash-parity']}
                   />
@@ -986,15 +1136,19 @@ export function TraitsPanel({
   canWrite,
   anchorTraitId = null,
   activeEffectsSnapshot,
+  hideHeading = false,
 }: {
   character: CharacterDetail;
   canWrite: boolean;
   anchorTraitId?: string | null;
   activeEffectsSnapshot?: boolean | undefined;
+  /** Set when a FoldSection already supplies the heading; standalone usage keeps its own. */
+  hideHeading?: boolean;
 }) {
   return (
     <TraitsTable
       key={character.id}
+      hideHeading={hideHeading}
       character={character}
       canWrite={canWrite}
       anchorTraitId={anchorTraitId}
@@ -1008,13 +1162,25 @@ function TraitsTable({
   canWrite,
   anchorTraitId,
   activeEffectsSnapshot,
+  hideHeading,
 }: {
   character: CharacterDetail;
   canWrite: boolean;
   anchorTraitId: string | null;
   activeEffectsSnapshot?: boolean | undefined;
+  hideHeading: boolean;
 }) {
   const [showAdd, setShowAdd] = useState(false);
+  const addId = useId();
+  const creation = useSheetCreationDraft({
+    collection: 'trait',
+    characterId: character.id,
+    campaignId: character.campaignId ?? null,
+    enabled: canWrite,
+    defaults: TRAIT_CREATION_DEFAULTS,
+    describe: describeTraitDraft,
+    onDiscarded: () => setShowAdd(false),
+  });
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<{ id: string; mode: TraitRowMode } | null>(null);
   const [revealedAnchor, setRevealedAnchor] = useState<string | null>(null);
@@ -1070,9 +1236,13 @@ function TraitsTable({
     <section className="card p-0">
       <header className="flex items-center justify-between gap-3 px-4 pb-3 pt-4 sm:px-5 sm:pt-5">
         <div className="min-w-0 flex-1">
-          <p className="label-eyebrow">Traits</p>
-          <h2 className="font-display text-2xl">Advantages, disadvantages & quirks</h2>
-          <p className="mt-1 text-xs text-base-content/60">
+          {!hideHeading && (
+            <>
+              <p className="label-eyebrow">Traits</p>
+              <h2 className="font-display text-2xl">Advantages, disadvantages & quirks</h2>
+            </>
+          )}
+          <p className={`${hideHeading ? '' : 'mt-1 '}text-xs text-base-content/60`}>
             {character.traits.length} {character.traits.length === 1 ? 'trait' : 'traits'}
           </p>
         </div>
@@ -1082,21 +1252,22 @@ function TraitsTable({
             className={`btn btn-sm shrink-0 ${showAdd ? 'btn-ghost' : 'btn-primary'}`}
             onClick={() => setShowAdd((current) => !current)}
             aria-expanded={showAdd}
+            aria-controls={addId}
           >
-            {showAdd ? 'Close add form' : '+ Add trait'}
+            {creationToggleLabel(showAdd, creation.draft.dirty, 'trait')}
           </button>
         )}
       </header>
 
-      {showAdd && (
-        <div className="px-4 pb-3 sm:px-5">
-          <AddTraitForm
-            characterId={character.id}
-            campaignId={character.campaignId ?? null}
-            canWrite={canWrite}
-          />
-        </div>
-      )}
+      <div id={addId} hidden={!showAdd || !canWrite} className="px-4 pb-3 sm:px-5">
+        <AddTraitForm
+          characterId={character.id}
+          campaignId={character.campaignId ?? null}
+          canWrite={canWrite}
+          creation={creation}
+        />
+      </div>
+      {creation.discardDialog}
 
       {character.traits.length === 0 ? (
         <p className="px-4 pb-5 text-sm text-base-content/60 sm:px-5">No traits yet.</p>
@@ -1125,12 +1296,8 @@ function TraitsTable({
           <div className="border-t border-base-300">
             <Table
               preferenceKey={`${character.id}:traits`}
-              filterRows={character.traits.map((trait) => ({
-                name: trait.name,
-                kind: traitKindLabel(trait.kind),
-                points: trait.points,
-                level: trait.level,
-              }))}
+              filterRows={character.traits.map(traitFilterValues)}
+              searchRows={visibleTraits.map(traitFilterValues)}
               className="table table-sm w-full table-fixed"
               aria-label="Traits"
             >

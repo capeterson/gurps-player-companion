@@ -1,10 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useLocation } from 'react-router-dom';
 import type {
   AdventureLogCreate,
   AdventureLogOut,
   AdventureLogUpdate,
-  XpAward,
 } from '../../../shared/schemas/adventureLog.ts';
 import type { CampaignOut } from '../../../shared/schemas/campaign.ts';
 import { Markdown } from '../../components/markdown/Markdown.tsx';
@@ -12,20 +20,43 @@ import { RichTextEditor } from '../../components/markdown/RichTextEditor.tsx';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog.tsx';
 import { InfoTooltip } from '../../components/ui/InfoTooltip.tsx';
 import { QueryReadError } from '../../components/ui/QueryReadError.tsx';
+import {
+  DraftConflictReview,
+  DraftResumeButton,
+  DraftStatus,
+  draftAccentClass,
+  useDiscardDraftConfirmation,
+} from '../../drafts/DraftUi.tsx';
+import { readDraftSession } from '../../drafts/draftSession.ts';
+import {
+  type DraftScope,
+  discardStoredDraft,
+  useDraftEntityIds,
+  useDraftSummaries,
+  useHasDraft,
+  useWorkingDraft,
+} from '../../drafts/index.ts';
 import { ApiError, api } from '../../lib/api.ts';
 import { useIsGuestSession } from '../../lib/guestSession.ts';
 import { getSyncOrchestrator } from '../../sync/orchestrator.ts';
-import { useCampaignCharactersList, useCharactersList } from '../characters/useCharacterDetail.ts';
+import {
+  type CharacterRosterListItem,
+  useCampaignCharactersList,
+  useCharactersList,
+} from '../characters/useCharacterDetail.ts';
 
 type FilterKind = 'all' | 'shared' | 'private';
 
-/** Snapshot of the draftable fields at submit time. We compare the
- * just-settled mutation's `variables` against the CURRENT draft to
- * decide whether the editor still corresponds to this save (safe to
- * collapse) or the user has typed further since (kept open, untouched).
- * Title is trimmed at submit, so we compare against the trimmed value
- * rather than `draft.title`. */
-interface DraftSnapshot {
+/** Working-draft family for adventure log entries (creation and edits). */
+export const LOG_DRAFT_KIND = 'adventure_log.entry';
+const CREATION_KEY = 'new';
+
+/** Element id of an entry card; notification links target `#entry-<id>`. */
+export const logEntryAnchorId = (entryId: string) => `entry-${entryId}`;
+const ENTRY_HASH = /^#entry-([A-Za-z0-9-]+)$/;
+
+/** The editable form values; each top-level key merges and conflicts independently. */
+type LogDraft = {
   sessionDate: string;
   sessionNumber: number | null;
   title: string;
@@ -33,53 +64,27 @@ interface DraftSnapshot {
   body: string;
   visibility: AdventureLogCreate['visibility'];
   characterId: string | null;
-  xpAwards: XpAward[];
   pointsGained: number | null;
   awardCharacterIds: string[] | null;
-}
+};
 
-function snapshotOf(
-  draft: AdventureLogCreate,
-  trimmedTitle: string,
-  trimmedLocation: string,
-): DraftSnapshot {
+type EditorState =
+  | { kind: 'hidden' }
+  | { kind: 'create' }
+  | { kind: 'edit'; entryId: string; carry?: Partial<LogDraft> };
+
+function creationScope(campaignId: string): DraftScope {
   return {
-    sessionDate: draft.sessionDate,
-    sessionNumber: draft.sessionNumber ?? null,
-    title: trimmedTitle,
-    location: trimmedLocation,
-    body: draft.body,
-    visibility: draft.visibility,
-    characterId: draft.characterId ?? null,
-    xpAwards: draft.xpAwards,
-    pointsGained: draft.pointsGained ?? null,
-    awardCharacterIds: draft.awardCharacterIds ?? null,
+    campaignId,
+    characterId: null,
+    kind: LOG_DRAFT_KIND,
+    target: { creationKey: CREATION_KEY },
   };
 }
 
-/** Shallow structural equality on a draft snapshot. Sufficient because
- * every field is a primitive or short flat array of primitives — the
- * zod schema forbids nested objects in `xpAwards` beyond
- * `{ characterId, amount }`, which are themselves primitive
- * (string + number) */
-function snapshotMatches(a: DraftSnapshot, b: DraftSnapshot): boolean {
-  if (a.sessionDate !== b.sessionDate) return false;
-  if (a.sessionNumber !== b.sessionNumber) return false;
-  if (a.title !== b.title) return false;
-  if (a.location !== b.location) return false;
-  if (a.body !== b.body) return false;
-  if (a.visibility !== b.visibility) return false;
-  if (a.characterId !== b.characterId) return false;
-  if (a.pointsGained !== b.pointsGained) return false;
-  if (JSON.stringify(a.awardCharacterIds) !== JSON.stringify(b.awardCharacterIds)) return false;
-  if (a.xpAwards.length !== b.xpAwards.length) return false;
-  return a.xpAwards.every(
-    (award, i) =>
-      award.characterId === b.xpAwards[i]?.characterId && award.amount === b.xpAwards[i]?.amount,
-  );
+function entryScope(campaignId: string, entryId: string): DraftScope {
+  return { campaignId, characterId: null, kind: LOG_DRAFT_KIND, target: { entityId: entryId } };
 }
-
-type EditorState = { kind: 'hidden' } | { kind: 'create' } | { kind: 'edit'; entryId: string };
 
 /** Today as 'YYYY-MM-DD' in the user's local calendar. `toISOString()`
  * is UTC, which during local evening hours pushes the default forward
@@ -110,16 +115,15 @@ function formatDate(iso: string): string {
   });
 }
 
-function emptyDraft(sessionNumber: number | null = null): AdventureLogCreate {
+function emptyDraft(sessionDate: string, sessionNumber: number | null): LogDraft {
   return {
-    sessionDate: todayIso(),
+    sessionDate,
     sessionNumber,
     title: '',
     location: '',
     body: '',
     visibility: 'campaign',
     characterId: null,
-    xpAwards: [],
     pointsGained: null,
     awardCharacterIds: null,
   };
@@ -148,7 +152,7 @@ function pointsForEntry(entry: AdventureLogOut): number | null {
     : null;
 }
 
-function draftFromEntry(entry: AdventureLogOut): AdventureLogCreate {
+function draftFromEntry(entry: AdventureLogOut): LogDraft {
   return {
     sessionDate: entry.sessionDate,
     sessionNumber: entry.sessionNumber,
@@ -156,20 +160,87 @@ function draftFromEntry(entry: AdventureLogOut): AdventureLogCreate {
     location: entry.location ?? '',
     body: entry.body,
     visibility: entry.visibility,
-    characterId: entry.characterId ?? undefined,
-    xpAwards: entry.xpAwards,
+    characterId: entry.characterId ?? null,
     pointsGained: pointsForEntry(entry),
     awardCharacterIds: [...new Set(entry.xpAwards.map((award) => award.characterId))],
   };
 }
 
+/** Explicit null (not undefined) so an emptied box clears the stored value on PATCH. */
+const optionalText = (value: string) => (value.trim() === '' ? null : value.trim());
+
+function createPayload(values: LogDraft): AdventureLogCreate {
+  return {
+    ...values,
+    title: values.title.trim(),
+    location: optionalText(values.location),
+    xpAwards: [],
+  };
+}
+
+/** PATCH body for an edited entry, leaving untouched attachments and awards alone. */
+function editPatch(values: LogDraft, original: AdventureLogOut): AdventureLogUpdate {
+  const originalDraft = draftFromEntry(original);
+  const unchangedAwards =
+    values.pointsGained === originalDraft.pointsGained &&
+    JSON.stringify(values.awardCharacterIds) === JSON.stringify(originalDraft.awardCharacterIds);
+  return {
+    ...values,
+    ...(values.characterId === (original.characterId ?? null) &&
+    values.visibility === original.visibility
+      ? { characterId: undefined, visibility: undefined }
+      : {}),
+    title: values.title.trim(),
+    location: optionalText(values.location),
+    // Leave historical concrete awards alone for ordinary text edits,
+    // including legacy entries with duplicate recipient rows.
+    xpAwards: undefined,
+    ...(unchangedAwards ? { pointsGained: undefined, awardCharacterIds: undefined } : {}),
+    // Heterogeneous legacy awards have no single amount to display; keep
+    // their concrete list when the optional amount is left blank.
+    ...(values.pointsGained == null && pointsForEntry(original) === null
+      ? { pointsGained: undefined }
+      : {}),
+  };
+}
+
+/** Fields typed after `submitted` was sent (carried onto the created entry). */
+function laterEdits(submitted: LogDraft, newest: LogDraft): Partial<LogDraft> {
+  const changes: Record<string, unknown> = {};
+  for (const key of Object.keys(newest) as (keyof LogDraft)[]) {
+    if (JSON.stringify(newest[key]) !== JSON.stringify(submitted[key])) changes[key] = newest[key];
+  }
+  return changes as Partial<LogDraft>;
+}
+
+/** Keep the current filter when it includes `entry`; otherwise show all entries. */
+function filterIncluding(current: FilterKind, entry: AdventureLogOut): FilterKind {
+  return current === 'all' || (current === 'shared') === (entry.visibility === 'campaign')
+    ? current
+    : 'all';
+}
+
+const FIELD_LABELS: Record<keyof LogDraft, string> = {
+  sessionDate: 'Date',
+  sessionNumber: 'Session number',
+  title: 'Title',
+  location: 'Location',
+  body: 'Body',
+  visibility: 'Visible to',
+  characterId: 'Visible to',
+  pointsGained: 'Points gained',
+  awardCharacterIds: 'Point recipients',
+};
+
 /** Adventure log for the campaign mounted at /campaigns/:id/log. */
 export function LogPage({ campaignId }: { campaignId: string }) {
   const guest = useIsGuestSession();
   const qc = useQueryClient();
+  const location = useLocation();
+  const logKey = useMemo(() => ['campaigns', campaignId, 'log'] as const, [campaignId]);
 
   const entries = useQuery({
-    queryKey: ['campaigns', campaignId, 'log'],
+    queryKey: logKey,
     queryFn: () => api<AdventureLogOut[]>(`/campaigns/${campaignId}/log`),
   });
 
@@ -185,104 +256,63 @@ export function LogPage({ campaignId }: { campaignId: string }) {
   });
 
   const characters = useCharactersList();
-  const ownedCharacters = (characters ?? []).filter(
-    (character) => character.ownerId === me.data?.id,
+  const ownedCharacters = useMemo(
+    () => (characters ?? []).filter((character) => character.ownerId === me.data?.id),
+    [characters, me.data?.id],
   );
   const roster = useCampaignCharactersList(campaignId);
-  const [recipientDialog, setRecipientDialog] = useState(false);
-  const [recipientSelection, setRecipientSelection] = useState<string[]>([]);
+  const isOwner = me.data !== undefined && campaignQuery.data?.ownerId === me.data.id;
   const [filter, setFilter] = useState<FilterKind>('all');
   const [editor, setEditor] = useState<EditorState>({ kind: 'hidden' });
-  const [draft, setDraft] = useState<AdventureLogCreate>(emptyDraft());
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [entryToDelete, setEntryToDelete] = useState<AdventureLogOut | null>(null);
+  const [today] = useState(todayIso);
 
-  // Collapse the editor whenever the campaign changes so a stale
-  // draft from another campaign can't be committed by accident.
+  const createScope = useMemo(() => creationScope(campaignId), [campaignId]);
+  const hasCreationDraft = useHasDraft(guest ? null : createScope) === true;
+  const draftEntryIds = useDraftEntityIds({ campaignId, kind: LOG_DRAFT_KIND });
+  const logDrafts = useDraftSummaries({ campaignId, kind: LOG_DRAFT_KIND });
+
+  // Close the editor when the campaign changes. Its draft stays stored for
+  // that campaign and can be resumed there.
   useEffect(() => {
     void campaignId;
     setEditor({ kind: 'hidden' });
-    setDraft(emptyDraft());
-    setSaveError(null);
     setEntryToDelete(null);
-    setRecipientDialog(false);
   }, [campaignId]);
 
-  const create = useMutation({
-    mutationFn: (args: { snapshot: DraftSnapshot; payload: AdventureLogCreate }) =>
-      api<AdventureLogOut>(`/campaigns/${campaignId}/log`, {
-        method: 'POST',
-        body: args.payload,
-      }),
-    onSuccess: (_, variables) => {
-      qc.invalidateQueries({ queryKey: ['campaigns', campaignId, 'log'] });
+  /** Show a saved entry immediately, then reconcile with the server list. */
+  const afterSave = useCallback(
+    (saved: AdventureLogOut | undefined) => {
+      if (saved?.id) {
+        qc.setQueryData<AdventureLogOut[]>(logKey, (old) =>
+          old
+            ? old.some((entry) => entry.id === saved.id)
+              ? old.map((entry) => (entry.id === saved.id ? saved : entry))
+              : [saved, ...old]
+            : old,
+        );
+      }
+      void qc.invalidateQueries({ queryKey: logKey });
       void getSyncOrchestrator()
         .triggerCursorPull()
         .catch(() => undefined);
-      // Only collapse the editor if it still corresponds to this save.
-      // If the user has already opened a follow-up draft while this
-      // request was in flight, leave their newer draft alone — clearing
-      // it would silently throw away what they're typing.
-      if (
-        editor.kind === 'create' &&
-        snapshotMatches(
-          snapshotOf(draft, draft.title.trim(), (draft.location ?? '').trim()),
-          variables.snapshot,
-        )
-      ) {
-        setEditor({ kind: 'hidden' });
-        setDraft(emptyDraft());
-        setSaveError(null);
-      }
     },
-    onError: (err) => {
-      setSaveError(err instanceof ApiError ? err.message : 'Save failed');
-    },
-  });
-
-  const update = useMutation({
-    mutationFn: (args: {
-      entryId: string;
-      snapshot: DraftSnapshot;
-      patch: AdventureLogUpdate;
-    }) =>
-      api<AdventureLogOut>(`/campaigns/${campaignId}/log/${args.entryId}`, {
-        method: 'PATCH',
-        body: args.patch,
-      }),
-    onSuccess: (_, { entryId, snapshot }) => {
-      qc.invalidateQueries({ queryKey: ['campaigns', campaignId, 'log'] });
-      void getSyncOrchestrator()
-        .triggerCursorPull()
-        .catch(() => undefined);
-      // Same guard as create — only clear the editor if no newer draft
-      // is waiting in it. Also verifies we're still editing the entry
-      // this save targeted (the user may have cancelled and started a
-      // different entry's edit in the meantime).
-      if (
-        editor.kind === 'edit' &&
-        editor.entryId === entryId &&
-        snapshotMatches(
-          snapshotOf(draft, draft.title.trim(), (draft.location ?? '').trim()),
-          snapshot,
-        )
-      ) {
-        setEditor({ kind: 'hidden' });
-        setDraft(emptyDraft());
-        setSaveError(null);
-      }
-    },
-    onError: (err) => {
-      setSaveError(err instanceof ApiError ? err.message : 'Save failed');
-    },
-  });
+    [qc, logKey],
+  );
 
   const remove = useMutation({
     mutationFn: (entryId: string) =>
       api<void>(`/campaigns/${campaignId}/log/${entryId}`, { method: 'DELETE' }),
-    onSuccess: () => {
+    onSuccess: (_, entryId) => {
       setEntryToDelete(null);
-      qc.invalidateQueries({ queryKey: ['campaigns', campaignId, 'log'] });
+      // Deleting the entry abandons any unsaved edits to it as well.
+      const session = readDraftSession();
+      if (session.accountId && !session.guest) {
+        void discardStoredDraft(session.accountId, entryScope(campaignId, entryId)).catch(
+          () => undefined,
+        );
+      }
+      void qc.invalidateQueries({ queryKey: logKey });
       void getSyncOrchestrator()
         .triggerCursorPull()
         .catch(() => undefined);
@@ -305,85 +335,71 @@ export function LogPage({ campaignId }: { campaignId: string }) {
     return all;
   }, [entries.data, filter]);
 
-  const canModify = (entry: AdventureLogOut): boolean => {
-    const meId = me.data?.id;
-    if (!meId) return false;
-    if (entry.authorId === meId) return true;
-    return campaignQuery.data?.ownerId === meId;
-  };
-
-  const openCreate = () => {
-    const next = emptyDraft(nextSessionNumber(entries.data ?? []));
-    if (campaignQuery.data?.ownerId !== me.data?.id) {
-      next.awardCharacterIds = (roster ?? [])
-        .filter((character) => character.ownerId === me.data?.id)
+  // Defaults for a new entry. A stored creation draft merges onto these.
+  const meId = me.data?.id;
+  const ownerId = campaignQuery.data?.ownerId;
+  const entryList = entries.data ?? (entries.isError ? [] : undefined);
+  const createDefaults = useMemo<LogDraft | undefined>(() => {
+    if (!entryList || !meId || !ownerId) return undefined;
+    const next = emptyDraft(today, nextSessionNumber(entryList));
+    if (ownerId !== meId) {
+      if (!roster) return undefined;
+      next.awardCharacterIds = roster
+        .filter((character) => character.ownerId === meId)
         .map((character) => character.id);
     }
-    setDraft(next);
-    setSaveError(null);
-    setEditor({ kind: 'create' });
+    return next;
+  }, [entryList, meId, ownerId, roster, today]);
+
+  // Stored edits whose entry is no longer in this log (deleted or hidden).
+  const orphanDrafts = useMemo(() => {
+    if (!entries.data || !logDrafts) return [];
+    const ids = new Set(entries.data.map((entry) => entry.id));
+    return logDrafts.filter((summary) => summary.entityId && !ids.has(summary.entityId));
+  }, [entries.data, logDrafts]);
+
+  // Notification links (`#entry-<id>`) reveal and focus the requested entry.
+  const [revealId, setRevealId] = useState<string | null>(null);
+  const [linkUnavailable, setLinkUnavailable] = useState(false);
+  const handledLink = useRef<string | null>(null);
+  useEffect(() => {
+    const match = ENTRY_HASH.exec(location.hash);
+    if (!match?.[1] || !entries.data) return;
+    const linkKey = `${location.key}${location.hash}`;
+    if (handledLink.current === linkKey) return;
+    handledLink.current = linkKey;
+    const target = entries.data.find((entry) => entry.id === match[1]);
+    setLinkUnavailable(!target);
+    if (!target) return;
+    setFilter((current) => filterIncluding(current, target));
+    setRevealId(target.id);
+  }, [location.hash, location.key, entries.data]);
+  useEffect(() => {
+    if (!revealId) return;
+    const element = document.getElementById(logEntryAnchorId(revealId));
+    if (!element) return;
+    element.scrollIntoView?.({ block: 'start' });
+    element.focus({ preventScroll: true });
+    setRevealId(null);
+  });
+
+  const canModify = (entry: AdventureLogOut): boolean => {
+    if (!meId) return false;
+    if (entry.authorId === meId) return true;
+    return ownerId === meId;
   };
 
-  const openEdit = (entry: AdventureLogOut) => {
-    setDraft(draftFromEntry(entry));
-    setSaveError(null);
-    setEditor({ kind: 'edit', entryId: entry.id });
-  };
-
-  const cancelEditor = () => {
-    setEditor({ kind: 'hidden' });
-    setDraft(emptyDraft());
-    setSaveError(null);
-  };
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = draft.title.trim();
-    if (!trimmed) return;
-    const trimmedLocation = (draft.location ?? '').trim();
-    // Explicit null (not undefined) so an emptied box clears the stored
-    // value on PATCH — buildPatchSet treats undefined as "field omitted".
-    const location = trimmedLocation === '' ? null : trimmedLocation;
-    const sessionNumber = draft.sessionNumber ?? null;
-    // Snapshot the draft at submit time so the mutation's `onSuccess`
-    // can tell whether the editor still corresponds to this save or
-    // whether the user has typed further since (in which case we keep
-    // the newer draft rather than silently wiping it).
-    const snapshot = snapshotOf(draft, trimmed, trimmedLocation);
-    if (editor.kind === 'edit') {
-      const original = entries.data?.find((entry) => entry.id === editor.entryId);
-      const originalDraft = original ? draftFromEntry(original) : null;
-      const unchangedAwards =
-        originalDraft &&
-        draft.pointsGained === originalDraft.pointsGained &&
-        JSON.stringify(draft.awardCharacterIds) === JSON.stringify(originalDraft.awardCharacterIds);
-      update.mutate({
-        entryId: editor.entryId,
-        snapshot,
-        patch: {
-          ...draft,
-          ...((draft.characterId ?? null) === (original?.characterId ?? null) &&
-          draft.visibility === original?.visibility
-            ? { characterId: undefined, visibility: undefined }
-            : {}),
-          title: trimmed,
-          location,
-          sessionNumber,
-          // Leave historical concrete awards alone for ordinary text edits,
-          // including legacy entries with duplicate recipient rows.
-          xpAwards: undefined,
-          ...(unchangedAwards ? { pointsGained: undefined, awardCharacterIds: undefined } : {}),
-          // Heterogeneous legacy awards have no single amount to display; keep
-          // their concrete list when the optional amount is left blank.
-          ...(draft.pointsGained == null && original && pointsForEntry(original) === null
-            ? { pointsGained: undefined }
-            : {}),
-        },
-      });
-    } else {
-      create.mutate({ snapshot, payload: { ...draft, title: trimmed, location, sessionNumber } });
-    }
-  };
+  const closeEditor = useCallback(() => setEditor({ kind: 'hidden' }), []);
+  // Carried edits apply once; a remounted editor must not replay them over newer typing.
+  const clearCarry = useCallback(
+    () =>
+      setEditor((current) =>
+        current.kind === 'edit' && current.carry
+          ? { kind: 'edit', entryId: current.entryId }
+          : current,
+      ),
+    [],
+  );
 
   const deleting = remove.isPending
     ? (entries.data?.find((e) => e.id === (remove.variables ?? ''))?.id ?? null)
@@ -394,172 +410,16 @@ export function LogPage({ campaignId }: { campaignId: string }) {
     roster?.find((character) => character.id === id)?.name ??
     'Character unavailable';
 
-  const editorForm = (
-    <form
-      className={editor.kind === 'create' ? 'card space-y-4 p-card' : 'space-y-4'}
-      aria-label={editor.kind === 'edit' ? 'Edit adventure log entry' : 'New adventure log entry'}
-      onSubmit={submit}
-    >
-      <div className="grid gap-3 sm:grid-cols-[7rem_1fr_minmax(10rem,16rem)]">
-        <label className="form-control">
-          <span className="label-text">Date</span>
-          <input
-            type="date"
-            className="input input-bordered"
-            value={draft.sessionDate}
-            onChange={(e) => setDraft({ ...draft, sessionDate: e.target.value })}
-            required
-          />
-        </label>
-        <label className="form-control">
-          <span className="label-text">Title</span>
-          <input
-            type="text"
-            className="input input-bordered"
-            value={draft.title}
-            onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-            placeholder="The Smuggler's Bargain"
-            required
-          />
-        </label>
-        <label className="form-control min-w-0">
-          <span className="label-text">Visible to</span>
-          <select
-            className="select w-full min-w-0"
-            value={draft.characterId ?? (draft.visibility === 'private' ? 'legacy-private' : '')}
-            onChange={(e) =>
-              setDraft({
-                ...draft,
-                characterId: e.target.value || null,
-                visibility: e.target.value ? 'private' : 'campaign',
-              })
-            }
-          >
-            <option value="">Campaign members</option>
-            {draft.visibility === 'private' && !draft.characterId && (
-              <option value="legacy-private" disabled>
-                Only me
-              </option>
-            )}
-            {draft.characterId &&
-              !ownedCharacters.some((character) => character.id === draft.characterId) && (
-                <option value={draft.characterId} disabled>
-                  Only me — character unavailable
-                </option>
-              )}
-            {ownedCharacters.map((character) => (
-              <option key={character.id} value={character.id}>
-                Only me — {character.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-[7rem_1fr]">
-        <label className="form-control">
-          <span className="label-text">Session #</span>
-          <input
-            type="number"
-            min={0}
-            className="input input-bordered"
-            value={draft.sessionNumber ?? ''}
-            onChange={(e) =>
-              setDraft({
-                ...draft,
-                sessionNumber: e.target.value === '' ? null : Number(e.target.value),
-              })
-            }
-            placeholder="13"
-            aria-label="Session number"
-          />
-        </label>
-        <label className="form-control">
-          <span className="label-text">Location</span>
-          <input
-            type="text"
-            className="input input-bordered"
-            value={draft.location ?? ''}
-            onChange={(e) => setDraft({ ...draft, location: e.target.value })}
-            placeholder="The Hollow Beneath Greymoor"
-            aria-label="Location"
-          />
-        </label>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="form-control w-40">
-          <span className="label-text">Points gained (optional)</span>
-          <input
-            type="number"
-            className="input input-bordered"
-            min={0}
-            max={1000}
-            step={1}
-            value={draft.pointsGained ?? ''}
-            onChange={(event) =>
-              setDraft({
-                ...draft,
-                pointsGained: event.target.value === '' ? null : Number(event.target.value),
-              })
-            }
-          />
-        </label>
-        <div className="min-w-0 space-y-1">
-          <p className="text-sm text-muted">
-            {draft.awardCharacterIds == null
-              ? 'Applies to all current campaign characters'
-              : `Applies to ${draft.awardCharacterIds.length} selected character${draft.awardCharacterIds.length === 1 ? '' : 's'}`}
-          </p>
-          <button
-            type="button"
-            className="btn btn-sm btn-outline"
-            onClick={() => {
-              setRecipientSelection(
-                draft.awardCharacterIds ?? (roster ?? []).map((character) => character.id),
-              );
-              setRecipientDialog(true);
-            }}
-          >
-            Choose characters
-          </button>
-        </div>
-      </div>
-      <p className="text-xs text-muted">
-        Points increase each recipient’s character point cap. Editing or deleting an award adjusts
-        that credit. The campaign’s starting point target stays the same.
-      </p>
-
-      <div className="form-control">
-        <span className="label-text">Body</span>
-        <RichTextEditor
-          value={draft.body}
-          onChange={(md) => setDraft((d) => ({ ...d, body: md }))}
-        />
-      </div>
-
-      {saveError && <p className="alert alert-error text-sm">{saveError}</p>}
-
-      <div className="flex justify-end gap-2">
-        <button type="button" className="btn btn-ghost" onClick={cancelEditor}>
-          Cancel
-        </button>
-        <button
-          type="submit"
-          className="btn btn-primary"
-          disabled={create.isPending || update.isPending || !draft.title.trim()}
-        >
-          {editor.kind === 'edit'
-            ? update.isPending
-              ? 'Saving…'
-              : 'Save changes'
-            : create.isPending
-              ? 'Saving…'
-              : 'Save entry'}
-        </button>
-      </div>
-    </form>
-  );
+  const editorProps = {
+    campaignId,
+    isOwner,
+    meId,
+    ownedCharacters,
+    roster,
+    characterName,
+    onClose: closeEditor,
+    onSaved: afterSave,
+  };
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
@@ -570,10 +430,10 @@ export function LogPage({ campaignId }: { campaignId: string }) {
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={entries.isLoading}
-              onClick={openCreate}
+              disabled={createDefaults === undefined}
+              onClick={() => setEditor({ kind: 'create' })}
             >
-              + New entry
+              {hasCreationDraft ? 'Resume draft' : '+ New entry'}
             </button>
           ) : null}
         </div>
@@ -606,7 +466,34 @@ export function LogPage({ campaignId }: { campaignId: string }) {
         </button>
       </div>
 
-      {editor.kind === 'create' && editorForm}
+      {linkUnavailable && (
+        <output className="alert text-sm">
+          The linked adventure log entry is no longer available to you.
+        </output>
+      )}
+
+      {orphanDrafts.map((summary) => (
+        <OrphanLogDraft
+          key={summary.id}
+          campaignId={campaignId}
+          entryId={summary.entityId as string}
+          label={summary.label}
+        />
+      ))}
+
+      {editor.kind === 'create' && (
+        <LogEntryEditor
+          {...editorProps}
+          mode="create"
+          entry={null}
+          latest={createDefaults}
+          onCreatedWithEdits={(created, carry) => {
+            // The filter chips lock while editing, so keep the new entry's editor in view.
+            setFilter((current) => filterIncluding(current, created));
+            setEditor({ kind: 'edit', entryId: created.id, carry });
+          }}
+        />
+      )}
 
       {entries.isLoading && <p className="text-muted">Loading log…</p>}
       {entries.isError && (
@@ -637,16 +524,27 @@ export function LogPage({ campaignId }: { campaignId: string }) {
               ? amounts[0]
               : null);
           const totalPoints = amounts.reduce((total, amount) => total + amount, 0);
-          // Row edit/delete controls are only rendered when the editor is
-          // fully hidden. While a create or edit draft is open elsewhere,
-          // clicking Edit here would call `openEdit(entry)` and silently
-          // replace the in-progress draft, so we suppress the controls
-          // entirely rather than confirming on click.
+          // One editor at a time: row actions show only while no editor is open,
+          // so a second editor never competes with the open one.
           const canShowRowActions = modifiable && editor.kind === 'hidden';
+          const headingId = `${logEntryAnchorId(entry.id)}-title`;
           return (
-            <article key={entry.id} className="card p-card">
+            <article
+              key={entry.id}
+              id={logEntryAnchorId(entry.id)}
+              tabIndex={-1}
+              aria-labelledby={isEditing ? undefined : headingId}
+              className="card scroll-mt-24 p-card focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
               {isEditing ? (
-                editorForm
+                <LogEntryEditor
+                  {...editorProps}
+                  mode="edit"
+                  entry={entry}
+                  latest={undefined}
+                  carry={editor.carry}
+                  onCarryApplied={clearCarry}
+                />
               ) : (
                 <>
                   <div className="mb-1 flex min-h-6 flex-wrap items-baseline justify-between gap-3">
@@ -668,14 +566,11 @@ export function LogPage({ campaignId }: { campaignId: string }) {
                       )}
                       {canShowRowActions && (
                         <>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-xs"
-                            onClick={() => openEdit(entry)}
-                            aria-label={`Edit ${entry.title}`}
-                          >
-                            Edit
-                          </button>
+                          <DraftResumeButton
+                            hasDraft={draftEntryIds?.has(entry.id) ?? false}
+                            label={entry.title}
+                            onClick={() => setEditor({ kind: 'edit', entryId: entry.id })}
+                          />
                           <button
                             type="button"
                             className="btn btn-ghost btn-xs text-error"
@@ -689,7 +584,10 @@ export function LogPage({ campaignId }: { campaignId: string }) {
                       )}
                     </div>
                   </div>
-                  <h3 className="min-w-0 font-display text-2xl font-semibold leading-tight [overflow-wrap:anywhere]">
+                  <h3
+                    id={headingId}
+                    className="min-w-0 font-display text-2xl font-semibold leading-tight [overflow-wrap:anywhere]"
+                  >
                     {entry.title}
                   </h3>
                   {(entry.pointsGained != null || entry.xpAwards.length > 0) && (
@@ -735,52 +633,6 @@ export function LogPage({ campaignId }: { campaignId: string }) {
         })}
       </div>
       <ConfirmDialog
-        open={recipientDialog}
-        title="Apply points to characters"
-        confirmLabel="Use selected characters"
-        onCancel={() => setRecipientDialog(false)}
-        onConfirm={() => {
-          setDraft({ ...draft, awardCharacterIds: recipientSelection });
-          setRecipientDialog(false);
-        }}
-      >
-        <div className="max-h-[50dvh] space-y-2 overflow-y-auto">
-          {(roster ?? []).map((character) => (
-            <label
-              key={character.id}
-              className="flex items-center gap-3 rounded-field bg-base-200 p-3"
-            >
-              <input
-                type="checkbox"
-                className="checkbox checkbox-sm"
-                checked={recipientSelection.includes(character.id)}
-                disabled={
-                  campaignQuery.data?.ownerId !== me.data?.id && character.ownerId !== me.data?.id
-                }
-                onChange={(event) =>
-                  setRecipientSelection((selected) =>
-                    event.target.checked
-                      ? [...selected, character.id]
-                      : selected.filter((id) => id !== character.id),
-                  )
-                }
-              />
-              <span className="min-w-0 [overflow-wrap:anywhere]">{character.name}</span>
-            </label>
-          ))}
-          {(roster ?? []).length === 0 && <p>No campaign characters yet.</p>}
-        </div>
-        {campaignQuery.data?.ownerId === me.data?.id && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm mt-3"
-            onClick={() => setRecipientSelection((roster ?? []).map((character) => character.id))}
-          >
-            Select all characters
-          </button>
-        )}
-      </ConfirmDialog>
-      <ConfirmDialog
         open={entryToDelete !== null}
         title={`Delete ${entryToDelete?.title ?? 'entry'}?`}
         confirmLabel="Delete entry"
@@ -800,6 +652,397 @@ export function LogPage({ campaignId }: { campaignId: string }) {
           </p>
         )}
       </ConfirmDialog>
+    </div>
+  );
+}
+
+interface LogEntryEditorProps {
+  campaignId: string;
+  mode: 'create' | 'edit';
+  /** The saved entry being edited; null for a new entry. */
+  entry: AdventureLogOut | null;
+  /** Creation defaults; edits derive their saved values from `entry`. */
+  latest: LogDraft | undefined;
+  /** Edits typed while the entry was being created, applied once on open. */
+  carry?: Partial<LogDraft> | undefined;
+  /** The carried edits are now part of the entry's working draft. */
+  onCarryApplied?: () => void;
+  isOwner: boolean;
+  meId: string | undefined;
+  ownedCharacters: readonly { id: string; name: string }[];
+  roster: readonly CharacterRosterListItem[] | undefined;
+  characterName: (id: string) => string;
+  onClose: () => void;
+  onSaved: (saved: AdventureLogOut | undefined) => void;
+  onCreatedWithEdits?: (created: AdventureLogOut, carry: Partial<LogDraft>) => void;
+}
+
+/** Explicit-save entry form backed by a durable working draft. */
+function LogEntryEditor({
+  campaignId,
+  mode,
+  entry,
+  latest: createDefaults,
+  carry,
+  onCarryApplied,
+  isOwner,
+  meId,
+  ownedCharacters,
+  roster,
+  characterName,
+  onClose,
+  onSaved,
+  onCreatedWithEdits,
+}: LogEntryEditorProps) {
+  const entryId = entry?.id;
+  const scope = useMemo(
+    () => (entryId ? entryScope(campaignId, entryId) : creationScope(campaignId)),
+    [campaignId, entryId],
+  );
+  const latest = useMemo(
+    () => (mode === 'edit' ? (entry ? draftFromEntry(entry) : null) : createDefaults),
+    [mode, entry, createDefaults],
+  );
+  const draft = useWorkingDraft<LogDraft>({
+    scope,
+    latest,
+    label: mode === 'edit' && entry ? entry.title : 'new adventure log entry',
+  });
+  const values = draft.values;
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
+  const { requestDiscard, dialog: discardDialog } = useDiscardDraftConfirmation(draft, {
+    onDiscarded: onClose,
+  });
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [recipientDialog, setRecipientDialog] = useState(false);
+  const [recipientSelection, setRecipientSelection] = useState<string[]>([]);
+
+  // Apply edits carried over from an in-flight creation once the entry's
+  // stored draft has loaded; they then persist as that entry's edit draft.
+  useEffect(() => {
+    if (!carry || draft.status === 'loading' || draft.status === 'inactive') return;
+    draft.setValues(carry);
+    onCarryApplied?.();
+  }, [carry, draft, onCarryApplied]);
+
+  const set = <K extends keyof LogDraft & string>(key: K, value: LogDraft[K]) =>
+    draft.setField(key, value);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!values || draft.saving || !values.title.trim()) return;
+    setSaveError(null);
+    const sent: { values?: LogDraft; created?: AdventureLogOut } = {};
+    try {
+      const result = await draft.commit(async (submitted) => {
+        sent.values = submitted;
+        if (mode === 'edit' && entry) {
+          const updated = await api<AdventureLogOut>(`/campaigns/${campaignId}/log/${entry.id}`, {
+            method: 'PATCH',
+            body: editPatch(submitted, entry),
+          });
+          onSaved(updated);
+        } else {
+          sent.created = await api<AdventureLogOut>(`/campaigns/${campaignId}/log`, {
+            method: 'POST',
+            body: createPayload(submitted),
+          });
+          onSaved(sent.created);
+        }
+      });
+      if (result === 'saved') onClose();
+      else if (result === 'blocked_conflicts') {
+        setSaveError('Choose which version to keep for each changed field, then save.');
+      } else if (
+        result === 'saved_with_newer_edits' &&
+        mode === 'create' &&
+        sent.created &&
+        sent.values
+      ) {
+        // The entry exists now; continue the newer typing as an edit of it
+        // so saving again cannot create a duplicate.
+        const later = laterEdits(sent.values, valuesRef.current ?? sent.values);
+        await draft.discard();
+        onCreatedWithEdits?.(sent.created, later);
+      }
+    } catch (err) {
+      setSaveError(err instanceof ApiError ? err.message : 'Save failed');
+    }
+  };
+
+  const formatValue = (key: string, value: unknown): ReactNode => {
+    if (key === 'characterId')
+      return value ? `Only me — ${characterName(String(value))}` : 'Campaign members';
+    if (key === 'visibility') return value === 'private' ? 'Only me' : 'Campaign members';
+    if (key === 'awardCharacterIds')
+      return Array.isArray(value)
+        ? value.length === 0
+          ? 'No characters'
+          : value.map((id) => characterName(String(id))).join(', ')
+        : 'All current campaign characters';
+    if (value === null || value === undefined || value === '') return '—';
+    return <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{String(value)}</span>;
+  };
+
+  const formLabel = mode === 'edit' ? 'Edit adventure log entry' : 'New adventure log entry';
+  // Until carried edits apply, the form would show the created values
+  // without the newer typing, so it stays in its loading state.
+  if (!values || carry) {
+    return (
+      <div
+        className={mode === 'create' ? 'card p-card text-muted' : 'text-muted'}
+        aria-label={formLabel}
+        aria-busy="true"
+      >
+        Loading…
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <form
+        className={`${mode === 'create' ? 'card space-y-4 p-card' : 'space-y-4 rounded-box'} ${draftAccentClass(draft.dirty)}`}
+        aria-label={formLabel}
+        onSubmit={(event) => void submit(event)}
+      >
+        <div className="grid gap-3 sm:grid-cols-[7rem_1fr_minmax(10rem,16rem)]">
+          <label className="form-control">
+            <span className="label-text">Date</span>
+            <input
+              type="date"
+              className="input input-bordered"
+              value={values.sessionDate}
+              onChange={(e) => set('sessionDate', e.target.value)}
+              required
+            />
+          </label>
+          <label className="form-control">
+            <span className="label-text">Title</span>
+            <input
+              type="text"
+              className="input input-bordered"
+              value={values.title}
+              onChange={(e) => set('title', e.target.value)}
+              placeholder="The Smuggler's Bargain"
+              required
+            />
+          </label>
+          <label className="form-control min-w-0">
+            <span className="label-text">Visible to</span>
+            <select
+              className="select w-full min-w-0"
+              value={
+                values.characterId ?? (values.visibility === 'private' ? 'legacy-private' : '')
+              }
+              onChange={(e) =>
+                draft.setValues({
+                  characterId: e.target.value || null,
+                  visibility: e.target.value ? 'private' : 'campaign',
+                })
+              }
+            >
+              <option value="">Campaign members</option>
+              {values.visibility === 'private' && !values.characterId && (
+                <option value="legacy-private" disabled>
+                  Only me
+                </option>
+              )}
+              {values.characterId &&
+                !ownedCharacters.some((character) => character.id === values.characterId) && (
+                  <option value={values.characterId} disabled>
+                    Only me — character unavailable
+                  </option>
+                )}
+              {ownedCharacters.map((character) => (
+                <option key={character.id} value={character.id}>
+                  Only me — {character.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-[7rem_1fr]">
+          <label className="form-control">
+            <span className="label-text">Session #</span>
+            <input
+              type="number"
+              min={0}
+              className="input input-bordered"
+              value={values.sessionNumber ?? ''}
+              onChange={(e) =>
+                set('sessionNumber', e.target.value === '' ? null : Number(e.target.value))
+              }
+              placeholder="13"
+              aria-label="Session number"
+            />
+          </label>
+          <label className="form-control">
+            <span className="label-text">Location</span>
+            <input
+              type="text"
+              className="input input-bordered"
+              value={values.location}
+              onChange={(e) => set('location', e.target.value)}
+              placeholder="The Hollow Beneath Greymoor"
+              aria-label="Location"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="form-control w-40">
+            <span className="label-text">Points gained (optional)</span>
+            <input
+              type="number"
+              className="input input-bordered"
+              min={0}
+              max={1000}
+              step={1}
+              value={values.pointsGained ?? ''}
+              onChange={(event) =>
+                set('pointsGained', event.target.value === '' ? null : Number(event.target.value))
+              }
+            />
+          </label>
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm text-muted">
+              {values.awardCharacterIds == null
+                ? 'Applies to all current campaign characters'
+                : `Applies to ${values.awardCharacterIds.length} selected character${values.awardCharacterIds.length === 1 ? '' : 's'}`}
+            </p>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              onClick={() => {
+                setRecipientSelection(
+                  values.awardCharacterIds ?? (roster ?? []).map((character) => character.id),
+                );
+                setRecipientDialog(true);
+              }}
+            >
+              Choose characters
+            </button>
+          </div>
+        </div>
+        <p className="text-xs text-muted">
+          Points increase each recipient’s character point cap. Editing or deleting an award adjusts
+          that credit. The campaign’s starting point target stays the same.
+        </p>
+
+        <div className="form-control">
+          <span className="label-text">Body</span>
+          <RichTextEditor
+            value={values.body}
+            onChange={(md) => set('body', md)}
+            aria-label="Body"
+          />
+        </div>
+
+        {draft.conflicts.length > 0 && (
+          <DraftConflictReview draft={draft} fieldLabels={FIELD_LABELS} formatValue={formatValue} />
+        )}
+
+        {saveError && (
+          <p className="alert alert-error text-sm" role="alert">
+            {saveError}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <DraftStatus draft={draft} />
+          {draft.dirty && (
+            <button type="button" className="btn btn-ghost" onClick={requestDiscard}>
+              {mode === 'create' ? 'Discard draft' : 'Discard changes'}
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Close
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={draft.saving || draft.conflicts.length > 0 || !values.title.trim()}
+          >
+            {draft.saving ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Save entry'}
+          </button>
+        </div>
+      </form>
+      {/* Dialogs hold their own method="dialog" forms, so they sit outside the entry form. */}
+      {discardDialog}
+      <ConfirmDialog
+        open={recipientDialog}
+        title="Apply points to characters"
+        confirmLabel="Use selected characters"
+        onCancel={() => setRecipientDialog(false)}
+        onConfirm={() => {
+          set('awardCharacterIds', recipientSelection);
+          setRecipientDialog(false);
+        }}
+      >
+        <div className="max-h-[50dvh] space-y-2 overflow-y-auto">
+          {(roster ?? []).map((character) => (
+            <label
+              key={character.id}
+              className="flex items-center gap-3 rounded-field bg-base-200 p-3"
+            >
+              <input
+                type="checkbox"
+                className="checkbox checkbox-sm"
+                checked={recipientSelection.includes(character.id)}
+                disabled={!isOwner && character.ownerId !== meId}
+                onChange={(event) =>
+                  setRecipientSelection((selected) =>
+                    event.target.checked
+                      ? [...selected, character.id]
+                      : selected.filter((id) => id !== character.id),
+                  )
+                }
+              />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{character.name}</span>
+            </label>
+          ))}
+          {(roster ?? []).length === 0 && <p>No campaign characters yet.</p>}
+        </div>
+        {isOwner && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm mt-3"
+            onClick={() => setRecipientSelection((roster ?? []).map((character) => character.id))}
+          >
+            Select all characters
+          </button>
+        )}
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/** A stored edit for an entry that is no longer in this log. */
+function OrphanLogDraft({
+  campaignId,
+  entryId,
+  label,
+}: {
+  campaignId: string;
+  entryId: string;
+  label: string;
+}) {
+  const scope = useMemo(() => entryScope(campaignId, entryId), [campaignId, entryId]);
+  const draft = useWorkingDraft<LogDraft>({ scope, latest: null, label });
+  const { requestDiscard, dialog } = useDiscardDraftConfirmation(draft);
+  if (!draft.latestMissing) return null;
+  return (
+    <div className="alert flex flex-wrap items-center justify-between gap-3 text-sm">
+      <output className="min-w-0 [overflow-wrap:anywhere]">
+        Unsaved changes to “{label}” can’t be saved because the entry is no longer in this log.
+      </output>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={requestDiscard}>
+        Discard changes
+      </button>
+      {dialog}
     </div>
   );
 }

@@ -49,8 +49,8 @@ test('active header destination shows the spell through an unfilled rim or under
 
   const header = page.locator('header.app-header');
   const navigation = header.getByRole('navigation', { name: 'Primary navigation' });
-  const character = navigation.getByRole('link', { name: 'Character', exact: true });
-  const campaign = navigation.getByRole('link', { name: 'Campaign', exact: true });
+  const character = navigation.getByRole('link', { name: 'Characters', exact: true });
+  const campaign = navigation.getByRole('link', { name: 'Campaigns', exact: true });
   const group = character.locator('xpath=..');
 
   for (const mode of ['Light', 'Dark'] as const) {

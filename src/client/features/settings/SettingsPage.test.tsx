@@ -1,11 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../lib/api.ts';
 import { ToastProvider } from '../../lib/toast.tsx';
 import { ApiKeysSection } from './ApiKeysSection.tsx';
+
+const mockNavigate = vi.hoisted(() => vi.fn());
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
+  useNavigate: () => mockNavigate,
+}));
 
 // happy-dom implements <dialog> but showModal/close may be stubs.
 // Ensure they set/remove the `open` attribute so RTL role queries work.
@@ -54,7 +60,7 @@ const fakeCreated = {
   apiKey: fakeKey,
 };
 
-function renderSection() {
+function renderSection(accountId: string | undefined = 'user-1') {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -62,7 +68,7 @@ function renderSection() {
     <QueryClientProvider client={qc}>
       <MemoryRouter>
         <ToastProvider>
-          <ApiKeysSection />
+          <ApiKeysSection accountId={accountId} />
         </ToastProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -72,6 +78,7 @@ function renderSection() {
 describe('ApiKeysSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.sessionStorage.clear();
   });
 
   it('shows empty state when list returns []', async () => {
@@ -101,7 +108,7 @@ describe('ApiKeysSection', () => {
     });
   });
 
-  it('generate flow: type name → click Mint key → create called', async () => {
+  it('generate flow: type name → click Create API key → create called', async () => {
     vi.mocked(apiKeysApi.list).mockResolvedValue([]);
     vi.mocked(apiKeysApi.create).mockResolvedValue(fakeCreated);
     const user = userEvent.setup();
@@ -109,7 +116,7 @@ describe('ApiKeysSection', () => {
 
     await waitFor(() => screen.getByPlaceholderText(/e.g. CLI/i));
     await user.type(screen.getByPlaceholderText(/e.g. CLI/i), 'My Script');
-    await user.click(screen.getByRole('button', { name: /mint key/i }));
+    await user.click(screen.getByRole('button', { name: /create api key/i }));
 
     await waitFor(() => {
       expect(vi.mocked(apiKeysApi.create)).toHaveBeenCalledWith('My Script');
@@ -124,7 +131,7 @@ describe('ApiKeysSection', () => {
 
     await waitFor(() => screen.getByPlaceholderText(/e.g. CLI/i));
     await user.type(screen.getByPlaceholderText(/e.g. CLI/i), 'My Script');
-    await user.click(screen.getByRole('button', { name: /mint key/i }));
+    await user.click(screen.getByRole('button', { name: /create api key/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Save your API key')).toBeInTheDocument();
@@ -142,7 +149,7 @@ describe('ApiKeysSection', () => {
 
     await waitFor(() => screen.getByPlaceholderText(/e.g. CLI/i));
     await user.type(screen.getByPlaceholderText(/e.g. CLI/i), 'copy test');
-    await user.click(screen.getByRole('button', { name: /mint key/i }));
+    await user.click(screen.getByRole('button', { name: /create api key/i }));
     await waitFor(() => screen.getByText('Save your API key'));
 
     await user.click(screen.getByText('Copy to clipboard'));
@@ -161,7 +168,7 @@ describe('ApiKeysSection', () => {
 
     await waitFor(() => screen.getByPlaceholderText(/e.g. CLI/i));
     await user.type(screen.getByPlaceholderText(/e.g. CLI/i), 'ack test');
-    await user.click(screen.getByRole('button', { name: /mint key/i }));
+    await user.click(screen.getByRole('button', { name: /create api key/i }));
     await waitFor(() => screen.getByText('Save your API key'));
 
     await user.click(screen.getByText("I've saved it"));
@@ -179,7 +186,7 @@ describe('ApiKeysSection', () => {
 
     await waitFor(() => screen.getByPlaceholderText(/e.g. CLI/i));
     await user.type(screen.getByPlaceholderText(/e.g. CLI/i), 'escape test');
-    await user.click(screen.getByRole('button', { name: /mint key/i }));
+    await user.click(screen.getByRole('button', { name: /create api key/i }));
     await waitFor(() => screen.getByText('Save your API key'));
 
     // Dispatch cancel event on the dialog element (simulates Escape key)
@@ -243,11 +250,131 @@ describe('ApiKeysSection', () => {
 
     await waitFor(() => screen.getByPlaceholderText(/e.g. CLI/i));
     await user.type(screen.getByPlaceholderText(/e.g. CLI/i), 'bad key');
-    await user.click(screen.getByRole('button', { name: /mint key/i }));
+    await user.click(screen.getByRole('button', { name: /create api key/i }));
 
     await waitFor(() => {
       expect(screen.getByText('name already used')).toBeInTheDocument();
     });
     expect(screen.queryByText('Save your API key')).not.toBeInTheDocument();
+  });
+
+  it('keeps the label and offers explicit sign-in when recent authentication is required', async () => {
+    vi.mocked(apiKeysApi.list).mockResolvedValue([]);
+    vi.mocked(apiKeysApi.create).mockRejectedValue(
+      new ApiError(403, 'recent authentication required'),
+    );
+    const user = userEvent.setup();
+    renderSection();
+
+    await user.type(await screen.findByPlaceholderText(/e.g. CLI/i), 'Laptop CLI');
+    await user.click(screen.getByRole('button', { name: 'Create API key' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Sign in again to create an API key.');
+    await user.click(within(alert).getByRole('button', { name: 'Sign in again' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/login', {
+      state: { returnTo: '/settings#api-keys', reason: 'settings-reauthentication' },
+    });
+    expect(
+      JSON.parse(window.sessionStorage.getItem('gpc.settings.apiKeyName') ?? 'null'),
+    ).toMatchObject({ accountId: 'user-1', name: 'Laptop CLI' });
+    expect(apiKeysApi.create).toHaveBeenCalledTimes(1);
+  });
+
+  function savePending(accountId: string, name: string, expiresAt = Date.now() + 60_000) {
+    window.sessionStorage.setItem(
+      'gpc.settings.apiKeyName',
+      JSON.stringify({ accountId, name, expiresAt }),
+    );
+  }
+
+  it('restores the saved label once for the same account, without retrying', async () => {
+    savePending('user-1', 'Laptop CLI');
+    vi.mocked(apiKeysApi.list).mockResolvedValue([]);
+    const { unmount } = renderSection();
+
+    expect(await screen.findByLabelText('Name')).toHaveValue('Laptop CLI');
+    expect(apiKeysApi.create).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem('gpc.settings.apiKeyName')).toBeNull();
+    unmount();
+    renderSection();
+    expect(await screen.findByLabelText('Name')).toHaveValue('');
+  });
+
+  it('never gives a saved label to another account and discards it', async () => {
+    savePending('user-1', 'Laptop CLI');
+    vi.mocked(apiKeysApi.list).mockResolvedValue([]);
+    renderSection('user-2');
+
+    expect(await screen.findByLabelText('Name')).toHaveValue('');
+    expect(window.sessionStorage.getItem('gpc.settings.apiKeyName')).toBeNull();
+  });
+
+  it('discards an expired saved label', async () => {
+    savePending('user-1', 'Laptop CLI', Date.now() - 1);
+    vi.mocked(apiKeysApi.list).mockResolvedValue([]);
+    renderSection();
+
+    expect(await screen.findByLabelText('Name')).toHaveValue('');
+    expect(window.sessionStorage.getItem('gpc.settings.apiKeyName')).toBeNull();
+  });
+
+  it('keeps a newer label typed while creation is pending and ignores repeat submits', async () => {
+    let finish: (value: typeof fakeCreated) => void = () => {};
+    vi.mocked(apiKeysApi.list).mockResolvedValue([]);
+    vi.mocked(apiKeysApi.create).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderSection();
+
+    const input = await screen.findByLabelText('Name');
+    await user.type(input, 'First{Enter}{Enter}');
+    expect(apiKeysApi.create).toHaveBeenCalledTimes(1);
+    expect(apiKeysApi.create).toHaveBeenCalledWith('First');
+    await user.type(input, ' newer');
+    finish(fakeCreated);
+
+    await screen.findByText('Save your API key');
+    expect(input).toHaveValue('First newer');
+  });
+
+  it('clears the label once the submitted key is created', async () => {
+    vi.mocked(apiKeysApi.list).mockResolvedValue([]);
+    vi.mocked(apiKeysApi.create).mockResolvedValue(fakeCreated);
+    const user = userEvent.setup();
+    renderSection();
+
+    const input = await screen.findByLabelText('Name');
+    await user.type(input, 'Laptop CLI');
+    await user.click(screen.getByRole('button', { name: 'Create API key' }));
+    await screen.findByText('Save your API key');
+    expect(input).toHaveValue('');
+  });
+
+  it('announces a missing name as an alert tied to the field', async () => {
+    vi.mocked(apiKeysApi.list).mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderSection();
+
+    await user.click(await screen.findByRole('button', { name: 'Create API key' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Name is required');
+    expect(screen.getByLabelText('Name')).toHaveAttribute('aria-invalid', 'true');
+    expect(apiKeysApi.create).not.toHaveBeenCalled();
+  });
+
+  it('offers a retry when the list cannot load', async () => {
+    vi.mocked(apiKeysApi.list)
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue([fakeKey]);
+    const user = userEvent.setup();
+    renderSection();
+
+    expect(await screen.findByText("Couldn't load API keys.")).toBeInTheDocument();
+    expect(screen.queryByText('No API keys yet.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('My Script')).toBeInTheDocument();
   });
 });

@@ -42,7 +42,7 @@ test('app update toast keeps its message and buttons readable inside the viewpor
     );
   });
 
-  const alert = page.getByRole('alert').filter({ hasText: message });
+  const alert = page.getByRole('status').filter({ hasText: message });
   const action = alert.getByRole('button', { name: 'Reload', exact: true });
   const dismiss = alert.getByRole('button', { name: 'Dismiss notification' });
 
@@ -163,8 +163,9 @@ test('a real 426 keeps the queued edit and waits for the user to reload', async 
   await strength.fill('12');
   await strength.blur();
 
-  const message = 'A new version of the app is available.';
-  const alert = page.getByRole('alert').filter({ hasText: message });
+  const message =
+    'This version of the app needs to update before it can sync. Reload when you’re ready — your edits stay queued.';
+  const alert = page.getByRole('status').filter({ hasText: message });
   const reload = alert.getByRole('button', { name: 'Reload', exact: true });
   await expect(alert.getByText(message, { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(reload).toBeVisible();
@@ -211,9 +212,19 @@ test('a real 426 keeps the queued edit and waits for the user to reload', async 
     }
   }
 
+  await alert.getByRole('button', { name: 'Dismiss notification' }).click();
+  await expect(alert).toHaveCount(0);
+  await page.getByRole('button', { name: 'Some changes failed to sync' }).click();
+  const log = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('heading', { name: 'Sync log' }) });
+  await expect(log.getByRole('button', { name: 'Sync now' })).toHaveCount(0);
+  const recover = log.getByRole('button', { name: 'Reload', exact: true });
+  await expect(recover).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, '__swUpdateTestMount'))).toBe(mountId);
   await page.unroute('**/api/v1/sync/operations');
   const reloaded = page.waitForEvent('load', { timeout: 15_000 });
-  await reload.click();
+  await recover.click();
   await reloaded;
   await expect(page).toHaveURL(/\/characters\/[a-f0-9-]+/);
   await expect.poll(async () => (await readOutbox(page)).length, { timeout: 15_000 }).toBe(0);

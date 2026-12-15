@@ -9,7 +9,12 @@ import { MechanicalEffectList } from '../MechanicalEffectList.tsx';
 import { TraitForm } from '../TraitForm.tsx';
 import { pricingDisplayValue } from '../pricingDisplay.ts';
 import { useLibraryEntryMutations } from '../useLocalLibrary.ts';
-import { CrudLibrarySection, type LibrarySectionShellProps } from './CrudLibrarySection.tsx';
+import {
+  CrudLibrarySection,
+  type LibrarySectionShellProps,
+  closeLibraryForm,
+  saveLibraryEntry,
+} from './CrudLibrarySection.tsx';
 
 function kindLabel(kind: string): string {
   const label = kind.replaceAll('_', ' ');
@@ -81,12 +86,9 @@ export function TraitsSection(shell: LibrarySectionShellProps) {
           key={row?.id ?? 'new'}
           campaignId={shell.campaignId}
           {...(row ? { initial: row } : {})}
-          isPending={row ? crud.update.isPending : crud.create.isPending}
-          error={(row ? crud.update.error : crud.create.error)?.message ?? null}
-          onSubmit={(body) =>
-            row ? crud.update.mutate({ id: row.id, body }) : crud.create.mutate(body)
-          }
-          onCancel={() => (row ? crud.setEditId(null) : crud.setAddOpen(false))}
+          isPending={false}
+          onSubmit={saveLibraryEntry(crud, row)}
+          onCancel={() => closeLibraryForm(crud, row)}
           libraryItems={shell.library.items}
         />
       )}

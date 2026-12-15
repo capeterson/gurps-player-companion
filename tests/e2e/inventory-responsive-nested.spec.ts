@@ -623,6 +623,10 @@ test('nested inventory names and expanded item controls stay in view at supporte
     ]) {
       await test.step(`enchantment option at ${viewport.width}×${viewport.height}`, async () => {
         await page.setViewportSize(viewport);
+        // A resize reflows the sheet and can move the focused input out of view;
+        // bring it back (the picker follows its input) before measuring the overlay.
+        await newEnchantment.scrollIntoViewIfNeeded();
+        await expect(optionList).toBeVisible();
         const box = await geometry(optionList);
         expect(box.x, `option starts onscreen at ${viewport.width}`).toBeGreaterThanOrEqual(0);
         expect(box.right, `option ends onscreen at ${viewport.width}`).toBeLessThanOrEqual(

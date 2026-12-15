@@ -57,7 +57,7 @@ The normal character picker offers preferred adoptable editions; **Other sources
 
 **Races** describe a complete racial profile with variants, forms and additive lenses. Tags remain separate list rows. Pick compatible races by name, then review any named trait or skill removals in a lens. Racial effects use the same campaign item selectors as trait effects.
 
-**Powerstones and magic items** are optional equipment facets. Enter capacity and starting energy for a powerstone; choose a magic item’s mode, spell, casting skill, charges and energy cost. Editing another field preserves imported values, including values belonging to an inactive container facet.
+**Powerstones and magic items** are optional equipment facets. Enter capacity and starting energy for a powerstone; choose a magic item’s activation (uses energy or always on), spell, spell skill level and energy cost. Magic items have no charges. Editing another field preserves imported values, including values belonging to an inactive container facet.
 
 ## Advanced: pricing and modifiers
 

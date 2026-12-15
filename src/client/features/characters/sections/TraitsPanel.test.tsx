@@ -46,7 +46,7 @@ vi.mock('../../../components/ui/LibraryAutocomplete.tsx', () => ({
   ),
 }));
 
-it('rejects a stale campaign trait pick, retains the draft and flashes the form', async () => {
+it('keeps a campaign trait pick in its own campaign draft when the campaign changes', async () => {
   const character = {
     id: 'char-1',
     campaignId: pick.campaignId,
@@ -64,15 +64,11 @@ it('rejects a stale campaign trait pick, retains the draft and flashes the form'
   view.rerender(
     <TraitsPanel character={{ ...character, campaignId: 'other-campaign' }} canWrite />,
   );
+  expect(screen.getByLabelText('Trait name')).toHaveValue('');
   fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-  await screen.findByText(/Couldn't add trait.*Campaign changed/);
   expect(enqueueCreate).not.toHaveBeenCalled();
-  expect(screen.getByLabelText('Trait name')).toHaveValue('Gifted');
-  expect(screen.getByLabelText('Trait name').closest('form')).toHaveAttribute(
-    'data-flashing',
-    'true',
-  );
   view.rerender(<TraitsPanel character={character} canWrite />);
+  expect(screen.getByLabelText('Trait name')).toHaveValue('Gifted');
   fireEvent.click(screen.getByRole('button', { name: 'Add' }));
   await waitFor(() => expect(enqueueCreate).toHaveBeenCalledOnce());
   expect(enqueueCreate.mock.calls[0]?.[0].localLibraryMechanics).toMatchObject({
@@ -82,8 +78,7 @@ it('rejects a stale campaign trait pick, retains the draft and flashes the form'
   enqueueCreate.mockClear();
   fireEvent.click(screen.getByRole('button', { name: 'Pick Gifted' }));
   view.rerender(<TraitsPanel character={{ ...character, campaignId: null }} canWrite />);
-  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-  expect(enqueueCreate).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Trait name')).toHaveValue('');
   fireEvent.change(screen.getByLabelText('Trait name'), { target: { value: 'Custom' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add' }));
   await waitFor(() => expect(enqueueCreate).toHaveBeenCalledOnce());
@@ -496,7 +491,12 @@ it('uses the same compact searchable and sortable table pattern as skills', () =
     expect(screen.getByRole('button', { name: `Sort by ${label}` })).toBeVisible();
   }
   expect(within(table).queryByRole('button', { name: /^Reorder / })).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Trait name')).not.toBeInTheDocument();
+  // The closed add form stays mounted so a pending add can finish, but is hidden.
+  expect(screen.getByLabelText('Trait name')).not.toBeVisible();
+  expect(screen.getByRole('button', { name: '+ Add trait' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
 
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search traits' }), {
     target: { value: 'scout' },
@@ -682,4 +682,60 @@ it('keeps a name with nothing to show as plain text', () => {
     );
     view.unmount();
   }
+});
+
+it('keeps an invalid points draft and requires a name instead of defaulting to 0', async () => {
+  enqueueCreate.mockClear();
+  const character = { id: 'char-1', campaignId: null, traits: [] } as unknown as CharacterDetail;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <TraitsPanel character={character} canWrite />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: '+ Add trait' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a trait name.');
+  expect(screen.getByLabelText('Trait name')).toHaveFocus();
+
+  fireEvent.change(screen.getByLabelText('Trait name'), { target: { value: 'Luck' } });
+  const pts = screen.getByLabelText('Pts');
+  for (const [raw, message] of [
+    ['', 'Enter points (0 for none).'],
+    ['2.5', 'Enter a whole number.'],
+    ['1001', 'Must be between -1000 and 1000.'],
+  ] as const) {
+    fireEvent.change(pts, { target: { value: raw } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(pts).toHaveValue(raw);
+    expect(pts).toHaveFocus();
+  }
+  expect(enqueueCreate).not.toHaveBeenCalled();
+
+  fireEvent.change(pts, { target: { value: '-5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(enqueueCreate).toHaveBeenCalledOnce());
+  expect(enqueueCreate.mock.calls[0]?.[0].attemptedValue).toMatchObject({ points: -5 });
+});
+
+it('omits its own heading only when hosted under a fold heading', () => {
+  const character = { id: 'char-1', campaignId: null, traits: [] } as unknown as CharacterDetail;
+  const wrap = (hideHeading: boolean) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <TraitsPanel character={character} canWrite={false} hideHeading={hideHeading} />
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+  const view = render(wrap(false));
+  expect(
+    screen.getByRole('heading', { name: 'Advantages, disadvantages & quirks' }),
+  ).toBeInTheDocument();
+  view.rerender(wrap(true));
+  expect(
+    screen.queryByRole('heading', { name: 'Advantages, disadvantages & quirks' }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('0 traits')).toBeInTheDocument();
 });

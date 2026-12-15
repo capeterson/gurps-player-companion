@@ -16,7 +16,9 @@
  *
  * Handles ("invite by email or display name") are resolved by
  * `findUserByHandle` — exact email match wins, then exact display-name
- * match. Both comparisons are case-insensitive.
+ * match. Both comparisons are case-insensitive. A display name shared by
+ * several accounts is refused (409) rather than guessed; the inviter must
+ * enter the email, and the response never names or counts the candidates.
  */
 
 import { createRoute, z } from '@hono/zod-openapi';
@@ -100,7 +102,9 @@ async function loadInvitationOut(invitationId: string): Promise<InvitationOut | 
   return buildInvitationOut(row.invitation, row.campaign, row.inviter, row.invitee);
 }
 
-async function findUserByHandle(handle: string): Promise<DbUser | null> {
+type HandleMatch = { user: DbUser } | { ambiguous: true } | null;
+
+async function findUserByHandle(handle: string): Promise<HandleMatch> {
   const trimmed = handle.trim();
   if (!trimmed) return null;
   const db = getDb();
@@ -111,13 +115,15 @@ async function findUserByHandle(handle: string): Promise<DbUser | null> {
     .select()
     .from(users)
     .where(and(sql`lower(${users.email}) = ${lowered}`, isNull(users.systemRole)));
-  if (byEmail[0]) return byEmail[0];
+  if (byEmail[0]) return { user: byEmail[0] };
   // Then display-name match (case-insensitive).
   const byName = await db
     .select()
     .from(users)
-    .where(and(sql`lower(${users.displayName}) = ${lowered}`, isNull(users.systemRole)));
-  return byName[0] ?? null;
+    .where(and(sql`lower(${users.displayName}) = ${lowered}`, isNull(users.systemRole)))
+    .limit(2);
+  if (byName.length > 1) return { ambiguous: true };
+  return byName[0] ? { user: byName[0] } : null;
 }
 
 async function notifyInvitationResponse(
@@ -196,12 +202,18 @@ router.openapi(
       throw new HTTPException(403, { message: 'only the owner can invite users as managers' });
     }
 
-    const target = await findUserByHandle(body.handle);
-    if (!target) {
+    const match = await findUserByHandle(body.handle);
+    if (!match) {
       throw new HTTPException(404, {
         message: 'no user matches that email or display name; ask them to sign up first',
       });
     }
+    if ('ambiguous' in match) {
+      throw new HTTPException(409, {
+        message: 'that display name is not unique; enter the invitee’s email address instead',
+      });
+    }
+    const target = match.user;
     if (target.id === user.id) {
       throw new HTTPException(400, { message: 'you cannot invite yourself' });
     }

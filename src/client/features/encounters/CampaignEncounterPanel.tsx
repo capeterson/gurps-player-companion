@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { QueryReadError } from '../../components/ui/QueryReadError.tsx';
+import { NetworkUnavailableError, isNetworkError } from '../../lib/networkErrors.ts';
+import { isAccessLostError, isReadPaused } from '../../lib/readState.ts';
 import { useToasts } from '../../lib/toast.tsx';
 import { encounterKeys, encountersApi } from './encountersApi.ts';
 import { useEncounters } from './useEncounters.ts';
@@ -10,6 +12,10 @@ export function CampaignEncounterPanel({
   canManage,
 }: { campaignId: string; canManage: boolean }) {
   const list = useEncounters(campaignId);
+  const accessLost = list.isError && isAccessLostError(list.error);
+  const encounters = accessLost ? undefined : list.data;
+  const paused = isReadPaused(list);
+  const unavailable = list.isError || (paused && encounters === undefined);
   const queryClient = useQueryClient();
   const toasts = useToasts();
   const create = useMutation({
@@ -19,7 +25,13 @@ export function CampaignEncounterPanel({
       toasts.push('Encounter created', { kind: 'success' });
       window.location.assign(`/campaigns/${campaignId}/encounters/${encounter.id}`);
     },
-    onError: () => toasts.push('Could not create encounter', { kind: 'error' }),
+    onError: (error) =>
+      toasts.push(
+        isNetworkError(error)
+          ? 'Offline — creating an encounter needs a connection.'
+          : 'Could not create encounter',
+        { kind: 'error' },
+      ),
   });
   return (
     <section className="space-y-2">
@@ -36,24 +48,31 @@ export function CampaignEncounterPanel({
           </button>
         )}
       </div>
-      {list.isLoading ? (
-        <p className="text-sm text-base-content/60">Loading encounters...</p>
-      ) : null}
-      {list.isError && (
-        <QueryReadError label="encounters" error={list.error} onRetry={() => void list.refetch()} />
+      {list.isLoading ? <p className="text-sm text-muted">Loading encounters...</p> : null}
+      {unavailable && (
+        <QueryReadError
+          label="encounters"
+          error={list.isError ? list.error : new NetworkUnavailableError()}
+          onRetry={() => void list.refetch()}
+        />
       )}
-      {list.data?.length === 0 && !list.isError ? (
-        <p className="text-sm text-base-content/60">No encounters yet.</p>
+      {(list.isError || paused) && encounters && (
+        <p className="text-xs text-muted">
+          Showing the last loaded encounters; they may be out of date.
+        </p>
+      )}
+      {encounters?.length === 0 && !list.isError ? (
+        <p className="text-sm text-muted">No encounters yet.</p>
       ) : null}
       <EncounterList
         label="Active"
         campaignId={campaignId}
-        encounters={list.data?.filter((encounter) => encounter.status === 'active') ?? []}
+        encounters={encounters?.filter((encounter) => encounter.status === 'active') ?? []}
       />
       <EncounterList
         label="Past encounters"
         campaignId={campaignId}
-        encounters={list.data?.filter((encounter) => encounter.status === 'ended') ?? []}
+        encounters={encounters?.filter((encounter) => encounter.status === 'ended') ?? []}
       />
     </section>
   );
@@ -71,7 +90,7 @@ function EncounterList({
   if (encounters.length === 0) return null;
   return (
     <div className="space-y-2">
-      <h3 className="text-sm font-semibold text-base-content/70">{label}</h3>
+      <h3 className="text-sm font-semibold text-muted">{label}</h3>
       <div className="grid gap-2 sm:grid-cols-2">
         {encounters.map((encounter) => (
           <Link
@@ -80,7 +99,7 @@ function EncounterList({
             className="card border border-base-300 p-3 hover:border-primary"
           >
             <span className="font-medium">{encounter.name}</span>
-            <span className="text-xs text-base-content/60">
+            <span className="text-xs text-muted">
               {encounter.status === 'ended'
                 ? `Ended ${encounter.endedAt ? new Date(encounter.endedAt).toLocaleDateString() : ''}`
                 : `Round ${encounter.round}`}

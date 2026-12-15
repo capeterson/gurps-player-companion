@@ -475,7 +475,9 @@ describe('notification event fan-out', () => {
     expect(sharedNotices[0]?.payload).toMatchObject({
       title: 'New shared adventure log',
       message: expect.stringContaining('published a shared entry'),
+      href: `/campaigns/${campaign.id}/log#entry-${sharedNotices[0]?.relatedId}`,
     });
+    expect(sharedNotices[0]?.relatedId).toBeTruthy();
   });
 
   it('classifies earned-point changes as points and avoids a duplicate character-change notice', async () => {

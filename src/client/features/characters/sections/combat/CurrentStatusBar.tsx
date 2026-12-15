@@ -117,12 +117,9 @@ function PoolTrigger({
             {warning && <span className="font-semibold text-warning">{warning}</span>}
           </span>
           <span className="num hidden whitespace-nowrap text-base font-semibold min-[1280px]:inline">
-            {current} <span className="text-base-content/60">/ {max}</span>
+            {current} <span className="text-muted">/ {max}</span>
           </span>
-          <span
-            aria-hidden="true"
-            className="hidden text-[10px] text-base-content/50 min-[1280px]:inline"
-          >
+          <span aria-hidden="true" className="hidden text-[10px] text-dim min-[1280px]:inline">
             {open ? '▴' : '▾'}
           </span>
         </>
@@ -136,7 +133,7 @@ function PoolTrigger({
               {warning}
             </span>
           )}
-          <span aria-hidden="true" className="text-[10px] text-base-content/50">
+          <span aria-hidden="true" className="text-[10px] text-dim">
             {open ? '▴' : '▾'}
           </span>
         </>
@@ -278,7 +275,7 @@ function PoolAdjustmentPanel({
               <span
                 data-range-label={point.value}
                 data-range-anchor={anchor}
-                className={`absolute ${index % 2 === 0 ? 'top-2' : 'top-9'} ${alignment} whitespace-nowrap text-[10px] leading-tight text-base-content/60`}
+                className={`absolute ${index % 2 === 0 ? 'top-2' : 'top-9'} ${alignment} whitespace-nowrap text-[10px] leading-tight text-muted`}
                 style={{ left: `${percent}%` }}
               >
                 <span className="num block font-semibold text-base-content/80">{point.value}</span>
@@ -289,7 +286,7 @@ function PoolAdjustmentPanel({
         })}
       </div>
       <p className="mt-2 text-xs text-base-content/70">{recovery}</p>
-      <p className="mt-1 text-[10px] text-base-content/45">{footnote}</p>
+      <p className="mt-1 text-xs text-dim">{footnote}</p>
       {canWrite && (
         <button type="button" className="btn btn-sm mt-3 w-full" onClick={onReset}>
           Reset

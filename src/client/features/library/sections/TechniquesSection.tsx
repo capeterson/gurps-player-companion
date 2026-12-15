@@ -5,7 +5,12 @@ import type { LocalLibraryTechnique } from '../../../db/dexie.ts';
 import { TechniqueForm } from '../LibraryPackagesForms.tsx';
 import type { LibrarySectionConfig } from '../LibrarySection.tsx';
 import { useLibraryEntryMutations } from '../useLocalLibrary.ts';
-import { CrudLibrarySection, type LibrarySectionShellProps } from './CrudLibrarySection.tsx';
+import {
+  CrudLibrarySection,
+  type LibrarySectionShellProps,
+  closeLibraryForm,
+  saveLibraryEntry,
+} from './CrudLibrarySection.tsx';
 
 function defaultLine(row: LocalLibraryTechnique): string {
   return row.defaultModifier === 0
@@ -63,12 +68,9 @@ export function TechniquesSection(shell: LibrarySectionShellProps) {
         <TechniqueForm
           key={row?.id ?? 'new'}
           {...(row ? { initial: row } : {})}
-          isPending={row ? crud.update.isPending : crud.create.isPending}
-          error={(row ? crud.update.error : crud.create.error)?.message ?? null}
-          onSubmit={(body) =>
-            row ? crud.update.mutate({ id: row.id, body }) : crud.create.mutate(body)
-          }
-          onCancel={() => (row ? crud.setEditId(null) : crud.setAddOpen(false))}
+          isPending={false}
+          onSubmit={saveLibraryEntry(crud, row)}
+          onCancel={() => closeLibraryForm(crud, row)}
         />
       )}
     />

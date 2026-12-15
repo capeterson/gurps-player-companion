@@ -196,6 +196,17 @@ test.describe('delegated MCP OAuth acceptance', () => {
       }
     });
 
+    // The server only accepts its canonical public resource (APP_HOSTNAME and
+    // PORT). A base URL on another host name for the same server, such as
+    // 127.0.0.1 instead of localhost, is a run configuration error.
+    const metadata = (await (
+      await fetch(new URL('/.well-known/oauth-protected-resource/mcp', BASE_URL))
+    ).json()) as { resource?: string };
+    expect(
+      metadata.resource,
+      'PLAYWRIGHT_BASE_URL must use the server public origin (APP_HOSTNAME:PORT)',
+    ).toBe(RESOURCE);
+
     const email = `mcp-oauth-${suffix()}@example.com`;
     await register(page, email);
     await requireBuiltServiceWorker(page);

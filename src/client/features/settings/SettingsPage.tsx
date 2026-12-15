@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog.tsx';
 import { useUnsyncedChangesGuard } from '../../hooks/useUnsyncedChangesGuard.tsx';
 import { ApiError, api } from '../../lib/api.ts';
 import { createPasskey, passkeysSupported } from '../../lib/passkeys.ts';
@@ -17,12 +18,23 @@ import { AppearanceSection } from './AppearanceSection.tsx';
 import { ConnectedAppsSection } from './ConnectedAppsSection.tsx';
 import { ExperimentalFeaturesSection } from './ExperimentalFeaturesSection.tsx';
 import { NotificationsSection } from './NotificationsSection.tsx';
+import { SecurityListStatus } from './SecurityListStatus.tsx';
+import { RecentAuthNotice, requiresRecentAuthentication } from './recentAuth.tsx';
 
 export function SettingsPage() {
   const toasts = useToasts();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const discardGuard = useUnsyncedChangesGuard();
+  const [passkeyNeedsRecentAuth, setPasskeyNeedsRecentAuth] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
+
+  // Returning from re-authentication lands on the section the user left.
+  useEffect(() => {
+    if (!hash) return;
+    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.();
+  }, [hash]);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -59,10 +71,15 @@ export function SettingsPage() {
       return api('/auth/passkeys/register', { method: 'POST', body: credential });
     },
     onSuccess: async () => {
+      setPasskeyNeedsRecentAuth(false);
       toasts.push('Passkey added', { kind: 'success' });
       queryClient.invalidateQueries({ queryKey: ['passkeys'] });
     },
     onError: (err) => {
+      if (requiresRecentAuthentication(err)) {
+        setPasskeyNeedsRecentAuth(true);
+        return;
+      }
       const message =
         err instanceof ApiError || err instanceof Error ? err.message : 'passkey setup failed';
       toasts.push(`Couldn't add passkey — ${message}`, { kind: 'error' });
@@ -72,12 +89,14 @@ export function SettingsPage() {
   const deletePasskey = useMutation({
     mutationFn: (id: string) => api(`/auth/passkeys/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
+      setRemoveTarget(null);
       toasts.push('Passkey removed', { kind: 'success' });
       queryClient.invalidateQueries({ queryKey: ['passkeys'] });
     },
     onError: (err) => {
       const message =
         err instanceof ApiError || err instanceof Error ? err.message : 'passkey removal failed';
+      setRemoveTarget(null);
       toasts.push(`Couldn't remove passkey — ${message}`, { kind: 'error' });
     },
   });
@@ -110,7 +129,7 @@ export function SettingsPage() {
   });
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="settings-page mx-auto max-w-4xl space-y-6">
       <header className="space-y-2">
         <p className="label-eyebrow">Account</p>
         <h1 className="font-display text-3xl">Settings</h1>
@@ -199,7 +218,7 @@ export function SettingsPage() {
         </form>
       </section>
 
-      <section className="max-w-lg">
+      <section id="passkeys" className="max-w-lg scroll-mt-20">
         <div className="card gap-4 p-card">
           <div>
             <p className="label-eyebrow">Security</p>
@@ -215,11 +234,16 @@ export function SettingsPage() {
             type="button"
             className="btn btn-secondary w-fit"
             disabled={addPasskey.isPending || !passkeysSupported()}
-            onClick={() => addPasskey.mutate()}
+            onClick={() => {
+              setPasskeyNeedsRecentAuth(false);
+              addPasskey.mutate();
+            }}
           >
             {addPasskey.isPending ? 'Creating passkey…' : 'Add passkey'}
           </button>
+          {passkeyNeedsRecentAuth && <RecentAuthNotice section="passkeys" action="add a passkey" />}
           <div className="space-y-2">
+            <SecurityListStatus query={passkeys} noun="passkeys" />
             {passkeys.data?.length === 0 && <p className="text-sm text-muted">No passkeys yet.</p>}
             {passkeys.data?.map((passkey) => (
               <div
@@ -236,7 +260,8 @@ export function SettingsPage() {
                   type="button"
                   className="btn btn-ghost btn-sm self-end text-error sm:self-auto"
                   disabled={deletePasskey.isPending}
-                  onClick={() => deletePasskey.mutate(passkey.id)}
+                  aria-label={`Remove passkey ${passkey.name}`}
+                  onClick={() => setRemoveTarget({ id: passkey.id, name: passkey.name })}
                 >
                   Remove
                 </button>
@@ -246,8 +271,25 @@ export function SettingsPage() {
         </div>
       </section>
 
-      <ApiKeysSection />
+      <ApiKeysSection {...(me.data?.id ? { accountId: me.data.id } : {})} />
       <ConnectedAppsSection />
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title="Remove passkey"
+        tone="error"
+        confirmLabel="Remove"
+        pending={deletePasskey.isPending}
+        pendingLabel="Removing…"
+        onConfirm={() => {
+          if (removeTarget && !deletePasskey.isPending) deletePasskey.mutate(removeTarget.id);
+        }}
+        onCancel={() => setRemoveTarget(null)}
+      >
+        <p>
+          Remove &ldquo;<strong>{removeTarget?.name}</strong>&rdquo;? You will no longer be able to
+          sign in with it.
+        </p>
+      </ConfirmDialog>
       {discardGuard.dialog}
     </div>
   );

@@ -59,6 +59,7 @@ import {
   getLocalDb,
 } from '../../db/dexie.ts';
 import { syncEntityTable } from '../../db/syncEntityStore.ts';
+import { draftValuesEqual } from '../../drafts/draftValues.ts';
 import {
   enqueueCreate,
   enqueueDelete,
@@ -99,10 +100,13 @@ const byName = (a: { name: string }, b: { name: string }) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
 
 /**
- * Reuse the previous object for rows whose revision and updatedAt did not
- * move. Dexie hands back fresh objects on every observed change; stable
- * identities let memoized rows and the search haystack cache skip untouched
- * entries when one entry changes. One `begin()` per read covers every store.
+ * Reuse the previous object for rows whose content did not change. Dexie
+ * hands back fresh objects on every observed change; stable identities let
+ * memoized rows and the search haystack cache skip untouched entries when one
+ * entry changes. A moved revision or updatedAt is a cheap proof of change,
+ * but an unmoved one is not proof of sameness: a rollback restores fields
+ * without stamping either, so open editors must still see the new content.
+ * One `begin()` per read covers every store.
  */
 function useRowReuse() {
   const previous = useRef(new Map<string, Row>());
@@ -112,7 +116,12 @@ function useRowReuse() {
       rows.map((row) => {
         const old = previous.current.get(row.id);
         const kept = (
-          old && old.revision === row.revision && old.updatedAt === row.updatedAt ? old : row
+          old &&
+          old.revision === row.revision &&
+          old.updatedAt === row.updatedAt &&
+          draftValuesEqual(old, row)
+            ? old
+            : row
         ) as T;
         next.set(row.id, kept);
         return kept;

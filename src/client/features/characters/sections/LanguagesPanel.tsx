@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/schemas/language.ts';
 import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.tsx';
 import { Table, TableBody, TableHeader } from '../../../components/ui/Table.tsx';
+import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS } from '../../../hooks/useDraftField.ts';
 import { useFlashGroup } from '../../../hooks/useFlashGroup.ts';
 import { type UseAddEntityFormReturn, useAddEntityForm } from './useAddEntityForm.ts';
@@ -21,33 +22,58 @@ import {
   useEntityRowPatch,
 } from './useEntityRowPatch.ts';
 import { useLibraryFetcher } from './useLibraryFetcher.ts';
+import {
+  type SheetCreationDraft,
+  creationToggleLabel,
+  useSheetCreationDraft,
+} from './useSheetCreationDraft.ts';
 
 interface AddLanguageFormProps {
   characterId: string;
   campaignId: string | null;
   canWrite: boolean;
   submission: UseAddEntityFormReturn;
+  creation: SheetCreationDraft<LanguageCreationValues>;
+  pointsError: string | null;
+  setPointsError: (error: string | null) => void;
 }
 
-interface LanguageSnapshot {
+type LanguageCreationValues = {
   name: string;
-  nameRaw: string;
   spokenFluency: FluencyLevel;
   writtenFluency: FluencyLevel;
-  points: number;
-  pointsRaw: string;
+  /**
+   * `null` follows the fluency dropdowns; a string is the user's typed
+   * override and stops re-seeding it from the fluency pair.
+   */
+  pointsOverride: string | null;
   libraryLanguageId: string | null;
+};
+
+const LANGUAGE_CREATION_DEFAULTS: LanguageCreationValues = {
+  name: '',
+  spokenFluency: 'native',
+  writtenFluency: 'native',
+  pointsOverride: null,
+  libraryLanguageId: null,
+};
+
+function describeLanguageDraft(values: LanguageCreationValues): string {
+  const name = values.name.trim();
+  return name ? `new language ${name}` : 'new language';
 }
 
-function AddLanguageForm({ characterId, campaignId, canWrite, submission }: AddLanguageFormProps) {
-  const [name, setName] = useState('');
-  const [spoken, setSpoken] = useState<FluencyLevel>('native');
-  const [written, setWritten] = useState<FluencyLevel>('native');
-  // `null` means "follow the fluency dropdowns"; a string means the user
-  // typed an override and we stop re-seeding it from the fluency pair.
-  const [pointsOverride, setPointsOverride] = useState<string | null>(null);
-  const [pickedLibraryId, setPickedLibraryId] = useState<string | null>(null);
-  const [pointsError, setPointsError] = useState<string | null>(null);
+function AddLanguageForm({
+  characterId,
+  campaignId,
+  canWrite,
+  submission,
+  creation,
+  pointsError,
+  setPointsError,
+}: AddLanguageFormProps) {
+  const { draft, values, setField, setValues } = creation;
+  const { name, spokenFluency: spoken, writtenFluency: written, pointsOverride } = values;
 
   const suggestedPoints = computeLanguagePoints(spoken, written);
   // An empty override means "follow the fluency dropdowns" again.
@@ -60,28 +86,13 @@ function AddLanguageForm({ characterId, campaignId, canWrite, submission }: AddL
   );
   const { creating, flashProps, submit: submitEntity } = submission;
 
-  async function submit(snap: LanguageSnapshot) {
-    await submitEntity(
-      {
-        name: snap.name,
-        spokenFluency: snap.spokenFluency,
-        writtenFluency: snap.writtenFluency,
-        points: snap.points,
-        characterId,
-        ...(snap.libraryLanguageId ? { libraryLanguageId: snap.libraryLanguageId } : {}),
-      },
-      () => {
-        // AGENTS.md rule 1: only clear a field whose *current* value still
-        // matches what we submitted, compared against live state via the
-        // functional setter — an edit made during the await survives.
-        setName((cur) => (cur === snap.nameRaw ? '' : cur));
-        setPointsOverride((cur) => (cur === snap.pointsRaw ? null : cur));
-        // Same guard on the library link: a pick made while the create
-        // was in flight must survive (the name it set did).
-        setPickedLibraryId((cur) => (cur === snap.libraryLanguageId ? null : cur));
-        setPointsError(null);
-      },
-    );
+  async function submit(snapshot: LanguageCreationValues, attempted: Record<string, unknown>) {
+    await submitEntity(attempted, () => {
+      // AGENTS.md rule 1: only fields still holding the submitted value
+      // reset; an edit or library pick made during the await survives.
+      creation.clearSubmitted(snapshot);
+      setPointsError(null);
+    });
   }
 
   if (!canWrite) return null;
@@ -89,10 +100,10 @@ function AddLanguageForm({ characterId, campaignId, canWrite, submission }: AddL
   return (
     <form
       {...flashProps}
-      className="field-rollback-flash grid grid-cols-2 items-end gap-3 rounded-box border border-base-300 bg-base-200 p-3 sm:grid-cols-4"
+      className={`field-rollback-flash grid grid-cols-2 items-end gap-3 rounded-box border border-base-300 bg-base-200 p-3 sm:grid-cols-4 ${draftAccentClass(draft.dirty)}`}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!name.trim()) return;
+        if (!creation.ready || !name.trim()) return;
         // Never silently substitute the auto-suggested points for a
         // value the user actually typed: an invalid draft blocks the
         // submit (and stays in the box for correction) instead of
@@ -105,14 +116,13 @@ function AddLanguageForm({ characterId, campaignId, canWrite, submission }: AddL
           return;
         }
         setPointsError(null);
-        void submit({
+        void submit(values, {
           name: name.trim(),
-          nameRaw: name,
           spokenFluency: spoken,
           writtenFluency: written,
           points: hasOverride ? parsed : suggestedPoints,
-          pointsRaw: pointsOverride ?? String(suggestedPoints),
-          libraryLanguageId: pickedLibraryId,
+          characterId,
+          ...(values.libraryLanguageId ? { libraryLanguageId: values.libraryLanguageId } : {}),
         });
       }}
     >
@@ -123,17 +133,16 @@ function AddLanguageForm({ characterId, campaignId, canWrite, submission }: AddL
         {campaignId ? (
           <LibraryAutocomplete<LibraryLanguageOut>
             value={name}
-            onChange={(v) => {
-              setName(v);
-              setPickedLibraryId(null);
-            }}
-            onPick={(opt) => {
-              setName(opt.name);
-              setPickedLibraryId(opt.id);
-              // A sign language has no written form at all — 'n/a' rather
-              // than 'none', which would read as "can't read it".
-              if (opt.isSignLanguage) setWritten('n/a');
-            }}
+            onChange={(v) => setValues({ name: v, libraryLanguageId: null })}
+            onPick={(opt) =>
+              setValues({
+                name: opt.name,
+                libraryLanguageId: opt.id,
+                // A sign language has no written form at all — 'n/a' rather
+                // than 'none', which would read as "can't read it".
+                ...(opt.isSignLanguage ? { writtenFluency: 'n/a' as const } : {}),
+              })
+            }
             fetchOptions={fetchOptions}
             sourceSelection={
               campaignId && setAllSources ? { allSources, onChange: setAllSources } : undefined
@@ -153,7 +162,7 @@ function AddLanguageForm({ characterId, campaignId, canWrite, submission }: AddL
             aria-labelledby="add-language-name-label"
             className="input input-bordered input-sm w-full min-w-0"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => setField('name', e.target.value)}
             placeholder="e.g. Latin"
           />
         )}
@@ -163,7 +172,7 @@ function AddLanguageForm({ characterId, campaignId, canWrite, submission }: AddL
         <select
           className="select select-bordered select-sm w-full min-w-0"
           value={spoken}
-          onChange={(e) => setSpoken(e.target.value as FluencyLevel)}
+          onChange={(e) => setField('spokenFluency', e.target.value as FluencyLevel)}
         >
           {FLUENCY_LEVELS.map((f) => (
             <option key={f} value={f}>
@@ -177,7 +186,7 @@ function AddLanguageForm({ characterId, campaignId, canWrite, submission }: AddL
         <select
           className="select select-bordered select-sm w-full min-w-0"
           value={written}
-          onChange={(e) => setWritten(e.target.value as FluencyLevel)}
+          onChange={(e) => setField('writtenFluency', e.target.value as FluencyLevel)}
         >
           {FLUENCY_LEVELS.map((f) => (
             <option key={f} value={f}>
@@ -192,13 +201,23 @@ function AddLanguageForm({ characterId, campaignId, canWrite, submission }: AddL
           className="input input-bordered input-sm num w-full min-w-0"
           value={points}
           onChange={(e) => {
-            setPointsOverride(e.target.value);
+            setField('pointsOverride', e.target.value);
             setPointsError(null);
           }}
         />
       </label>
-      <div className="col-span-2 flex justify-end sm:col-span-4">
-        <button type="submit" className="btn btn-sm btn-primary" disabled={creating}>
+      <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 sm:col-span-4">
+        <DraftStatus draft={draft} className="mr-auto" />
+        {draft.dirty && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={creation.requestDiscard}>
+            Discard draft
+          </button>
+        )}
+        <button
+          type="submit"
+          className="btn btn-sm btn-primary"
+          disabled={creating || !creation.ready}
+        >
           {creating ? 'Adding…' : 'Add language'}
         </button>
       </div>
@@ -214,7 +233,13 @@ interface LanguageRowProps {
 }
 
 function LanguageRow({ characterId, language, canWrite }: LanguageRowProps) {
-  const rowPatch = useEntityRowPatch('character_language', language.id, characterId, language.name);
+  const rowPatch = useEntityRowPatch(
+    'character_language',
+    language.id,
+    characterId,
+    language.name,
+    { canWrite },
+  );
 
   const nameField = useEntityNameField(rowPatch, language.name);
   const spokenField = useEntityEnumField<FluencyLevel>(
@@ -381,11 +406,24 @@ function LanguagesTable({
   canWrite,
 }: { character: CharacterDetail; canWrite: boolean }) {
   const [showAdd, setShowAdd] = useState(false);
+  const [pointsError, setPointsError] = useState<string | null>(null);
   const addId = useId();
   const submission = useAddEntityForm({
     entityClass: 'character_language',
     characterId: character.id,
     label: 'language',
+  });
+  const creation = useSheetCreationDraft({
+    collection: 'language',
+    characterId: character.id,
+    campaignId: character.campaignId ?? null,
+    enabled: canWrite,
+    defaults: LANGUAGE_CREATION_DEFAULTS,
+    describe: describeLanguageDraft,
+    onDiscarded: () => {
+      setPointsError(null);
+      setShowAdd(false);
+    },
   });
 
   const total = character.languages.reduce((sum, entry) => sum + entry.points, 0);
@@ -407,18 +445,22 @@ function LanguagesTable({
             aria-controls={addId}
             onClick={() => setShowAdd((current) => !current)}
           >
-            {showAdd ? 'Close add form' : '+ Add language'}
+            {creationToggleLabel(showAdd, creation.draft.dirty, 'language')}
           </button>
         )}
       </header>
       <div id={addId} hidden={!showAdd || !canWrite} className="pb-3">
         <AddLanguageForm
           submission={submission}
+          creation={creation}
+          pointsError={pointsError}
+          setPointsError={setPointsError}
           characterId={character.id}
           campaignId={character.campaignId ?? null}
           canWrite={canWrite}
         />
       </div>
+      {creation.discardDialog}
       {character.languages.length === 0 ? (
         <p className="pb-4 text-sm text-base-content/60">No languages yet.</p>
       ) : (

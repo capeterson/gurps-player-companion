@@ -363,6 +363,16 @@
   border-color: var(--color-primary);
   color: var(--color-base-content);
 }
+.rich-text-toolbar-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+/* One visible focus ring for both editing surfaces (rich and raw). */
+.rich-text-surface-wrap:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -1px;
+  border-color: var(--color-primary);
+}
 .rich-text-toolbar-btn.dim {
   opacity: 0.45;
   cursor: not-allowed;
@@ -394,7 +404,8 @@
   line-height: 1.6;
   color: var(--color-base-content);
 }
-.rich-text-surface:focus {
+.rich-text-surface:focus,
+.rich-text-surface:focus-visible {
   outline: none;
 }
 /* Render the WYSIWYG doc with the same typography as rendered markdown
@@ -474,7 +485,8 @@
   line-height: 1.6;
   resize: vertical;
 }
-.rich-text-source-input:focus {
+.rich-text-source-input:focus,
+.rich-text-source-input:focus-visible {
   outline: none;
 }
 .rich-text-preview {
@@ -497,6 +509,11 @@
 }
 .sheet-section-heading {
   scroll-margin-top: var(--sheet-sticky-offset, 12rem);
+}
+/* Scrolling a settings control or label into view must clear the sticky app
+   header instead of leaving it partly underneath. */
+.settings-page * {
+  scroll-margin-top: 5rem;
 }
 .sheet-dock {
   z-index: 40;
@@ -535,9 +552,27 @@
 .sheet-dock .dock-label {
   font-size: 0.75rem;
 }
+.sheet-dock > button {
+  position: relative;
+}
+.sheet-draft-pencil {
+  position: absolute;
+  top: 0.3rem;
+  left: calc(50% + 0.7rem);
+  pointer-events: none;
+}
+.sheet-petal .sheet-draft-pencil {
+  top: -4px;
+  left: -4px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 1rem;
+  background: var(--color-base-100);
+  box-sizing: content-box;
+}
 .sheet-nav-count {
   margin-left: 0.3rem;
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
 }
 .sheet-flower-backdrop {
@@ -642,7 +677,7 @@
   border-radius: 1rem;
   background: var(--color-base-100);
   color: var(--text-muted);
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
   line-height: 1rem;
 }

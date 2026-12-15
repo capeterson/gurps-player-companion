@@ -5,7 +5,12 @@ import { ActiveEffectForm } from '../ActiveEffectForm.tsx';
 import { effectPreview } from '../EffectsEditor.tsx';
 import type { LibrarySectionConfig } from '../LibrarySection.tsx';
 import { useLibraryEntryMutations } from '../useLocalLibrary.ts';
-import { CrudLibrarySection, type LibrarySectionShellProps } from './CrudLibrarySection.tsx';
+import {
+  CrudLibrarySection,
+  type LibrarySectionShellProps,
+  closeLibraryForm,
+  saveLibraryEntry,
+} from './CrudLibrarySection.tsx';
 
 export const UNTAGGED = 'Untagged';
 
@@ -60,16 +65,8 @@ export function ActiveEffectsSection(shell: LibrarySectionShellProps) {
           key={row?.id ?? 'new'}
           campaignId={shell.campaignId}
           {...(row ? { initial: row } : {})}
-          onCancel={() => (row ? crud.setEditId(null) : crud.setAddOpen(false))}
-          onSave={async (value) => {
-            if (row) {
-              await crud.updateAsync(row.id, value);
-              crud.setEditId(null);
-            } else {
-              await crud.createAsync(value);
-              crud.setAddOpen(false);
-            }
-          }}
+          onCancel={() => closeLibraryForm(crud, row)}
+          onSave={saveLibraryEntry(crud, row)}
         />
       )}
     />

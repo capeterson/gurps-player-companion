@@ -13,6 +13,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getLocalDb, resetLocalDb } from '../db/dexie.ts';
+import { writeStoredDraft } from '../drafts/draftStore.ts';
 import { tokenStore } from '../lib/tokenStore.ts';
 import { getSyncOrchestrator, resetSyncOrchestratorForTests } from './orchestrator.ts';
 import { syncStateStore } from './state.ts';
@@ -55,6 +56,53 @@ const OWNED_CHAR_ID = '0193b3c0-f1f0-7000-8000-00000000d001';
 const STALE_CHAR_ID = '0193b3c0-f1f0-7000-8000-00000000d002';
 const STALE_CAMPAIGN_ID = '0193b3c0-f1f0-7000-8000-00000000dc01';
 const SPECULATIVE_CHAR_ID = '0193b3c0-f1f0-7000-8000-00000000d003';
+const KEPT_CAMPAIGN_ID = '0193b3c0-f1f0-7000-8000-00000000dc02';
+
+function draftRow(
+  id: string,
+  scope: { campaignId: string; characterId?: string; kind: string; entityId: string },
+) {
+  const now = new Date().toISOString();
+  return {
+    id,
+    accountId: 'user-1',
+    sessionId: 's1',
+    campaignId: scope.campaignId,
+    characterId: scope.characterId ?? '',
+    kind: scope.kind,
+    entityId: scope.entityId,
+    creationKey: scope.entityId ? '' : 'new',
+    label: id,
+    changes: { body: 'Unsaved private text' },
+    base: {},
+    version: 1,
+    writerId: 'w1',
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/** An open editor's late write for `scope`, as the signed-in user-1. */
+function lateWrite(scope: {
+  campaignId: string;
+  characterId?: string;
+  kind: string;
+  entityId: string;
+}) {
+  return writeStoredDraft({
+    accountId: 'user-1',
+    sessionId: tokenStore.read()?.sessionId as string,
+    writerId: 'open-editor',
+    scope: {
+      campaignId: scope.campaignId,
+      characterId: scope.characterId ?? null,
+      kind: scope.kind,
+      target: { entityId: scope.entityId },
+    },
+    label: 'Late',
+    state: { changes: { body: 'Typed after revocation' }, base: {} },
+  });
+}
 
 describe('accessible-set prune', () => {
   it('removes cached Restricted rows when the viewer loses campaign ownership', async () => {
@@ -101,6 +149,212 @@ describe('accessible-set prune', () => {
     orchestrator.setCurrentUser('user-1');
     await orchestrator.triggerCursorPull();
     expect(await db.campaignLibraryTraits.get(traitId)).toBeUndefined();
+  });
+
+  it('deletes explicit-save drafts for a lost campaign and a now-Restricted entry', async () => {
+    const db = getLocalDb();
+    const keptCampaignId = KEPT_CAMPAIGN_ID;
+    const traitId = '0193b3c0-f1f0-7000-8000-00000000e012';
+    await db.campaigns.bulkPut([
+      { id: STALE_CAMPAIGN_ID, ownerId: 'user-2', name: 'Left behind', revision: 1 } as never,
+      { id: keptCampaignId, ownerId: 'user-2', name: 'Still a member', revision: 1 } as never,
+    ]);
+    await db.campaignLibraryTraits.put({
+      id: traitId,
+      campaignId: keptCampaignId,
+      name: 'GM secret',
+      kind: 'advantage',
+      restricted: true,
+      revision: 1,
+    } as never);
+    const log = { kind: 'adventure_log.entry', entityId: '' };
+    await db.workingDrafts.bulkPut([
+      draftRow('lost-campaign', { ...log, campaignId: STALE_CAMPAIGN_ID }),
+      draftRow('restricted-entry', {
+        campaignId: keptCampaignId,
+        kind: 'library.campaign_library_trait',
+        entityId: traitId,
+      }),
+      draftRow('kept', { ...log, campaignId: keptCampaignId }),
+    ]);
+    loginAs('user-1');
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(cursorResponse([], { characterIds: [], campaignIds: [keptCampaignId] })),
+    );
+    const orchestrator = getSyncOrchestrator();
+    orchestrator.setCurrentUser('user-1');
+    await orchestrator.triggerCursorPull();
+
+    expect((await db.workingDrafts.toArray()).map((row) => row.id)).toEqual(['kept']);
+  });
+
+  it('revokes drafts of an entry the cursor hides as Restricted until it is delivered again', async () => {
+    const db = getLocalDb();
+    const traitId = '0193b3c0-f1f0-7000-8000-00000000e013';
+    const scope = {
+      campaignId: KEPT_CAMPAIGN_ID,
+      kind: 'library.campaign_library_trait',
+      entityId: traitId,
+    };
+    await db.campaigns.put({
+      id: KEPT_CAMPAIGN_ID,
+      ownerId: 'user-2',
+      name: 'Still a member',
+      revision: 1,
+    } as never);
+    const trait = {
+      id: traitId,
+      campaignId: KEPT_CAMPAIGN_ID,
+      name: 'Soon secret',
+      kind: 'advantage',
+      revision: 1,
+    };
+    await db.campaignLibraryTraits.put(trait as never);
+    await db.workingDrafts.put(draftRow('open-entry', scope));
+    loginAs('user-1');
+    const accessible = { characterIds: [], campaignIds: [KEPT_CAMPAIGN_ID] };
+    const hidden = {
+      entityClass: 'campaign_library_trait',
+      entityId: traitId,
+      command: 'delete',
+      revision: 2,
+      deletedAt: new Date().toISOString(),
+    };
+    const delivered = {
+      entityClass: 'campaign_library_trait',
+      entityId: traitId,
+      command: 'patch',
+      revision: 3,
+      data: { ...trait, name: 'Shared again', revision: 3 },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(cursorResponse([hidden], accessible))
+        .mockResolvedValueOnce(cursorResponse([delivered], accessible)),
+    );
+    const orchestrator = getSyncOrchestrator();
+    orchestrator.setCurrentUser('user-1');
+
+    await orchestrator.triggerCursorPull();
+    expect(await db.campaignLibraryTraits.get(traitId)).toBeUndefined();
+    expect(await db.workingDrafts.count()).toBe(0);
+    expect(await lateWrite(scope)).toBeNull();
+    expect(await db.workingDrafts.count()).toBe(0);
+
+    await orchestrator.triggerCursorPull();
+    expect(await lateWrite(scope)).toBe(1);
+  });
+
+  it("deletes a minimal-view character's drafts and refuses late writes", async () => {
+    const db = getLocalDb();
+    const scope = {
+      campaignId: KEPT_CAMPAIGN_ID,
+      characterId: STALE_CHAR_ID,
+      kind: 'sheet.create.language',
+      entityId: '',
+    };
+    await db.campaigns.put({
+      id: KEPT_CAMPAIGN_ID,
+      ownerId: 'user-2',
+      name: 'Sheets now private',
+      shareCharacterSheets: false,
+      revision: 2,
+    } as never);
+    await db.characters.put({
+      id: STALE_CHAR_ID,
+      ownerId: 'user-2',
+      campaignId: KEPT_CAMPAIGN_ID,
+      name: 'Formerly editable',
+      revision: 1,
+    } as never);
+    await db.workingDrafts.put(draftRow('character-draft', scope));
+    loginAs('user-1');
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockImplementation(async () =>
+          cursorResponse([], { characterIds: [STALE_CHAR_ID], campaignIds: [KEPT_CAMPAIGN_ID] }),
+        ),
+    );
+    const orchestrator = getSyncOrchestrator();
+    orchestrator.setCurrentUser('user-1');
+    await orchestrator.triggerCursorPull();
+
+    expect(await db.characters.get(STALE_CHAR_ID)).toMatchObject({ minimalViewMasked: true });
+    expect(await db.workingDrafts.count()).toBe(0);
+    expect(
+      await writeStoredDraft({
+        accountId: 'user-1',
+        sessionId: tokenStore.read()?.sessionId as string,
+        writerId: 'open-editor',
+        scope: {
+          campaignId: KEPT_CAMPAIGN_ID,
+          characterId: STALE_CHAR_ID,
+          kind: 'sheet.create.language',
+          target: { creationKey: 'new' },
+        },
+        label: 'Late',
+        state: { changes: { name: 'Typed after masking' }, base: {} },
+      }),
+    ).toBeNull();
+  });
+
+  it('keeps cached library rows when the draft sweep fails, so the next pull revokes them', async () => {
+    const db = getLocalDb();
+    const traitId = '0193b3c0-f1f0-7000-8000-00000000e014';
+    const scope = {
+      campaignId: KEPT_CAMPAIGN_ID,
+      kind: 'library.campaign_library_trait',
+      entityId: traitId,
+    };
+    await db.campaigns.put({
+      id: KEPT_CAMPAIGN_ID,
+      ownerId: 'user-2',
+      name: 'Still a member',
+      revision: 1,
+    } as never);
+    await db.campaignLibraryTraits.put({
+      id: traitId,
+      campaignId: KEPT_CAMPAIGN_ID,
+      name: 'GM secret',
+      kind: 'advantage',
+      restricted: true,
+      revision: 1,
+    } as never);
+    await db.workingDrafts.put(draftRow('restricted-entry', scope));
+    loginAs('user-1');
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockImplementation(async () =>
+          cursorResponse([], { characterIds: [], campaignIds: [KEPT_CAMPAIGN_ID] }),
+        ),
+    );
+    const failure = vi
+      .spyOn(db.workingDrafts, 'toArray')
+      .mockRejectedValueOnce(new Error('QuotaExceededError'));
+    const orchestrator = getSyncOrchestrator();
+    orchestrator.setCurrentUser('user-1');
+
+    // The sweep fault is a genuine error: the pull surfaces it and the
+    // whole transaction rolls back.
+    await expect(orchestrator.triggerCursorPull()).rejects.toThrow('QuotaExceededError');
+    expect(failure).toHaveBeenCalled();
+    // Nothing was half-applied: the row that proves the loss is still here.
+    expect(await db.campaignLibraryTraits.get(traitId)).toBeTruthy();
+    expect(await db.workingDrafts.count()).toBe(1);
+
+    await orchestrator.triggerCursorPull();
+    expect(await db.campaignLibraryTraits.get(traitId)).toBeUndefined();
+    expect(await db.workingDrafts.count()).toBe(0);
+    expect(await lateWrite(scope)).toBeNull();
   });
 
   it('backfills previously hidden library rows when a member becomes campaign owner', async () => {

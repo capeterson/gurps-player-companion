@@ -19,7 +19,7 @@ all initially enabled:
 | Changes to my characters | Character owner receives another user's changes to the character and its traits, skills, spells, languages, techniques, inventory or combat state, including deletion. Own-user edits do not notify. |
 | Points awards | Another user's changes to a character's earned points notify its owner, including adjustments and reversals. These do not also create a generic character edit notice. |
 | Campaign rules and settings | Other current campaign participants receive changes to house rules, point/disadvantage/quirk limits, mana/TL, attribute caps, sharing and GM editing. |
-| Shared adventure log | Other current campaign participants receive newly published or newly shared log entries. Private entries generate no notice. |
+| Shared adventure log | Other current campaign participants receive newly published or newly shared log entries. Private entries generate no notice. The notice links to `/campaigns/:id/log#entry-<id>`, which reveals and focuses that entry (or says it is no longer available). |
 | Linked library updates | Another user's changes to owned library mechanics/live links notify the affected character's owner. Pure mechanical propagation is separated from ordinary character edits. |
 
 System/migration writes, own-user edits and revision/timestamp-only changes do

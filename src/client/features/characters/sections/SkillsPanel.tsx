@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { skillDisplayName } from '../../../../shared/domain/defenseCalc.ts';
 import {
   type ResolvedLibrarySkillSpecialization,
@@ -17,6 +17,7 @@ import { InfoTooltip } from '../../../components/ui/InfoTooltip.tsx';
 import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.tsx';
 import { RollLevelChip } from '../../../components/ui/RollLevelChip.tsx';
 import { Table, TableBody } from '../../../components/ui/Table.tsx';
+import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../../hooks/useDraftField.ts';
 import { LibraryMechanicsNote } from './LibraryMechanicsNote.tsx';
 import { RollSheet } from './RollSheet.tsx';
@@ -40,6 +41,11 @@ import {
 } from './useEntityRowPatch.ts';
 import { useLibraryFetcher } from './useLibraryFetcher.ts';
 import {
+  type SheetCreationDraft,
+  creationToggleLabel,
+  useSheetCreationDraft,
+} from './useSheetCreationDraft.ts';
+import {
   SortableHeader,
   compareOptionalLevel,
   compareTableText,
@@ -55,6 +61,32 @@ interface AddSkillFormProps {
   characterId: string;
   campaignId: string | null;
   canWrite: boolean;
+  creation: SheetCreationDraft<SkillCreationValues>;
+}
+
+type SkillCreationValues = {
+  name: string;
+  attribute: SkillAttribute;
+  difficulty: SkillDifficulty;
+  points: string;
+  picked: LibrarySkillOut | null;
+  specialization: string;
+  techLevel: string;
+};
+
+const SKILL_CREATION_DEFAULTS: SkillCreationValues = {
+  name: '',
+  attribute: 'DX',
+  difficulty: 'A',
+  points: '1',
+  picked: null,
+  specialization: '',
+  techLevel: '',
+};
+
+function describeSkillDraft(values: SkillCreationValues): string {
+  const name = values.name.trim();
+  return name ? `new skill ${name}` : 'new skill';
 }
 
 interface SkillSnapshot {
@@ -77,24 +109,39 @@ function fixedPickedTechLevel(skill: LibrarySkillOut | null): number | null {
   return skill.techLevelPolicy == null ? skill.techLevel : null;
 }
 
-function AddSkillForm({ characterId, campaignId, canWrite }: AddSkillFormProps) {
-  const [name, setName] = useState('');
-  const [attribute, setAttribute] = useState<SkillAttribute>('DX');
-  const [difficulty, setDifficulty] = useState<SkillDifficulty>('A');
-  const [points, setPoints] = useState('1');
-  const [picked, setPicked] = useState<LibrarySkillOut | null>(null);
-  const [specialization, setSpecialization] = useState('');
-  const [techLevel, setTechLevel] = useState('');
+type IntCheck = { value: number } | { error: string };
+
+/** Whole-number draft check that never reads blank or junk as a default. */
+function checkInt(raw: string, min: number, max: number, blank: string): IntCheck {
+  const text = raw.trim();
+  if (text === '') return { error: blank };
+  const n = Number(text);
+  if (!Number.isInteger(n)) return { error: 'Enter a whole number.' };
+  if (n < min || n > max) return { error: `Must be between ${min} and ${max}.` };
+  return { value: n };
+}
+
+function AddSkillForm({ characterId, campaignId, canWrite, creation }: AddSkillFormProps) {
+  const { draft, values, setField, setValues } = creation;
+  const { name, attribute, difficulty, points, picked, specialization, techLevel } = values;
+  const [attempted, setAttempted] = useState(false);
+  // A discarded or fully reverted draft also clears its validation prompts.
+  useEffect(() => {
+    if (!draft.dirty) setAttempted(false);
+  }, [draft.dirty]);
+  const formRef = useRef<HTMLFormElement>(null);
+  const pointsInput = useRef<HTMLInputElement>(null);
+  const tlInput = useRef<HTMLInputElement>(null);
+  const nameErrorId = useId();
+  const pointsErrorId = useId();
+  const tlErrorId = useId();
   const pickedPolicy = picked
     ? effectiveSpecializationPolicy(picked.specializationPolicy, picked.defaultSpecialization)
     : null;
   const nameVersion = useRef(0);
   const editName = (value: string) => {
-    setName(value);
     nameVersion.current++;
-    setPicked(null);
-    setSpecialization('');
-    setTechLevel('');
+    setValues({ name: value, picked: null, specialization: '', techLevel: '' });
   };
 
   const { fetchOptions, allSources, setAllSources } = useLibraryFetcher<LibrarySkillOut>(
@@ -147,20 +194,20 @@ function AddSkillForm({ characterId, campaignId, canWrite }: AddSkillFormProps) 
       },
       () => {
         // Per AGENTS.md (rule 1: never silently discard user edits): only
-        // clear fields whose current value still matches the snapshot we
-        // submitted.  We use functional setters so the comparison runs
-        // against the *live* state at completion time, not the
-        // closure-captured value from the render that submitted; that
-        // way a field the user has typed into during the await isn't
-        // wiped, which is exactly the quick-edit loss this guard exists
-        // to prevent.
+        // clear fields whose live value still matches the snapshot we
+        // submitted. The name/library-pick group also resets only when no
+        // name, pick or specialization edit happened during the await.
         if (nameVersion.current === snap.nameVersion) {
-          setName((cur) => (cur === snap.nameRaw ? '' : cur));
-          setPicked((cur) => (cur === snap.picked ? null : cur));
-          setSpecialization((cur) => (cur === snap.specialization ? '' : cur));
-          setTechLevel((cur) => (cur === snap.techLevelRaw ? '' : cur));
+          creation.clearSubmitted({
+            name: snap.nameRaw,
+            attribute: snap.attribute,
+            difficulty: snap.difficulty,
+            picked: snap.picked,
+            specialization: snap.specialization,
+            techLevel: snap.techLevelRaw,
+          });
         }
-        setPoints((cur) => (cur === snap.pointsRaw ? '1' : cur));
+        creation.clearSubmitted({ points: snap.pointsRaw });
       },
       snap.picked
         ? libraryMechanics.parse({
@@ -185,26 +232,50 @@ function AddSkillForm({ characterId, campaignId, canWrite }: AddSkillFormProps) 
     );
   }
 
+  const fixedTl = fixedPickedTechLevel(picked);
+  const pointsCheck = checkInt(points, 0, 1000, 'Enter points (0 for none).');
+  const tlCheck: IntCheck | null =
+    fixedTl != null || techLevel.trim() === ''
+      ? null
+      : checkInt(techLevel, 0, 12, 'Enter a tech level.');
+  const nameMissing = !name.trim();
+  const pointsError =
+    'error' in pointsCheck && (attempted || points.trim() !== '') ? pointsCheck.error : null;
+  const tlError = tlCheck && 'error' in tlCheck ? tlCheck.error : null;
+
   if (!canWrite) return null;
 
   return (
     <form
+      ref={formRef}
       {...flashProps}
-      className="field-rollback-flash flex flex-wrap items-end gap-2 p-3 bg-base-100/40 border border-base-300 rounded"
+      className={`field-rollback-flash flex flex-wrap items-end gap-2 p-3 bg-base-100/40 border border-base-300 rounded ${draftAccentClass(draft.dirty)}`}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!name.trim()) return;
-        const pParsed = Number(points);
+        if (creating || !creation.ready) return;
+        if (nameMissing || 'error' in pointsCheck || tlError) {
+          setAttempted(true);
+          const target = nameMissing
+            ? formRef.current?.querySelector<HTMLElement>(
+                '[aria-labelledby="add-skill-name-label"]',
+              )
+            : 'error' in pointsCheck
+              ? pointsInput.current
+              : tlInput.current;
+          target?.focus();
+          return;
+        }
+        setAttempted(false);
         void submit({
           name: name.trim(),
           nameRaw: name,
           attribute,
           difficulty,
-          points: Number.isFinite(pParsed) && pParsed >= 0 ? pParsed : 1,
+          points: (pointsCheck as { value: number }).value,
           pointsRaw: points,
           picked,
           specialization,
-          techLevel: fixedPickedTechLevel(picked) ?? (techLevel.trim() ? Number(techLevel) : null),
+          techLevel: fixedTl ?? (tlCheck ? (tlCheck as { value: number }).value : null),
           techLevelRaw: techLevel,
           nameVersion: nameVersion.current,
         });
@@ -219,13 +290,15 @@ function AddSkillForm({ characterId, campaignId, canWrite }: AddSkillFormProps) 
             value={name}
             onChange={editName}
             onPick={(opt) => {
-              setName(opt.name);
-              setAttribute(opt.attribute as SkillAttribute);
-              setDifficulty(opt.difficulty as SkillDifficulty);
               nameVersion.current++;
-              setPicked(opt);
-              setSpecialization(initialLibrarySkillSpecialization(opt) ?? '');
-              setTechLevel(fixedPickedTechLevel(opt)?.toString() ?? '');
+              setValues({
+                name: opt.name,
+                attribute: opt.attribute as SkillAttribute,
+                difficulty: opt.difficulty as SkillDifficulty,
+                picked: opt,
+                specialization: initialLibrarySkillSpecialization(opt) ?? '',
+                techLevel: fixedPickedTechLevel(opt)?.toString() ?? '',
+              });
             }}
             fetchOptions={fetchOptions}
             sourceSelection={
@@ -248,16 +321,27 @@ function AddSkillForm({ characterId, campaignId, canWrite }: AddSkillFormProps) 
               </span>
             )}
             placeholder="e.g. Broadsword"
-            inputProps={{ 'aria-labelledby': 'add-skill-name-label' }}
+            inputProps={{
+              'aria-labelledby': 'add-skill-name-label',
+              'aria-invalid': attempted && nameMissing,
+              ...(attempted && nameMissing ? { 'aria-describedby': nameErrorId } : {}),
+            }}
           />
         ) : (
           <input
             aria-labelledby="add-skill-name-label"
+            aria-invalid={attempted && nameMissing}
+            aria-describedby={attempted && nameMissing ? nameErrorId : undefined}
             className="input input-bordered input-sm"
             value={name}
             onChange={(e) => editName(e.target.value)}
             placeholder="e.g. Broadsword"
           />
+        )}
+        {attempted && nameMissing && (
+          <span id={nameErrorId} role="alert" className="text-error text-xs">
+            Enter a skill name.
+          </span>
         )}
         {picked && (
           <span className="min-w-0 break-words text-xs text-base-content/70">
@@ -278,7 +362,7 @@ function AddSkillForm({ characterId, campaignId, canWrite }: AddSkillFormProps) 
             className="select select-bordered select-sm"
             value={specialization}
             onChange={(event) => {
-              setSpecialization(event.target.value);
+              setField('specialization', event.target.value);
               nameVersion.current++;
             }}
           >
@@ -301,7 +385,7 @@ function AddSkillForm({ characterId, campaignId, canWrite }: AddSkillFormProps) 
             maxLength={160}
             required={pickedPolicy.kind === 'required_freeform'}
             onChange={(event) => {
-              setSpecialization(event.target.value);
+              setField('specialization', event.target.value);
               nameVersion.current++;
             }}
           />
@@ -312,14 +396,22 @@ function AddSkillForm({ characterId, campaignId, canWrite }: AddSkillFormProps) 
           <span className="label-text text-xs">TL *</span>
           <input
             aria-label="Skill Tech Level"
+            ref={tlInput}
+            aria-invalid={tlError !== null}
+            aria-describedby={tlError ? tlErrorId : undefined}
             className="input input-bordered input-sm num"
             type="number"
             min={0}
             max={12}
             required
             value={techLevel}
-            onChange={(event) => setTechLevel(event.target.value)}
+            onChange={(event) => setField('techLevel', event.target.value)}
           />
+          {tlError && (
+            <span id={tlErrorId} role="alert" className="text-error text-xs">
+              {tlError}
+            </span>
+          )}
         </label>
       )}
       <label className="form-control">
@@ -327,7 +419,7 @@ function AddSkillForm({ characterId, campaignId, canWrite }: AddSkillFormProps) 
         <select
           className="select select-bordered select-sm"
           value={attribute}
-          onChange={(e) => setAttribute(e.target.value as SkillAttribute)}
+          onChange={(e) => setField('attribute', e.target.value as SkillAttribute)}
         >
           {ATTRIBUTES.map((a) => (
             <option key={a}>{a}</option>
@@ -339,34 +431,54 @@ function AddSkillForm({ characterId, campaignId, canWrite }: AddSkillFormProps) 
         <select
           className="select select-bordered select-sm"
           value={difficulty}
-          onChange={(e) => setDifficulty(e.target.value as SkillDifficulty)}
+          onChange={(e) => setField('difficulty', e.target.value as SkillDifficulty)}
         >
           {DIFFICULTIES.map((d) => (
             <option key={d}>{d}</option>
           ))}
         </select>
       </label>
-      <label className="form-control w-20">
-        <span className="label-text text-xs">Pts</span>
-        <input
-          className="input input-bordered input-sm num"
-          value={points}
-          onChange={(e) => setPoints(e.target.value)}
-        />
-      </label>
-      <button
-        type="submit"
-        className="btn btn-sm btn-primary"
-        disabled={
-          creating ||
-          ((pickedPolicy?.kind === 'required_catalog' ||
-            pickedPolicy?.kind === 'required_freeform') &&
-            !specialization.trim()) ||
-          (picked?.techLevelPolicy?.kind === 'required' && !techLevel.trim())
-        }
-      >
-        {creating ? 'Adding…' : 'Add'}
-      </button>
+      <div className="form-control w-20">
+        <label className="form-control">
+          <span className="label-text text-xs">Pts</span>
+          <input
+            ref={pointsInput}
+            className="input input-bordered input-sm num"
+            value={points}
+            inputMode="numeric"
+            aria-invalid={pointsError !== null}
+            aria-describedby={pointsError ? pointsErrorId : undefined}
+            onChange={(e) => setField('points', e.target.value)}
+          />
+        </label>
+        {pointsError && (
+          <span id={pointsErrorId} role="alert" className="text-error text-xs">
+            {pointsError}
+          </span>
+        )}
+      </div>
+      <div className="flex basis-full flex-wrap items-center justify-end gap-2">
+        <DraftStatus draft={draft} className="mr-auto" />
+        {draft.dirty && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={creation.requestDiscard}>
+            Discard draft
+          </button>
+        )}
+        <button
+          type="submit"
+          className="btn btn-sm btn-primary"
+          disabled={
+            creating ||
+            !creation.ready ||
+            ((pickedPolicy?.kind === 'required_catalog' ||
+              pickedPolicy?.kind === 'required_freeform') &&
+              !specialization.trim()) ||
+            (picked?.techLevelPolicy?.kind === 'required' && !techLevel.trim())
+          }
+        >
+          {creating ? 'Adding…' : 'Add'}
+        </button>
+      </div>
     </form>
   );
 }
@@ -494,19 +606,16 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
     />
   );
   // Race-granted skills are projections without a stored row to read or patch.
-  const rowPatch = useEntityRowPatch(
-    'character_skill',
-    skill.id,
-    characterId,
-    displayName,
-    !skill.raceGranted,
-  );
+  const rowPatch = useEntityRowPatch('character_skill', skill.id, characterId, displayName, {
+    canWrite,
+    projected: skill.raceGranted === true,
+  });
 
   const nameField = useEntityNameField(rowPatch, skill.name);
   const pointsField = useEntityPointsField(rowPatch, displayName, skill.points, (s) => {
-    const n = Number(s);
-    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
-      throw new Error('non-negative integer only');
+    const n = s.trim() === '' ? Number.NaN : Number(s);
+    if (!Number.isInteger(n) || n < 0 || n > 1000) {
+      throw new Error('whole number from 0 to 1000');
     }
     return n;
   });
@@ -599,7 +708,7 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
                 )}
                 {modifierTooltip}
               </span>
-              <span className="mt-0.5 block text-[10px] text-base-content/60 sm:hidden">
+              <span className="mt-0.5 block text-xs text-muted sm:hidden">
                 {skill.attribute}/{skill.difficulty}
               </span>
               {skill.prerequisiteStatus && skill.prerequisiteStatus !== 'met' && (
@@ -635,7 +744,7 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
         <td className="num w-11 text-right text-xs text-base-content/70 sm:w-14">
           {!skill.raceGranted && skill.points}
           {((skill.racialTrainingPoints ?? 0) > 0 || skill.raceGranted) && (
-            <span className="block text-[10px]">{skill.racialTrainingPoints ?? 0} race</span>
+            <span className="block text-xs">{skill.racialTrainingPoints ?? 0} race</span>
           )}
         </td>
         <td className="w-12 text-right sm:w-16">
@@ -751,6 +860,7 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
                     value={notesField.value}
                     onChange={(event) => notesField.setValue(event.target.value)}
                     onBlur={notesField.inputProps.onBlur}
+                    onKeyDown={notesField.inputProps.onKeyDown}
                     data-flashing={notesField.inputProps['data-flashing']}
                     data-flash-parity={notesField.inputProps['data-flash-parity']}
                   />
@@ -812,28 +922,59 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
   );
 }
 
+function skillFilterValues(skill: SkillOut) {
+  return {
+    name: skillDisplayName(skill.name, skill.specialization),
+    basis: `${skill.attribute}/${skill.difficulty}`,
+    points: skill.points,
+    level: skill.effectiveLevel ?? skill.level,
+  };
+}
+
 export function SkillsPanel({
   character,
   canWrite,
+  hideHeading = false,
 }: {
   character: CharacterDetail;
   canWrite: boolean;
+  /** Set when a FoldSection already supplies the heading; standalone usage keeps its own. */
+  hideHeading?: boolean;
 }) {
-  return <SkillsTable key={character.id} character={character} canWrite={canWrite} />;
+  return (
+    <SkillsTable
+      key={character.id}
+      character={character}
+      canWrite={canWrite}
+      hideHeading={hideHeading}
+    />
+  );
 }
 
 function SkillsTable({
   character,
   canWrite,
+  hideHeading,
 }: {
   character: CharacterDetail;
   canWrite: boolean;
+  hideHeading: boolean;
 }) {
   // Hosted once here (not per row) so every roll-target tap in the
   // table opens the SAME sheet instance instead of each row owning its
   // own dialog state.
   const [rollRequest, setRollRequest] = useState<RollRequest | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  const addId = useId();
+  const creation = useSheetCreationDraft({
+    collection: 'skill',
+    characterId: character.id,
+    campaignId: character.campaignId ?? null,
+    enabled: canWrite,
+    defaults: SKILL_CREATION_DEFAULTS,
+    describe: describeSkillDraft,
+    onDiscarded: () => setShowAdd(false),
+  });
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<{ id: string; mode: SkillRowMode } | null>(null);
   const {
@@ -885,9 +1026,13 @@ function SkillsTable({
     <section className="card p-0">
       <header className="flex items-center justify-between gap-3 px-4 pb-3 pt-4 sm:px-5 sm:pt-5">
         <div>
-          <p className="label-eyebrow">Skills</p>
-          <h2 className="font-display text-2xl">Skills & abilities</h2>
-          <p className="mt-1 text-xs text-base-content/60">
+          {!hideHeading && (
+            <>
+              <p className="label-eyebrow">Skills</p>
+              <h2 className="font-display text-2xl">Skills & abilities</h2>
+            </>
+          )}
+          <p className={`${hideHeading ? '' : 'mt-1 '}text-xs text-base-content/60`}>
             {character.skills.length} {character.skills.length === 1 ? 'skill' : 'skills'}
           </p>
         </div>
@@ -897,21 +1042,22 @@ function SkillsTable({
             className={`btn btn-sm ${showAdd ? 'btn-ghost' : 'btn-primary'}`}
             onClick={() => setShowAdd((current) => !current)}
             aria-expanded={showAdd}
+            aria-controls={addId}
           >
-            {showAdd ? 'Close add form' : '+ Add skill'}
+            {creationToggleLabel(showAdd, creation.draft.dirty, 'skill')}
           </button>
         )}
       </header>
 
-      {showAdd && (
-        <div className="px-4 pb-3 sm:px-5">
-          <AddSkillForm
-            characterId={character.id}
-            campaignId={character.campaignId ?? null}
-            canWrite={canWrite}
-          />
-        </div>
-      )}
+      <div id={addId} hidden={!showAdd || !canWrite} className="px-4 pb-3 sm:px-5">
+        <AddSkillForm
+          characterId={character.id}
+          campaignId={character.campaignId ?? null}
+          canWrite={canWrite}
+          creation={creation}
+        />
+      </div>
+      {creation.discardDialog}
 
       {character.skills.length === 0 ? (
         <p className="px-4 pb-5 text-sm text-base-content/60 sm:px-5">No skills yet.</p>
@@ -940,12 +1086,8 @@ function SkillsTable({
           <div className="border-t border-base-300">
             <Table
               preferenceKey={`${character.id}:skills`}
-              filterRows={character.skills.map((skill) => ({
-                name: skillDisplayName(skill.name, skill.specialization),
-                basis: `${skill.attribute}/${skill.difficulty}`,
-                points: skill.points,
-                level: skill.effectiveLevel ?? skill.level,
-              }))}
+              filterRows={character.skills.map(skillFilterValues)}
+              searchRows={visibleSkills.map(skillFilterValues)}
               className="table table-sm w-full table-fixed"
               aria-label="Skills"
             >

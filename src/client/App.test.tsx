@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const guestState = vi.hoisted(() => ({ guest: false }));
+const guardSpy = vi.hoisted(() => vi.fn());
 
 vi.mock('./lib/api.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./lib/api.ts')>();
@@ -38,9 +39,10 @@ vi.mock('./components/AppBreadcrumbs.ts', () => ({
 }));
 vi.mock('./hooks/useEntityDocumentTitle.ts', () => ({ useEntityDocumentTitle: () => undefined }));
 vi.mock('./hooks/useUnsyncedChangesGuard.tsx', () => ({
-  useUnsyncedChangesGuard: () => ({ guard: vi.fn(), dialog: null }),
+  useUnsyncedChangesGuard: () => ({ guard: guardSpy, dialog: null }),
 }));
 
+import { useEffect, useState } from 'react';
 import { App } from './App.tsx';
 import { useCharacterHeaderChrome } from './components/CharacterHeaderChromeContext.tsx';
 import { resetThemeStoreForTests, setThemeMode } from './lib/theme.ts';
@@ -56,6 +58,13 @@ function CompactChrome() {
   );
 }
 
+/** Like the real status bar, renders the compact chrome only after the header has mounted. */
+function LateCompactChrome() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  return ready ? <CompactChrome /> : null;
+}
+
 function renderApp(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -63,8 +72,10 @@ function renderApp(path: string) {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route element={<App />}>
-            <Route path="/campaigns" element={<p>Campaigns page</p>} />
+            <Route path="/campaigns" element={<h1>Campaigns page</h1>} />
+            <Route path="/about" element={<h1>About page</h1>} />
             <Route path="/characters/:id" element={<CompactChrome />} />
+            <Route path="/late-character" element={<LateCompactChrome />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -73,6 +84,7 @@ function renderApp(path: string) {
 }
 
 beforeEach(() => {
+  guardSpy.mockReset();
   localStorage.clear();
   guestState.guest = false;
   resetThemeStoreForTests();
@@ -156,5 +168,83 @@ describe('compact character header chrome', () => {
       (el) => !el.closest('ul'),
     );
     expect(controls.at(-1)?.getAttribute('aria-label')).toBe('Open navigation for Kestrel Vale');
+  });
+});
+
+describe('App header menus and landmarks', () => {
+  it('keeps one menu open, closes on outside press and navigation, and returns focus on Escape', async () => {
+    const user = userEvent.setup();
+    renderApp('/campaigns');
+    const header = screen.getByRole('banner');
+    const summary = within(header).getByLabelText('Open user menu');
+    const details = summary.closest('details') as HTMLDetailsElement;
+    await user.click(summary);
+    expect(details.open).toBe(true);
+    await user.click(screen.getByRole('heading', { name: 'Campaigns page' }));
+    expect(details.open).toBe(false);
+
+    await user.click(summary);
+    await user.click(within(details).getByRole('link', { name: 'About' }));
+    expect(details.open).toBe(false);
+
+    details.open = true;
+    within(details)
+      .getByRole('button', { name: /Sign out/ })
+      .focus();
+    await user.keyboard('{Escape}');
+    expect(details.open).toBe(false);
+    expect(summary).toHaveFocus();
+  });
+
+  it('dismisses a compact menu that mounts after the header and closes it for Sign out', async () => {
+    const user = userEvent.setup();
+    renderApp('/late-character');
+    const hamburger = await screen.findByLabelText('Open navigation for character');
+    const details = hamburger.closest('details') as HTMLDetailsElement;
+    await user.click(hamburger);
+    expect(details.open).toBe(true);
+    await user.click(screen.getByRole('main'));
+    expect(details.open).toBe(false);
+
+    await user.click(hamburger);
+    await user.click(within(details).getByRole('button', { name: 'Sign out' }));
+    expect(guardSpy).toHaveBeenCalledWith('signOut', expect.any(Function));
+    expect(details.open).toBe(false);
+    expect(hamburger).toHaveFocus();
+    // Reopening after the confirmation path opens the menu instead of toggling it shut.
+    await user.click(hamburger);
+    expect(details.open).toBe(true);
+    expect(within(details).getByRole('button', { name: 'Sign out' })).toBeVisible();
+  });
+
+  it('closes the user menu and returns focus to it when Sign out is chosen', async () => {
+    const user = userEvent.setup();
+    renderApp('/campaigns');
+    const summary = screen.getByLabelText('Open user menu');
+    await user.click(summary);
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(guardSpy).toHaveBeenCalledWith('signOut', expect.any(Function));
+    expect(summary.closest('details')).not.toHaveAttribute('open');
+    expect(summary).toHaveFocus();
+  });
+
+  it('names destinations Characters, Campaigns and Sign out', async () => {
+    const user = userEvent.setup();
+    renderApp('/campaigns');
+    const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
+    expect(within(nav).getByRole('link', { name: 'Characters' })).toBeVisible();
+    expect(within(nav).getByRole('link', { name: 'Campaigns' })).toBeVisible();
+    await user.click(screen.getByLabelText('Open user menu'));
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Logout' })).toBeNull();
+  });
+
+  it('skips to the main landmark without changing the route', async () => {
+    const user = userEvent.setup();
+    renderApp('/campaigns');
+    const skip = screen.getByRole('button', { name: 'Skip to main content' });
+    await user.click(skip);
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(window.location.hash).toBe('');
   });
 });

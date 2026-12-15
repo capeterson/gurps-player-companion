@@ -33,8 +33,9 @@ export interface EntityRowPatch {
 }
 
 /**
- * Drafts for a projected row (a race-granted skill) that has no stored entity:
- * they show the projected value, never read storage and refuse to save.
+ * Drafts for a row with nothing to save: a projected row (a race-granted
+ * skill) or a read-only viewer's row. They show the given value, never read
+ * storage (a sandboxed MCP view has none) and refuse to save.
  */
 export interface ProjectedFieldOptions {
   readonly onSave: (value: unknown) => Promise<void>;
@@ -51,9 +52,14 @@ export function useEntityRowPatch(
   entityId: string,
   characterId: string,
   entityName: string,
-  /** False for projected rows with no stored entity to read or patch. */
-  stored = true,
+  access: {
+    /** False for read-only viewers: drafts never read storage or save. */
+    readonly canWrite: boolean;
+    /** A projected row with no stored entity to read or patch. */
+    readonly projected?: boolean;
+  },
 ): EntityRowPatch {
+  const { canWrite, projected = false } = access;
   const fieldSave = useCharacterFieldSave(characterId);
 
   const patch = useCallback(
@@ -71,14 +77,20 @@ export function useEntityRowPatch(
 
   const draftOptions = useCallback(
     <V>(field: string): FieldSaver<V> | ProjectedFieldOptions =>
-      stored
+      canWrite && !projected
         ? fieldSave<V>(field, { entityClass, entityId, humanName: `${entityName} ${field}` })
         : {
             onSave: () =>
-              Promise.reject(new Error('Included in your race; change it through Race')),
+              Promise.reject(
+                new Error(
+                  projected
+                    ? 'Included in your race; change it through Race'
+                    : 'You can only view this character',
+                ),
+              ),
             flashKey: makeFlashKey(entityClass, entityId, field),
           },
-    [fieldSave, entityClass, entityId, entityName, stored],
+    [fieldSave, entityClass, entityId, entityName, canWrite, projected],
   );
 
   return { patch, flashKey, draftOptions };

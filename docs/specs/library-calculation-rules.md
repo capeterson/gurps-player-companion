@@ -283,7 +283,9 @@ modifiers are optional sections: omission preserves them even in replace mode;
 explicit empty arrays prune them. Merge/replace uses canonical edition identity.
 The final graph includes retained existing rows. It is validated under the
 campaign lock before import writes; failures roll back the entire audited
-transaction. CRUD deletion/definition-key changes must also leave the graph valid.
+transaction. An import that carries the reviewed library snapshot (`expected`) is
+also compared with the locked rows and refused with 409 if anything in its scope
+changed since review; `excludeSections` leaves whole categories unread. CRUD deletion/definition-key changes must also leave the graph valid.
 
 Sources/modifiers use owner-only CRUD under
 `/api/v1/campaigns/{id}/library/{sources|modifiers}`; members read them through

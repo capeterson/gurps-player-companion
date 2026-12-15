@@ -49,7 +49,7 @@ to confirm the original or destination campaign in the sync log before replay.
 | [active-effects-skill-procedures.md](active-effects-skill-procedures.md) | Campaign active effects, owned character instances, contextual skill modifiers, actions and level benefits. |
 | **overview.md** (this file) | Product surface, feature catalog, codebase map, orientation notes. |
 | [architecture.md](architecture.md) | Stack, process model, request lifecycle, data model, auth, testing, deploy. |
-| [interaction-design.md](interaction-design.md) | Character-sheet summary tables, disclosures, draft lifetime, responsive layout, and shared UI primitives. |
+| [interaction-design.md](interaction-design.md) | Character-sheet summary tables, disclosures, draft lifetime and explicit-save working drafts, read/recovery states, account security flows, rich-text links, toasts, responsive layout, and shared UI primitives. |
 | [offline-sync.md](offline-sync.md) | The local-first / outbox / cursor / WebSocket system in depth. |
 | [races.md](races.md) | Campaign races, variants/forms/lenses, one owned Overview choice and racial mechanics. |
 | [library-calculation-rules.md](library-calculation-rules.md) | Declarative pricing, source editions, completeness, snapshots, modifiers and item modes. |
@@ -130,7 +130,10 @@ same tool; limited viewers receive public identity only. The generic UI resource
 ships separately from the PWA in `dist/mcp-ui/character.html`. Focused
 `get_character_inventory_item` and `get_campaign_library_skill` reads render one
 item/container subtree or campaign skill definition as a compact card, without
-sheet navigation or unrelated collections. They share authoritative calculations,
+sheet navigation or unrelated collections. In the embedded sheet an inventory link
+(from item spells or a powerstone) switches to Inventory, expands the container
+holding the item and highlights it; only `#inventory-…` anchors resolve there, and
+the panel stays read-only. They share authoritative calculations,
 item disclosures, and the library's skill presentation, while enforcing the same
 share gate and restricted-entry rules.
 Character, campaign, encounter, adventure-log, invitation, notification, and
@@ -180,8 +183,9 @@ Shift+F10 on the heading remain shortcuts. Heading labels themselves only sort
 (sortable columns) or do nothing.
 Selected values within one column match any selection; filters across columns
 combine. Numeric headings may use a range filter instead (slider from zero to the
-column's highest value, with open ends), as Inventory's Qty, Wt and Cost do. Headers mark active filters, and a table-level **Clear all filters**
-control stays available even when no rows match. Clearing a column restores all
+column's highest value, with open ends), as Inventory's Qty, Wt and Cost do. Active filters appear as named, individually removable chips, and a table-level **Clear all filters**
+control stays available even when no rows match. Counts combine search and column
+filters (“N of M”), including the Inventory and library headers. Clearing a column restores all
 its values. Options include the source rows supplied by the table even when search
 or folding hides them; paginated admin tables filter the currently loaded page.
 Grouped summaries and their editors hide together without unmounting drafts.
@@ -207,6 +211,7 @@ Unauthenticated visitors to `/` see `LandingPage`: a brief Sunbolt overview, reg
   and sign in with a passkey (`/auth/passkeys/*`). Ceremonies are verified by
   `@simplewebauthn/server` (origin/RP, challenge, type, flags, COSE algorithm,
   signature, and counter), not by an application-owned binary parser.
+- **Re-authentication for sensitive actions**: when adding a passkey or creating an API key needs a recent sign-in, Settings shows an inline **Sign in again** notice that returns to the same section (`#passkeys` / `#api-keys`); nothing is retried automatically. Passkey, API-key and connected-app lists show loading, offline, error-with-Retry and stale states.
 - **Password reset** by emailed token (`/forgot-password` → `/reset-password`). An invalid or expired token offers a direct path to request another link.
 - **Public-auth rate limits**: durable Postgres counters bound registration by
   source IP and password login by source IP plus a normalized account budget
@@ -288,7 +293,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   sun/moon, edit, shield, and six-sided die icons across related controls.
 - **Narrow-screen navigation.** The character sheet uses an icon-only navigation menu below
   1280px; the character name stays in the sheet heading. HP and FP sit together rather than
-  stretching across tablet screens. On other pages, Character and Campaign remain named
+  stretching across tablet screens. On other pages, Characters and Campaigns remain named
   destinations; the account trigger becomes icon-only below 768px, with the account identity
   inside its menu. Escape closes the menu and returns focus to its trigger.
 - **Compact combat view and folding.** Combat uses a smaller identity header.
@@ -339,7 +344,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   Description is edited with the same
   WYSIWYG **markdown editor** (`RichTextEditor`/`Markdown`,
   `src/client/components/markdown/`) used by the adventure log, with a
-  raw-markdown/source toggle and sanitized rendering. It has no separate
+  raw-markdown/source toggle and sanitized rendering. Links use a themed dialog
+  (never `window.prompt`) and the source mode has a working formatting toolbar; see
+  [interaction-design.md](interaction-design.md#rich-text-editing). It has no separate
   Notes destination or duplicate editing surface.
 - **Campaign assignment.** Overview shows the campaign as a link with an editor-only
   edit pencil, or **No campaign** when unassigned. The pencil first opens the
@@ -641,8 +648,11 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   The button names the last equipped loadout, emphasized while equipment matches
   it and de-emphasized with an explanatory tooltip once it differs. Edit and New
   loadout open an inline editor (name, item checklist, delete). Read-only viewers
-  see names only. See [equipment-loadouts.md](equipment-loadouts.md). Collapsing a
-  container or type section deselects what it hides, including a deep-linked
+  see names only. See [equipment-loadouts.md](equipment-loadouts.md). Every editable
+  row has a **Select {item}** checkbox with Space / Shift+Space range selection over
+  the visible rows; hidden rows are deselected and bulk **Delete** names what it
+  removes. The add form's fields are labelled (**Weight (lb)**, **Cost ($)**).
+  Collapsing a container or type section deselects what it hides, including a deep-linked
   item's highlight, and pressing outside the panel clears the selection and highlight. The top
   summary owns carried weight, Basic Lift and encumbrance (player-carried, excluding stashed
   items); the footer adds only the raw weight of all items and total cost.
@@ -1056,7 +1066,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   Entries persisted before damage rolls existed have no `kind` and deserialize as
   checks. Rolls live only in `localStorage` under
   `gurps:rollHistory:<characterId>`: they survive reloads but are never sent through
-  the outbox, sync API, history API, or MCP. Logout calls `clearAllRollHistory` so
+  the outbox, sync API, history API, or MCP. Sign-out calls `clearAllRollHistory` so
   account switching on the same device cannot expose prior roll labels.
 
 Every editable input on the sheet is **draft-on-blur** and never silently
@@ -1076,7 +1086,7 @@ Routes `/campaigns`, `/campaigns/:id`, `/campaigns/:id/log`,
 `/campaigns/:id/library`, `/campaigns/:id/history`, `/campaigns/:id/encounters`,
 and `/campaigns/:id/gm` form one campaign workspace. Every destination uses the
 same campaign identity header and sibling navigation; the app-header breadcrumb
-continues to show `Campaign > campaign name > destination`. The workspace uses
+continues to show `Campaigns › campaign name › destination`. The workspace uses
 the local campaign mirror as its fallback, so the navigation and sync-backed
 library remain available offline.
 
@@ -1201,7 +1211,11 @@ settings sections; switching sections retains drafts.
   GFM tables stay in Markdown mode so their table source remains intact; table
   previews scroll locally on narrow screens. Entries
   can be **edited or deleted** by their author or the campaign owner. Editing
-  replaces the selected card in place, with Save changes and Cancel beside the draft.
+  replaces the selected card in place, with Save changes and Close beside the draft.
+  Create and edit forms keep a device-local working draft (**Resume draft**, discard
+  confirmation, changed-elsewhere review; see
+  [interaction-design.md](interaction-design.md#adventure-log-drafts)), and a shared-entry
+  notification opens the log at `#entry-<id>`.
   Titles, author names, and locations wrap within their entry cards, including
   values without spaces, so narrow screens do not gain horizontal page overflow.
   Award summaries show the points per recipient (or the total for varied legacy awards);
@@ -1271,10 +1285,10 @@ settings sections; switching sections retains drafts.
   chrome. `BrandMark.tsx` owns the in-app rendering so those surfaces do not
   drift back to separate letter marks.
 - **Navigational breadcrumbs** (persistent header): character detail shows
-  `Character › <character name>`. Campaign detail shows
-  `Campaign › <campaign name>`; campaign library, GM, and encounter routes add
+  `Characters › <character name>`. Campaign detail shows
+  `Campaigns › <campaign name>`; campaign library, GM, and encounter routes add
   their page label. Global Log and Library pages resolve their `?campaign=`
-  selection into `Campaign › <campaign name> › Log/Library`. The first level
+  selection into `Campaigns › <campaign name> › Log/Library`. The first level
   returns to its collection and the named level returns to that entity's main
   page. Campaign sub-navigation carries the current campaign into Log/Library.
   The window title shows `<name> · Sunbolt` while a character or campaign is
@@ -1286,14 +1300,17 @@ settings sections; switching sections retains drafts.
   The compact character menu starts with the signed-in user's name and email,
   omits the repeated character name, and holds the dark/light item next to
   Settings; the hamburger sits at the right of the compact bar and the brand mark
-  at the left. The desktop account menu holds the same item.
+  at the left. The desktop account menu holds the same item. Header menus share
+  `useDropdownMenu` (one open at a time, outside press or Escape closes and returns
+  focus, navigation closes), and `useRouteFocusAndScroll` focuses the new page's heading
+  and restores scroll on Back.
 - **Logged-in home**: `/` renders the Characters listing with a "Welcome, <name>"
   line above **Your characters** (the viewer's own, with the create form) and,
   below a divider, **Shared with you**: readable characters
-  owned by others, without owner actions. The header's Character destination is active
+  owned by others, without owner actions. The header's Characters destination is active
   there and the menus no longer carry a separate Home link. The welcome line wraps
-  long unspaced account names. Global Character, Campaign, Log, and Library
-  destinations stay in the persistent header.
+  long unspaced account names. The persistent header's destinations are Characters
+  and Campaigns; Log and Library are reached from within a campaign.
 - **Sync status indicator and log** (header): a quiet etched arrow orbit replaces
   filled success/warning badges. Synced uses a still outline gem and muted ink;
   a connected WebSocket fills the gem with success green while the orbit stays muted.
@@ -1368,7 +1385,10 @@ settings sections; switching sections retains drafts.
   button. The message wraps while Reload and Dismiss remain readable and inside
   the toast on narrow screens. Never reloads on its own, including when sync
   requires a newer build; edits remain queued until the user chooses Reload (`SwUpdatePrompt`,
-  `src/sw/registerSW.ts`).
+  `src/sw/registerSW.ts`). A required update uses the same toast with wording that
+  says the app must update before it can sync, and the sync dialog replaces **Sync now**
+  with **Reload** even after the toast is dismissed. Toasts are assertive for failures and
+  polite for status, and pause on hover or focus.
 - **Styled error recovery**: unknown routes and unexpected router/render errors
   use the app shell rather than React Router's developer fallback. The
   page offers home/reload actions and shows a unique error reference, server
@@ -1409,6 +1429,10 @@ blocked until the purge is cancelled. Administrators cannot suspend or purge
 themselves, and account actions serialize while the displayed state refreshes.
 The player app's account menu shows a single **Admin** link (superusers only) to `/admin`, a landing page linking Users, Campaigns and Images; the admin header also links back to that Overview.
 
+Admin routes are `/admin`, `/admin/users`(`/:id`), `/admin/campaigns`(`/:id`),
+`/admin/media` and `/admin/login`; its header has a skip button, route focus/scroll
+restoration and a guarded **Sign out** that wipes local stores without the sync
+orchestrator (see [interaction-design.md](interaction-design.md#admin-app-navigation)).
 The admin entry uses `AdminRequireAuth` and `/admin/login`, with sign-in returning
 to the requested admin page. It does not start the player sync orchestrator or
 wait for an IndexedDB bootstrap; expired or cleared sessions return to admin sign-in.
@@ -1517,9 +1541,9 @@ src/
                  libraryTablePreferences, useLibraryGroupFolds, librarySearch
                  (cached human-readable-field matcher), plus EffectsEditor, the
                  reusable ordered effect authoring UI shared with
-                 character-owned trait mechanics, and LibraryFormFooter
-                 (the Cancel/Add-or-Save actions every entry form shares),
-                 LibraryEntryEditor (complete draft, validation, raw YAML),
+                 character-owned trait mechanics,
+                 LibraryEntryEditor (working draft, validation, raw YAML,
+                 close, discard and save actions),
                  LibraryEntryFields and StructuredFields (grouped domain controls
                  and recursive schema controls), EditorValidity (nested draft
                  validation and explicit-removal cleanup), editorSchema/libraryEditorSchemas
@@ -1572,7 +1596,19 @@ src/
                  palette preferences store, server read/push and rejection toasts
     features/home/LandingPage.tsx  Public overview with canonical README screenshots
                  and the optional Try without an account action
-    features/preview/PreviewEntryPage.tsx  `/preview`: starts a guest session
+    features/preview/PreviewEntryPage.tsx  `/preview`: starts a guest session (only the mounted run adopts a token)
+    drafts/      Device-local explicit-save working drafts (`useWorkingDraft`, `DraftUi`, `draftStore`,
+                 `useDraftIndicators`); `workingDrafts` Dexie table, never synced; lost access deletes drafts
+    lib/localSessionCleanup.ts  Sign-out steps shared by the player and admin apps (no orchestrator import)
+    features/settings/SecurityListStatus.tsx, recentAuth.tsx  Security-list states and the
+                 re-authentication round trip
+    components/markdown/LinkDialog.tsx, markdownSourceEdit.ts  Themed link dialog and raw-mode formatting
+    components/ui/PickerCombobox.tsx  Shared React Aria free-text picker (library autocomplete, skill reference)
+    hooks/useRangeSelect.ts, useDropdownMenu.ts, useRouteFocusAndScroll.ts  Visible-row range selection,
+                 header menu behaviour, route focus and scroll restoration
+    lib/readState.ts  Paused-read vs failure vs lost-access classification for online reads
+    features/library/libraryImportReview.ts, shared/domain/libraryImportConflicts.ts  Import review,
+                 reviewed-snapshot expectations and conflict detection
     lib/guestSession.ts  Guest session state, renewal and local write refusal
     features/encounters/  EncounterPage (campaign tracker and effects), Initiative,
                  NpcForm, CombatQuickActions and PlayerCharacterQuickActions

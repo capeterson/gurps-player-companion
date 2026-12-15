@@ -38,7 +38,7 @@ test('signed-in home is the characters listing with recent-first cards', async (
     await expect(
       page
         .getByRole('navigation', { name: 'Primary navigation' })
-        .getByRole('link', { name: 'Character', exact: true }),
+        .getByRole('link', { name: 'Characters', exact: true }),
     ).toHaveAttribute('aria-current', 'page');
     await captureReviewScreenshot(page, {
       path: testInfo.outputPath(`home-characters-${width}.png`),

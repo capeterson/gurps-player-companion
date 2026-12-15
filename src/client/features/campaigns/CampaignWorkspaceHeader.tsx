@@ -3,6 +3,7 @@ import { Link, NavLink, useMatch } from 'react-router-dom';
 import { MANA_LEVEL_LABELS } from '../../../shared/constants/magic.ts';
 import { MediaImage } from '../../components/MediaImage.tsx';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
+import { useDraftSummaries } from '../../drafts/index.ts';
 import { CampaignSettingsDialog } from './CampaignSettingsDialog.tsx';
 import type { CampaignWorkspace } from './useCampaignWorkspace.ts';
 
@@ -15,10 +16,30 @@ function navClass(active: boolean): string {
   return `tab h-auto min-h-10 whitespace-nowrap px-3 ${active ? 'tab-active font-semibold' : ''}`;
 }
 
+/** Marks a section holding unsaved drafts without shifting its label. */
+function DraftMark() {
+  return (
+    <>
+      <span aria-hidden="true" className="ml-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
+      <span className="sr-only"> (unsaved draft)</span>
+    </>
+  );
+}
+
 export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Library transfer is an operation inside Library, so Library stays current there.
   const onLibraryTransfer = useMatch('/campaigns/:id/library-transfer') !== null;
+  // An unset id would otherwise drop the scope filter and match every campaign's drafts.
+  const draftSummaries = useDraftSummaries({ campaignId: campaignId || null });
+  const holdsDraft = (matches: (kind: string) => boolean): boolean =>
+    campaignId
+      ? (draftSummaries?.some(
+          (summary) => summary.campaignId === campaignId && matches(summary.kind),
+        ) ?? false)
+      : false;
+  const hasLibraryDraft = holdsDraft((kind) => kind.startsWith('library.'));
+  const hasLogDraft = holdsDraft((kind) => kind === 'adventure_log.entry');
   const { campaign, remoteCampaign, viewerRole, canManage } = workspace;
   if (!campaign) return null;
 
@@ -31,6 +52,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
       to: `/campaigns/${campaignId}/log`,
       end: true,
       show: true,
+      hasDraft: hasLogDraft,
     },
     {
       label: 'Library',
@@ -38,6 +60,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
       end: false,
       show: true,
       alsoActive: onLibraryTransfer,
+      hasDraft: hasLibraryDraft,
     },
     { label: 'History', to: `/campaigns/${campaignId}/history`, end: true, show: true },
     {
@@ -113,6 +136,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
             'alsoActive' in link && link.alsoActive ? (
               <Link key={link.to} to={link.to} aria-current="page" className={navClass(true)}>
                 {link.label}
+                {'hasDraft' in link && link.hasDraft && <DraftMark />}
               </Link>
             ) : (
               <NavLink
@@ -122,6 +146,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
                 className={({ isActive }) => navClass(isActive)}
               >
                 {link.label}
+                {'hasDraft' in link && link.hasDraft && <DraftMark />}
               </NavLink>
             ),
           )}

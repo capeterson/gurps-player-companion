@@ -683,7 +683,10 @@ describe('InventoryPanel filtering', () => {
     expect(screen.getByText('Broadsword')).toBeVisible();
     expect(screen.queryByText('Apple')).not.toBeVisible();
     expect(screen.queryByText('Small pouch')).not.toBeVisible();
-    expect(screen.getByText('1 column filter active')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Remove filter Item type: Weapon' })).toBeVisible();
+    // The stashed list keeps its own (unfiltered) column filters, so Tent still counts.
+    expect(screen.getByText('Tent')).toBeVisible();
+    expect(screen.getByText('2 of 6')).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Filter inventory by tag' })).toBeNull();
   });
 
@@ -869,5 +872,188 @@ describe('InventoryPanel sorting and range filters', () => {
       'Bedroll',
       'Tent',
     ]);
+  });
+});
+
+describe('Inventory selection toggles and visible ranges', () => {
+  const toggle = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
+
+  it('checkbox toggles add to the selection and Shift ranges skip folded contents', () => {
+    renderPanel(undefined, { canWrite: true });
+    fireEvent.click(toggle('Backpack'));
+    expect(screen.getByText('1 selected')).toBeVisible();
+    expect(toggle('Backpack')).toBeChecked();
+    // The Backpack is collapsed: its contents are not between it and Tent.
+    fireEvent.click(toggle('Tent'), { shiftKey: true });
+    expect(screen.getByText('2 selected')).toBeVisible();
+    expect(row('Tent')).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.click(within(row('Backpack')).getByRole('button', { name: 'Expand contents' }));
+    // Keyboard: Space toggles one item; Shift+Space ranges over visible rows.
+    // The browser's synthesized click need not carry the Shift modifier.
+    fireEvent.keyDown(toggle('Apple'), { key: ' ' });
+    fireEvent.click(toggle('Apple'));
+    expect(screen.getByText('3 selected')).toBeVisible();
+    fireEvent.keyDown(toggle('Small pouch'), { key: ' ', shiftKey: true });
+    fireEvent.click(toggle('Small pouch'));
+    expect(screen.getByText('5 selected')).toBeVisible();
+    for (const name of ['Apple', 'Broadsword', 'Small pouch'])
+      expect(row(name)).toHaveAttribute('aria-selected', 'true');
+    // Moon Gem stays folded inside the pouch and is never reached.
+    expect(screen.queryByText('Moon Gem', { exact: true })).toBeNull();
+
+    // Pointer behavior is unchanged: a plain row click replaces the selection.
+    fireEvent.click(screen.getByText('Broadsword', { exact: true }));
+    expect(screen.getByText('1 selected')).toBeVisible();
+    expect(toggle('Apple')).not.toBeChecked();
+    expect(toggle('Broadsword')).toBeChecked();
+  });
+
+  it('ranges follow the grouped display order', () => {
+    window.localStorage.setItem(`gurps:inventoryGroupByType:${CHARACTER_ID}:worn`, 'true');
+    renderPanel(undefined, { canWrite: true });
+    const carried = screen.getByRole('table', { name: 'Carried inventory' });
+    // Sections: Weapon (Broadsword), Container (Backpack, Small pouch), Other (Apple, Moon Gem).
+    fireEvent.click(within(carried).getByRole('button', { name: 'Collapse Container' }));
+    fireEvent.click(toggle('Broadsword'));
+    fireEvent.click(toggle('Apple'), { shiftKey: true });
+    expect(screen.getByText('2 selected')).toBeVisible();
+    expect(row('Backpack')).toHaveAttribute('aria-selected', 'false');
+    expect(row('Small pouch')).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('a column filter that hides a selected row deselects it', async () => {
+    renderPanel(undefined, { canWrite: true });
+    fireEvent.click(within(row('Backpack')).getByRole('button', { name: 'Expand contents' }));
+    fireEvent.click(toggle('Apple'));
+    fireEvent.click(toggle('Broadsword'));
+    expect(screen.getByText('2 selected')).toBeVisible();
+
+    const carried = screen.getByRole('table', { name: 'Carried inventory' });
+    const heading = within(carried).getByRole('button', { name: 'Sort by Item' }).closest('th');
+    if (!heading) throw new Error('Item heading missing');
+    fireEvent.contextMenu(heading);
+    const menu = screen.getByRole('dialog', { name: 'Filter Item type' });
+    fireEvent.click(within(menu).getByRole('checkbox', { name: 'Weapon' }));
+    expect(screen.getByText('Apple', { exact: true })).not.toBeVisible();
+    await waitFor(() => expect(screen.getByText('1 selected')).toBeVisible());
+
+    fireEvent.click(within(menu).getByRole('checkbox', { name: 'Weapon' }));
+    expect(screen.getByText('Apple', { exact: true })).toBeVisible();
+    expect(toggle('Apple')).not.toBeChecked();
+    expect(toggle('Broadsword')).toBeChecked();
+  });
+
+  it('searching keeps visible selections and drops the ones it hides', async () => {
+    renderPanel(undefined, { canWrite: true });
+    fireEvent.click(toggle('Backpack'));
+    fireEvent.click(toggle('Tent'));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter inventory' }), {
+      target: { value: 'tent' },
+    });
+    await waitFor(() => expect(screen.getByText('1 selected')).toBeVisible());
+    expect(row('Tent')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter inventory' }), {
+      target: { value: '' },
+    });
+    expect(toggle('Backpack')).not.toBeChecked();
+    expect(screen.getByText('1 selected')).toBeVisible();
+  });
+
+  it('read-only rows offer no selection toggle', () => {
+    renderPanel();
+    expect(screen.queryByRole('checkbox', { name: /^Select / })).toBeNull();
+  });
+});
+
+describe('Inventory bulk delete confirmation', () => {
+  const BAG_ID = '0193b3c0-f1f0-7000-8000-00000000c301';
+  const roots = ['Candle', 'Dagger', 'Flint', 'Lantern', 'Map', 'Torch'];
+  const inventory = [
+    item(BAG_ID, 'Backpack', null, { container: true }),
+    item('0193b3c0-f1f0-7000-8000-00000000c302', 'Apple', BAG_ID),
+    item('0193b3c0-f1f0-7000-8000-00000000c303', 'Rope', BAG_ID),
+    ...roots.map((name, index) =>
+      item(`0193b3c0-f1f0-7000-8000-00000000c3${10 + index}`, name, null),
+    ),
+    { ...item('0193b3c0-f1f0-7000-8000-00000000c320', 'Arrows', null), quantity: 20 },
+  ];
+
+  it('names the items, folds the rest and lists the contents kept', async () => {
+    const db = getLocalDb();
+    await db.characterInventory.bulkPut(inventory.map((entry) => ({ ...entry, revision: 1 })));
+    renderPanel(undefined, { canWrite: true, inventory });
+    // Arrows sorts first and is left out of the Backpack..Torch range.
+    fireEvent.click(screen.getByText('Backpack', { exact: true }));
+    fireEvent.click(screen.getByText('Torch', { exact: true }), { shiftKey: true });
+    expect(screen.getByText('7 selected')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 7' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Delete 7 items?' });
+    const named = () =>
+      within(dialog)
+        .getAllByRole('listitem')
+        .filter((entry) => !entry.closest('[aria-label="Contents kept"]'))
+        .map((entry) => entry.textContent);
+    expect(named()).toEqual(['Backpack', 'Candle', 'Dagger', 'Flint', 'Lantern']);
+    const more = within(dialog).getByRole('button', { name: 'Show 2 more' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(more);
+    expect(named()).toEqual(['Backpack', ...roots]);
+    expect(within(dialog).getByRole('button', { name: 'Show fewer' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(
+      within(within(dialog).getByRole('list', { name: 'Contents kept' }))
+        .getAllByRole('listitem')
+        .map((entry) => entry.textContent),
+    ).toEqual(['Apple → On the player', 'Rope → On the player']);
+    expect(dialog).not.toHaveTextContent('Arrows');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(async () => expect(await db.outbox.count()).toBe(7));
+    const deleted = (await db.outbox.toArray()).map(
+      (op) => inventory.find((entry) => entry.id === op.entityId)?.name,
+    );
+    expect(new Set(deleted)).toEqual(new Set(['Backpack', ...roots]));
+    expect(await db.characterInventory.get(inventory[1]?.id ?? '')).toMatchObject({
+      parentId: null,
+      worn: true,
+    });
+  });
+
+  it('names a single item in the title', () => {
+    renderPanel(undefined, { canWrite: true, inventory });
+    fireEvent.click(screen.getByText('Arrows', { exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 1' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete Arrows?' });
+    expect(dialog).toHaveTextContent('This item will be permanently removed');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Delete Arrows?' })).toBeNull();
+    expect(screen.getByText('1 selected')).toBeVisible();
+  });
+});
+
+describe('Inventory add form and move copy', () => {
+  it('labels every quick-create field persistently, with units', () => {
+    renderPanel(undefined, { canWrite: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add item' });
+    for (const label of ['Item name', 'Quantity', 'Weight (lb)', 'Cost ($)', 'Location']) {
+      expect(within(dialog).getByText(label, { exact: true })).toBeVisible();
+      expect(within(dialog).getByLabelText(label, { exact: true })).toBeVisible();
+    }
+    // Typed values never replace the label.
+    fireEvent.change(within(dialog).getByLabelText('Weight (lb)'), { target: { value: '2.5' } });
+    expect(within(dialog).getByText('Weight (lb)', { exact: true })).toBeVisible();
+  });
+
+  it('offers Stashed in the move menu without internal jargon', () => {
+    renderPanel(undefined, { canWrite: true });
+    fireEvent.click(screen.getByText('Backpack', { exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move to ▾' }));
+    expect(screen.getByRole('button', { name: 'Stashed' })).toHaveTextContent(/^Stashed$/);
+    expect(screen.queryByText(/off-player/i)).toBeNull();
   });
 });

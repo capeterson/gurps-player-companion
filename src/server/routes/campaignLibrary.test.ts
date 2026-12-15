@@ -2320,3 +2320,247 @@ describe('library style CRUD', () => {
     expect(list.styles[0]?.techniques).toHaveLength(1);
   });
 });
+
+describe('library import exclusions and reviewed-state preconditions', () => {
+  async function post(token: string, campaignId: string, body: Record<string, unknown>) {
+    return app.request(`/api/v1/campaigns/${campaignId}/library/import`, {
+      method: 'POST',
+      headers: jsonHeaders(token),
+      body: JSON.stringify(body),
+    });
+  }
+  async function library(token: string, campaignId: string) {
+    const res = await app.request(`/api/v1/campaigns/${campaignId}/library`, {
+      headers: bearer(token),
+    });
+    return (await res.json()) as {
+      traits: { id: string; name: string; revision: number; basePoints: number }[];
+      skills: { id: string; name: string; revision: number }[];
+    };
+  }
+  async function createSkill(token: string, campaignId: string, name: string) {
+    const res = await app.request(`/api/v1/campaigns/${campaignId}/library/skills`, {
+      method: 'POST',
+      headers: jsonHeaders(token),
+      body: JSON.stringify({ name, attribute: 'DX', difficulty: 'A' }),
+    });
+    expect(res.status).toBe(201);
+  }
+  const doc = (trait = 5) =>
+    `version: 14\nlibrary:\n  traits:\n    - name: Reviewed Trait\n      kind: advantage\n      basePoints: ${trait}\n  skills: []\n  items: []\n`;
+
+  it('Replace never prunes or upserts an excluded category, including YAML default empties', async () => {
+    const owner = await registerUser('import-exclude-replace');
+    const campaign = await createCampaign(owner.accessToken);
+    const id = campaign.id as string;
+    await createTrait(owner.accessToken, id, { name: 'Protected Trait', basePoints: 3 });
+    await createSkill(owner.accessToken, id, 'Pruned Skill');
+
+    // `traits` is excluded: the document's trait (and its default-empty siblings) must be ignored.
+    const res = await post(owner.accessToken, id, {
+      yaml: doc(),
+      mode: 'replace',
+      excludeSections: ['traits'],
+    });
+    expect(res.status).toBe(200);
+    const result = (await res.json()) as {
+      traits: { created: number; updated: number; deleted: number };
+      skills: { deleted: number };
+    };
+    expect(result.traits).toEqual({ created: 0, updated: 0, deleted: 0 });
+    expect(result.skills.deleted).toBe(1);
+    const after = await library(owner.accessToken, id);
+    expect(after.traits.map((row) => row.name)).toEqual(['Protected Trait']);
+    expect(after.skills).toEqual([]);
+  });
+
+  it('excluding every default category leaves an apply-time entry untouched in Replace', async () => {
+    const owner = await registerUser('import-exclude-all');
+    const campaign = await createCampaign(owner.accessToken);
+    const id = campaign.id as string;
+    await createTrait(owner.accessToken, id, { name: 'Kept Trait' });
+    await createSkill(owner.accessToken, id, 'Kept Skill');
+    const res = await post(owner.accessToken, id, {
+      yaml: doc(),
+      mode: 'replace',
+      excludeSections: ['traits', 'skills', 'items'],
+    });
+    expect(res.status).toBe(200);
+    const after = await library(owner.accessToken, id);
+    expect(after.traits.map((row) => row.name)).toEqual(['Kept Trait']);
+    expect(after.skills.map((row) => row.name)).toEqual(['Kept Skill']);
+  });
+
+  it('rejects the unexcludable sources category and expectations on an excluded category', async () => {
+    const owner = await registerUser('import-exclude-invalid');
+    const campaign = await createCampaign(owner.accessToken);
+    const id = campaign.id as string;
+    expect(
+      (await post(owner.accessToken, id, { yaml: doc(), excludeSections: ['sources'] })).status,
+    ).toBe(422);
+    expect(
+      (
+        await post(owner.accessToken, id, {
+          yaml: doc(),
+          excludeSections: ['traits'],
+          expected: { entries: { traits: [] } },
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  it('refuses with 409 naming entries changed, added or removed since review, and writes nothing', async () => {
+    const owner = await registerUser('import-expected-conflicts');
+    const campaign = await createCampaign(owner.accessToken);
+    const id = campaign.id as string;
+    await createTrait(owner.accessToken, id, { name: 'Reviewed Edit', basePoints: 1 });
+    await createTrait(owner.accessToken, id, { name: 'Reviewed Gone', basePoints: 1 });
+    const reviewed = await library(owner.accessToken, id);
+    const expectedRows = reviewed.traits.map((row) => ({
+      id: row.id,
+      revision: row.revision,
+      name: row.name,
+    }));
+    const edit = reviewed.traits.find((row) => row.name === 'Reviewed Edit');
+    const gone = reviewed.traits.find((row) => row.name === 'Reviewed Gone');
+    if (!edit || !gone) throw new Error('expected seeded traits');
+
+    // Matching state applies.
+    const ok = await post(owner.accessToken, id, {
+      yaml: doc(),
+      mode: 'merge',
+      expected: { entries: { traits: expectedRows } },
+    });
+    expect(ok.status).toBe(200);
+    const fresh = await library(owner.accessToken, id);
+    const freshRows = fresh.traits.map((row) => ({
+      id: row.id,
+      revision: row.revision,
+      name: row.name,
+    }));
+
+    // Concurrent: edit one, delete one, add one.
+    await app.request(`/api/v1/campaigns/${id}/library/traits/${edit.id}`, {
+      method: 'PATCH',
+      headers: jsonHeaders(owner.accessToken),
+      body: JSON.stringify({ basePoints: 9 }),
+    });
+    await app.request(`/api/v1/campaigns/${id}/library/traits/${gone.id}`, {
+      method: 'DELETE',
+      headers: bearer(owner.accessToken),
+    });
+    await createTrait(owner.accessToken, id, { name: 'Concurrent Add' });
+
+    const stale = await post(owner.accessToken, id, {
+      yaml: doc(77),
+      mode: 'replace',
+      expected: { entries: { traits: freshRows } },
+    });
+    expect(stale.status).toBe(409);
+    const body = (await stale.json()) as {
+      error: string;
+      conflicts: { section: string; name: string; change: string }[];
+    };
+    expect(body.conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ section: 'traits', name: 'Reviewed Edit', change: 'changed' }),
+        expect.objectContaining({ section: 'traits', name: 'Reviewed Gone', change: 'removed' }),
+        expect.objectContaining({ section: 'traits', name: 'Concurrent Add', change: 'added' }),
+      ]),
+    );
+    expect(body.error).toContain('Reviewed Edit');
+    const after = await library(owner.accessToken, id);
+    // Replace did not run: nothing pruned, the reviewed document's trait is unchanged.
+    expect(after.traits.find((row) => row.name === 'Concurrent Add')).toBeDefined();
+    expect(after.traits.find((row) => row.name === 'Reviewed Trait')?.basePoints).toBe(5);
+  });
+
+  it('checks only the sections it lists, so excluded categories may change freely', async () => {
+    const owner = await registerUser('import-expected-unlisted');
+    const campaign = await createCampaign(owner.accessToken);
+    const id = campaign.id as string;
+    await createSkill(owner.accessToken, id, 'Moved On');
+    const res = await post(owner.accessToken, id, {
+      yaml: doc(),
+      mode: 'merge',
+      excludeSections: ['skills'],
+      expected: { entries: { traits: [] } },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it('compares reviewed campaign settings and requires applyCampaignSettings for them', async () => {
+    const owner = await registerUser('import-expected-settings');
+    const campaign = await createCampaign(owner.accessToken, { pointTarget: 100 });
+    const id = campaign.id as string;
+    const yaml =
+      'version: 14\ncampaign:\n  pointTarget: 200\nlibrary:\n  traits: []\n  skills: []\n  items: []\n';
+    expect(
+      (
+        await post(owner.accessToken, id, {
+          yaml,
+          expected: { entries: {}, campaign: { pointTarget: 100 } },
+        })
+      ).status,
+    ).toBe(400);
+
+    const stale = await post(owner.accessToken, id, {
+      yaml,
+      applyCampaignSettings: true,
+      expected: { entries: {}, campaign: { pointTarget: 150 } },
+    });
+    expect(stale.status).toBe(409);
+    const body = (await stale.json()) as { conflicts: { section: string; id: string }[] };
+    expect(body.conflicts).toEqual([
+      expect.objectContaining({ section: 'campaign', id: 'pointTarget' }),
+    ]);
+    const unchanged = await app.request(`/api/v1/campaigns/${id}`, {
+      headers: bearer(owner.accessToken),
+    });
+    expect(((await unchanged.json()) as { pointTarget: number }).pointTarget).toBe(100);
+
+    const ok = await post(owner.accessToken, id, {
+      yaml,
+      applyCampaignSettings: true,
+      expected: { entries: {}, campaign: { pointTarget: 100 } },
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  it('scopes expectations to the selected sourcebooks', async () => {
+    const owner = await registerUser('import-expected-scope');
+    const campaign = await createCampaign(owner.accessToken);
+    const id = campaign.id as string;
+    await createTrait(owner.accessToken, id, { name: 'Unsourced Elsewhere' });
+    const yaml = [
+      'version: 14',
+      'scope:',
+      '  kind: sources',
+      '  sourceKeys: [alpha]',
+      'library:',
+      '  sources:',
+      '    - key: alpha',
+      '      name: Alpha',
+      '      abbreviation: A',
+      '  traits:',
+      '    - name: Alpha Trait',
+      '      kind: advantage',
+      '      sourceKey: alpha',
+      '  skills: []',
+      '  items: []',
+    ].join('\n');
+    // An unrelated, sourceless trait is outside the scope: it is neither expected nor a conflict.
+    const res = await post(owner.accessToken, id, {
+      yaml,
+      mode: 'replace',
+      sourceKeys: ['alpha'],
+      expected: { entries: { traits: [] } },
+    });
+    expect(res.status).toBe(200);
+    const after = await library(owner.accessToken, id);
+    expect(after.traits.map((row) => row.name).sort()).toEqual([
+      'Alpha Trait',
+      'Unsourced Elsewhere',
+    ]);
+  });
+});

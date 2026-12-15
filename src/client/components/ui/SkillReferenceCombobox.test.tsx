@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   SkillReferenceCombobox,
@@ -87,5 +89,53 @@ describe('SkillReferenceCombobox', () => {
 
     await waitFor(() => expect(onPick).toHaveBeenCalledOnce());
     expect(onPick).toHaveBeenCalledWith({ label: 'Guns/Pistol', source: 'campaign' });
+  });
+
+  it('filters suggestions by the typed text and stays closed when nothing matches', async () => {
+    const user = userEvent.setup();
+    function Controlled() {
+      const [value, setValue] = useState('');
+      return (
+        <SkillReferenceCombobox
+          aria-label="Skill reference"
+          value={value}
+          onChange={setValue}
+          campaignSkills={[]}
+          characterSkills={[
+            { name: 'Stealth', specialization: null },
+            { name: 'Swimming', specialization: null },
+          ]}
+        />
+      );
+    }
+    render(<Controlled />);
+    const input = screen.getByRole('combobox', { name: 'Skill reference' });
+    await user.type(input, 'sw');
+    const listbox = await screen.findByRole('listbox');
+    expect(
+      within(listbox)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Swimming']);
+    await user.type(input, 'zz');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveValue('swzz');
+  });
+
+  it('dismisses with Escape and picks by mouse, keeping focus in the field', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    renderCombobox({ onPick });
+    const input = screen.getByRole('combobox', { name: 'Skill reference' });
+    await user.click(input);
+    await user.keyboard('{ArrowDown}');
+    expect(await screen.findByRole('listbox')).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    await user.keyboard('{ArrowDown}');
+    await user.click(await screen.findByRole('option', { name: 'Stealth' }));
+    expect(onPick).toHaveBeenCalledWith({ label: 'Stealth', source: 'character' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 });

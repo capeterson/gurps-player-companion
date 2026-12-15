@@ -14,18 +14,29 @@
  */
 
 import { useEffect } from 'react';
-import { dismissPendingSwUpdate, getPendingSwUpdate, swEvents } from '../../sw/registerSW.ts';
+import {
+  dismissPendingSwUpdate,
+  getPendingSwUpdate,
+  getRequiredClientUpdate,
+  swEvents,
+} from '../../sw/registerSW.ts';
 import { useToasts } from '../lib/toast.tsx';
 
 /** Stable id so a repeated announcement updates in place, never stacks. */
 const TOAST_ID = 'sw-update-ready';
+const OPTIONAL_MESSAGE = 'A new version of the app is available.';
+/** The running build can no longer sync; queued edits wait for the reload. */
+const REQUIRED_MESSAGE =
+  'This version of the app needs to update before it can sync. Reload when you’re ready — your edits stay queued.';
 
 export function SwUpdatePrompt() {
   const toasts = useToasts();
 
   useEffect(() => {
-    const announce = (reload: () => void) => {
-      toasts.push('A new version of the app is available.', {
+    const announce = (reload: () => void, required: boolean) => {
+      // A required update is never downgraded by a later optional one.
+      const mustUpdate = required || getRequiredClientUpdate() !== null;
+      toasts.push(mustUpdate ? REQUIRED_MESSAGE : OPTIONAL_MESSAGE, {
         kind: 'info',
         // The update doesn't stop being true after 3.5 seconds, and a
         // reload is disruptive enough that it must stay the user's
@@ -44,11 +55,11 @@ export function SwUpdatePrompt() {
     // An update discovered during startup (before React mounted) is
     // latched rather than lost.
     const already = getPendingSwUpdate();
-    if (already) announce(already);
+    if (already) announce(already, getRequiredClientUpdate() === already);
 
     const onUpdateReady = (event: Event) => {
-      const reload = (event as CustomEvent<{ reload?: () => void }>).detail?.reload;
-      if (typeof reload === 'function') announce(reload);
+      const detail = (event as CustomEvent<{ reload?: () => void; required?: boolean }>).detail;
+      if (typeof detail?.reload === 'function') announce(detail.reload, detail.required === true);
     };
 
     window.addEventListener(swEvents.UPDATE_READY, onUpdateReady);

@@ -1,8 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { LocalCampaign } from '../../db/dexie.ts';
+import { getLocalDb } from '../../db/dexie.ts';
+import { writeStoredDraft } from '../../drafts/draftStore.ts';
 import { ToastProvider } from '../../lib/toast.tsx';
+import { tokenStore } from '../../lib/tokenStore.ts';
 import { CampaignWorkspaceHeader } from './CampaignWorkspaceHeader.tsx';
 import type { CampaignWorkspace } from './useCampaignWorkspace.ts';
 
@@ -109,5 +112,97 @@ describe('CampaignWorkspaceHeader', () => {
     expect(screen.getByRole('button', { name: 'Settings' })).toBeEnabled();
     expect(screen.queryByLabelText('Upload campaign cover')).not.toBeInTheDocument();
     expect(screen.queryByText(/Image uploads are unavailable/)).not.toBeInTheDocument();
+  });
+
+  it('marks Library and Adventure log only when this campaign holds their drafts', async () => {
+    tokenStore.write({
+      accessToken: `h.${btoa(JSON.stringify({ sub: 'a1' }))}.s`,
+      refreshToken: 'refresh',
+      accessTokenExpiresIn: 900,
+    });
+    await getLocalDb().workingDrafts.clear();
+    const sessionId = tokenStore.read()?.sessionId as string;
+    const put = (kind: string, campaignId: string, entityId: string) =>
+      writeStoredDraft({
+        accountId: 'a1',
+        sessionId,
+        writerId: 'w',
+        scope: { campaignId, characterId: null, kind, target: { entityId } },
+        label: 'Draft',
+        state: { changes: { title: 'x' }, base: { title: '' } },
+      });
+    await put('library.campaign_library_skill', 'camp-1', 'skill-1');
+    await put('adventure_log.entry', 'other-campaign', 'e1');
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/campaigns/camp-1']}>
+          <CampaignWorkspaceHeader campaignId="camp-1" workspace={workspace()} />
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: /Library/ })).toHaveTextContent(
+        'Library (unsaved draft)',
+      ),
+    );
+    expect(screen.getByRole('link', { name: 'Adventure log' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'History' })).toBeInTheDocument();
+
+    await put('adventure_log.entry', 'camp-1', 'e2');
+    expect(
+      await screen.findByRole('link', { name: 'Adventure log (unsaved draft)' }),
+    ).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Overview' })).toBeInTheDocument();
+  });
+
+  it('marks no section when the campaign id is unset, even with drafts elsewhere', async () => {
+    tokenStore.write({
+      accessToken: `h.${btoa(JSON.stringify({ sub: 'a1' }))}.s`,
+      refreshToken: 'refresh',
+      accessTokenExpiresIn: 900,
+    });
+    await getLocalDb().workingDrafts.clear();
+    const sessionId = tokenStore.read()?.sessionId as string;
+    await writeStoredDraft({
+      accountId: 'a1',
+      sessionId,
+      writerId: 'w',
+      scope: {
+        campaignId: 'camp-1',
+        characterId: null,
+        kind: 'adventure_log.entry',
+        target: { entityId: 'e1' },
+      },
+      label: 'Draft',
+      state: { changes: { title: 'x' }, base: { title: '' } },
+    });
+
+    await writeStoredDraft({
+      accountId: 'a1',
+      sessionId,
+      writerId: 'w',
+      scope: {
+        campaignId: null,
+        characterId: null,
+        kind: 'library.campaign_library_skill',
+        target: { entityId: 'loose' },
+      },
+      label: 'Draft',
+      state: { changes: { title: 'x' }, base: { title: '' } },
+    });
+
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/campaigns/camp-1']}>
+          <CampaignWorkspaceHeader campaignId="" workspace={workspace()} />
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Library' })).toBeInTheDocument());
+    expect(screen.getByRole('link', { name: 'Adventure log' })).toBeInTheDocument();
+    expect(screen.queryByText(/unsaved draft/)).not.toBeInTheDocument();
   });
 });

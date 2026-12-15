@@ -421,3 +421,38 @@ describe('magic item without a recorded cost', () => {
     expect(screen.getByRole('button', { name: 'Pay 2 energy' })).toBeEnabled();
   });
 });
+
+describe('raw numeric drafts', () => {
+  it('keeps a blank or fractional energy draft visible, flags it and blocks payment', () => {
+    render(<CastSpellDialog {...fixture()} onClose={() => {}} />);
+    const energy = screen.getByRole('spinbutton', { name: 'Energy to spend' });
+    fireEvent.change(energy, { target: { value: '' } });
+    expect(energy).toHaveValue(null);
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter 0 or more energy.');
+    expect(screen.getByRole('button', { name: 'Enter energy cost' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Record free cast' })).not.toBeInTheDocument();
+    fireEvent.change(energy, { target: { value: '1.5' } });
+    expect(energy).toHaveValue(1.5);
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number.');
+    fireEvent.change(energy, { target: { value: '1000' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Must be at most 999.');
+    fireEvent.change(energy, { target: { value: '0' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Record free cast' })).toBeEnabled();
+  });
+
+  it('does not clamp an over-available spend; it shows the limit and blocks Pay', () => {
+    render(<CastSpellDialog {...fixture()} onClose={() => {}} />);
+    const fp = screen.getByRole('spinbutton', { name: 'Fatigue Points (FP)' });
+    fireEvent.change(fp, { target: { value: '99' } });
+    expect(fp).toHaveValue(99);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Must be at most/);
+    expect(screen.getByRole('button', { name: 'Pay 3 energy' })).toBeDisabled();
+    fireEvent.change(fp, { target: { value: '' } });
+    expect(fp).toHaveValue(null);
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter 0 for none.');
+    fireEvent.change(fp, { target: { value: '3' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pay 3 energy' })).toBeEnabled();
+  });
+});

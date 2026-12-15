@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import type { EntityClass } from '../../shared/schemas/sync.ts';
+import { getRequiredClientUpdate, swEvents } from '../../sw/registerSW.ts';
 import type { OutboxEntry, SyncLogEntry } from '../db/dexie.ts';
 import { getLocalDb } from '../db/dexie.ts';
 import { syncEntityTable } from '../db/syncEntityStore.ts';
@@ -57,6 +58,16 @@ export function SyncLogView({
   const websocket = useSyncWsStatus();
   const { manualOffline, online: connectionOnline } = useConnectionStatus();
   const online = browserOnline && connectionOnline;
+  // A server-required update makes Sync now pointless; Reload replaces it and
+  // stays available after the update toast was dismissed. Never automatic.
+  const [requiredReload, setRequiredReload] = useState(getRequiredClientUpdate);
+  const [reloadStarted, setReloadStarted] = useState(false);
+  useEffect(() => {
+    const refresh = () => setRequiredReload(() => getRequiredClientUpdate());
+    refresh();
+    window.addEventListener(swEvents.UPDATE_READY, refresh);
+    return () => window.removeEventListener(swEvents.UPDATE_READY, refresh);
+  }, []);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!open) return;
@@ -532,20 +543,40 @@ export function SyncLogView({
           </div>
 
           <footer className="border-t border-base-300 px-5 py-4 [@media(max-height:480px)]:px-3 [@media(max-height:480px)]:py-2">
+            {requiredReload && (
+              <p className="mb-3 text-xs [@media(max-height:480px)]:mb-1">
+                This version of the app needs to update before it can sync. Your edits stay queued
+                until you reload.
+              </p>
+            )}
             {storageMessage && (
               <p className="mb-3 text-xs text-base-content/60 [@media(max-height:480px)]:mb-1 [@media(max-height:480px)]:text-[10px]">
                 {storageMessage}
               </p>
             )}
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap [@media(max-height:480px)]:flex-row [@media(max-height:480px)]:flex-wrap [@media(max-height:480px)]:gap-1">
-              <button
-                type="button"
-                className="btn btn-primary btn-sm h-auto whitespace-normal py-2"
-                disabled={!online || syncingNow || working}
-                onClick={() => void syncNow()}
-              >
-                {syncingNow ? 'Syncing…' : 'Sync now'}
-              </button>
+              {requiredReload ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm h-auto whitespace-normal py-2"
+                  disabled={reloadStarted || working}
+                  onClick={() => {
+                    setReloadStarted(true);
+                    requiredReload();
+                  }}
+                >
+                  {reloadStarted ? 'Reloading…' : 'Reload'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm h-auto whitespace-normal py-2"
+                  disabled={!online || syncingNow || working}
+                  onClick={() => void syncNow()}
+                >
+                  {syncingNow ? 'Syncing…' : 'Sync now'}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-outline btn-sm h-auto whitespace-normal py-2"

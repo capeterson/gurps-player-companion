@@ -24,7 +24,15 @@ import type { LibraryMetadata } from '../../../shared/schemas/libraryMetadata.ts
 import type { LibraryEntityClass } from '../../../shared/schemas/sync.ts';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog.tsx';
-import { Table, TableBody, TableFilterScope, tableCellText } from '../../components/ui/Table.tsx';
+import {
+  Table,
+  TableBody,
+  TableFilterScope,
+  type TableValues,
+  tableCellText,
+} from '../../components/ui/Table.tsx';
+import { DraftResumeButton } from '../../drafts/DraftUi.tsx';
+import { useDraftEntityIds, useHasDraft } from '../../drafts/useDraftIndicators.ts';
 import { DRAFT_FIELD_CLASS } from '../../hooks/useDraftField.ts';
 import { useFieldFlash } from '../../hooks/useFieldFlash.ts';
 import { useFlashState } from '../../hooks/useFlashState.ts';
@@ -34,6 +42,7 @@ import {
   SortableHeader,
   compareTableText,
 } from '../characters/sections/useSortableCharacterRows.tsx';
+import { libraryDraftKind, libraryDraftScope } from './LibraryEntryEditor.tsx';
 import { SourcebooksContext } from './SourcebooksContext.tsx';
 import { matchesLibrarySearch } from './librarySearch.ts';
 import {
@@ -117,6 +126,20 @@ interface Group<R> {
 
 /** Zero-width below `sm`; the column keeps its slot so colSpans stay aligned. */
 const COLLAPSED_ON_MOBILE = 'w-0 overflow-hidden p-0 sm:px-2';
+const NO_DRAFTS: ReadonlySet<string> = new Set();
+
+/** Marks a folded destination that holds an unsaved draft; counts stay unchanged. */
+export function DraftMarker() {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="ml-1 inline-block size-1.5 shrink-0 rounded-full bg-primary align-middle"
+      />
+      <span className="sr-only">, unsaved draft</span>
+    </>
+  );
+}
 
 function groupIdSegment(value: string): string {
   // Encode UTF-16 code units instead of slugging the label. Labels such as
@@ -212,7 +235,8 @@ export function LibrarySection<R extends LibraryListRow>({
 
   // Inactive sections keep only an entry being edited mounted (hidden), so a
   // draft survives switching categories without paying for the whole list.
-  const { groups, matchCount } = useMemo(() => {
+  const [shownCount, setShownCount] = useState(0);
+  const { groups, matchCount, matching } = useMemo(() => {
     const matching = active
       ? entries.filter((row) => matchesLibrarySearch(row, words, sourcebooks))
       : [];
@@ -245,8 +269,27 @@ export function LibrarySection<R extends LibraryListRow>({
         rows,
         domId: `library-group-${config.key}-${groupIdSegment(label)}`,
       }));
-    return { groups: ordered, matchCount: matching.length };
+    return { groups: ordered, matchCount: matching.length, matching };
   }, [active, entries, words, editId, config, preferences, sourcebooks]);
+  // Column filter values exist only while the table is shown.
+  const tableShown = groups.length > 0;
+  const filterValues = useMemo(
+    () =>
+      new Map<R, TableValues>(
+        tableShown
+          ? entries.map((row) => [
+              row,
+              {
+                name: row.name,
+                ...Object.fromEntries(
+                  config.columns.map((column) => [column.sort, tableCellText(column.cell(row))]),
+                ),
+              },
+            ])
+          : [],
+      ),
+    [tableShown, entries, config.columns],
+  );
 
   const colSpan = 1 + config.columns.length + (isOwner ? 1 : 0);
 
@@ -273,6 +316,13 @@ export function LibrarySection<R extends LibraryListRow>({
   );
 
   const createFlash = useFieldFlash(makeFlashKey(config.entityClass, campaignId, 'create'));
+  const draftKind = libraryDraftKind(config.key);
+  const draftIds = useDraftEntityIds({ campaignId, kind: draftKind }) ?? NO_DRAFTS;
+  const creationScope = useMemo(
+    () => libraryDraftScope(campaignId, config.key, null),
+    [campaignId, config.key],
+  );
+  const hasCreationDraft = useHasDraft(isOwner ? creationScope : null) === true;
 
   return (
     <div hidden={!active} className="space-y-3">
@@ -296,8 +346,9 @@ export function LibrarySection<R extends LibraryListRow>({
 
       {active && (
         <output className="block text-xs text-muted">
-          {matchCount} of {entries.length}
-          {searching ? ' match' : ''}. {searching && 'Entries being edited stay visible.'}
+          {shownCount} of {entries.length}
+          {searching || shownCount < entries.length ? ' match' : ''}.{' '}
+          {searching && 'Entries being edited stay visible.'}
         </output>
       )}
       {active && entries.length > 0 && searching && matchCount === 0 && (
@@ -308,12 +359,9 @@ export function LibrarySection<R extends LibraryListRow>({
         <div className="card overflow-hidden p-0">
           <Table
             preferenceKey={`${campaignId}:library:${config.key}`}
-            filterRows={entries.map((row) => ({
-              name: row.name,
-              ...Object.fromEntries(
-                config.columns.map((column) => [column.sort, tableCellText(column.cell(row))]),
-              ),
-            }))}
+            filterRows={[...filterValues.values()]}
+            searchRows={matching.flatMap<TableValues>((row) => filterValues.get(row) ?? [])}
+            onMatchCountChange={setShownCount}
             className="table table-sm w-full table-fixed"
             aria-label={config.plural}
           >
@@ -391,6 +439,9 @@ export function LibrarySection<R extends LibraryListRow>({
                                   <span className="num shrink-0 text-xs text-dim">
                                     {group.rows.length}
                                   </span>
+                                  {!open && group.rows.some((row) => draftIds.has(row.id)) && (
+                                    <DraftMarker />
+                                  )}
                                 </button>
                               )}
                             </th>
@@ -408,6 +459,7 @@ export function LibrarySection<R extends LibraryListRow>({
                             expanded={expandedId === row.id}
                             editing={editId === row.id}
                             isOwner={isOwner}
+                            hasDraft={draftIds.has(row.id)}
                             onToggle={onToggleExpanded}
                             onEdit={onEdit}
                             onDelete={onDeleteRequest}
@@ -431,12 +483,20 @@ export function LibrarySection<R extends LibraryListRow>({
       {active && isOwner && !addOpen && (
         <button
           type="button"
-          className={`btn btn-ghost btn-sm self-start ${DRAFT_FIELD_CLASS}`}
+          className={`btn btn-ghost btn-sm self-start ${DRAFT_FIELD_CLASS} ${hasCreationDraft ? 'text-primary' : ''}`}
           data-flashing={createFlash['data-flashing']}
           data-flash-parity={createFlash['data-flash-parity']}
+          aria-label={hasCreationDraft ? `Resume draft: new ${config.noun}` : undefined}
           onClick={onAdd}
         >
-          + Add {config.noun}
+          {hasCreationDraft ? (
+            <>
+              <AppIcon name="edit" size={14} />
+              Resume draft
+            </>
+          ) : (
+            <>+ Add {config.noun}</>
+          )}
         </button>
       )}
     </div>
@@ -451,6 +511,8 @@ interface LibraryRowProps<R extends LibraryListRow> {
   readonly expanded: boolean;
   readonly editing: boolean;
   readonly isOwner: boolean;
+  /** A stored edit draft exists: the pencil resumes it. */
+  readonly hasDraft: boolean;
   readonly onToggle: (id: string) => void;
   readonly onEdit: (id: string) => void;
   readonly onDelete: (id: string) => void;
@@ -465,6 +527,7 @@ function LibraryRowImpl<R extends LibraryListRow>({
   expanded,
   editing,
   isOwner,
+  hasDraft,
   onToggle,
   onEdit,
   onDelete,
@@ -506,7 +569,7 @@ function LibraryRowImpl<R extends LibraryListRow>({
             <span className="min-w-0 break-words font-medium">{row.name}</span>
           </button>
           {(meta || citation) && (
-            <span className="block pl-5 text-[10px] text-base-content/60 [overflow-wrap:anywhere] sm:text-xs">
+            <span className="block pl-5 text-xs text-muted [overflow-wrap:anywhere]">
               {meta && <span className="uppercase tracking-wider">{meta}</span>}
               {meta && citation && ' · '}
               {citation && <span>{citation}</span>}
@@ -531,14 +594,13 @@ function LibraryRowImpl<R extends LibraryListRow>({
         {isOwner && (
           <td className="w-16 px-1 sm:w-20">
             <div className="flex justify-end gap-0.5">
-              <button
-                type="button"
-                className="btn btn-ghost btn-xs btn-square"
-                aria-label={`Edit ${row.name}`}
+              <DraftResumeButton
+                hasDraft={hasDraft && !editing}
+                label={row.name}
                 onClick={() => onEdit(row.id)}
-              >
-                <AppIcon name="edit" size={14} />
-              </button>
+                size={14}
+                className="btn btn-ghost btn-xs btn-square"
+              />
               <button
                 type="button"
                 className="btn btn-ghost btn-xs btn-square text-error"

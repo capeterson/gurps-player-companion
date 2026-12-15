@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog.tsx';
 import { api } from '../../lib/api.ts';
 import { useToasts } from '../../lib/toast.tsx';
+import { SecurityListStatus } from './SecurityListStatus.tsx';
 
 interface Grant {
   id: string;
@@ -52,7 +53,7 @@ export function ConnectedAppsSection() {
             it immediately.
           </p>
         </div>
-        {grants.isError && <p className="text-sm text-error">Couldn't load connected apps.</p>}
+        <SecurityListStatus query={grants} noun="connected apps" />
         {grants.data?.length === 0 && <p className="text-sm text-muted">No connected apps.</p>}
         {grants.data?.map((grant) => (
           <div key={grant.id} className="space-y-2 rounded-box border border-base-300 p-3">

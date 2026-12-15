@@ -151,7 +151,7 @@ test('account security, API key and connected app controls fit responsive viewpo
           passwordSection.getByRole('button', { name: 'Change password', exact: true }),
           passkeySection.getByRole('button', { name: 'Add passkey', exact: true }),
           apiSection.getByRole('textbox', { name: 'Name', exact: true }),
-          apiSection.getByRole('button', { name: 'Mint key', exact: true }),
+          apiSection.getByRole('button', { name: 'Create API key', exact: true }),
           connectedSection.getByRole('button', { name: 'Revoke', exact: true }),
         ]) {
           await expectInsideViewport(control, viewport);
@@ -181,9 +181,9 @@ test('account security, API key and connected app controls fit responsive viewpo
     await page.setViewportSize(keyDialogViewport);
     await apiSection.getByRole('textbox', { name: 'Name', exact: true }).fill('Synthetic QA key');
     await apiSection
-      .getByRole('button', { name: 'Mint key', exact: true })
+      .getByRole('button', { name: 'Create API key', exact: true })
       .scrollIntoViewIfNeeded();
-    await apiSection.getByRole('button', { name: 'Mint key', exact: true }).click();
+    await apiSection.getByRole('button', { name: 'Create API key', exact: true }).click();
     const keyDialog = page
       .locator('dialog[open]')
       .filter({ has: page.getByText('Save your API key') });
