@@ -295,7 +295,10 @@ continues working; sync stays paused until the user loads a compatible build.
    bearer token — either a JWT access token or a `gpc_`-prefixed API key — into
    `c.get('user')`, and rejects suspended users. The WS channel authenticates
    via `?token=` query string because the browser WebSocket API can't set
-   headers. `/mcp` resolves a scoped, audience-bound OAuth access token and
+   headers. If Bun declines an authenticated upgrade (including a disconnect
+   during authentication), `/sync/ws` completes with HTTP 400 rather than
+   falling through or reporting an internal error.
+   `/mcp` resolves a scoped, audience-bound OAuth access token and
    supplies the same actor through a private Request identity capability.
    Before any of this, the guest gate (`services/preview/guestAccess.ts`) refuses
    every request carrying a read-only guest preview token unless it is on the

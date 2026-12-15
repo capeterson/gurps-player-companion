@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
+import { createApp } from './app.ts';
 import { resetConfigCache } from './config.ts';
 import { getDb } from './db/client.ts';
 import { users } from './db/schema.ts';
@@ -169,8 +170,29 @@ describe('Bun public auth transport', () => {
     }
 
     const url = new URL('/api/v1/sync/ws', server.url);
-    url.protocol = 'ws:';
     url.searchParams.set('token', accessToken);
+    const plainGet = await fetch(url);
+    expect(plainGet.status).toBe(400);
+    expect(await plainGet.json()).toEqual({ error: 'WebSocket upgrade failed' });
+
+    // Keep Hono's actual Bun adapter; drop the client exactly when the
+    // authenticated request reaches server.upgrade, without a timing race.
+    const controller = new AbortController();
+    const abandoned = await createApp(integrationTestConfig).request(
+      url.href,
+      { headers: { Upgrade: 'websocket' }, signal: controller.signal },
+      {
+        upgrade() {
+          controller.abort();
+          return false;
+        },
+      },
+    );
+    expect(controller.signal.aborted).toBe(true);
+    expect(abandoned.status).toBe(400);
+    expect(await abandoned.json()).toEqual({ error: 'WebSocket upgrade failed' });
+
+    url.protocol = 'ws:';
     const ws = new WebSocket(url);
     try {
       const messages = await new Promise<string[]>((resolve, reject) => {
