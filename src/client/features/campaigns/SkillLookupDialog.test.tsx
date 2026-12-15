@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { CharacterDetail } from '../../../shared/schemas/character.ts';
 import { SkillLookupDialog } from './SkillLookupDialog.tsx';
@@ -14,6 +15,7 @@ const character = {
 
 describe('GM specialty lookup', () => {
   it('keeps specialties selectable and resolves the selected effective level', async () => {
+    const user = userEvent.setup();
     const onSelect = vi.fn();
     render(
       <SkillLookupDialog
@@ -23,11 +25,9 @@ describe('GM specialty lookup', () => {
         onClose={vi.fn()}
       />,
     );
-    fireEvent.change(screen.getByLabelText('Search skills or stats'), {
-      target: { value: 'Guns' },
-    });
+    await user.type(screen.getByLabelText('Search skills or stats'), 'Guns');
     expect(await screen.findByRole('option', { name: 'Guns/Pistol' })).toBeVisible();
-    fireEvent.mouseDown(screen.getByRole('option', { name: 'Guns/Rifle' }));
+    await user.click(screen.getByRole('option', { name: 'Guns/Rifle' }));
     expect(onSelect).toHaveBeenCalledWith('Guns/Rifle');
     expect(resolveSkillLookup(character, onSelect.mock.calls[0]?.[0])).toEqual({
       label: 'Guns/Rifle',

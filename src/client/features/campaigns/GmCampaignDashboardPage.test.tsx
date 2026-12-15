@@ -13,7 +13,10 @@ vi.mock('../../lib/api.ts', async (original) => ({
   ...(await original<typeof import('../../lib/api.ts')>()),
   api: vi.fn(),
 }));
-vi.mock('../../lib/tokenStore.ts', () => ({ readUserIdFromToken: () => 'gm' }));
+vi.mock('../../lib/tokenStore.ts', async (original) => ({
+  ...(await original<typeof import('../../lib/tokenStore.ts')>()),
+  readUserIdFromToken: () => 'gm',
+}));
 vi.mock('./GmChangeFeed.tsx', () => ({ GmChangeFeed: () => null }));
 afterEach(() => vi.restoreAllMocks());
 

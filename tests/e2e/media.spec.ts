@@ -203,7 +203,7 @@ test('portrait and campaign images stay responsive, public, cached, and availabl
   const coverInput = settings.getByLabel('Upload campaign cover');
   await expect(coverInput).toBeVisible({ timeout: 15_000 });
   await upload(coverInput, 'campaign-cover.png', await photo({ r: 175, g: 110, b: 55 }));
-  const cover = settings.getByRole('img', { name: `${campaignName} cover` });
+  const cover = settings.getByRole('img', { name: `${campaignName} cover`, exact: true });
   await expect(cover).toHaveAttribute('src', /^\/media\/[a-f0-9]{64}\/display\.webp$/, {
     timeout: 30_000,
   });
