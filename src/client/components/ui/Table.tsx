@@ -109,6 +109,16 @@ export interface TableProps extends ComponentProps<'table'> {
 }
 
 const ACTION_TARGET = 'min-h-6 pointer-coarse:min-h-11';
+/**
+ * A coarse pointer reaches the 20px heading funnel through an invisible hit area
+ * that stays inside the heading's padding, so dense headings keep their layout.
+ * The funnel's hit area sits below every visible heading control (`-z-1` inside
+ * the heading's isolated row); a sort button layers its own extension with
+ * itself (`z-0`), below the later funnel. So when the funnel wraps under a sort
+ * button neither extension can take a tap that lands on the other control.
+ */
+const FILTER_TRIGGER_TOUCH =
+  'relative pointer-events-auto pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-2 pointer-coarse:after:-z-1';
 const bounds = (range: TableRangeFilter) =>
   range.min !== null && range.max !== null
     ? `${formatBound(range.min)}–${formatBound(range.max)}`
@@ -386,8 +396,9 @@ export function TableHeader({
     table.open(column, filterLabel, visible ? button : heading, rangeStep, grouping);
   };
   if (!enabled) {
+    // Isolated so a sort button's touch extension stays above the heading.
     return (
-      <th {...props} scope="col">
+      <th {...props} className={`isolate ${props.className ?? ''}`} scope="col">
         {children ?? label}
       </th>
     );
@@ -417,16 +428,22 @@ export function TableHeader({
     >
       {/* Right-aligned headings render the filter button first so the label's
           edge lines up with the values; it wraps below a label that fills a
-          narrow column instead of overflowing. */}
+          narrow column instead of overflowing. The row is isolated so touch
+          extensions paint above the heading but below its visible controls;
+          the label and funnel wrapper let those extensions take their taps. */}
       <span
-        className={`flex min-w-0 flex-wrap items-center gap-x-0.5 [&>button]:w-auto ${alignRight ? 'flex-row-reverse' : ''}`}
+        className={`isolate flex min-w-0 flex-wrap items-center gap-x-0.5 pointer-coarse:gap-x-3 pointer-coarse:gap-y-1 [&>button]:w-auto ${alignRight ? 'flex-row-reverse' : ''}`}
       >
-        {children ?? <span className="min-w-0 break-words py-1 font-semibold">{label}</span>}
-        <span className={`shrink-0 ${indicatorClassName}`}>
+        {children ?? (
+          <span className="min-w-0 break-words py-1 font-semibold pointer-coarse:pointer-events-none">
+            {label}
+          </span>
+        )}
+        <span className={`shrink-0 pointer-coarse:pointer-events-none ${indicatorClassName}`}>
           <button
             ref={filterButton}
             type="button"
-            className={`btn btn-ghost btn-xs btn-square size-5 min-h-0 p-0 ${active ? 'text-primary' : 'text-base-content/50 hover:text-base-content'}`}
+            className={`btn btn-ghost btn-xs btn-square size-5 min-h-0 p-0 ${FILTER_TRIGGER_TOUCH} ${active ? 'text-primary' : 'text-base-content/50 hover:text-base-content'}`}
             aria-label={`Filter ${filterLabel}`}
             title={`Filter ${filterLabel} (or right-click, Alt-click or Shift+F10 on the heading)`}
             onClick={(event) => open(event.currentTarget.closest('th') ?? event.currentTarget)}
@@ -544,10 +561,14 @@ function FilterDialog({
 }) {
   const ref = useViewportBoundedOverlay<HTMLDialogElement>();
   useLayoutEffect(() => {
-    (
-      ref.current?.querySelector<HTMLInputElement>('input[type="search"]') ??
-      ref.current?.querySelector<HTMLInputElement>('input')
-    )?.focus();
+    // Touch screens would raise the on-screen keyboard over the values, so the
+    // dialog itself takes focus there; typing starts with a tap on the search.
+    if (window.matchMedia?.('(pointer: coarse)').matches) ref.current?.focus();
+    else
+      (
+        ref.current?.querySelector<HTMLInputElement>('input[type="search"]') ??
+        ref.current?.querySelector<HTMLInputElement>('input')
+      )?.focus();
     const position = () => {
       const element = ref.current;
       if (!element) return;
@@ -591,8 +612,9 @@ function FilterDialog({
     <dialog
       open
       ref={ref}
+      tabIndex={-1}
       aria-label={`Filter ${label}`}
-      className="dropdown-content fixed m-0 z-[100] flex w-72 max-w-[min(calc(100dvw-1rem),var(--viewport-overlay-available-width,calc(100dvw-1rem)))] max-h-[calc(100dvh-1rem)] flex-col gap-2 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-3 text-base-content shadow-xl"
+      className="dropdown-content fixed m-0 z-[100] flex w-72 focus:outline-none max-w-[min(calc(100dvw-1rem),var(--viewport-overlay-available-width,calc(100dvw-1rem)))] max-h-[calc(100dvh-1rem)] flex-col gap-2 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-3 text-base-content shadow-xl"
       style={{
         left: trigger.getBoundingClientRect().left,
         transform: 'translateX(var(--viewport-overlay-shift-x, 0px))',
@@ -606,7 +628,10 @@ function FilterDialog({
           const controls = ref.current?.querySelectorAll<HTMLElement>('button, input');
           const first = controls?.[0];
           const last = controls?.[controls.length - 1];
-          if (event.shiftKey && document.activeElement === first) {
+          if (document.activeElement === ref.current) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          } else if (event.shiftKey && document.activeElement === first) {
             event.preventDefault();
             last?.focus();
           } else if (!event.shiftKey && document.activeElement === last) {
@@ -620,7 +645,7 @@ function FilterDialog({
         <strong className="min-w-0 break-words">Filter {label}</strong>
         <button
           type="button"
-          className="btn btn-ghost btn-xs"
+          className="btn btn-ghost btn-xs pointer-coarse:h-11 pointer-coarse:min-w-11"
           onClick={onClose}
           aria-label="Close filter"
         >
@@ -657,7 +682,7 @@ function ColumnFilterMenu({
   return (
     <FilterDialog label={label} trigger={trigger} onClose={onClose}>
       {grouping && (
-        <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-field border border-base-300 p-2 text-sm">
+        <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-field border border-base-300 p-2 text-sm pointer-coarse:min-h-11">
           <input
             type="checkbox"
             role="switch"
@@ -685,7 +710,7 @@ function ColumnFilterMenu({
       </p>
       <button
         type="button"
-        className="btn btn-ghost btn-xs self-start shrink-0"
+        className={`btn btn-ghost btn-xs self-start shrink-0 ${ACTION_TARGET}`}
         onClick={() => onChange([])}
       >
         Clear column filter
@@ -696,7 +721,7 @@ function ColumnFilterMenu({
           .map((value) => (
             <label
               key={value}
-              className="flex cursor-pointer items-start gap-2 rounded-field p-1 text-sm hover:bg-base-200"
+              className="flex cursor-pointer items-start gap-2 rounded-field p-1 text-sm hover:bg-base-200 pointer-coarse:min-h-11 pointer-coarse:items-center"
             >
               <input
                 type="checkbox"
@@ -780,7 +805,7 @@ function ColumnRangeMenu({
       </p>
       <button
         type="button"
-        className="btn btn-ghost btn-xs self-start shrink-0"
+        className={`btn btn-ghost btn-xs self-start shrink-0 ${ACTION_TARGET}`}
         onClick={() => onChange({ min: null, max: null })}
       >
         Clear column filter

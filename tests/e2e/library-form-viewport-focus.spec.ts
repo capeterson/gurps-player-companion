@@ -172,6 +172,21 @@ test('focused library fields remain reachable below the sticky toolbar after pho
 
   await page.setViewportSize({ width: 390, height: 844 });
   const toolbar = page.locator('.library-toolbar');
+  // The phone editing session continues on Kind, so the toolbar still scrolls away.
+  await expect
+    .poll(() => toolbar.evaluate((element) => getComputedStyle(element).position))
+    .toBe('static');
+  await expectFocusedAndHittable(page.getByLabel('Kind'));
+  const save = page.getByRole('button', { name: 'Save changes', exact: true });
+  await save.scrollIntoViewIfNeeded();
+  await save.tap();
+  await expect(
+    page.getByRole('button', {
+      name: 'An edited trait draft retained through rotation',
+      exact: true,
+    }),
+  ).toBeVisible();
+  // Closing the editor ends the session and pins the toolbar again.
   await expect
     .poll(() => toolbar.evaluate((element) => getComputedStyle(element).position))
     .toBe('sticky');
@@ -188,13 +203,4 @@ test('focused library fields remain reachable below the sticky toolbar after pho
     path: testInfo.outputPath('library-toolbar-sticky-restored-portrait.png'),
     animations: 'disabled',
   });
-  const save = page.getByRole('button', { name: 'Save changes', exact: true });
-  await save.scrollIntoViewIfNeeded();
-  await save.tap();
-  await expect(
-    page.getByRole('button', {
-      name: 'An edited trait draft retained through rotation',
-      exact: true,
-    }),
-  ).toBeVisible();
 });

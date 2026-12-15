@@ -1,5 +1,5 @@
-import { type ReactNode, useState } from 'react';
-import { Link, NavLink, useMatch } from 'react-router-dom';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { Link, NavLink, useLocation, useMatch } from 'react-router-dom';
 import { MANA_LEVEL_LABELS } from '../../../shared/constants/magic.ts';
 import { MediaImage } from '../../components/MediaImage.tsx';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
@@ -13,7 +13,81 @@ interface Props {
 }
 
 function navClass(active: boolean): string {
-  return `tab h-auto min-h-10 whitespace-nowrap px-3 ${active ? 'tab-active font-semibold' : ''}`;
+  return `tab h-auto min-h-10 shrink-0 whitespace-nowrap px-3 pointer-coarse:min-h-11 ${active ? 'tab-active font-semibold' : ''}`;
+}
+
+interface SectionLink {
+  label: string;
+  to: string;
+  end: boolean;
+  alsoActive?: boolean;
+  hasDraft?: boolean;
+}
+
+/**
+ * The section tabs form one sideways-scrolling row (daisyUI `tabs` wraps by default).
+ * The current tab is brought into the strip when the route, the visible tabs or the
+ * strip's width (resize, rotation) changes; the user's own sideways scrolling is left
+ * alone. Only the strip scrolls: scrollIntoView could also move the document.
+ */
+function CampaignSectionTabs({ links }: { links: readonly SectionLink[] }) {
+  const stripRef = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  const tabsKey = links.map((link) => `${link.to}${link.hasDraft ? '*' : ''}`).join('\n');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-reveal on route and tab-set changes.
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    let width = strip.clientWidth;
+    const reveal = () => {
+      const current = strip.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!current) return;
+      const stripBox = strip.getBoundingClientRect();
+      const box = current.getBoundingClientRect();
+      const inset = Number.parseFloat(getComputedStyle(strip).paddingLeft) || 0;
+      if (box.left < stripBox.left + inset) strip.scrollLeft -= stripBox.left + inset - box.left;
+      else if (box.right > stripBox.right - inset)
+        strip.scrollLeft += box.right - (stripBox.right - inset);
+    };
+    reveal();
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            if (strip.clientWidth === width) return;
+            width = strip.clientWidth;
+            reveal();
+          });
+    observer?.observe(strip);
+    return () => observer?.disconnect();
+  }, [pathname, tabsKey]);
+
+  return (
+    <nav
+      ref={stripRef}
+      aria-label="Campaign sections"
+      className="tabs tabs-border flex-nowrap overflow-x-auto overscroll-x-contain scroll-px-2 border-t border-base-300 px-2 sm:scroll-px-4 sm:px-4"
+    >
+      {links.map((link) =>
+        link.alsoActive ? (
+          <Link key={link.to} to={link.to} aria-current="page" className={navClass(true)}>
+            {link.label}
+            {link.hasDraft && <DraftMark />}
+          </Link>
+        ) : (
+          <NavLink
+            key={link.to}
+            to={link.to}
+            end={link.end}
+            className={({ isActive }) => navClass(isActive)}
+          >
+            {link.label}
+            {link.hasDraft && <DraftMark />}
+          </NavLink>
+        ),
+      )}
+    </nav>
+  );
 }
 
 /** Marks a section holding unsaved drafts without shifting its label. */
@@ -45,7 +119,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
 
   const roleLabel =
     viewerRole === 'owner' ? 'Owner' : viewerRole === 'manager' ? 'Manager' : 'Player';
-  const links = [
+  const links: (SectionLink & { show: boolean })[] = [
     { label: 'Overview', to: `/campaigns/${campaignId}`, end: true, show: true },
     {
       label: 'Adventure log',
@@ -75,18 +149,18 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
       end: true,
       show: canManage,
     },
-  ] as const;
+  ];
 
   return (
-    <header className="card card-border overflow-hidden bg-base-100">
-      <div className="card-body gap-3 p-4 sm:p-5">
+    <header data-campaign-workspace-header className="card card-border overflow-hidden bg-base-100">
+      <div className="card-body gap-2 p-3 sm:gap-3 sm:p-5">
         <MediaImage
           targetType="campaign"
           targetId={campaignId}
           assetId={campaign.coverAssetId}
           name={campaign.name}
         />
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             <p className="label-eyebrow">Campaign workspace</p>
             <h1
@@ -100,7 +174,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
                 {campaign.description}
               </p>
             )}
-            <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Campaign details">
+            <div className="mt-2 flex flex-wrap gap-1.5 sm:mt-3" aria-label="Campaign details">
               <span className="badge badge-sm badge-outline">{roleLabel}</span>
               {campaign.pointTarget != null && (
                 <span className="badge badge-sm badge-outline">{campaign.pointTarget} points</span>
@@ -116,7 +190,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
           {canManage && (
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-sm pointer-coarse:min-h-11"
               title="Campaign settings"
               onClick={() => setSettingsOpen(true)}
             >
@@ -126,31 +200,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
           )}
         </div>
       </div>
-      <nav
-        aria-label="Campaign sections"
-        className="tabs tabs-border overflow-x-auto border-t border-base-300 px-2 sm:px-4"
-      >
-        {links
-          .filter((link) => link.show)
-          .map((link) =>
-            'alsoActive' in link && link.alsoActive ? (
-              <Link key={link.to} to={link.to} aria-current="page" className={navClass(true)}>
-                {link.label}
-                {'hasDraft' in link && link.hasDraft && <DraftMark />}
-              </Link>
-            ) : (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end={link.end}
-                className={({ isActive }) => navClass(isActive)}
-              >
-                {link.label}
-                {'hasDraft' in link && link.hasDraft && <DraftMark />}
-              </NavLink>
-            ),
-          )}
-      </nav>
+      <CampaignSectionTabs links={links.filter((link) => link.show)} />
       {settingsOpen && (
         <CampaignSettingsDialog
           open

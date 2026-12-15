@@ -215,7 +215,12 @@ export function App() {
         ),
       }}
     >
-      <div className="arcane-edge min-h-screen bg-base-200 text-base-content">
+      {/* Campaign workspace pages name the campaign and section in-flow
+          (CampaignWorkspaceHeader), so their sticky header stays one row
+          ([data-workspace-row] stops wrapping). Below 1024px it drops the repeated
+          `› campaign › section` trail ([data-workspace-crumb]); from 1024px the trail
+          stays and the campaign name truncates to fit. */}
+      <div className="arcane-edge min-h-screen bg-base-200 text-base-content [&:has([data-campaign-workspace-header])_[data-workspace-row]]:flex-nowrap max-lg:[&:has([data-campaign-workspace-header])_[data-workspace-crumb]]:hidden">
         <button
           type="button"
           className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[60] focus:rounded-field focus:bg-base-100 focus:px-3 focus:py-2 focus:shadow-arcane-lg"
@@ -228,6 +233,7 @@ export function App() {
           Skip to main content
         </button>
         <header
+          data-workspace-row
           className={`app-header sticky top-0 z-50 flex w-full flex-wrap items-center justify-between gap-1 max-sm:gap-x-0 border-b border-base-300 bg-base-100 px-1 py-1 sm:gap-3 sm:px-7 sm:py-3 ${characterDetail ? 'gap-y-0 sm:gap-y-0 max-[1280px]:has-[#character-status-header-slot>aside]:px-2 max-[1280px]:has-[#character-status-header-slot>aside]:py-1' : ''}`}
         >
           <div
@@ -244,13 +250,14 @@ export function App() {
               <span className="hidden font-display text-base font-semibold sm:inline">Sunbolt</span>
             </Link>
             <nav
+              data-workspace-row
               aria-label="Primary navigation"
               className={`flex min-w-0 flex-1 flex-wrap items-center sm:gap-1 ${characterDetail ? 'min-[1280px]:flex-nowrap' : ''}`}
             >
               <div
                 className={`flex min-w-0 items-center rounded-field transition ${
-                  characterActive ? 'header-nav-active' : ''
-                }`}
+                  entityBreadcrumb?.kind === 'character' ? '' : 'shrink-0'
+                } ${characterActive ? 'header-nav-active' : ''}`}
               >
                 <Link
                   to="/characters"
@@ -299,12 +306,13 @@ export function App() {
                 </Link>
                 {entityBreadcrumb?.kind === 'campaign' && (
                   <>
-                    <span aria-hidden="true" className="text-dim">
+                    <span data-workspace-crumb aria-hidden="true" className="text-dim">
                       ›
                     </span>
                     <Link
+                      data-workspace-crumb
                       to={`/campaigns/${entityBreadcrumb.id}`}
-                      className="max-w-28 truncate rounded-field px-2 py-2 text-sm font-medium text-base-content transition hover:bg-base-content/10 sm:max-w-48 lg:max-w-80"
+                      className="min-w-0 max-w-28 truncate rounded-field px-2 py-2 text-sm font-medium text-base-content transition hover:bg-base-content/10 sm:max-w-48 lg:max-w-80"
                       title={entityBreadcrumb.name}
                     >
                       {entityBreadcrumb.name ?? 'Loading…'}
@@ -313,12 +321,13 @@ export function App() {
                 )}
                 {campaignPage && (
                   <>
-                    <span aria-hidden="true" className="text-dim">
+                    <span data-workspace-crumb aria-hidden="true" className="text-dim">
                       ›
                     </span>
                     <span
+                      data-workspace-crumb
                       aria-current="page"
-                      className="max-w-28 truncate px-2 py-2 text-sm font-medium text-base-content sm:max-w-40"
+                      className="max-w-28 shrink-0 truncate px-2 py-2 text-sm font-medium text-base-content sm:max-w-40"
                     >
                       {campaignPage}
                     </span>

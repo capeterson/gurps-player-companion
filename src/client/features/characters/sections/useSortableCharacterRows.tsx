@@ -163,9 +163,12 @@ export function SortableHeader<Sort extends string>({
       className={headerClassName}
       aria-sort={active ? (preferences.descending ? 'descending' : 'ascending') : 'none'}
     >
+      {/* On a coarse pointer the sort button is its own stacking layer (z-0), so its
+          overhang past a narrow heading's content and its 8px touch extension stay
+          above the funnel's extension, while the later funnel still paints above it. */}
       <button
         type="button"
-        className={`group btn btn-ghost btn-xs -mx-1 h-auto min-h-0 gap-1 whitespace-nowrap px-1 py-1 font-semibold ${hideButtonOnMobile ? 'hidden sm:inline-flex' : ''} ${alignRight ? 'w-[calc(100%+0.5rem)] justify-end' : 'justify-start'}`}
+        className={`group btn btn-ghost btn-xs relative -mx-1 h-auto min-h-0 gap-1 whitespace-nowrap px-1 py-1 font-semibold pointer-coarse:z-0 pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 pointer-coarse:after:-z-1 ${hideButtonOnMobile ? 'hidden sm:inline-flex' : ''} ${alignRight ? 'w-[calc(100%+0.5rem)] justify-end' : 'justify-start'}`}
         onClick={() => onSort(sort)}
         aria-label={`Sort by ${label}`}
       >
