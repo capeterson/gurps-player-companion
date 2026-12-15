@@ -69,3 +69,60 @@ describe('useLocalLibrary pricing views', () => {
     expect(persisted?.calculation?.nodes[0]).toMatchObject({ value: 8 });
   });
 });
+
+describe('useLocalLibrary row reuse', () => {
+  const trait = (id: string, name: string) => ({
+    ...libraryTraitOut.parse({
+      id,
+      campaignId: CAMPAIGN_ID,
+      name,
+      key: name.toLowerCase().replaceAll(' ', '-'),
+      sourceId: '0193b3c0-f1f0-7000-8000-00000000f303',
+      status: 'complete',
+      role: 'definition',
+      preferredEdition: false,
+      kind: 'advantage',
+      basePoints: 5,
+      pointsPerLevel: null,
+      maxLevel: null,
+      description: 'Original',
+      source: null,
+      availableModifiers: [],
+      variants: [],
+      effects: [],
+      tags: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }),
+    revision: 4,
+  });
+
+  it('shows content changed without a new revision or updatedAt and keeps untouched rows', async () => {
+    const OTHER_ID = '0193b3c0-f1f0-7000-8000-00000000f304';
+    const db = getLocalDb();
+    await db.campaignLibraryTraits.bulkPut([
+      trait(TRAIT_ID, 'Mutable Vision'),
+      trait(OTHER_ID, 'Steady Hand'),
+    ]);
+    const { result } = renderHook(() => useLocalLibrary(CAMPAIGN_ID));
+    await waitFor(() => expect(result.current?.traits).toHaveLength(2));
+    const before = result.current?.traits ?? [];
+    const untouched = before.find((row) => row.id === OTHER_ID);
+
+    // A rollback restores fields without stamping revision or updatedAt.
+    await db.campaignLibraryTraits.update(TRAIT_ID, {
+      description: 'Restored',
+      tags: ['night'],
+    });
+
+    await waitFor(() =>
+      expect(result.current?.traits.find((row) => row.id === TRAIT_ID)).toMatchObject({
+        description: 'Restored',
+        tags: ['night'],
+        revision: 4,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+    );
+    expect(result.current?.traits.find((row) => row.id === OTHER_ID)).toBe(untouched);
+  });
+});

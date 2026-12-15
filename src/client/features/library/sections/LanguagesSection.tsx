@@ -4,7 +4,12 @@ import type { LocalLibraryLanguage } from '../../../db/dexie.ts';
 import { LanguageForm } from '../LibraryPackagesForms.tsx';
 import type { LibrarySectionConfig } from '../LibrarySection.tsx';
 import { useLibraryEntryMutations } from '../useLocalLibrary.ts';
-import { CrudLibrarySection, type LibrarySectionShellProps } from './CrudLibrarySection.tsx';
+import {
+  CrudLibrarySection,
+  type LibrarySectionShellProps,
+  closeLibraryForm,
+  saveLibraryEntry,
+} from './CrudLibrarySection.tsx';
 
 export const languagesConfig: LibrarySectionConfig<LocalLibraryLanguage> = {
   key: 'languages',
@@ -42,12 +47,9 @@ export function LanguagesSection(shell: LibrarySectionShellProps) {
         <LanguageForm
           key={row?.id ?? 'new'}
           {...(row ? { initial: row } : {})}
-          isPending={row ? crud.update.isPending : crud.create.isPending}
-          error={(row ? crud.update.error : crud.create.error)?.message ?? null}
-          onSubmit={(body) =>
-            row ? crud.update.mutate({ id: row.id, body }) : crud.create.mutate(body)
-          }
-          onCancel={() => (row ? crud.setEditId(null) : crud.setAddOpen(false))}
+          isPending={false}
+          onSubmit={saveLibraryEntry(crud, row)}
+          onCancel={() => closeLibraryForm(crud, row)}
         />
       )}
     />

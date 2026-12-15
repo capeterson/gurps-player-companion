@@ -280,7 +280,7 @@
     --header-label-veil: linear-gradient(
       90deg,
       transparent 44px,
-      color-mix(in srgb, var(--glass-base) 75%, transparent) 56px 180px,
+      color-mix(in srgb, var(--glass-base) 75%, transparent) 52px 180px,
       transparent 204px
     );
   }
@@ -372,7 +372,7 @@ body {
 
 /* Eyebrow / kicker label — used above big headings. */
 .label-eyebrow {
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;

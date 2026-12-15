@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { LibraryEnchantmentOut } from '../../../shared/schemas/campaignLibrary.ts';
+import { ToastProvider } from '../../lib/toast.tsx';
 import { EnchantmentForm } from './EnchantmentForm.tsx';
 
 function renderForm(initial?: LibraryEnchantmentOut) {
@@ -17,6 +18,7 @@ function renderForm(initial?: LibraryEnchantmentOut) {
         onCancel={vi.fn()}
       />
     </QueryClientProvider>,
+    { wrapper: ToastProvider },
   );
   return { onSubmit };
 }

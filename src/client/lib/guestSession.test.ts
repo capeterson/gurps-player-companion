@@ -20,9 +20,10 @@ import {
   GUEST_READ_ONLY_MESSAGE,
   GuestPreviewUnavailableError,
   GuestReadOnlyError,
+  adoptGuestToken,
   guestCampaignId,
   isGuestSession,
-  startGuestSession,
+  requestGuestToken,
 } from './guestSession.ts';
 import { tokenStore } from './tokenStore.ts';
 
@@ -58,7 +59,7 @@ afterEach(async () => {
 async function startPreview(fetchMock = vi.fn()) {
   fetchMock.mockResolvedValueOnce(guestTokenResponse('guest-1'));
   vi.stubGlobal('fetch', fetchMock);
-  await startGuestSession();
+  adoptGuestToken(await requestGuestToken());
   return fetchMock;
 }
 
@@ -74,11 +75,11 @@ describe('guest session', () => {
 
   it('names why the preview could not start', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(429)));
-    await expect(startGuestSession()).rejects.toThrow(
+    await expect(requestGuestToken()).rejects.toThrow(
       'Too many previews started from this connection. Try again in a few minutes.',
     );
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(404)));
-    await expect(startGuestSession()).rejects.toBeInstanceOf(GuestPreviewUnavailableError);
+    await expect(requestGuestToken()).rejects.toBeInstanceOf(GuestPreviewUnavailableError);
     expect(tokenStore.read()).toBeNull();
   });
 

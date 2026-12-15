@@ -51,7 +51,9 @@ export function ForgotPasswordPage() {
               />
             </label>
             {request.isError && (
-              <p className="alert alert-error text-sm">Something went wrong. Please try again.</p>
+              <p role="alert" className="alert alert-error text-sm">
+                Something went wrong. Please try again.
+              </p>
             )}
             <button type="submit" className="btn btn-primary" disabled={request.isPending}>
               {request.isPending ? 'Sending…' : 'Send reset link'}

@@ -63,9 +63,9 @@ export function OAuthConsentPage() {
           <p className="label-eyebrow">Connected app</p>
           <h1 className="font-display text-3xl">Authorize {details.data?.clientName ?? 'app'}</h1>
         </div>
-        {details.isPending && <p>Checking this request…</p>}
+        {details.isPending && <output>Checking this request…</output>}
         {details.isError && (
-          <div className="alert alert-error flex-col items-start gap-2 text-sm">
+          <div role="alert" className="alert alert-error flex-col items-start gap-2 text-sm">
             <p>{consentFailureMessage(details.error)}</p>
             {isTransientFailure(details.error) ? (
               <button type="button" className="btn btn-sm" onClick={() => details.refetch()}>
@@ -96,7 +96,7 @@ export function OAuthConsentPage() {
               revoke it from Settings.
             </p>
             {decide.isError && (
-              <div className="alert alert-error text-sm">
+              <div role="alert" className="alert alert-error text-sm">
                 <span>
                   {decide.error instanceof Error ? decide.error.message : 'Authorization failed'}
                 </span>

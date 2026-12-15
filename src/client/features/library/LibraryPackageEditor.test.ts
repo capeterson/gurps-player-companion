@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  buildLibraryPackage,
-  packageEntryBody,
-  packageLibraryDraft,
-} from './LibraryPackageEditor.tsx';
+import { buildLibraryPackage } from './LibraryPackageEditor.tsx';
+import { packageEntryBody, packageLibraryDraft } from './libraryImportReview.ts';
 import type { LocalLibrary } from './useLocalLibrary.ts';
 
 const SOURCE_ID = '0193b3c0-f1f0-7000-8000-000000000001';
@@ -95,7 +92,7 @@ function library(): LocalLibrary {
 }
 
 describe('LibraryPackageEditor package draft helpers', () => {
-  it('keeps excluded required categories from the baseline and omits unselected optional categories', () => {
+  it('omits every excluded category, including the required ones, so none is replaced or pruned', () => {
     const baseline = packageLibraryDraft(library());
     const changed = structuredClone(baseline);
     changed.traits = [];
@@ -108,11 +105,11 @@ describe('LibraryPackageEditor package draft helpers', () => {
       included: new Set(['sources']),
       selectedSourceIds: null,
     });
-    expect(output.library.traits).toHaveLength(1);
-    expect(output.library.traits[0]?.name).toBe('Night Vision');
-    expect(output.library.skills[0]?.name).toBe('Bow');
-    expect(output.library.items[0]?.name).toBe('Dueling sword');
+    expect(output.library.traits).toBeUndefined();
+    expect(output.library.skills).toBeUndefined();
+    expect(output.library.items).toBeUndefined();
     expect(output.library.spells).toBeUndefined();
+    expect(output.library.sources?.[0]?.name).toBe('Basic Set');
   });
 
   it('allows unchanged out-of-scope rows but rejects edits, additions, and removals there', () => {
@@ -184,7 +181,7 @@ describe('LibraryPackageEditor package draft helpers', () => {
       included: excluded,
       selectedSourceIds,
     });
-    expect(output.library.traits.map((row) => row.name)).toEqual(['Night Vision']);
+    expect(output.library.traits).toBeUndefined();
   });
 
   it('maps selected source IDs to portable keys and retains campaign nulls and linked item mechanics', () => {

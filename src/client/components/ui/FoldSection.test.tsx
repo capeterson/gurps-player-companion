@@ -1,6 +1,27 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FoldSection } from './FoldSection.tsx';
+
+describe('FoldSection draft indicator', () => {
+  it('describes an unfinished draft without changing the heading name', () => {
+    render(
+      <FoldSection preferenceKey="draft:a" title="Skills" hasDraft defaultOpen={false}>
+        body
+      </FoldSection>,
+    );
+    const heading = screen.getByRole('button', { name: 'Skills' });
+    expect(heading).toHaveAccessibleDescription('Unfinished draft');
+  });
+
+  it('adds no description without a draft', () => {
+    render(
+      <FoldSection preferenceKey="draft:b" title="Skills">
+        body
+      </FoldSection>,
+    );
+    expect(screen.getByRole('button', { name: 'Skills' })).not.toHaveAccessibleDescription();
+  });
+});
 
 beforeEach(() => localStorage.clear());
 

@@ -467,6 +467,105 @@ export const importResult = z.object({
   campaignSettingsApplied: z.boolean(),
 });
 
+/** Every category of a library document, in import order. */
+export const LIBRARY_SECTIONS = [
+  'sources',
+  'modifiers',
+  'traits',
+  'skills',
+  'spells',
+  'items',
+  'languages',
+  'techniques',
+  'styles',
+  'enchantments',
+  'activeEffects',
+  'races',
+] as const;
+export const librarySectionKey = z.enum(LIBRARY_SECTIONS);
+export type LibrarySectionKey = z.infer<typeof librarySectionKey>;
+
+/** Sourcebook records accompany their definitions, so they cannot be excluded. */
+export const libraryImportExcludableSection = librarySectionKey.exclude(['sources']);
+
+/** Campaign settings an import may apply; `name` is never imported. */
+export const LIBRARY_IMPORT_CAMPAIGN_SETTINGS = [
+  'description',
+  'pointTarget',
+  'disadvantageCap',
+  'quirkCap',
+  'manaLevel',
+  'techLevel',
+  'skillPrerequisitePolicy',
+  'houseRules',
+  'enforceAttributeCaps',
+] as const;
+export type LibraryImportCampaignSetting = (typeof LIBRARY_IMPORT_CAMPAIGN_SETTINGS)[number];
+
+const expectedEntryRevisions = z
+  .array(
+    z
+      .object({
+        id: uuid,
+        revision: z.number().int().min(0),
+        /** Display name, so a removal conflict can name the entry. */
+        name: z.string().max(200).optional(),
+      })
+      .strict(),
+  )
+  .max(50_000);
+
+/**
+ * The library state the reviewer confirmed. Each listed section names every
+ * entry the reviewer saw within the import scope; an added, removed or
+ * re-revisioned entry in that scope rejects the import with 409. Campaign
+ * settings compare the listed values with the current campaign row.
+ */
+export const libraryImportExpectation = z
+  .object({
+    entries: z.partialRecord(librarySectionKey, expectedEntryRevisions).default({}),
+    campaign: z.partialRecord(z.enum(LIBRARY_IMPORT_CAMPAIGN_SETTINGS), z.unknown()).optional(),
+  })
+  .strict();
+export type LibraryImportExpectation = z.infer<typeof libraryImportExpectation>;
+
+export const libraryImportRequest = z.object({
+  yaml: z
+    .string()
+    .min(1)
+    .max(20 * 1024 * 1024),
+  mode: importMode.default('merge'),
+  sourceKeys: z.array(z.string().min(1).max(160)).min(1).max(30).optional(),
+  /** Opt-in: apply the doc's `campaign` block (description/pointTarget/
+   * disadvantageCap/quirkCap/manaLevel/techLevel/enforceAttributeCaps) to the campaigns row. Never
+   * touches `name`.  Default off so a routine content import can't
+   * silently rewrite campaign settings. */
+  applyCampaignSettings: z.boolean().default(false),
+  /**
+   * Categories left exactly as they are at apply time, whatever the document
+   * carries for them (including the `traits`/`skills`/`items` defaults). Replace
+   * never prunes an excluded category.
+   */
+  excludeSections: z.array(libraryImportExcludableSection).max(11).optional(),
+  /** Optional optimistic-concurrency precondition; see `libraryImportExpectation`. */
+  expected: libraryImportExpectation.optional(),
+});
+export type LibraryImportRequest = z.input<typeof libraryImportRequest>;
+
+export const libraryImportConflict = z.object({
+  section: z.union([librarySectionKey, z.literal('campaign')]),
+  /** Entry UUID, or the campaign setting name. */
+  id: z.string(),
+  name: z.string(),
+  change: z.enum(['added', 'changed', 'removed']),
+});
+export type LibraryImportConflict = z.infer<typeof libraryImportConflict>;
+
+export const libraryImportConflictBody = z.object({
+  error: z.string(),
+  conflicts: z.array(libraryImportConflict),
+});
+
 // ---------- YAML doc shape (versioned) ----------
 
 /**
@@ -584,6 +683,7 @@ export type LibraryEnchantmentCreate = z.infer<typeof libraryEnchantmentCreate>;
 export type LibraryEnchantmentUpdate = z.infer<typeof libraryEnchantmentUpdate>;
 export type ImportMode = z.infer<typeof importMode>;
 export type ImportResult = z.infer<typeof importResult>;
+export type LibraryImportConflictBody = z.infer<typeof libraryImportConflictBody>;
 export type LibraryYamlDoc = z.infer<typeof libraryYamlDoc>;
 
 /**

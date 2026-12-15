@@ -8,6 +8,8 @@ interface FoldSectionProps {
   summary?: ReactNode;
   /** Always visible at the right edge of the header, folded or not (e.g. a status badge). */
   titleExtra?: ReactNode;
+  /** An unfinished creation draft exists for this collection (subtle pencil, announced). */
+  hasDraft?: boolean;
   defaultOpen?: boolean;
   forceOpen?: boolean;
   children: ReactNode;
@@ -21,6 +23,7 @@ export function FoldSection({
   icon,
   summary,
   titleExtra,
+  hasDraft = false,
   defaultOpen = true,
   forceOpen = false,
   children,
@@ -41,6 +44,7 @@ export function FoldSection({
     if (forceOpen) setPreference({ key: storageKey, open: true });
   }, [forceOpen, storageKey]);
   const id = useId();
+  const draftId = `${id}-draft`;
   function toggle() {
     const next = !open;
     setPreference({ key: storageKey, open: next });
@@ -58,6 +62,7 @@ export function FoldSection({
           className="fold-heading"
           aria-expanded={open}
           aria-controls={id}
+          aria-describedby={hasDraft ? draftId : undefined}
           onClick={toggle}
         >
           <span aria-hidden="true" className="text-muted">
@@ -65,6 +70,7 @@ export function FoldSection({
           </span>
           {icon && <AppIcon name={icon} size={18} className="text-muted" />}
           <span className="label-eyebrow">{title}</span>
+          {hasDraft && <AppIcon name="edit" size={12} className="text-primary" />}
         </button>
         {titleExtra && <span className="ml-auto shrink-0">{titleExtra}</span>}
         {!open && summary && (
@@ -75,6 +81,11 @@ export function FoldSection({
           </span>
         )}
       </h2>
+      {hasDraft && (
+        <span id={draftId} className="sr-only">
+          Unfinished draft
+        </span>
+      )}
       <div id={id} hidden={!open} className="fold-body">
         {children}
       </div>

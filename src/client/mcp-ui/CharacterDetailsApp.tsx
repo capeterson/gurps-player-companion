@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type { CharacterDetailEnvelope } from '../../shared/schemas/character.ts';
 import { Stat, StatCard } from '../components/ui/StatCard.tsx';
 import { CharacterIdentityDetails } from '../features/characters/CharacterIdentityDetails.tsx';
@@ -8,6 +9,7 @@ import { MagicSection } from '../features/characters/sections/MagicSection.tsx';
 import { SkillsPanel } from '../features/characters/sections/SkillsPanel.tsx';
 import { TechniquesPanel } from '../features/characters/sections/TechniquesPanel.tsx';
 import { TraitsPanel } from '../features/characters/sections/TraitsPanel.tsx';
+import { parseSheetAnchor, sheetAnchor } from '../features/characters/sheetAnchors.ts';
 
 const sections = ['Overview', 'Traits', 'Skills', 'Magic', 'Inventory'] as const;
 type Section = (typeof sections)[number];
@@ -24,6 +26,33 @@ export function CharacterDetailsApp({
   refreshing?: boolean;
 }) {
   const [section, setSection] = useState<Section>('Overview');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const anchor = parseSheetAnchor(location.hash);
+  const inventoryAnchorId = anchor?.kind === 'inventory' ? anchor.id : null;
+  const fullData = data && data.view !== 'minimal' ? data : null;
+  const inventoryTargetExists = Boolean(
+    inventoryAnchorId && fullData?.inventory.some((item) => item.id === inventoryAnchorId),
+  );
+  // `location.key` changes on every navigation, so following the same link again
+  // re-reveals and re-scrolls to its target.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: location.key is the re-trigger.
+  useEffect(() => {
+    if (!inventoryAnchorId || !inventoryTargetExists) return;
+    setSection('Inventory');
+    const frame = requestAnimationFrame(() => {
+      document
+        .getElementById(sheetAnchor('inventory', inventoryAnchorId))
+        ?.scrollIntoView?.({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [inventoryAnchorId, inventoryTargetExists, location.key]);
+  // A link to an item that is not in this character has nothing to reveal.
+  useEffect(() => {
+    if (inventoryAnchorId && data && !inventoryTargetExists && location.hash) {
+      navigate({ hash: '' }, { replace: true });
+    }
+  }, [inventoryAnchorId, inventoryTargetExists, data, location.hash, navigate]);
   if (error)
     return (
       <main className="grid gap-3 p-3">
@@ -159,7 +188,16 @@ export function CharacterDetailsApp({
         </div>
       )}
       {section === 'Magic' && <MagicSection character={data} canWrite={false} />}
-      {section === 'Inventory' && <InventoryPanel character={data} canWrite={false} />}
+      {section === 'Inventory' && (
+        <InventoryPanel
+          character={data}
+          canWrite={false}
+          anchorItemId={inventoryTargetExists ? inventoryAnchorId : null}
+          onDismissAnchor={() => {
+            if (location.hash) navigate({ hash: '' }, { replace: true });
+          }}
+        />
+      )}
     </main>
   );
 }

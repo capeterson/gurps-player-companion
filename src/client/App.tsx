@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { appBreadcrumbPage, useAppEntityBreadcrumb } from './components/AppBreadcrumbs.ts';
 import { CharacterHeaderChromeContext } from './components/CharacterHeaderChromeContext.tsx';
@@ -7,20 +7,14 @@ import { NotificationsBell } from './components/NotificationsBell.tsx';
 import { SyncStatusIndicator } from './components/SyncStatusIndicator.tsx';
 import { AppIcon } from './components/ui/AppIcon.tsx';
 import { BrandMark } from './components/ui/BrandMark.tsx';
-import { clearAllTableFilters } from './components/ui/Table.tsx';
-import { clearAllAttackTablePreferences } from './features/characters/sections/combat/attackTablePreferences.ts';
-import { clearAllDefenseTablePreferences } from './features/characters/sections/combat/defenseTablePreferences.ts';
-import { clearAllInventoryTablePreferences } from './features/characters/sections/inventoryTablePreferences.ts';
-import { clearAllRollHistory } from './features/characters/sections/rollHistory.ts';
-import { clearAllSkillTablePreferences } from './features/characters/sections/skillTablePreferences.ts';
-import { clearAllSpellTablePreferences } from './features/characters/sections/spellTablePreferences.ts';
-import { clearAllTraitTablePreferences } from './features/characters/sections/traitTablePreferences.ts';
-import { clearAllLibraryTablePreferences } from './features/library/libraryTablePreferences.ts';
+import { useDropdownMenu } from './hooks/useDropdownMenu.ts';
 import { useEntityDocumentTitle } from './hooks/useEntityDocumentTitle.ts';
+import { useRouteFocusAndScroll } from './hooks/useRouteFocusAndScroll.ts';
 import { useUnsyncedChangesGuard } from './hooks/useUnsyncedChangesGuard.tsx';
 import { useViewportBoundedOverlay } from './hooks/useViewportBoundedOverlay.ts';
 import { api } from './lib/api.ts';
 import { useIsGuestSession } from './lib/guestSession.ts';
+import { clearLocalUserPreferences, revokeRefreshToken } from './lib/localSessionCleanup.ts';
 import { clearSessionQueryCache } from './lib/sessionQueryCache.tsx';
 import {
   clearPendingThemePreferences,
@@ -55,8 +49,10 @@ export function App() {
   const campaignActive =
     location.pathname === CAMPAIGN_ROOT || entityBreadcrumb?.kind === 'campaign';
   const { mode } = useThemeState();
-  const mobileCharacterMenuRef = useRef<HTMLDetailsElement>(null);
-  const userMenuRef = useRef<HTMLDetailsElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const mobileCharacterMenu = useDropdownMenu();
+  const userMenu = useDropdownMenu();
+  useRouteFocusAndScroll(mainRef);
   const mobileCharacterMenuPanelRef = useViewportBoundedOverlay<HTMLUListElement>(true, undefined, {
     constrainHeight: true,
   });
@@ -72,55 +68,8 @@ export function App() {
   useThemePreferenceSync(!guest);
   const discardGuard = useUnsyncedChangesGuard();
 
-  // Close header dropdowns when the route changes — the <details> element
-  // doesn't auto-close, so navigating from a menu item leaves it open otherwise.
-  const pathname = location.pathname;
-  useEffect(() => {
-    void pathname;
-    if (mobileCharacterMenuRef.current) mobileCharacterMenuRef.current.open = false;
-    if (userMenuRef.current) userMenuRef.current.open = false;
-  }, [pathname]);
-
-  // Close header dropdowns on outside click, matching standard menu UX.
-  useEffect(() => {
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node | null;
-      if (
-        mobileCharacterMenuRef.current?.open &&
-        !mobileCharacterMenuRef.current.contains(target)
-      ) {
-        mobileCharacterMenuRef.current.open = false;
-      }
-      if (userMenuRef.current?.open && !userMenuRef.current.contains(target)) {
-        userMenuRef.current.open = false;
-      }
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
-      for (const menu of [mobileCharacterMenuRef.current, userMenuRef.current]) {
-        if (!menu?.open) continue;
-        if (menu.contains(document.activeElement)) menu.querySelector('summary')?.focus();
-        menu.open = false;
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, []);
-
   async function signOut(destination = '/login') {
-    const tokens = tokenStore.read();
-    if (tokens && !tokens.guest) {
-      // Best-effort: revoke the refresh token server-side so it can't be reused.
-      api('/auth/logout', {
-        method: 'POST',
-        body: { refreshToken: tokens.refreshToken },
-        authenticated: false,
-      }).catch(() => {});
-    }
+    revokeRefreshToken();
     clearSessionQueryCache(queryClient);
     clearPendingThemePreferences();
     tokenStore.clear();
@@ -128,17 +77,7 @@ export function App() {
     // the same device never leaks the previous user's rows into a
     // useLiveQuery render.
     await getSyncOrchestrator().purge();
-    // Clear the browser-local roll history too — roll labels are
-    // character/scene context the next user shouldn't see.
-    clearAllRollHistory();
-    clearAllAttackTablePreferences();
-    clearAllDefenseTablePreferences();
-    clearAllInventoryTablePreferences();
-    clearAllSkillTablePreferences();
-    clearAllSpellTablePreferences();
-    clearAllTraitTablePreferences();
-    clearAllLibraryTablePreferences();
-    clearAllTableFilters();
+    clearLocalUserPreferences();
     navigate(destination);
   }
 
@@ -190,9 +129,9 @@ export function App() {
       <span className="hidden font-display font-semibold sm:inline">Sunbolt</span>
     </Link>
   );
-  const mobileCharacterMenu = (
+  const mobileCharacterMenuNode = (
     <nav aria-label="Character and app navigation" className="shrink-0 overflow-visible">
-      <details ref={mobileCharacterMenuRef} className="dropdown dropdown-end relative">
+      <details ref={mobileCharacterMenu.ref} className="dropdown dropdown-end relative">
         <summary
           className="btn btn-ghost btn-sm min-h-11! h-11! w-11! shrink-0 justify-center rounded-none border-0 p-0 shadow-none"
           aria-label={`Open navigation for ${characterName ?? 'character'}`}
@@ -243,9 +182,13 @@ export function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => void discardGuard.guard('signOut', () => signOut())}
+                onClick={() => {
+                  // Close before a confirmation opens so cancelling returns focus to the trigger.
+                  mobileCharacterMenu.close(true);
+                  void discardGuard.guard('signOut', () => signOut());
+                }}
               >
-                Logout
+                Sign out
               </button>
             )}
           </li>
@@ -267,19 +210,30 @@ export function App() {
             {!guest && (
               <NotificationsBell triggerClassName="min-h-11! h-11! w-11! shrink-0! rounded-none! border-0! shadow-none!" />
             )}
-            {mobileCharacterMenu}
+            {mobileCharacterMenuNode}
           </div>
         ),
       }}
     >
       <div className="arcane-edge min-h-screen bg-base-200 text-base-content">
+        <button
+          type="button"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[60] focus:rounded-field focus:bg-base-100 focus:px-3 focus:py-2 focus:shadow-arcane-lg"
+          onClick={() => {
+            // A hash link would push a router entry and leave focus behind.
+            mainRef.current?.focus();
+            mainRef.current?.scrollIntoView();
+          }}
+        >
+          Skip to main content
+        </button>
         <header
-          className={`app-header sticky top-0 z-50 flex w-full flex-wrap items-center justify-between gap-1 border-b border-base-300 bg-base-100 px-1 py-1 sm:gap-3 sm:px-7 sm:py-3 ${characterDetail ? 'gap-y-0 sm:gap-y-0 max-[1280px]:has-[#character-status-header-slot>aside]:px-2 max-[1280px]:has-[#character-status-header-slot>aside]:py-1' : ''}`}
+          className={`app-header sticky top-0 z-50 flex w-full flex-wrap items-center justify-between gap-1 max-sm:gap-x-0 border-b border-base-300 bg-base-100 px-1 py-1 sm:gap-3 sm:px-7 sm:py-3 ${characterDetail ? 'gap-y-0 sm:gap-y-0 max-[1280px]:has-[#character-status-header-slot>aside]:px-2 max-[1280px]:has-[#character-status-header-slot>aside]:py-1' : ''}`}
         >
           <div
             data-header-row-item
             data-header-left
-            className={`app-header-normal flex min-w-0 items-center gap-1 sm:gap-4 ${characterDetail ? 'min-[1280px]:order-1 min-[1280px]:min-w-[28rem] min-[1280px]:flex-1 min-[1280px]:basis-0 min-[1280px]:gap-6' : ''}`}
+            className={`app-header-normal flex min-w-0 items-center sm:gap-4 ${characterDetail ? 'min-[1280px]:order-1 min-[1280px]:min-w-[28rem] min-[1280px]:flex-1 min-[1280px]:basis-0 min-[1280px]:gap-6' : ''}`}
           >
             <Link
               to="/"
@@ -308,7 +262,7 @@ export function App() {
                   }`}
                 >
                   <AppIcon name="identity" size={16} className="mr-1.5 hidden sm:inline-block" />
-                  Character
+                  Characters
                 </Link>
                 {entityBreadcrumb?.kind === 'character' && (
                   <>
@@ -333,7 +287,7 @@ export function App() {
               >
                 <Link
                   to={CAMPAIGN_ROOT}
-                  aria-current={pathname === CAMPAIGN_ROOT ? 'page' : undefined}
+                  aria-current={location.pathname === CAMPAIGN_ROOT ? 'page' : undefined}
                   className={`inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-field px-0.5 text-xs font-medium transition sm:h-9 sm:px-3.5 sm:text-sm ${
                     campaignActive
                       ? 'text-base-content'
@@ -341,7 +295,7 @@ export function App() {
                   }`}
                 >
                   <AppIcon name="campaign" size={16} className="mr-1.5 hidden sm:inline-block" />
-                  Campaign
+                  Campaigns
                 </Link>
                 {entityBreadcrumb?.kind === 'campaign' && (
                   <>
@@ -383,7 +337,7 @@ export function App() {
           >
             <SyncStatusIndicator triggerClassName="max-sm:size-11" />
             {!guest && <NotificationsBell triggerClassName="max-sm:size-11" />}
-            <details ref={userMenuRef} className="dropdown dropdown-end relative z-50">
+            <details ref={userMenu.ref} className="dropdown dropdown-end relative z-50">
               <summary
                 className="btn btn-ghost btn-sm max-md:btn-square max-sm:size-11"
                 aria-label="Open user menu"
@@ -447,9 +401,12 @@ export function App() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => void discardGuard.guard('signOut', () => signOut())}
+                      onClick={() => {
+                        userMenu.close(true);
+                        void discardGuard.guard('signOut', () => signOut());
+                      }}
                     >
-                      Logout
+                      Sign out
                     </button>
                   )}
                 </li>
@@ -460,7 +417,12 @@ export function App() {
             <div id="character-status-header-strip-slot" className="hidden min-[1280px]:contents" />
           )}
         </header>
-        <main className="relative z-0 mx-auto w-full max-w-[80rem] p-4 sm:p-7">
+        <main
+          ref={mainRef}
+          id="main-content"
+          tabIndex={-1}
+          className="relative z-0 mx-auto w-full max-w-[80rem] p-4 outline-none sm:p-7"
+        >
           {guest && (
             <aside
               aria-label="Preview"

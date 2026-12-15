@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CampaignOut } from '../../../shared/schemas/campaign.ts';
@@ -12,20 +13,24 @@ import { encountersApi } from './encountersApi.ts';
 const encounter = vi.hoisted(() => ({
   data: null as EncounterOut | null,
   trackerEnabled: true as boolean | undefined,
+  error: null as Error | null,
+  refetch: vi.fn(),
 }));
 
-vi.mock('dexie-react-hooks', () => ({
-  useLiveQuery: () => [
-    {
-      id: 'spell',
-      characterId: 'mage',
-      name: 'Stunned',
-      duration: '3 minutes',
-      maintenanceCost: 2,
-    },
-    { id: 'other', characterId: 'mage', name: 'Haze', duration: 'variable', maintenanceCost: null },
-  ],
-}));
+// Like Dexie, the live query keeps one result reference until its data changes;
+// a fresh array per render would make every suggestion lookup look outdated.
+const casterSpells = vi.hoisted(() => [
+  {
+    id: 'spell',
+    characterId: 'mage',
+    name: 'Stunned',
+    duration: '3 minutes',
+    maintenanceCost: 2,
+  },
+  { id: 'other', characterId: 'mage', name: 'Haze', duration: 'variable', maintenanceCost: null },
+]);
+vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => casterSpells }));
+vi.mock('../../drafts/index.ts', () => ({ useDraftSummaries: () => [] }));
 vi.mock('../../components/MediaImage.tsx', () => ({ MediaImage: () => null }));
 vi.mock('../characters/useCharacterDetail.ts', () => ({
   useCampaignCharactersList: () => [],
@@ -33,7 +38,13 @@ vi.mock('../characters/useCharacterDetail.ts', () => ({
 }));
 vi.mock('../characters/useCharacterAccess.ts', () => ({ useCharacterAccessLocal: () => ({}) }));
 vi.mock('./useEncounters.ts', () => ({
-  useEncounter: () => ({ data: encounter.data, isLoading: false, error: null }),
+  useEncounter: () => ({
+    data: encounter.data ?? undefined,
+    isLoading: false,
+    error: encounter.error,
+    isError: encounter.error !== null,
+    refetch: encounter.refetch,
+  }),
 }));
 vi.mock('./effectSheetCleanup.ts', () => ({ cleanupLinkedSheetEffect: vi.fn() }));
 vi.mock('./encountersApi.ts', () => ({
@@ -106,6 +117,13 @@ function makeEncounter(overrides: Partial<EncounterOut> = {}): EncounterOut {
     updatedAt: '2025-01-01T00:00:00.000Z',
     ...overrides,
   };
+}
+
+/** A suggestion from the current query; earlier results stay listed but disabled. */
+async function currentSuggestion(name: RegExp): Promise<HTMLElement> {
+  const option = await screen.findByRole('option', { name });
+  await waitFor(() => expect(option).not.toHaveAttribute('aria-disabled', 'true'));
+  return option;
 }
 
 function renderPage() {
@@ -202,6 +220,7 @@ describe('EncounterPage', () => {
     vi.clearAllMocks();
     encounter.data = makeEncounter();
     encounter.trackerEnabled = true;
+    encounter.error = null;
     vi.mocked(encountersApi.createEffect).mockResolvedValue({});
     vi.mocked(encountersApi.deleteEffect).mockResolvedValue(undefined);
     vi.mocked(encountersApi.updateEffect).mockResolvedValue({});
@@ -466,8 +485,9 @@ describe('EncounterPage', () => {
     encounter.data = makeEncounter({
       combatants: [npc, { ...npc, id: 'caster', name: 'Mage', kind: 'pc', characterId: 'mage' }],
     });
+    const user = userEvent.setup();
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Add effect' }));
+    await user.click(await screen.findByRole('button', { name: 'Add effect' }));
     const dialog = within(screen.getByRole('dialog'));
     const target = dialog.getByRole('combobox', { name: 'Target' });
     const caster = dialog.getByRole('combobox', { name: 'Caster (optional)' });
@@ -477,29 +497,43 @@ describe('EncounterPage', () => {
     const condition = dialog.getByLabelText('Link condition on PC sheet');
     fireEvent.change(target, { target: { value: 'target' } });
     fireEvent.change(dialog.getByLabelText('Notes'), { target: { value: 'South gate' } });
-    fireEvent.change(name, { target: { value: 'Stun' } });
-    fireEvent.mouseDown(await dialog.findByRole('option', { name: /Stunned Template/ }));
+    await user.type(name, 'Stun');
+    const template = await currentSuggestion(/Stunned\s*Template/);
+    // Without a caster, only templates are offered.
+    expect(screen.queryByRole('option', { name: /Caster spell/ })).not.toBeInTheDocument();
+    await user.click(template);
+    expect(name).toHaveValue('Stunned');
     expect(duration).toHaveValue('indefinite');
     expect(condition).toHaveValue('stunned');
+    // The dialog's native selects also contain options; only the suggestion list must close.
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     fireEvent.change(caster, { target: { value: 'caster' } });
+    // Choosing a caster adds their spells under the same name, labelled apart.
     const spellName = dialog.getByRole('combobox', { name: 'Effect name' });
-    fireEvent.click(spellName);
-    fireEvent.mouseDown(await dialog.findByRole('option', { name: /Stunned Caster spell/ }));
+    await user.click(spellName);
+    expect(await currentSuggestion(/Stunned\s*Template/)).toBeVisible();
+    await user.click(await currentSuggestion(/Stunned\s*Caster spell/));
     expect(spellName).toHaveValue('Stunned');
     expect(duration).toHaveValue('minutes');
     expect(dialog.getByLabelText('Amount')).toHaveValue(3);
     expect(maintenance).toHaveValue(2);
     expect(condition).toHaveValue('');
-    fireEvent.click(spellName);
-    fireEvent.mouseDown(await dialog.findByRole('option', { name: /Stunned Template/ }));
+    // Leaving and returning to the name offers the suggestions again.
+    await user.click(dialog.getByLabelText('Notes'));
+    await user.click(spellName);
+    await user.click(await currentSuggestion(/Stunned\s*Template/));
     expect(maintenance).toHaveValue(null);
-    fireEvent.change(spellName, { target: { value: 'Haz' } });
-    fireEvent.mouseDown(await dialog.findByRole('option', { name: /Haze Caster spell/ }));
+    expect(condition).toHaveValue('stunned');
+    await user.clear(spellName);
+    await user.type(spellName, 'Haz');
+    await user.click(await currentSuggestion(/Haze\s*Caster spell/));
     expect(duration).toHaveValue('rounds');
     expect(dialog.getByLabelText('Amount')).toHaveValue(1);
+    expect(dialog.getByLabelText('Notes')).toHaveValue('South gate');
     expect(encountersApi.createEffect).not.toHaveBeenCalled();
-    fireEvent.change(spellName, { target: { value: 'Haze at dawn' } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Add effect' }));
+    await user.clear(spellName);
+    await user.type(spellName, 'Haze at dawn');
+    await user.click(dialog.getByRole('button', { name: 'Add effect' }));
     await waitFor(() =>
       expect(encountersApi.createEffect).toHaveBeenCalledWith('campaign', 'encounter', {
         name: 'Haze at dawn',
@@ -556,6 +590,31 @@ describe('EncounterPage', () => {
     );
     await waitFor(() => expect(encountersApi.updateEffect).toHaveBeenCalled());
     expect(cleanupLinkedSheetEffect).not.toHaveBeenCalled();
+  });
+
+  it('keeps campaign navigation and offers retry when the encounter read fails', async () => {
+    encounter.data = null;
+    encounter.error = new TypeError('Failed to fetch');
+    renderPage();
+    expect(await screen.findByText('encounter unavailable offline')).toBeVisible();
+    expect(screen.queryByText('Encounter not found.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(encounter.refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the last loaded encounter visible with a stale notice after a failed refresh', async () => {
+    encounter.error = new Error('HTTP 500');
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Ambush' })).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load encounter");
+    expect(screen.getByText(/may be out of date/)).toBeVisible();
+  });
+
+  it('names an offline write failure instead of a generic error', async () => {
+    vi.mocked(encountersApi.advance).mockRejectedValue(new TypeError('Failed to fetch'));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Next turn' }));
+    expect(await screen.findByText(/Offline — encounter changes need a connection/)).toBeVisible();
   });
 
   it('hides turn controls for ended encounters', async () => {

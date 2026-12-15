@@ -1,8 +1,13 @@
 import { useMemo, useState } from 'react';
-import { stringify } from 'yaml';
+import { parse as parseYaml, stringify } from 'yaml';
 import { z } from 'zod';
 import { canonicalLibraryKey } from '../../../shared/domain/libraryIdentity.ts';
-import { type LibraryYamlDoc, libraryYamlDoc } from '../../../shared/schemas/campaignLibrary.ts';
+import {
+  type LibraryImportConflict,
+  type LibraryImportExpectation,
+  type LibraryYamlDoc,
+  libraryYamlDoc,
+} from '../../../shared/schemas/campaignLibrary.ts';
 import {
   LIBRARY_YAML_VERSION,
   parseLibraryYaml,
@@ -27,13 +32,24 @@ import {
   libraryEditorNouns,
   libraryEditorSchemas,
 } from './libraryEditorSchemas.ts';
+import {
+  type DraftLibrary,
+  type DraftRow,
+  type PackageSnapshot,
+  comparableEntry,
+  describeImportConflicts,
+  LIBRARY_SECTION_LABELS as labels,
+  libraryImportExpectation,
+  packageDrift,
+  packageEntryBody,
+  packageLibraryDraft,
+  packageRevisions,
+  rebasePackage,
+} from './libraryImportReview.ts';
 import type { LocalLibrary } from './useLocalLibrary.ts';
 
-type DraftRow = Record<string, unknown> & { id: string };
-type DraftLibrary = Record<LibraryEditorSection, DraftRow[]>;
 type CampaignDraft = Record<string, unknown>;
 const SECTIONS = Object.keys(libraryEditorSchemas) as LibraryEditorSection[];
-const REQUIRED_SECTIONS = new Set<LibraryEditorSection>(['traits', 'skills', 'items']);
 const campaignSchema = z.object(
   Object.fromEntries(
     Object.entries(objectShape(unwrapSchema(libraryYamlDoc.shape.campaign))).filter(
@@ -41,20 +57,25 @@ const campaignSchema = z.object(
     ),
   ),
 );
-const labels: Record<LibraryEditorSection, string> = {
-  sources: 'Sources',
-  modifiers: 'Modifiers',
-  races: 'Races',
-  traits: 'Traits',
-  skills: 'Skills',
-  spells: 'Spells',
-  items: 'Items',
-  languages: 'Languages',
-  techniques: 'Techniques',
-  styles: 'Styles',
-  enchantments: 'Enchantments',
-  activeEffects: 'Active effects',
-};
+const CAMPAIGN_KEYS = Object.keys(objectShape(campaignSchema));
+
+/** The campaign settings a package can carry, as currently stored. */
+function campaignSettings(campaign: LocalCampaign): CampaignDraft {
+  return Object.fromEntries(
+    CAMPAIGN_KEYS.filter((key) => campaign[key as keyof LocalCampaign] !== undefined).map((key) => [
+      key,
+      campaign[key as keyof LocalCampaign],
+    ]),
+  );
+}
+
+function librarySnapshot(library: LocalLibrary, campaign: LocalCampaign): PackageSnapshot {
+  return {
+    rows: packageLibraryDraft(library),
+    revisions: packageRevisions(library),
+    campaign: campaignSettings(campaign),
+  };
+}
 
 /** Schema paths point into the emitted package, which may have a source-filtered row order. */
 function packageIssueLabel(doc: LibraryYamlDoc, path: readonly PropertyKey[]): string {
@@ -84,49 +105,15 @@ function packageIssueLabel(doc: LibraryYamlDoc, path: readonly PropertyKey[]): s
   return fieldLabel(path) || 'Package';
 }
 
-/** Discard row transport fields while preserving every writable definition field. */
-export function packageEntryBody(section: LibraryEditorSection, row: Record<string, unknown>) {
-  return Object.fromEntries(
-    Object.keys(objectShape(libraryEditorSchemas[section]))
-      .filter((key) => row[key] !== undefined)
-      .map((key) => [key, row[key]]),
-  );
-}
-
-export function packageLibraryDraft(library: LocalLibrary): DraftLibrary {
-  return Object.fromEntries(
-    SECTIONS.map((section) => [
-      section,
-      library[section].map((row) => ({
-        ...packageEntryBody(section, row as unknown as Record<string, unknown>),
-        id: row.id,
-      })),
-    ]),
-  ) as DraftLibrary;
-}
-
 export interface PackageReview {
   yaml: string;
   mode: LibraryImportMode;
   sourceKeys: string[] | null;
   applyCampaignSettings: boolean;
-}
-
-function comparableEntry(section: LibraryEditorSection, row: DraftRow): string {
-  const body = packageEntryBody(section, row);
-  const parsed = libraryEditorSchemas[section].safeParse(body);
-  const stable = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(stable);
-    if (value && typeof value === 'object')
-      return Object.fromEntries(
-        Object.entries(value)
-          .sort(([left], [right]) => left.localeCompare(right))
-          .filter(([, child]) => child !== undefined)
-          .map(([key, child]) => [key, stable(child)]),
-      );
-    return value;
-  };
-  return JSON.stringify(stable(parsed.success ? parsed.data : body));
+  /** Categories left exactly as they are when the package is applied. */
+  excludeSections: LibraryEditorSection[];
+  /** The library state this package was authored against. */
+  expected: LibraryImportExpectation;
 }
 
 /** A source-scoped package must not silently filter away the author's changes. */
@@ -184,16 +171,14 @@ export function buildLibraryPackage({
   const sourceKeys = sourceExportKeys(books);
   const live = Object.fromEntries(
     SECTIONS.flatMap((section) => {
-      // Required YAML categories default to [] when absent. Retain their baseline
-      // when excluded so a Replace package cannot unexpectedly prune them.
-      if (!included.has(section) && !REQUIRED_SECTIONS.has(section) && section !== 'sources')
-        return [];
-      const rows =
-        included.has(section) || section === 'sources' ? draft[section] : baseline[section];
+      // An excluded category is omitted here and named in the import request's
+      // `excludeSections`, so its apply-time entries are neither replaced nor
+      // pruned (YAML's default empty traits/skills/items included).
+      if (!included.has(section) && section !== 'sources') return [];
       return [
         [
           section,
-          rows.map((row) =>
+          draft[section].map((row) =>
             section === 'sources'
               ? { ...packageEntryBody(section, row), key: sourceKeys.get(row.id) }
               : packageEntryBody(section, row),
@@ -217,7 +202,8 @@ export function buildLibraryPackage({
     ...(!keys && campaign ? { campaign } : {}),
     library: keys ? sourceScopedLibrary(portable, keys) : portable,
   };
-  return validate ? libraryYamlDoc.parse(doc) : (doc as LibraryYamlDoc);
+  if (validate) libraryYamlDoc.parse(doc);
+  return doc as LibraryYamlDoc;
 }
 
 /** A staged package uses the existing online bulk import and confirmation path. */
@@ -234,8 +220,9 @@ export function LibraryPackageEditor({
   onReview: (review: PackageReview) => void;
   onCancel: () => void;
 }) {
-  const [baseline] = useState(() => packageLibraryDraft(library));
-  const [draft, setDraft] = useState<DraftLibrary>(() => structuredClone(baseline));
+  const live = useMemo(() => librarySnapshot(library, campaign), [library, campaign]);
+  const [baseline, setBaseline] = useState(live);
+  const [draft, setDraft] = useState<DraftLibrary>(() => structuredClone(baseline.rows));
   const [included, setIncluded] = useState(() => new Set(SECTIONS));
   const [section, setSection] = useState<LibraryEditorSection>('traits');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -247,22 +234,39 @@ export function LibraryPackageEditor({
   const [mode, setMode] = useState<LibraryImportMode>('merge');
   const [sourceIds, setSourceIds] = useState<string[] | null>(null);
   const [applySettings, setApplySettings] = useState(false);
-  const [campaignDraft, setCampaignDraft] = useState<CampaignDraft>(() =>
-    Object.fromEntries(
-      Object.keys(objectShape(campaignSchema))
-        .filter((key) => campaign[key as keyof LocalCampaign] !== undefined)
-        .map((key) => [key, campaign[key as keyof LocalCampaign]]),
-    ),
-  );
+  const [campaignDraft, setCampaignDraft] = useState<CampaignDraft>(() => ({
+    ...baseline.campaign,
+  }));
   const [rawDraft, setRawDraft] = useState<string | null>(null);
   const [rawError, setRawError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [invalidEntries, setInvalidEntries] = useState<ReadonlySet<string>>(new Set());
+  /** Concurrent changes the author's draft deliberately replaces after an update. */
+  const [overridden, setOverridden] = useState<LibraryImportConflict[]>([]);
+  const scopeSourceIds = useMemo(() => (sourceIds ? new Set(sourceIds) : undefined), [sourceIds]);
+  const appliesSettings = applySettings && sourceIds === null;
+  const reviewedSections = useMemo(
+    () => SECTIONS.filter((key) => key === 'sources' || included.has(key)),
+    [included],
+  );
+  // Anything in the package's scope that changed after it was opened, here or
+  // on another device, would otherwise be silently replaced by the baseline.
+  const drift = useMemo(
+    () =>
+      packageDrift(
+        baseline,
+        live,
+        reviewedSections,
+        scopeSourceIds,
+        appliesSettings ? Object.keys(campaignDraft) : [],
+      ),
+    [baseline, live, reviewedSections, scopeSourceIds, appliesSettings, campaignDraft],
+  );
   const generated = useMemo(() => {
     try {
       const doc = buildLibraryPackage({
         draft,
-        baseline,
+        baseline: baseline.rows,
         included,
         ...(applySettings ? { campaign: campaignDraft } : {}),
         selectedSourceIds: sourceIds,
@@ -320,15 +324,22 @@ export function LibraryPackageEditor({
     setRawDraft(text);
     try {
       const parsed = parseLibraryYaml(text);
+      // YAML defaults traits/skills/items to []; only a category actually
+      // written in the text is part of the package.
+      const written = new Set(
+        Object.keys(
+          (parseYaml(text) as { library?: Record<string, unknown> } | null)?.library ?? {},
+        ),
+      );
       const books = previewSourceBooks(parsed.library.sources, sourcebooks);
-      const live = importSourceReferences(parsed.library, books) as Record<
+      const translated = importSourceReferences(parsed.library, books) as Record<
         string,
         Record<string, unknown>[]
       >;
       const importedKeys = new Map(
         (parsed.library.sources ?? []).map((book, index) => [
           canonicalLibraryKey(book.key),
-          String(live.sources?.[index]?.id ?? ''),
+          String(translated.sources?.[index]?.id ?? ''),
         ]),
       );
       const selectedSources = parsed.scope
@@ -339,7 +350,7 @@ export function LibraryPackageEditor({
           })
         : null;
       const scopedSourceIds = new Set(selectedSources ?? []);
-      const next = structuredClone(baseline);
+      const next = structuredClone(baseline.rows);
       const identity = (row: Record<string, unknown>) =>
         JSON.stringify([
           String(row.kind ?? ''),
@@ -347,9 +358,10 @@ export function LibraryPackageEditor({
           row.sourceId ?? '',
         ]);
       for (const key of SECTIONS) {
-        if (!live[key]) continue;
-        const incomingRows = live[key].map((row) => {
-          const previous = [...draft[key], ...baseline[key]].find(
+        const rows = translated[key];
+        if (!rows || !written.has(key)) continue;
+        const incomingRows = rows.map((row) => {
+          const previous = [...draft[key], ...baseline.rows[key]].find(
             (entry) => identity(entry) === identity(row),
           );
           return {
@@ -362,7 +374,7 @@ export function LibraryPackageEditor({
         // Explicit out-of-scope rows remain in the draft for Review to flag edits.
         next[key] = parsed.scope
           ? [
-              ...baseline[key].filter(
+              ...baseline.rows[key].filter(
                 (row) =>
                   !incomingIds.has(row.id) &&
                   !scopedSourceIds.has(key === 'sources' ? row.id : String(row.sourceId ?? '')),
@@ -374,7 +386,7 @@ export function LibraryPackageEditor({
       // A readable raw replacement explicitly supersedes the prior editor views.
       // Resolve every reference before committing any part of that replacement.
       setDraft(next);
-      setIncluded(new Set(SECTIONS.filter((key) => parsed.library[key] !== undefined)));
+      setIncluded(new Set(SECTIONS.filter((key) => key === 'sources' || written.has(key))));
       setSourceIds(selectedSources);
       if (parsed.campaign) setCampaignDraft(parsed.campaign);
       setApplySettings(parsed.campaign !== undefined && !parsed.scope);
@@ -387,13 +399,25 @@ export function LibraryPackageEditor({
     }
   }
 
+  /** Rebase onto the current library, keeping the author's own edits. */
+  function updateFromLibrary() {
+    const rebased = rebasePackage({ draft, campaignDraft, baseline, live });
+    setBaseline(live);
+    setDraft(rebased.draft);
+    setCampaignDraft(rebased.campaignDraft);
+    setOverridden(rebased.overridden);
+    setRawDraft(null);
+    setEditorRevision((previous) => previous + 1);
+    setError(null);
+  }
+
   function review() {
     try {
       if (rawError) throw new Error(rawError);
       if (invalidReviewMessage) throw new Error(invalidReviewMessage);
       buildLibraryPackage({
         draft,
-        baseline,
+        baseline: baseline.rows,
         included,
         ...(applySettings ? { campaign: campaignDraft } : {}),
         selectedSourceIds: sourceIds,
@@ -405,7 +429,16 @@ export function LibraryPackageEditor({
         yaml,
         mode,
         sourceKeys: parsed.scope?.sourceKeys ?? null,
-        applyCampaignSettings: applySettings && sourceIds === null,
+        applyCampaignSettings: appliesSettings,
+        excludeSections: SECTIONS.filter((key) => key !== 'sources' && !included.has(key)),
+        expected: libraryImportExpectation({
+          current: baseline.rows,
+          revisions: baseline.revisions,
+          sections: reviewedSections,
+          scopeSourceIds,
+          campaign: baseline.campaign,
+          campaignKeys: appliesSettings ? Object.keys(campaignDraft) : [],
+        }),
       });
       setError(null);
     } catch (cause) {
@@ -651,6 +684,27 @@ export function LibraryPackageEditor({
               </p>
             )}
           </details>
+          {drift.length > 0 && (
+            <div role="alert" className="alert alert-warning flex min-w-0 flex-wrap items-center">
+              <p className="min-w-0 flex-1 break-words">
+                The library changed after this package was opened: {describeImportConflicts(drift)}.
+              </p>
+              <button
+                type="button"
+                className="btn btn-sm shrink-0"
+                disabled={rawError !== null || invalidEntries.size > 0}
+                onClick={updateFromLibrary}
+              >
+                Update package
+              </button>
+            </div>
+          )}
+          {drift.length === 0 && overridden.length > 0 && (
+            <p className="break-words text-sm text-warning">
+              This package replaces changes made after it was opened:{' '}
+              {describeImportConflicts(overridden)}.
+            </p>
+          )}
           {(error || validationMessage) && (
             <p role="alert" className="break-words text-error">
               {error ?? validationMessage}
@@ -663,7 +717,9 @@ export function LibraryPackageEditor({
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={rawError !== null || (!!generated.error && rawDraft === null)}
+              disabled={
+                rawError !== null || drift.length > 0 || (!!generated.error && rawDraft === null)
+              }
               onClick={review}
             >
               Review package

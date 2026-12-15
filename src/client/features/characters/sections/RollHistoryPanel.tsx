@@ -40,7 +40,7 @@ export function RollHistoryPanel({ characterId }: RollHistoryPanelProps) {
               <span className="min-w-0">
                 <span className="block truncate text-base-content">{roll.label}</span>
                 <time
-                  className="block text-[11px] text-base-content/40"
+                  className="block text-xs text-muted"
                   dateTime={roll.at.toISOString()}
                   title={formatRollTimeTitle(roll.at)}
                 >

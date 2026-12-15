@@ -51,6 +51,8 @@ export interface InventoryRowProps {
   costTotals: ReadonlyMap<string, number>;
   isSelected: (id: string) => boolean;
   onRowClick: (id: string, e: MouseEvent) => void;
+  /** The row's own selection checkbox; Shift selects a range like Shift-click. */
+  onToggleSelect?: (id: string, event: { shiftKey: boolean }) => void;
   canEdit: boolean;
   campaignId?: string | null | undefined;
   skillNames?: readonly string[];
@@ -144,6 +146,7 @@ export function InventoryRow(props: InventoryRowProps) {
     costTotals,
     isSelected,
     onRowClick,
+    onToggleSelect,
     canEdit,
     campaignId,
     skillNames = [],
@@ -278,9 +281,12 @@ export function InventoryRow(props: InventoryRowProps) {
   // Native dragstart targets the draggable row, not necessarily the button
   // where the pointer went down. Remember the origin for the touch polyfill too.
   const pressedButton = useRef(false);
+  // Shift held for a keyboard Space on the selection checkbox; the click the
+  // browser synthesizes from it need not carry the modifier.
+  const spaceShift = useRef(false);
   function handleDragStart(e: DragEvent<HTMLTableRowElement>) {
     if (!drag) return;
-    if (pressedButton.current || (e.target as Element).closest('button')) {
+    if (pressedButton.current || (e.target as Element).closest('button, label, input')) {
       e.preventDefault();
       return;
     }
@@ -343,10 +349,20 @@ export function InventoryRow(props: InventoryRowProps) {
       <TableRow
         hidden={ancestorHidden || filteredOut}
         id={sheetAnchor('inventory', item.id)}
-        onClick={canEdit ? (e) => onRowClick(item.id, e) : undefined}
+        onClick={
+          canEdit
+            ? (e) => {
+                // The selection checkbox handles its own click (and its label's).
+                if ((e.target as Element).closest('label, input')) return;
+                onRowClick(item.id, e);
+              }
+            : undefined
+        }
         draggable={canEdit && !!drag}
         onPointerDownCapture={(event) => {
-          pressedButton.current = Boolean((event.target as Element).closest('button'));
+          pressedButton.current = Boolean(
+            (event.target as Element).closest('button, label, input'),
+          );
         }}
         onDragStart={canEdit && drag ? handleDragStart : undefined}
         onDragEnd={canEdit && drag ? drag.onDragEnd : undefined}
@@ -368,6 +384,7 @@ export function InventoryRow(props: InventoryRowProps) {
         ].join(' ')}
         style={rowStyle}
         aria-selected={sel}
+        data-inventory-item-id={item.id}
         {...rowFlash.flashProps}
       >
         <td className="align-top sm:align-middle">
@@ -401,7 +418,7 @@ export function InventoryRow(props: InventoryRowProps) {
                   >
                     <AppIcon name={hasChildren ? 'containerOpen' : 'container'} size={14} />
                     {hasChildren && (
-                      <span className="text-base-content/45" aria-hidden>
+                      <span className="text-dim" aria-hidden>
                         <AppIcon name="chevronDown" size={10} />
                       </span>
                     )}
@@ -420,7 +437,7 @@ export function InventoryRow(props: InventoryRowProps) {
                         ? `Cannot equip ${item.name}`
                         : `${item.equipped ? 'Equipped' : 'Not equipped'}: ${item.name} (read only)`
                     }
-                    triggerClassName={`inventory-equipped-icon cursor-help ${item.equipped ? 'text-secondary' : 'text-base-content/45'}`}
+                    triggerClassName={`inventory-equipped-icon cursor-help ${item.equipped ? 'text-secondary' : 'text-dim'}`}
                     contentClassName="w-52"
                     scrollable
                     portal
@@ -450,9 +467,7 @@ export function InventoryRow(props: InventoryRowProps) {
                   <>
                     Container
                     {reductionLabel && (
-                      <span className="text-base-content/70 text-[10px] ml-1">
-                        {reductionLabel}
-                      </span>
+                      <span className="text-muted text-xs ml-1">{reductionLabel}</span>
                     )}
                   </>,
                   'settings',
@@ -471,7 +486,7 @@ export function InventoryRow(props: InventoryRowProps) {
                   <>
                     Armor{item.armor ? ` DR ${item.armor.dr}` : ''}
                     {item.armor && (
-                      <span className="text-base-content/70 text-[10px] ml-1">
+                      <span className="text-muted text-xs ml-1">
                         {locationSummary(item.armor.locations)}
                       </span>
                     )}
@@ -484,9 +499,7 @@ export function InventoryRow(props: InventoryRowProps) {
                       <>
                         Shield DB {item.weaponData.db}
                         {item.weaponData.skill && (
-                          <span className="text-base-content/70 text-[10px] ml-1">
-                            {item.weaponData.skill}
-                          </span>
+                          <span className="text-muted text-xs ml-1">{item.weaponData.skill}</span>
                         )}
                       </>,
                     )
@@ -497,7 +510,7 @@ export function InventoryRow(props: InventoryRowProps) {
                         {(item.weaponData.damage ||
                           item.weaponData.skill ||
                           item.weaponData.ranged != null) && (
-                          <span className="text-base-content/70 text-[10px] ml-1">
+                          <span className="text-muted text-xs ml-1">
                             {[
                               item.weaponData.damage || null,
                               item.weaponData.ranged != null ? 'ranged' : null,
@@ -514,7 +527,7 @@ export function InventoryRow(props: InventoryRowProps) {
                   'powerstone',
                   <>
                     Powerstone
-                    <span className="text-base-content/70 text-[10px] ml-1">
+                    <span className="text-muted text-xs ml-1">
                       {item.powerstoneData.currentEnergy}/{item.powerstoneData.maxEnergy}
                     </span>
                   </>,
@@ -524,9 +537,7 @@ export function InventoryRow(props: InventoryRowProps) {
                   'magicItem',
                   <>
                     Magic
-                    <span className="text-base-content/70 text-[10px] ml-1">
-                      {item.magicItemData.spellName}
-                    </span>
+                    <span className="text-muted text-xs ml-1">{item.magicItemData.spellName}</span>
                   </>,
                 )}
               {(item.enchantments?.length ?? 0) > 0 &&
@@ -549,7 +560,7 @@ export function InventoryRow(props: InventoryRowProps) {
             </div>
           )}
           {(item.enchantmentBreakdown?.length ?? 0) > 0 && (
-            <div className="inventory-item-detail mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-base-content/60">
+            <div className="inventory-item-detail mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
               {item.enchantmentBreakdown?.map((effect, index) => (
                 <span
                   key={`${effect.sourceName}:${effect.target}:${index}`}
@@ -589,12 +600,12 @@ export function InventoryRow(props: InventoryRowProps) {
           <span className="inline-flex items-baseline justify-end gap-1.5">
             {weightModified &&
               (item.isContainer && weightDelta > 0 ? (
-                <span className="inventory-weight-breakdown text-[11px] text-base-content/60">
+                <span className="inventory-weight-breakdown text-xs text-muted">
                   {formatEquipmentNumber(grossWeight)}{' '}
                   <span className="italic text-info">+ contents</span>
                 </span>
               ) : (
-                <span className="inventory-weight-breakdown text-[11px] text-base-content/60">
+                <span className="inventory-weight-breakdown text-xs text-muted">
                   {formatEquipmentNumber(grossWeight)}{' '}
                   <span className="text-success">
                     {weightDelta >= 0 ? '+' : '-'}
@@ -622,13 +633,13 @@ export function InventoryRow(props: InventoryRowProps) {
         >
           <span className="inline-flex items-baseline justify-end gap-1.5">
             {contentsCost > 0 ? (
-              <span className="inventory-cost-breakdown text-[11px] text-base-content/60">
+              <span className="inventory-cost-breakdown text-xs text-muted">
                 {formatEquipmentNumber(ownCost)}{' '}
                 <span className="italic text-info">+ contents</span>
               </span>
             ) : (
               item.quantity > 1 && (
-                <span className="inventory-cost-breakdown text-[11px] text-base-content/60">
+                <span className="inventory-cost-breakdown text-xs text-muted">
                   {formatEquipmentNumber(item.cost)} ea
                 </span>
               )
@@ -651,12 +662,34 @@ export function InventoryRow(props: InventoryRowProps) {
           </td>
         )}
         {canEdit && (
-          // The Edit button below already stopPropagation()s clicks, so the cell
-          // itself doesn't need an onClick handler to keep row-selection inert.
-          <td className="text-right align-top sm:align-middle">
+          // The row ignores clicks on the checkbox and the Edit button stops its
+          // own, so the cell doesn't need an onClick handler.
+          <td className="whitespace-nowrap text-right align-top sm:align-middle">
+            {onToggleSelect && (
+              <label className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center align-middle pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+                <input
+                  type="checkbox"
+                  className="checkbox checkbox-sm"
+                  aria-label={`Select ${item.name}`}
+                  checked={sel}
+                  onKeyDown={(event) => {
+                    if (event.key === ' ') spaceShift.current = event.shiftKey;
+                  }}
+                  onBlur={() => {
+                    spaceShift.current = false;
+                  }}
+                  onChange={(event) => {
+                    const shiftKey =
+                      (event.nativeEvent as globalThis.MouseEvent).shiftKey || spaceShift.current;
+                    spaceShift.current = false;
+                    onToggleSelect(item.id, { shiftKey });
+                  }}
+                />
+              </label>
+            )}
             <button
               type="button"
-              className="btn btn-ghost btn-xs text-base-content/50 hover:text-base-content"
+              className="btn btn-ghost btn-xs min-h-6 min-w-6 text-dim hover:text-base-content pointer-coarse:h-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               aria-label={`Edit ${item.name}`}
               title="Edit item"
               aria-expanded={section === 'basics'}

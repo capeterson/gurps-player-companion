@@ -81,11 +81,9 @@ async function expectDialogInsideViewport(
 }
 
 async function openPointLedger(page: import('@playwright/test').Page) {
-  const ledgerButton = page.getByRole('button', { name: /point ledger/i });
-  if ((await ledgerButton.getAttribute('aria-expanded')) !== 'true') {
-    await ledgerButton.click();
-  }
-  await expect(ledgerButton).toHaveAttribute('aria-expanded', 'true');
+  const total = page.getByRole('button', { name: /^-?\d+ pts$/ });
+  await total.focus();
+  await expect(page.getByRole('tooltip').getByText('Point cap', { exact: true })).toBeVisible();
 }
 
 async function openCampaignEditor(page: import('@playwright/test').Page) {
@@ -256,7 +254,9 @@ test('public landing, palette choices, Overview default, and campaign reassignme
     '/register',
   );
   await expect(page.getByRole('link', { name: /sign in/i })).toHaveAttribute('href', '/login');
-  await expect(page.getByRole('img', { name: /Sunbolt combat sheet/i })).toBeVisible();
+  await expect(
+    page.getByRole('img', { name: /Sunbolt's mobile Combat sheet with HP and FP controls/i }),
+  ).toBeVisible();
   await expect(
     page.getByRole('img', { name: /Sunbolt Combat section showing armor coverage/i }),
   ).toBeVisible();
@@ -275,7 +275,7 @@ test('public landing, palette choices, Overview default, and campaign reassignme
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
-    const screenshots = page.getByRole('img');
+    const screenshots = page.getByRole('main').getByRole('img');
     await expect(screenshots).toHaveCount(3);
     for (let index = 0; index < 3; index += 1) {
       const image = screenshots.nth(index);
@@ -530,7 +530,9 @@ test('public landing, palette choices, Overview default, and campaign reassignme
   await missedSessionLabel.getByRole('checkbox').uncheck();
   await recipients.getByRole('button', { name: 'Use selected characters' }).click();
   await page.getByRole('button', { name: 'Save entry' }).click();
-  await expect(page.getByText('4 points gained · 1 character')).toBeVisible();
+  await expect(page.getByRole('article', { name: 'Awarded session' })).toContainText(
+    '4 points gained · 1 character',
+  );
 
   await page.goto(awardedCharacterUrl);
   await expectCharacterNavigationReady(page);
@@ -603,7 +605,8 @@ test('public landing, palette choices, Overview default, and campaign reassignme
   );
 
   // Exercise a param-to-param SPA history transition with the campaign warning open.
-  await page.getByRole('link', { name: /all characters/i }).click();
+  await page.getByLabel(`Open navigation for ${missedCharacterName}`).click();
+  await page.getByRole('link', { name: 'Characters', exact: true }).click();
   await page.getByRole('link', { name: 'Campaign Assignment QA' }).click();
   await expectCharacterNavigationReady(page);
   await openCampaignEditor(page);

@@ -47,7 +47,7 @@ export function ResetPasswordPage() {
         <div className="card relative z-10 flex w-full max-w-sm flex-col gap-3 p-card">
           <p className="label-eyebrow">Sunbolt</p>
           <h1 className="font-display text-3xl font-semibold">Reset password</h1>
-          <p className="alert alert-error text-sm">
+          <p role="alert" className="alert alert-error text-sm">
             Missing reset token. Please use the link from your email.
           </p>
           <Link to="/forgot-password" className="btn btn-primary">
@@ -96,7 +96,7 @@ export function ResetPasswordPage() {
           />
         </label>
         {error && (
-          <div className="alert alert-error text-sm">
+          <div role="alert" className="alert alert-error text-sm">
             <div className="space-y-1">
               <p>{error}</p>
               {error === INVALID_RESET_ERROR && (

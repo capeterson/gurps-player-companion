@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HistoryEventOut } from '../../../shared/schemas/history.ts';
+import { QueryReadError } from '../../components/ui/QueryReadError.tsx';
+import { NetworkUnavailableError } from '../../lib/networkErrors.ts';
+import { isAccessLostError, isReadPaused } from '../../lib/readState.ts';
 import { useCampaignHistory } from '../history/useHistoryQuery.ts';
 
 interface Props {
@@ -9,7 +12,13 @@ interface Props {
 
 export function GmChangeFeed({ campaignId, characterNames }: Props) {
   const history = useCampaignHistory(campaignId, 'character', 5_000);
-  const events = history.data?.pages.flatMap((page) => page.items) ?? [];
+  // A refusal means the viewer may no longer see this campaign: drop what was loaded.
+  const accessLost = history.isError && isAccessLostError(history.error);
+  const events = accessLost ? [] : (history.data?.pages.flatMap((page) => page.items) ?? []);
+  // Offline with nothing loaded has neither data nor an error, so it must not read as empty.
+  const paused = isReadPaused(history);
+  const stale = history.isError || paused;
+  const unavailable = history.isError || (paused && events.length === 0);
   const initialized = useRef(false);
   const observed = useRef(new Set<string>());
   const [highlighted, setHighlighted] = useState(() => new Set<string>());
@@ -52,7 +61,7 @@ export function GmChangeFeed({ campaignId, characterNames }: Props) {
     <aside className="card border border-base-300 bg-base-100 overflow-hidden xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)]">
       <header className="flex items-center justify-between border-b border-base-300 px-4 py-3">
         <div>
-          <p className="label-eyebrow">Live activity</p>
+          <p className="label-eyebrow">{stale ? 'Activity' : 'Live activity'}</p>
           <h2 className="font-display text-xl">Character changes</h2>
         </div>
         <button
@@ -65,9 +74,23 @@ export function GmChangeFeed({ campaignId, characterNames }: Props) {
         </button>
       </header>
       <div className="overflow-y-auto">
-        {history.isLoading && <p className="p-4 text-sm text-base-content/50">Loading changes…</p>}
-        {!history.isLoading && events.length === 0 && (
-          <p className="p-4 text-sm text-base-content/50">No character changes yet.</p>
+        {history.isLoading && <p className="p-4 text-sm text-muted">Loading changes…</p>}
+        {unavailable && (
+          <div className="space-y-1 border-b border-base-300 p-4">
+            <QueryReadError
+              label="character changes"
+              error={history.isError ? history.error : new NetworkUnavailableError()}
+              onRetry={() => void history.refetch()}
+            />
+            {events.length > 0 && (
+              <p className="text-xs text-muted">
+                Showing the last loaded changes; newer ones may be missing.
+              </p>
+            )}
+          </div>
+        )}
+        {!history.isLoading && !unavailable && events.length === 0 && (
+          <p className="p-4 text-sm text-muted">No character changes yet.</p>
         )}
         {events.map((event) => {
           const characterName = event.characterId
@@ -96,15 +119,15 @@ function ChangeRow({
     <div
       className={`border-b border-base-300 px-4 py-3 transition-colors duration-[30000ms] ${highlighted ? 'bg-warning/25' : 'bg-transparent'}`}
     >
-      <div className="flex justify-between gap-2 text-xs text-base-content/50">
-        <strong className="truncate text-base-content/70">{characterName ?? 'Character'}</strong>
+      <div className="flex justify-between gap-2 text-xs text-muted">
+        <strong className="truncate text-base-content">{characterName ?? 'Character'}</strong>
         <time dateTime={event.createdAt}>
           {new Date(event.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </time>
       </div>
       <p className="mt-1 text-sm leading-snug [overflow-wrap:anywhere]">{event.summary}</p>
       {event.actorDisplayName && (
-        <p className="mt-1 text-xs text-base-content/40 [overflow-wrap:anywhere]">
+        <p className="mt-1 text-xs text-muted [overflow-wrap:anywhere]">
           by {event.actorDisplayName}
         </p>
       )}

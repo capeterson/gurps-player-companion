@@ -114,8 +114,9 @@ an incompatible build pauses sync while it waits.
 
 ### Start UI work with the project design skill
 
-Read [.agents/skills/gpc-ui-design/SKILL.md](.agents/skills/gpc-ui-design/SKILL.md)
-before implementing or reviewing UI changes. It records the user's established
+Read the [application-wide interaction standards](.agents/skills/gpc-interaction-standards/SKILL.md)
+and [UI design skill](.agents/skills/gpc-ui-design/SKILL.md)
+before implementing or reviewing UI changes. The design skill records the user's established
 layout, copy, navigation and calculation expectations. Extend it with narrow
 lessons from demonstrated regressions or explicit user decisions.
 

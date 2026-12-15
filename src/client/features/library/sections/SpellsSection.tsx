@@ -6,7 +6,12 @@ import { compareOptionalLevel } from '../../characters/sections/useSortableChara
 import type { LibrarySectionConfig } from '../LibrarySection.tsx';
 import { SpellForm } from '../SpellForm.tsx';
 import { useLibraryEntryMutations } from '../useLocalLibrary.ts';
-import { CrudLibrarySection, type LibrarySectionShellProps } from './CrudLibrarySection.tsx';
+import {
+  CrudLibrarySection,
+  type LibrarySectionShellProps,
+  closeLibraryForm,
+  saveLibraryEntry,
+} from './CrudLibrarySection.tsx';
 
 export const NO_COLLEGE = 'No college';
 
@@ -74,12 +79,9 @@ export function SpellsSection(shell: LibrarySectionShellProps) {
         <SpellForm
           key={row?.id ?? 'new'}
           {...(row ? { initial: row } : {})}
-          isPending={row ? crud.update.isPending : crud.create.isPending}
-          error={(row ? crud.update.error : crud.create.error)?.message ?? null}
-          onSubmit={(body) =>
-            row ? crud.update.mutate({ id: row.id, body }) : crud.create.mutate(body)
-          }
-          onCancel={() => (row ? crud.setEditId(null) : crud.setAddOpen(false))}
+          isPending={false}
+          onSubmit={saveLibraryEntry(crud, row)}
+          onCancel={() => closeLibraryForm(crud, row)}
         />
       )}
     />

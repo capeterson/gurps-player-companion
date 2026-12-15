@@ -22,15 +22,43 @@ export const SHEET_ICONS: Record<SheetTab, AppIconName> = {
   History: 'history',
 };
 
+/** Creation-form draft kinds on the sheet, and the destination each belongs to. */
+const DRAFT_KIND_TAB: Record<string, SheetTab> = {
+  'sheet.create.trait': 'Traits',
+  'sheet.create.skill': 'Skills',
+  'sheet.create.technique': 'Skills',
+  'sheet.create.language': 'Skills',
+  'sheet.create.spell': 'Magic',
+  'sheet.create.item': 'Inventory',
+};
+export const SHEET_CREATE_DRAFT_KINDS = Object.keys(DRAFT_KIND_TAB);
+
+export function sheetTabsWithDrafts(kinds: ReadonlySet<string>): ReadonlySet<SheetTab> {
+  const tabs = new Set<SheetTab>();
+  for (const kind of kinds) {
+    const tab = DRAFT_KIND_TAB[kind];
+    if (tab) tabs.add(tab);
+  }
+  return tabs;
+}
+
 interface SheetNavigationProps {
   tabs: readonly SheetTab[];
   active: SheetTab;
   counts: Partial<Record<SheetTab, number>>;
+  /** Destinations with an unfinished creation draft. */
+  draftTabs?: ReadonlySet<SheetTab>;
   onSelect: (tab: SheetTab) => void;
 }
 
 /** A single navigation surface: dock on desktop, two-ring flower on phones. */
-export function SheetNavigation({ tabs, active, counts, onSelect }: SheetNavigationProps) {
+export function SheetNavigation({
+  tabs,
+  active,
+  counts,
+  draftTabs,
+  onSelect,
+}: SheetNavigationProps) {
   const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 768px)').matches);
   const [open, setOpen] = useState(false);
   const navigation = useRef<HTMLElement>(null);
@@ -67,6 +95,17 @@ export function SheetNavigation({ tabs, active, counts, onSelect }: SheetNavigat
     };
   }, [open]);
 
+  const draftMark = (tab: SheetTab) =>
+    draftTabs?.has(tab) ? (
+      <>
+        <AppIcon name="edit" size={11} className="sheet-draft-pencil text-primary" />
+        <span id={`${id}-draft-${tab}`} className="sr-only">
+          Unfinished draft
+        </span>
+      </>
+    ) : null;
+  const describedBy = (tab: SheetTab) => (draftTabs?.has(tab) ? `${id}-draft-${tab}` : undefined);
+
   const select = (tab: SheetTab) => {
     setOpen(false);
     onSelect(tab);
@@ -81,10 +120,12 @@ export function SheetNavigation({ tabs, active, counts, onSelect }: SheetNavigat
             type="button"
             aria-label={tab}
             aria-current={active === tab ? 'page' : undefined}
+            aria-describedby={describedBy(tab)}
             className={active === tab ? 'dock-active' : ''}
             onClick={() => select(tab)}
           >
             <AppIcon name={SHEET_ICONS[tab]} />
+            {draftMark(tab)}
             <span className="dock-label">
               {tab}
               {counts[tab] !== undefined && <span className="sheet-nav-count">{counts[tab]}</span>}
@@ -163,9 +204,11 @@ export function SheetNavigation({ tabs, active, counts, onSelect }: SheetNavigat
                   className="btn btn-circle"
                   aria-label={tab}
                   aria-current={active === tab ? 'page' : undefined}
+                  aria-describedby={describedBy(tab)}
                   onClick={() => select(tab)}
                 >
                   <AppIcon name={SHEET_ICONS[tab]} size={22} />
+                  {draftMark(tab)}
                   {counts[tab] !== undefined && (
                     <span className="sheet-petal-count">{counts[tab]}</span>
                   )}

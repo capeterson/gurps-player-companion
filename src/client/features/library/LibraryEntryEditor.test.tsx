@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
+import { ToastProvider } from '../../lib/toast.tsx';
 import { LibraryEntryEditor, entrySaveBody } from './LibraryEntryEditor.tsx';
 
 const technicalFields = {
@@ -125,6 +126,7 @@ describe('LibraryEntryEditor shared draft', () => {
         onSubmit={onSubmit}
         onCancel={vi.fn()}
       />,
+      { wrapper: ToastProvider },
     );
 
     const details = screen.getByText('Groups and tags', { selector: 'summary' });
@@ -181,6 +183,7 @@ describe('LibraryEntryEditor shared draft', () => {
         onSubmit={onSubmit}
         onCancel={vi.fn()}
       />,
+      { wrapper: ToastProvider },
     );
     const raw = screen.getByLabelText('Raw YAML');
     const invalid = 'name: [unfinished\nattribute: DX\ndifficulty: A';
@@ -211,6 +214,7 @@ describe('LibraryEntryEditor shared draft', () => {
         onSubmit={vi.fn()}
         onCancel={vi.fn()}
       />,
+      { wrapper: ToastProvider },
     );
 
     await openAdvancedSection('Contextual rules and actions');
@@ -239,6 +243,7 @@ describe('LibraryEntryEditor shared draft', () => {
         onSubmit={onSubmit}
         onCancel={vi.fn()}
       />,
+      { wrapper: ToastProvider },
     );
 
     await openAdvancedSection('Contextual rules and actions');
@@ -286,6 +291,7 @@ describe('LibraryEntryEditor shared draft', () => {
         onSubmit={onSubmit}
         onCancel={vi.fn()}
       />,
+      { wrapper: ToastProvider },
     );
     const raw = screen.getByLabelText('Raw YAML');
     fireEvent.change(raw, {
@@ -315,6 +321,7 @@ describe('LibraryEntryEditor shared draft', () => {
         onSubmit={onSubmit}
         onCancel={vi.fn()}
       />,
+      { wrapper: ToastProvider },
     );
 
     await openAdvancedSection('Requirements and defaults');
@@ -346,6 +353,7 @@ describe('LibraryEntryEditor shared draft', () => {
         onSubmit={onSubmit}
         onCancel={vi.fn()}
       />,
+      { wrapper: ToastProvider },
     );
     fireEvent.change(screen.getByLabelText('Raw YAML'), {
       target: { value: 'name: Bow\nattribute: DX\ndifficulty: A\nstatus: invalid\n' },
@@ -376,6 +384,7 @@ describe('LibraryEntryEditor shared draft', () => {
         onSubmit={onSubmit}
         onCancel={vi.fn()}
       />,
+      { wrapper: ToastProvider },
     );
     fireEvent.change(screen.getByLabelText('Raw YAML'), {
       target: { value: 'name: Bow\nattribute: DX\ndifficulty: A\nstatus: invalid\n' },

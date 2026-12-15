@@ -1,7 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { SHEET_TABS, SheetNavigation } from './SheetNavigation.tsx';
+import {
+  SHEET_CREATE_DRAFT_KINDS,
+  SHEET_TABS,
+  SheetNavigation,
+  sheetTabsWithDrafts,
+} from './SheetNavigation.tsx';
 
 function installMatchMedia(matches: boolean) {
   const listeners = new Set<(event: MediaQueryListEvent) => void>();
@@ -53,6 +58,35 @@ describe('SheetNavigation', () => {
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Skills' }));
     expect(onSelect).toHaveBeenCalledWith('Skills');
+  });
+
+  it('marks only destinations with unfinished drafts and describes them without renaming', async () => {
+    installMatchMedia(true);
+    render(
+      <SheetNavigation
+        tabs={SHEET_TABS}
+        active="Combat"
+        counts={{ Skills: 3 }}
+        draftTabs={sheetTabsWithDrafts(new Set(['sheet.create.technique', 'sheet.create.bogus']))}
+        onSelect={vi.fn()}
+      />,
+    );
+    const skills = screen.getByRole('button', { name: 'Skills' });
+    expect(skills).toHaveAccessibleDescription('Unfinished draft');
+    expect(skills).toHaveTextContent('3');
+    for (const tab of SHEET_TABS.filter((name) => name !== 'Skills')) {
+      expect(screen.getByRole('button', { name: tab })).not.toHaveAccessibleDescription();
+    }
+  });
+
+  it('maps every creation draft kind to its destination', () => {
+    expect(Array.from(sheetTabsWithDrafts(new Set(SHEET_CREATE_DRAFT_KINDS))).sort()).toEqual([
+      'Inventory',
+      'Magic',
+      'Skills',
+      'Traits',
+    ]);
+    expect(sheetTabsWithDrafts(new Set()).size).toBe(0);
   });
 
   it('keeps mobile petals unreachable while closed and shows labelled non-tooltip petals when open', async () => {

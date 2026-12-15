@@ -36,9 +36,7 @@ export function GmCharacterCard({ character, lookup }: Props) {
       showCampaign={false}
       openInNewTab
     >
-      {character.techLevel != null && (
-        <p className="text-xs text-base-content/60">TL{character.techLevel}</p>
-      )}
+      {character.techLevel != null && <p className="text-xs text-muted">TL{character.techLevel}</p>}
 
       {lookup && (
         <div className="flex items-center justify-between rounded-md bg-primary/10 px-2 py-1.5 text-xs">
@@ -46,7 +44,7 @@ export function GmCharacterCard({ character, lookup }: Props) {
           {lookupResult ? (
             <strong className="num text-sm">{lookupResult.level ?? '—'}</strong>
           ) : (
-            <span className="text-base-content/50">not known</span>
+            <span className="text-muted">not known</span>
           )}
         </div>
       )}
@@ -85,8 +83,9 @@ export function GmCharacterCard({ character, lookup }: Props) {
             {condition.replaceAll('_', ' ')}
           </span>
         ))}
-        {!combat?.maneuver && !combat?.conditions.length && (
-          <span className="text-xs text-base-content/40">No active conditions</span>
+        {!combat && <span className="text-xs text-muted">Combat state not loaded</span>}
+        {combat && !combat.maneuver && !combat.conditions.length && (
+          <span className="text-xs text-muted">No active conditions</span>
         )}
       </div>
     </CharacterCard>
@@ -120,7 +119,7 @@ function Pool({
 function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div>
-      <dt className="text-base-content/50">{label}</dt>
+      <dt className="text-muted">{label}</dt>
       <dd className="num font-semibold">{value}</dd>
     </div>
   );

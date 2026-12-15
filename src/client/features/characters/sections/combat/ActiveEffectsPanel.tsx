@@ -64,13 +64,41 @@ export function ActiveEffectsPanel({
   async function change(
     label: string,
     update: (entries: ActiveEffectInstance[]) => ActiveEffectInstance[],
-  ) {
+  ): Promise<boolean> {
     try {
       await mutateActiveEffects(character.id, label, update);
+      return true;
     } catch (e) {
       push(`Couldn't save ${label} — ${(e as Error).message}`, { kind: 'error' });
       flash.trigger();
+      return false;
     }
+  }
+  /** Remove an instance, offering Undo that restores the full instance at its old position. */
+  async function removeEntry(entry: ActiveEffectInstance) {
+    let removed: ActiveEffectInstance | undefined;
+    let at = -1;
+    const ok = await change(`Remove ${entry.name}`, (entries) => {
+      at = entries.findIndex((e) => e.id === entry.id);
+      if (at < 0) return entries;
+      removed = entries[at];
+      return entries.filter((e) => e.id !== entry.id);
+    });
+    const instance = removed;
+    if (!ok || !instance) return;
+    push(`Removed ${instance.name}.`, {
+      kind: 'info',
+      action: {
+        label: 'Undo',
+        onClick: () =>
+          void change(`Restore ${instance.name}`, (entries) => {
+            if (entries.some((e) => e.id === instance.id)) return entries;
+            const next = [...entries];
+            next.splice(Math.min(at, next.length), 0, instance);
+            return next;
+          }),
+      },
+    });
   }
   const expiredIds = (character.activeEffects ?? [])
     .filter((e) => e.state !== 'expired' && effectExpired(e, Date.now()))
@@ -190,11 +218,8 @@ export function ActiveEffectsPanel({
                     <button
                       type="button"
                       className="btn btn-xs"
-                      onClick={() =>
-                        void change(`Remove ${entry.name}`, (entries) =>
-                          entries.filter((e) => e.id !== entry.id),
-                        )
-                      }
+                      aria-label={`Remove ${entry.name}`}
+                      onClick={() => void removeEntry(entry)}
                     >
                       Remove
                     </button>

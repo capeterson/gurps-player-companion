@@ -163,6 +163,7 @@ export function RangedRangeField({
   return (
     <div
       className="field-rollback-flash min-w-0"
+      onKeyDown={draft.inputProps.onKeyDown}
       {...(draft.inputProps && {
         'data-flashing': draft.inputProps['data-flashing'],
         'data-flash-parity': draft.inputProps['data-flash-parity'],

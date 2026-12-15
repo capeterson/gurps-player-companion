@@ -10,8 +10,12 @@
  * and combine `--viewport-overlay-available-width` with its existing width cap.
  *
  * The hook remeasures on resize, visual-viewport changes, scrolling, content
- * resize, and native <details> toggles. This covers rotation, browser zoom,
- * late-loading content, and dropdowns that remain mounted while closed.
+ * resize, native <details> toggles, and the end of the overlay's own opening
+ * transition or animation. This covers rotation, browser zoom, late-loading
+ * content, and dropdowns that remain mounted while closed. The settle pass
+ * matters because daisyUI dropdowns open from `scale: 95%`; a measurement
+ * taken mid-transition sees a narrower box, and ResizeObserver does not fire
+ * when only the scale changes.
  */
 
 import {
@@ -145,12 +149,18 @@ export function useViewportBoundedOverlay<T extends HTMLElement>(
 
       const details = element.closest('details');
       const onToggle = () => update();
+      const onSettle = (event: Event) => {
+        if (event.target === element) update();
+      };
       update();
       window.addEventListener('resize', update);
       window.addEventListener('scroll', update, true);
       window.visualViewport?.addEventListener('resize', update);
       window.visualViewport?.addEventListener('scroll', update);
       details?.addEventListener('toggle', onToggle);
+      element.addEventListener('transitionend', onSettle);
+      element.addEventListener('transitioncancel', onSettle);
+      element.addEventListener('animationend', onSettle);
 
       const resizeObserver =
         typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => update());
@@ -162,6 +172,9 @@ export function useViewportBoundedOverlay<T extends HTMLElement>(
         window.visualViewport?.removeEventListener('resize', update);
         window.visualViewport?.removeEventListener('scroll', update);
         details?.removeEventListener('toggle', onToggle);
+        element.removeEventListener('transitionend', onSettle);
+        element.removeEventListener('transitioncancel', onSettle);
+        element.removeEventListener('animationend', onSettle);
         resizeObserver?.disconnect();
       };
     },

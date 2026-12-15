@@ -3,19 +3,24 @@
  * A signed-in visitor keeps their own session and goes home instead.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { GuestPreviewUnavailableError, startGuestSession } from '../../lib/guestSession.ts';
+import type { GuestSession } from '../../../shared/schemas/auth.ts';
+import {
+  GuestPreviewUnavailableError,
+  adoptGuestToken,
+  requestGuestToken,
+} from '../../lib/guestSession.ts';
 import { tokenStore } from '../../lib/tokenStore.ts';
 
-let pendingStart: Promise<string> | null = null;
+let pendingRequest: Promise<GuestSession> | null = null;
 
 /** One request even when React re-runs the effect (StrictMode, fast remounts). */
-function startOnce(): Promise<string> {
-  pendingStart ??= startGuestSession().finally(() => {
-    pendingStart = null;
+function requestOnce(): Promise<GuestSession> {
+  pendingRequest ??= requestGuestToken().finally(() => {
+    pendingRequest = null;
   });
-  return pendingStart;
+  return pendingRequest;
 }
 
 export function PreviewEntryPage() {
@@ -23,21 +28,38 @@ export function PreviewEntryPage() {
   const existing = tokenStore.read();
   const [error, setError] = useState<string | null>(null);
 
+  // Only the mounted page that asked for a preview may act on the result: a
+  // start that outlives the page (StrictMode remount, navigation to sign-in)
+  // neither stores a guest token nor navigates.
+  const activeRun = useRef(0);
+
   const start = useCallback(() => {
+    const run = ++activeRun.current;
     setError(null);
-    startOnce().then(
-      (campaignId) => navigate(`/campaigns/${campaignId}`, { replace: true }),
-      (cause: unknown) =>
+    requestOnce().then(
+      (token) => {
+        if (run !== activeRun.current) return;
+        const result = adoptGuestToken(token);
+        navigate(result.kind === 'guest' ? `/campaigns/${result.campaignId}` : '/', {
+          replace: true,
+        });
+      },
+      (cause: unknown) => {
+        if (run !== activeRun.current) return;
         setError(
           cause instanceof GuestPreviewUnavailableError
             ? cause.message
             : 'The preview could not be reached. Check your connection and try again.',
-        ),
+        );
+      },
     );
   }, [navigate]);
 
   useEffect(() => {
     if (!existing) start();
+    return () => {
+      activeRun.current++;
+    };
   }, [existing, start]);
 
   if (existing?.guest) return <Navigate to={`/campaigns/${existing.guest.campaignId}`} replace />;

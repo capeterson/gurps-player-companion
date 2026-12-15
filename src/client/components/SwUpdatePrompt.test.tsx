@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clearPendingSwUpdate,
+  getRequiredClientUpdate,
   registerSwLifecycle,
   requestClientUpdate,
   resetClientUpdateForTests,
@@ -96,7 +97,7 @@ describe('SwUpdatePrompt', () => {
     requestClientUpdate({ reload });
 
     renderPrompt();
-    expect(screen.getByText('A new version of the app is available.')).toBeInTheDocument();
+    expect(screen.getByText(/needs to update before it can sync/i)).toBeInTheDocument();
     expect(reload).not.toHaveBeenCalled();
 
     act(() => {
@@ -112,7 +113,7 @@ describe('SwUpdatePrompt', () => {
       requestClientUpdate({ reload: vi.fn() });
     });
 
-    expect(screen.getAllByText('A new version of the app is available.')).toHaveLength(1);
+    expect(screen.getAllByText(/needs to update before it can sync/i)).toHaveLength(1);
   });
 
   it('picks up an update found before React mounted', async () => {
@@ -143,5 +144,43 @@ describe('SwUpdatePrompt', () => {
 
     expect(screen.getByText('A new version of the app is available.')).toBeInTheDocument();
     teardown();
+  });
+
+  it('words a server-required update differently and never downgrades it', () => {
+    renderPrompt();
+    act(() => {
+      requestClientUpdate({ reload: vi.fn() });
+    });
+    expect(
+      screen.getByText(/needs to update before it can sync.*your edits stay queued/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('A new version of the app is available.')).toBeNull();
+    // A later optional announcement reuses the same prompt, still required.
+    fireUpdateReady(vi.fn());
+    expect(screen.getAllByRole('button', { name: 'Reload' })).toHaveLength(1);
+    expect(screen.getByText(/needs to update before it can sync/i)).toBeInTheDocument();
+  });
+
+  it('keeps the required reload available after the toast is dismissed', async () => {
+    const reload = vi.fn();
+    renderPrompt();
+    act(() => {
+      requestClientUpdate({ reload });
+    });
+    act(() => {
+      fireEvent.click(screen.getByLabelText('Dismiss notification'));
+    });
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+    const retry = getRequiredClientUpdate();
+    expect(retry).toBeTypeOf('function');
+    retry?.();
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
+  it('has no required update for an ordinary optional one', () => {
+    renderPrompt();
+    fireUpdateReady(vi.fn());
+    expect(getRequiredClientUpdate()).toBeNull();
   });
 });

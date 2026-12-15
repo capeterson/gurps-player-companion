@@ -63,10 +63,10 @@ async function openLogoutDialog(page: Page, width: number) {
   if (width < 1280) {
     const navigation = page.getByRole('navigation', { name: 'Character and app navigation' });
     await navigation.getByLabel(/open navigation/i).click();
-    await navigation.getByRole('button', { name: 'Logout', exact: true }).click();
+    await navigation.getByRole('button', { name: 'Sign out', exact: true }).click();
   } else {
     await page.getByLabel('Open user menu').click();
-    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   }
   return page.getByRole('dialog', { name: 'Discard unsaved changes and sign out?' });
 }

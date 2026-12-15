@@ -97,6 +97,15 @@ Notes on the exceptions:
 
 ## Client-side JSON persistence (Dexie / IndexedDB)
 
+Device-local, never synced: `workingDrafts.changes` and `.base` (explicit-save form
+drafts, `src/client/drafts/`) are field-keyed maps validated by `workingDraftState` /
+`workingDraftValues` (workingDraft.ts) in `writeStoredDraft` before every store. A
+value is a string, any number (NaN and Infinity included for half-typed input),
+boolean, null, undefined, `Date`, or an array or plain object of such values. The
+schema is deliberately form-agnostic: the store keeps the caller's objects
+unchanged, a rejected write keeps the in-memory draft and leaves the stored row
+untouched, and consumers re-validate through their own create/update schema on Save.
+
 Dexie rows mirror the server row shapes 1:1 (`src/client/db/dexie.ts`); the
 jsonb-backed fields above appear there as the same shapes
 (`LocalCharacterInventory.armor` etc.). Additionally the sync machinery

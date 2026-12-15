@@ -25,7 +25,16 @@ import { pricingDisplayValue } from '../../library/pricingDisplay.ts';
  * everything else mirrors the source.
  */
 
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { skillDisplayName } from '../../../../shared/domain/defenseCalc.ts';
 import type {
   LibraryEnchantmentOut,
@@ -39,6 +48,8 @@ import { AppIcon } from '../../../components/ui/AppIcon.tsx';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog.tsx';
 import { InfoTooltip } from '../../../components/ui/InfoTooltip.tsx';
 import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.tsx';
+import { draftValuesEqual } from '../../../drafts/draftValues.ts';
+import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
 import { useAppHeaderBottom } from '../../../hooks/useAppHeaderBottom.ts';
 import { useDialogState } from '../../../hooks/useDialogState.ts';
 import { useFlashState } from '../../../hooks/useFlashState.ts';
@@ -85,7 +96,46 @@ import {
 import type { TablePreferences } from './tablePreferences.ts';
 import { useAddEntityForm } from './useAddEntityForm.ts';
 import { useLibraryFetcher } from './useLibraryFetcher.ts';
+import { creationToggleLabel, useSheetCreationDraft } from './useSheetCreationDraft.ts';
 import { SortableHeader } from './useSortableCharacterRows.tsx';
+
+type ItemCreationValues = {
+  name: string;
+  qty: string;
+  weight: string;
+  cost: string;
+  /** '' = on the player, 'stashed', or a container id. */
+  newLocation: string;
+  newIsContainer: boolean;
+  newIsArmor: boolean;
+  newIsWeapon: boolean;
+  newEquipped: boolean;
+  newEnchantmentQuery: string;
+  newEnchantments: InventoryItemOut['enchantments'];
+  pricing: PricingResolution | null;
+  pickedLibraryItem: LibraryItemOut | null;
+};
+
+const ITEM_CREATION_DEFAULTS: ItemCreationValues = {
+  name: '',
+  qty: '1',
+  weight: '',
+  cost: '',
+  newLocation: '',
+  newIsContainer: false,
+  newIsArmor: false,
+  newIsWeapon: false,
+  newEquipped: false,
+  newEnchantmentQuery: '',
+  newEnchantments: [],
+  pricing: null,
+  pickedLibraryItem: null,
+};
+
+function describeItemDraft(values: ItemCreationValues): string {
+  const name = values.name.trim();
+  return name ? `new item ${name}` : 'new item';
+}
 
 const LEVEL_LABELS = ['None', 'Light', 'Medium', 'Heavy', 'X-Heavy'] as const;
 
@@ -114,6 +164,17 @@ function dragTargetKey(t: DragTarget): string {
   return t.kind === 'container' ? `container:${t.id}` : t.kind;
 }
 
+/** Item rows the user can see, in displayed order: sorted, filtered, folded and grouped. */
+function visibleInventoryRowIds(root: HTMLElement | null): string[] {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll<HTMLElement>('tr[data-inventory-item-id]')).flatMap(
+    (row) => (row.closest('[hidden]') ? [] : [row.dataset.inventoryItemId ?? '']),
+  );
+}
+
+/** Deleted items named in the confirmation before the rest fold away. */
+const DELETE_PREVIEW_COUNT = 5;
+
 export function InventoryPanel({
   character,
   canWrite,
@@ -139,6 +200,12 @@ export function InventoryPanel({
   });
 
   const [filterText, setFilterText] = useState('');
+  // Rows each table leaves after the name search and its column filters.
+  const [shownCounts, setShownCounts] = useState({ worn: 0, stashed: 0 });
+  const reportShown = (list: InventoryList) => (count: number) =>
+    setShownCounts((current) =>
+      current[list] === count ? current : { ...current, [list]: count },
+    );
   const loadoutData = useCharacterLoadouts(characterId);
   const [editingLoadout, setEditingLoadout] = useState<{ id: string; focusName: boolean } | null>(
     null,
@@ -217,6 +284,14 @@ export function InventoryPanel({
     }
     return ancestors;
   }, [items, anchorItemId]);
+  const wornSource = flattenDFS(
+    (tree.byParent.get(null) ?? []).filter((item) => item.worn),
+    tree.byParent,
+  );
+  const stashedSource = flattenDFS(
+    (tree.byParent.get(null) ?? []).filter((item) => !item.worn),
+    tree.byParent,
+  );
   const carriedRoots = (wornByParent.get(null) ?? []).filter((r) => r.worn);
   const stashedRoots = (stashedByParent.get(null) ?? []).filter((r) => !r.worn);
   // Type sections list direct matches only; nesting context is the container name.
@@ -235,17 +310,28 @@ export function InventoryPanel({
   // Stashed groups by stash location unless grouped by type.
   const stashedLocationGroups = stashedGroups ? [] : groupInventoryByLocation(stashedRoots);
 
-  // Range selection follows the displayed order of each list.
-  const orderedIds = [
-    ...(wornGroups?.flatMap((group) => group.items) ?? flattenDFS(carriedRoots, wornByParent)),
-    ...(stashedGroups?.flatMap((group) => group.items) ??
-      flattenDFS(
-        stashedLocationGroups.flatMap((group) => group.items),
-        stashedByParent,
-      )),
-  ].map((i) => i.id);
-  const { selectedIds, isSelected, handleClick, clear, replace, count } =
-    useRangeSelect(orderedIds);
+  // Selection covers only rows the user can see. Container, type and location
+  // folds and both filters hide rows in the DOM, so the rendered rows are the
+  // one source for range order and for reconciling after visibility changes.
+  const panelRef = useRef<HTMLElement>(null);
+  const visibleItemIds = useCallback(() => visibleInventoryRowIds(panelRef.current), []);
+  const { selectedIds, isSelected, handleClick, toggle, retainVisible, clear, replace, count } =
+    useRangeSelect(visibleItemIds);
+  const hasSelection = count > 0;
+  useEffect(() => {
+    const root = panelRef.current;
+    if (!hasSelection || !root) return;
+    // Column filters live in each table, so watch the rows rather than panel state.
+    const observer = new MutationObserver(retainVisible);
+    observer.observe(root, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['hidden'],
+    });
+    retainVisible();
+    return () => observer.disconnect();
+  }, [hasSelection, retainVisible]);
 
   // Collapsing a container or type section deselects what it hides, including
   // a deep-linked item's highlight.
@@ -279,18 +365,54 @@ export function InventoryPanel({
   // A rejected create flashes the closed dialog's form, so the visible
   // Add item button flashes with it.
   const addButtonFlash = useFlashState(`character_inventory:${characterId}:create`);
-  const [name, setName] = useState('');
-  const [qty, setQty] = useState('1');
-  const [weight, setWeight] = useState('');
-  const [cost, setCost] = useState('');
-  const [newLocation, setNewLocation] = useState<string>('');
+  // Closing the dialog only hides it; the partly typed item stays a durable
+  // working draft until it is added or explicitly discarded.
+  const creation = useSheetCreationDraft({
+    collection: 'item',
+    characterId,
+    campaignId,
+    enabled: canWrite,
+    defaults: ITEM_CREATION_DEFAULTS,
+    describe: describeItemDraft,
+    onDiscarded: () => {
+      setMoreOpen(false);
+      setResolverOpen(false);
+      setAddOpen(false);
+    },
+  });
+  const { draft: addDraft, values: addValues, setField, setValues } = creation;
+  const {
+    name,
+    qty,
+    weight,
+    cost,
+    newLocation,
+    newIsContainer,
+    newIsArmor,
+    newIsWeapon,
+    newEquipped,
+    newEnchantmentQuery,
+    newEnchantments,
+    pricing,
+    pickedLibraryItem,
+  } = addValues;
+  const liveAddValues = useRef(addValues);
+  liveAddValues.current = addValues;
   const [moreOpen, setMoreOpen] = useState(false);
-  const [newIsContainer, setNewIsContainer] = useState(false);
-  const [newIsArmor, setNewIsArmor] = useState(false);
-  const [newIsWeapon, setNewIsWeapon] = useState(false);
-  const [newEquipped, setNewEquipped] = useState(false);
-  const [newEnchantmentQuery, setNewEnchantmentQuery] = useState('');
-  const [newEnchantments, setNewEnchantments] = useState<InventoryItemOut['enchantments']>([]);
+  // A resumed draft with option values reopens them rather than hiding them.
+  const hasMoreValues =
+    newIsContainer ||
+    newIsArmor ||
+    newIsWeapon ||
+    newEquipped ||
+    newEnchantments.length > 0 ||
+    newEnchantmentQuery !== '';
+  const moreRevealed = useRef(false);
+  useEffect(() => {
+    if (!creation.loaded || moreRevealed.current) return;
+    moreRevealed.current = true;
+    if (hasMoreValues) setMoreOpen(true);
+  }, [creation.loaded, hasMoreValues]);
   const {
     creating,
     flashProps,
@@ -301,10 +423,12 @@ export function InventoryPanel({
     label: 'item',
   });
 
-  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
-  const [pricing, setPricing] = useState<PricingResolution | null>(null);
+  // The visible selection when Delete was chosen: exactly what the dialog names.
+  const [pendingDelete, setPendingDelete] = useState<readonly string[] | null>(null);
+  const [deleteListExpanded, setDeleteListExpanded] = useState(false);
+  const deleteListId = useId();
+  const addFieldId = useId();
   const [resolverOpen, setResolverOpen] = useState(false);
-  const [pickedLibraryItem, setPickedLibraryItem] = useState<LibraryItemOut | null>(null);
 
   const containers = useMemo(() => items.filter((i) => i.isContainer), [items]);
   const onPlayer = useMemo(() => inventoryOnPlayer(items), [items]);
@@ -312,6 +436,9 @@ export function InventoryPanel({
   // Equipped is valid only on the player.
   const newLocationOnPlayer =
     newLocation === '' || (newLocation !== 'stashed' && onPlayer.get(newLocation) === true);
+  // A resumed draft can name a container deleted since it was typed.
+  const newLocationExists =
+    newLocation === '' || newLocation === 'stashed' || containers.some((c) => c.id === newLocation);
 
   const { fetchOptions, allSources, setAllSources } = useLibraryFetcher<LibraryItemOut>(
     'items',
@@ -323,19 +450,21 @@ export function InventoryPanel({
   );
 
   function onPickLibraryItem(opt: LibraryItemOut) {
-    setPickedLibraryItem(opt);
-    setPricing(null);
     setResolverOpen(true);
-    setName(opt.name);
-    if (opt.weightLbs != null) setWeight(String(opt.weightLbs));
-    if (opt.cost != null) setCost(String(opt.cost));
-    if (opt.defaultQuantity != null) setQty(String(opt.defaultQuantity));
-    // Set (not merely enable) each facet from the pick: a second pick of
-    // a plain item must clear facets left over from an earlier pick, or
-    // the add would create e.g. an empty container/armor row.
-    setNewIsArmor(opt.isArmor);
-    setNewIsWeapon(opt.weaponData != null);
-    setNewIsContainer(opt.isContainer);
+    setValues({
+      pickedLibraryItem: opt,
+      pricing: null,
+      name: opt.name,
+      ...(opt.weightLbs != null ? { weight: String(opt.weightLbs) } : {}),
+      ...(opt.cost != null ? { cost: String(opt.cost) } : {}),
+      ...(opt.defaultQuantity != null ? { qty: String(opt.defaultQuantity) } : {}),
+      // Set (not merely enable) each facet from the pick: a second pick of
+      // a plain item must clear facets left over from an earlier pick, or
+      // the add would create e.g. an empty container/armor row.
+      newIsArmor: opt.isArmor,
+      newIsWeapon: opt.weaponData != null,
+      newIsContainer: opt.isContainer,
+    });
   }
 
   async function bulkPatch(patch: InventoryItemUpdate, label: string): Promise<void> {
@@ -374,23 +503,41 @@ export function InventoryPanel({
     }
   }
 
+  // Items the pending delete removes, and the contents a deleted container
+  // leaves behind with the destination they move to.
+  const doomed = useMemo(
+    () => (pendingDelete ?? []).flatMap((id) => tree.byId.get(id) ?? []),
+    [pendingDelete, tree.byId],
+  );
+  const keptContents = useMemo(() => {
+    const doomedIds = new Set(doomed.map((entry) => entry.id));
+    return items.flatMap((entry) => {
+      if (!entry.parentId || !doomedIds.has(entry.parentId) || doomedIds.has(entry.id)) return [];
+      // Deleting a container promotes its contents to the container's own
+      // location (see promotedInventoryLocation), past any deleted ancestors.
+      let holder = tree.byId.get(entry.parentId);
+      let root = holder;
+      while (holder && doomedIds.has(holder.id)) {
+        root = holder;
+        holder = holder.parentId ? tree.byId.get(holder.parentId) : undefined;
+      }
+      const destination = holder ? `in ${holder.name}` : root?.worn ? 'On the player' : 'Stashed';
+      return [{ item: entry, destination }];
+    });
+  }, [doomed, items, tree.byId]);
+
   async function bulkDelete(): Promise<void> {
-    setConfirmBulkDelete(false);
-    const ids = Array.from(selectedIds);
+    setPendingDelete(null);
     try {
-      const deletes = ids.flatMap((id) => {
-        const target = tree.byId.get(id);
-        return target
-          ? [
-              {
-                entityClass: 'character_inventory',
-                entityId: id,
-                humanName: `item "${target.name}"`,
-                characterId,
-              } as const,
-            ]
-          : [];
-      });
+      const deletes = doomed.map(
+        (target) =>
+          ({
+            entityClass: 'character_inventory',
+            entityId: target.id,
+            humanName: `item "${target.name}"`,
+            characterId,
+          }) as const,
+      );
       await enqueueDeletes(deletes);
       clear();
       toasts.push(`Deleted ${deletes.length} item${deletes.length === 1 ? '' : 's'}`, {
@@ -403,8 +550,15 @@ export function InventoryPanel({
 
   async function onCreate(e: FormEvent): Promise<void> {
     e.preventDefault();
+    if (!creation.ready) return;
     if (!name.trim()) {
       toasts.push('Item name cannot be blank', { kind: 'error' });
+      return;
+    }
+    if (!newLocationExists) {
+      toasts.push('The container chosen for this item no longer exists — choose a location', {
+        kind: 'error',
+      });
       return;
     }
     if (pickedLibraryItem?.calculation && !pricing) {
@@ -472,6 +626,7 @@ export function InventoryPanel({
       notes: null,
     };
 
+    const submitted = addValues;
     // Include every column on the LocalCharacterInventory row so the
     // encumbrance computation (which reads e.g. hideawayCapacityLbs from
     // the Dexie row) doesn't see `undefined` values and emit NaN.
@@ -523,20 +678,18 @@ export function InventoryPanel({
         pricingResolution: linkedLibraryId ? pricing : null,
       },
       () => {
-        setName('');
-        setQty('1');
-        setWeight('');
-        setCost('');
-        setNewLocation('');
-        setNewIsContainer(false);
-        setNewIsArmor(false);
-        setNewIsWeapon(false);
-        setNewEquipped(false);
-        setNewEnchantmentQuery('');
-        setNewEnchantments([]);
-        setMoreOpen(false);
-        setPickedLibraryItem(null);
-        setAddOpen(false);
+        // AGENTS.md rule 1: only fields still holding the submitted value
+        // reset. If anything was edited during the await, the dialog and the
+        // remaining draft stay as the user left them.
+        const untouched = (Object.keys(submitted) as (keyof ItemCreationValues)[]).every((key) =>
+          draftValuesEqual(liveAddValues.current[key], submitted[key]),
+        );
+        creation.clearSubmitted(submitted);
+        if (untouched) {
+          setMoreOpen(false);
+          setResolverOpen(false);
+          setAddOpen(false);
+        }
       },
     );
   }
@@ -653,6 +806,7 @@ export function InventoryPanel({
       equipmentAvailability,
       isSelected,
       onRowClick: handleClick,
+      onToggleSelect: toggle,
       canEdit: canWrite,
       campaignId,
       skillNames,
@@ -743,6 +897,7 @@ export function InventoryPanel({
 
   return (
     <section
+      ref={panelRef}
       className="card border border-base-300/60 bg-base-100 rounded-2xl overflow-visible"
       onPointerDownCapture={() => {
         pressedInside.current = true;
@@ -858,10 +1013,7 @@ export function InventoryPanel({
                 type="search"
                 className="input input-bordered input-sm min-w-32 flex-1 sm:max-w-xs"
                 value={filterText}
-                onChange={(event) => {
-                  clear();
-                  setFilterText(event.target.value);
-                }}
+                onChange={(event) => setFilterText(event.target.value)}
                 placeholder="Filter item names…"
                 aria-label="Filter inventory"
               />
@@ -869,16 +1021,13 @@ export function InventoryPanel({
                 <button
                   type="button"
                   className="btn btn-ghost btn-xs"
-                  onClick={() => {
-                    clear();
-                    setFilterText('');
-                  }}
+                  onClick={() => setFilterText('')}
                 >
                   Clear
                 </button>
               )}
               <output className="text-xs text-muted" aria-live="polite">
-                {filteredTree.matchedIds.size} of {items.length}
+                {shownCounts.worn + shownCounts.stashed} of {items.length}
               </output>
             </>
           )}
@@ -935,7 +1084,6 @@ export function InventoryPanel({
                       onClick={() => void bulkMove({ kind: 'stashed' }, 'Moved to Stashed:')}
                     >
                       Stashed
-                      <span className="text-base-content/40 text-[10px]">off-player</span>
                     </button>
                   </li>
                   <li className="border-b border-base-300/60 my-1" aria-hidden />
@@ -958,7 +1106,10 @@ export function InventoryPanel({
               </div>
               <button
                 type="button"
-                onClick={() => setConfirmBulkDelete(true)}
+                onClick={() => {
+                  setDeleteListExpanded(false);
+                  setPendingDelete(visibleItemIds().filter((id) => selectedIds.has(id)));
+                }}
                 className="btn btn-sm btn-error btn-outline"
               >
                 Delete {count}
@@ -987,7 +1138,7 @@ export function InventoryPanel({
                 className="field-rollback-flash btn btn-sm btn-primary"
                 onClick={() => setAddOpen(true)}
               >
-                Add item
+                {addDraft.dirty ? creationToggleLabel(false, true, 'item') : 'Add item'}
               </button>
             )}
           </div>
@@ -1064,7 +1215,7 @@ export function InventoryPanel({
             <div className="flex items-baseline justify-between mb-2">
               <h3 className="font-display text-lg">On the player</h3>
               <span className="label-eyebrow">
-                {carriedRoots.length} item{carriedRoots.length === 1 ? '' : 's'}
+                {shownCounts.worn} item{shownCounts.worn === 1 ? '' : 's'}
               </span>
             </div>
             {carriedRoots.length === 0 ? (
@@ -1077,10 +1228,13 @@ export function InventoryPanel({
               <div className="overflow-x-auto rounded-xl border border-base-300/60">
                 <Table
                   preferenceKey={`${character.id}:inventory:worn`}
-                  filterRows={flattenDFS(
-                    (tree.byParent.get(null) ?? []).filter((item) => item.worn),
-                    tree.byParent,
-                  ).map((item) => inventoryFilterValues(item, false, costTotals))}
+                  filterRows={wornSource.map((item) =>
+                    inventoryFilterValues(item, false, costTotals),
+                  )}
+                  searchRows={wornSource
+                    .filter((item) => !filterActive || filteredTree.matchedIds.has(item.id))
+                    .map((item) => inventoryFilterValues(item, false, costTotals))}
+                  onMatchCountChange={reportShown('worn')}
                   aria-label="Carried inventory"
                   className="table table-zebra inventory-table"
                 >
@@ -1164,10 +1318,13 @@ export function InventoryPanel({
               <div className="overflow-x-auto rounded-xl border border-base-300/60">
                 <Table
                   preferenceKey={`${character.id}:inventory:stashed`}
-                  filterRows={flattenDFS(
-                    (tree.byParent.get(null) ?? []).filter((item) => !item.worn),
-                    tree.byParent,
-                  ).map((item) => inventoryFilterValues(item, true, costTotals))}
+                  filterRows={stashedSource.map((item) =>
+                    inventoryFilterValues(item, true, costTotals),
+                  )}
+                  searchRows={stashedSource
+                    .filter((item) => !filterActive || filteredTree.matchedIds.has(item.id))
+                    .map((item) => inventoryFilterValues(item, true, costTotals))}
+                  onMatchCountChange={reportShown('stashed')}
                   aria-label="Stashed inventory"
                   className="table table-zebra inventory-table"
                 >
@@ -1222,7 +1379,7 @@ export function InventoryPanel({
           <form
             {...flashProps}
             onSubmit={(e) => void onCreate(e)}
-            className="modal-box field-rollback-flash flex w-[calc(var(--dialog-viewport-width,100dvw)-2rem)] max-w-2xl max-h-[calc(var(--dialog-viewport-height,100dvh)-2rem)] flex-col gap-3 overflow-y-auto border border-base-300 bg-base-100"
+            className={`modal-box field-rollback-flash flex w-[calc(var(--dialog-viewport-width,100dvw)-2rem)] max-w-2xl max-h-[calc(var(--dialog-viewport-height,100dvh)-2rem)] flex-col gap-3 overflow-y-auto border border-base-300 bg-base-100 ${draftAccentClass(addDraft.dirty)}`}
           >
             <header className="flex items-center justify-between gap-2">
               <h3 className="font-display text-xl">Add item</h3>
@@ -1243,9 +1400,11 @@ export function InventoryPanel({
                 initial={pricing}
                 onCancel={() => setResolverOpen(false)}
                 onResolve={(resolution) => {
-                  setPricing(resolution);
-                  setCost(String(resolution.outputs.cost));
-                  setWeight(String(resolution.outputs.weightLbs));
+                  setValues({
+                    pricing: resolution,
+                    cost: String(resolution.outputs.cost),
+                    weight: String(resolution.outputs.weightLbs),
+                  });
                   setResolverOpen(false);
                 }}
               />
@@ -1255,17 +1414,20 @@ export function InventoryPanel({
                 Change pricing choices
               </button>
             )}
-            <div className="flex flex-wrap items-center gap-2">
-              {campaignId ? (
-                <div className="flex-1 min-w-[200px]">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="flex min-w-[200px] flex-1 flex-col gap-1 text-sm">
+                <label htmlFor={`${addFieldId}-name`} className="label-eyebrow">
+                  Item name
+                </label>
+                {campaignId ? (
                   <LibraryAutocomplete<LibraryItemOut>
                     value={name}
                     onChange={(v) => {
-                      setName(v);
                       if (pickedLibraryItem && v !== pickedLibraryItem.name) {
-                        setPickedLibraryItem(null);
-                        setPricing(null);
+                        setValues({ name: v, pickedLibraryItem: null, pricing: null });
                         setResolverOpen(false);
+                      } else {
+                        setField('name', v);
                       }
                     }}
                     onPick={onPickLibraryItem}
@@ -1290,57 +1452,66 @@ export function InventoryPanel({
                         </span>
                       </div>
                     )}
-                    placeholder="Item name (type to search library)"
-                    aria-label="Item name"
+                    placeholder="Type to search the library"
+                    inputProps={{ id: `${addFieldId}-name` }}
                   />
-                </div>
-              ) : (
+                ) : (
+                  <input
+                    id={`${addFieldId}-name`}
+                    value={name}
+                    onChange={(e) => setField('name', e.target.value)}
+                    className="input input-sm input-bordered w-full min-w-0"
+                  />
+                )}
+              </div>
+              <label className="flex w-20 min-w-0 flex-col gap-1 text-sm">
+                <span className="label-eyebrow">Quantity</span>
                 <input
-                  placeholder="Item name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="input input-sm input-bordered flex-1 min-w-[200px]"
-                  aria-label="Item name"
+                  value={qty}
+                  inputMode="numeric"
+                  onChange={(e) => setField('qty', e.target.value)}
+                  className="num input input-sm input-bordered w-full min-w-0 text-right"
                 />
-              )}
-              <input
-                placeholder="Qty"
-                value={qty}
-                inputMode="numeric"
-                onChange={(e) => setQty(e.target.value)}
-                className="num input input-sm input-bordered w-14 sm:w-16 min-w-0 text-right"
-                aria-label="Quantity"
-              />
-              <input
-                placeholder="Weight"
-                value={weight}
-                inputMode="decimal"
-                onChange={(e) => setWeight(e.target.value)}
-                className="num input input-sm input-bordered w-20 sm:w-24 min-w-0 text-right"
-                aria-label="Weight (lbs)"
-              />
-              <input
-                placeholder="Cost"
-                value={cost}
-                inputMode="decimal"
-                onChange={(e) => setCost(e.target.value)}
-                className="num input input-sm input-bordered w-20 sm:w-24 min-w-0 text-right"
-                aria-label="Cost"
-              />
-              <select
-                value={newLocation}
-                onChange={(e) => setNewLocation(e.target.value)}
-                className="select select-sm select-bordered max-w-full min-w-0"
-                aria-label="Location"
-              >
-                <option value="">On the player</option>
-                <option value="stashed">Stashed</option>
-                {containers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    in {c.name}
-                  </option>
-                ))}
-              </select>
+              </label>
+              <label className="flex w-24 min-w-0 flex-col gap-1 text-sm">
+                <span className="label-eyebrow">Weight (lb)</span>
+                <input
+                  value={weight}
+                  inputMode="decimal"
+                  onChange={(e) => setField('weight', e.target.value)}
+                  className="num input input-sm input-bordered w-full min-w-0 text-right"
+                />
+              </label>
+              <label className="flex w-24 min-w-0 flex-col gap-1 text-sm">
+                <span className="label-eyebrow">Cost ($)</span>
+                <input
+                  value={cost}
+                  inputMode="decimal"
+                  onChange={(e) => setField('cost', e.target.value)}
+                  className="num input input-sm input-bordered w-full min-w-0 text-right"
+                />
+              </label>
+              <label className="flex min-w-0 max-w-full flex-col gap-1 text-sm">
+                <span className="label-eyebrow">Location</span>
+                <select
+                  value={newLocation}
+                  onChange={(e) => setField('newLocation', e.target.value)}
+                  className="select select-sm select-bordered max-w-full min-w-0"
+                >
+                  {!newLocationExists && (
+                    <option value={newLocation} disabled>
+                      Container no longer exists
+                    </option>
+                  )}
+                  <option value="">On the player</option>
+                  <option value="stashed">Stashed</option>
+                  {containers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      in {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button
                 type="button"
                 onClick={() => setMoreOpen((o) => !o)}
@@ -1366,57 +1537,60 @@ export function InventoryPanel({
                     magicItem: pickedLibraryItem?.magicItemData != null,
                   }}
                   onToggle={(facet, next) => {
-                    if (facet === 'container') setNewIsContainer(next);
-                    else if (facet === 'armor') setNewIsArmor(next);
-                    else if (facet === 'weapon') setNewIsWeapon(next);
+                    if (facet === 'container') setField('newIsContainer', next);
+                    else if (facet === 'armor') setField('newIsArmor', next);
+                    else if (facet === 'weapon') setField('newIsWeapon', next);
                   }}
                 />
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    className="checkbox checkbox-sm"
-                    checked={newEquipped && newLocationOnPlayer}
-                    disabled={!newLocationOnPlayer}
-                    aria-describedby={
-                      newLocationOnPlayer ? undefined : 'inventory-add-equipped-note'
-                    }
-                    onChange={(e) => setNewEquipped(e.target.checked)}
-                  />
-                  <span>Equipped</span>
+                <div className="flex items-center gap-2">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      className="checkbox checkbox-sm"
+                      checked={newEquipped && newLocationOnPlayer}
+                      disabled={!newLocationOnPlayer}
+                      aria-describedby={
+                        newLocationOnPlayer ? undefined : 'inventory-add-equipped-note'
+                      }
+                      onChange={(e) => setField('newEquipped', e.target.checked)}
+                    />
+                    <span>Equipped</span>
+                  </label>
                   {!newLocationOnPlayer && (
                     <span id="inventory-add-equipped-note" className="text-base-content/60">
                       Only items on the player can be equipped.
                     </span>
                   )}
-                </label>
+                </div>
                 {campaignId && (
                   <div className="min-w-[16rem] flex-1">
                     <LibraryAutocomplete<LibraryEnchantmentOut>
                       value={newEnchantmentQuery}
-                      onChange={setNewEnchantmentQuery}
+                      onChange={(query) => setField('newEnchantmentQuery', query)}
                       onPick={(definition) => {
-                        setNewEnchantments((current) => [
-                          ...current,
-                          {
-                            spellName: definition.name,
-                            definitionId: definition.id,
-                            definitionRevision: definition.revision,
-                            definitionSource: definition.source,
-                            mechanics: {
-                              applicability: definition.applicability,
-                              effects: definition.effects,
-                              levels: definition.levels,
-                              stackingPolicy: definition.stackingPolicy,
+                        setValues({
+                          newEnchantments: [
+                            ...newEnchantments,
+                            {
+                              spellName: definition.name,
+                              definitionId: definition.id,
+                              definitionRevision: definition.revision,
+                              definitionSource: definition.source,
+                              mechanics: {
+                                applicability: definition.applicability,
+                                effects: definition.effects,
+                                levels: definition.levels,
+                                stackingPolicy: definition.stackingPolicy,
+                              },
                             },
-                          },
-                        ]);
-                        setNewEnchantmentQuery('');
-                        if (definition.applicability === 'armor') setNewIsArmor(true);
-                        if (
-                          definition.applicability === 'weapon' ||
+                          ],
+                          newEnchantmentQuery: '',
+                          ...(definition.applicability === 'armor' ? { newIsArmor: true } : {}),
+                          ...(definition.applicability === 'weapon' ||
                           definition.applicability === 'shield'
-                        )
-                          setNewIsWeapon(true);
+                            ? { newIsWeapon: true }
+                            : {}),
+                        });
                       }}
                       fetchOptions={fetchEnchantments}
                       getOptionKey={(option) => option.id}
@@ -1443,8 +1617,9 @@ export function InventoryPanel({
                       type="button"
                       aria-label={`Remove ${enchantment.spellName}`}
                       onClick={() =>
-                        setNewEnchantments((current) =>
-                          current.filter((_, entryIndex) => entryIndex !== index),
+                        setField(
+                          'newEnchantments',
+                          newEnchantments.filter((_, entryIndex) => entryIndex !== index),
                         )
                       }
                     >
@@ -1454,15 +1629,29 @@ export function InventoryPanel({
                 ))}
               </div>
             )}
-            <footer className="modal-action mt-1">
+            <footer className="modal-action mt-1 items-center">
+              <DraftStatus draft={addDraft} className="mr-auto" />
+              {addDraft.dirty && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={creation.requestDiscard}
+                >
+                  Discard draft
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
                 onClick={() => setAddOpen(false)}
               >
-                Cancel
+                Close
               </button>
-              <button type="submit" disabled={creating} className="btn btn-sm btn-primary">
+              <button
+                type="submit"
+                disabled={creating || !creation.ready}
+                className="btn btn-sm btn-primary"
+              >
                 Add
               </button>
             </footer>
@@ -1470,15 +1659,65 @@ export function InventoryPanel({
         </dialog>
       )}
 
+      {creation.discardDialog}
+
       <ConfirmDialog
-        open={confirmBulkDelete}
-        title={`Delete ${count} item${count === 1 ? '' : 's'}?`}
+        open={pendingDelete !== null}
+        title={
+          doomed.length === 1 && doomed[0]
+            ? `Delete ${doomed[0].name}?`
+            : `Delete ${doomed.length} items?`
+        }
         confirmLabel="Delete"
         tone="error"
         onConfirm={() => void bulkDelete()}
-        onCancel={() => setConfirmBulkDelete(false)}
+        onCancel={() => setPendingDelete(null)}
       >
-        These items will be permanently removed from this character's inventory.
+        <div className="grid gap-2">
+          <p>
+            {doomed.length === 1 ? 'This item' : 'These items'} will be permanently removed from
+            this character's inventory.
+          </p>
+          {doomed.length > 1 && (
+            <div>
+              <ul id={deleteListId} className="list-disc pl-5">
+                {(deleteListExpanded ? doomed : doomed.slice(0, DELETE_PREVIEW_COUNT)).map(
+                  (entry) => (
+                    <li key={entry.id}>
+                      {entry.name}
+                      {entry.quantity !== 1 && <span className="num"> ×{entry.quantity}</span>}
+                    </li>
+                  ),
+                )}
+              </ul>
+              {doomed.length > DELETE_PREVIEW_COUNT && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs mt-1"
+                  aria-expanded={deleteListExpanded}
+                  aria-controls={deleteListId}
+                  onClick={() => setDeleteListExpanded((expanded) => !expanded)}
+                >
+                  {deleteListExpanded
+                    ? 'Show fewer'
+                    : `Show ${doomed.length - DELETE_PREVIEW_COUNT} more`}
+                </button>
+              )}
+            </div>
+          )}
+          {keptContents.length > 0 && (
+            <>
+              <p>Unselected contents are kept and move out of the deleted containers:</p>
+              <ul className="list-disc pl-5" aria-label="Contents kept">
+                {keptContents.map(({ item: entry, destination }) => (
+                  <li key={entry.id}>
+                    {entry.name} <span className="text-base-content/70">→ {destination}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
       </ConfirmDialog>
     </section>
   );

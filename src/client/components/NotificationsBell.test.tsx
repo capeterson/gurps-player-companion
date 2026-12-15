@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../lib/toast.tsx';
@@ -213,5 +213,40 @@ describe('NotificationsBell event and invitation actions', () => {
     expect(await screen.findByText('Accept failed')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
     expect(await screen.findByText('Decline failed')).toBeVisible();
+  });
+});
+
+describe('NotificationsBell states', () => {
+  it('shows loading, not "all caught up", while the first read is in flight', async () => {
+    mocks.list.mockReturnValue(new Promise(() => {}));
+    mount();
+    fireEvent.click(screen.getByLabelText('Notifications'));
+    expect(screen.getByText('Loading notifications…')).toBeInTheDocument();
+    expect(screen.queryByText("You're all caught up.")).toBeNull();
+  });
+
+  it('keeps loaded rows and flags them when a refresh fails', async () => {
+    mocks.list.mockResolvedValueOnce([eventNotification()]);
+    mount();
+    fireEvent.click(await screen.findByLabelText(/Notifications/));
+    expect(await screen.findByText('Mira updated')).toBeInTheDocument();
+    mocks.list.mockRejectedValue(new Error('Server error'));
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(screen.getByText('These may be out of date.')).toBeInTheDocument());
+    expect(screen.getByText('Mira updated')).toBeInTheDocument();
+  });
+
+  it('closes on Escape and returns focus to the bell', async () => {
+    mocks.list.mockResolvedValue([]);
+    mount();
+    const bell = screen.getByLabelText('Notifications');
+    const details = bell.closest('details') as HTMLDetailsElement;
+    details.open = true;
+    (details.querySelector('button, a') as HTMLElement | null)?.focus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(details.open).toBe(false);
   });
 });

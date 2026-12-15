@@ -638,7 +638,39 @@ export interface LocalMediaUpload {
   createdAt: string;
 }
 
+/**
+ * Device-local working copy of an explicit-save form (`src/client/drafts/`).
+ * Never synced, never in the outbox. Absent scope ids are stored as `''` so
+ * the compound indexes include every row (IndexedDB cannot index null).
+ */
+export interface LocalWorkingDraft {
+  /** Scope key: account, campaign, character, kind and target. */
+  id: string;
+  accountId: string;
+  /** Token session of the last writer. */
+  sessionId: string;
+  campaignId: string;
+  characterId: string;
+  kind: string;
+  /** Edited entity id, or `''` for a creation draft. */
+  entityId: string;
+  /** Creation slot, or `''` for an entity draft. */
+  creationKey: string;
+  label: string;
+  /** Only the top-level fields that differ from the saved values. */
+  changes: Record<string, unknown>;
+  /** Saved value of each changed field when it diverged; a missing key is unknown. */
+  base: Record<string, unknown>;
+  /** Monotonic per-row write counter. */
+  version: number;
+  /** Editor instance that wrote this version, so it can ignore its own echo. */
+  writerId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 class LocalDb extends Dexie {
+  workingDrafts!: Table<LocalWorkingDraft, string>;
   mediaUploads!: Table<LocalMediaUpload, string>;
   mediaManifests!: Table<MediaManifest, string>;
   characters!: Table<LocalCharacter, string>;
@@ -674,6 +706,10 @@ class LocalDb extends Dexie {
 
   constructor() {
     super('gurps-pc-local');
+    this.version(19).stores({
+      workingDrafts:
+        'id, accountId, [accountId+campaignId], [accountId+characterId], [accountId+kind], updatedAt',
+    });
     this.version(18).stores({ characterLoadouts: 'id, characterId, updatedAt, revision' });
     this.version(17).stores({}).upgrade(migrateSourcebookReferences);
     // Existing journal rows remain readable inline; new large bodies are lazy.
@@ -908,6 +944,7 @@ export const ALL_STORE_NAMES = [
   'rejectionToasts',
   'syncLog',
   'syncLogBodies',
+  'workingDrafts',
 ] as const;
 
 /**

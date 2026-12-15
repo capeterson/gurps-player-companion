@@ -132,10 +132,73 @@ describe('SoloTrackerCard', () => {
         expiryAcknowledgedAtRound: 61,
       });
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Shock' }));
     await waitFor(async () =>
       expect((await getLocalDb().soloEncounters.get('character-a'))?.effects).toEqual([]),
     );
     expect(await getLocalDb().outbox.count()).toBe(0);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(async () =>
+      expect((await getLocalDb().soloEncounters.get('character-a'))?.effects).toEqual([
+        expect.objectContaining({
+          id: 'expired',
+          name: 'Shock',
+          maintenanceCost: 2,
+          lastMaintainedRound: 61,
+          expiryAcknowledgedAtRound: 61,
+        }),
+      ]),
+    );
+  });
+
+  it('explains invalid effect and combatant drafts, keeps them, and distinguishes 0 from blank', async () => {
+    render(
+      <ToastProvider>
+        <SoloTrackerCard characterId="character-a" canWrite={true} />
+      </ToastProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Start tracker' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a combatant name.');
+    expect(screen.getByLabelText('Solo combatant name')).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add effect' }));
+    expect(screen.getByText('Enter an effect name.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Effect name')).toHaveFocus();
+
+    fireEvent.change(screen.getByLabelText('Effect name'), { target: { value: 'Haste' } });
+    fireEvent.change(screen.getByLabelText('Duration amount'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add effect' }));
+    expect(screen.getByText('Must be at least 1.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Duration amount')).toHaveFocus();
+    expect(screen.getByLabelText('Duration amount')).toHaveValue(0);
+
+    fireEvent.change(screen.getByLabelText('Duration amount'), { target: { value: '' } });
+    expect(screen.getByText('Enter a duration of 1 or more.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Duration amount'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Maintenance FP/min'), { target: { value: '1.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add effect' }));
+    expect(screen.getByText('Enter a whole number.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Maintenance FP/min')).toHaveFocus();
+    expect((await getLocalDb().soloEncounters.get('character-a'))?.effects).toEqual([]);
+
+    fireEvent.change(screen.getByLabelText('Maintenance FP/min'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add effect' }));
+    await waitFor(async () =>
+      expect((await getLocalDb().soloEncounters.get('character-a'))?.effects).toMatchObject([
+        { name: 'Haste', duration: { unit: 'rounds', amount: 3 }, maintenanceCost: 0 },
+      ]),
+    );
+
+    fireEvent.change(screen.getByLabelText('Effect name'), { target: { value: 'Blur' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add effect' }));
+    await waitFor(async () =>
+      expect((await getLocalDb().soloEncounters.get('character-a'))?.effects[1]).not.toHaveProperty(
+        'maintenanceCost',
+      ),
+    );
   });
 });

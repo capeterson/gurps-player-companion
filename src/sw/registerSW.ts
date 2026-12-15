@@ -66,6 +66,18 @@ let pendingUpdate: (() => void) | null = null;
  */
 let announcedWorker: ServiceWorker | null = null;
 
+/**
+ * Reload callback of a server-required update (the running build can no
+ * longer sync). Unlike `pendingUpdate` it survives dismissing the prompt, so
+ * the sync panel can keep offering Reload after the toast is gone.
+ */
+let requiredUpdate: (() => void) | null = null;
+
+/** The reload for a server-required update, if one was announced. */
+export function getRequiredClientUpdate(): (() => void) | null {
+  return requiredUpdate;
+}
+
 /** The reload callback for an already-discovered update, if any. */
 export function getPendingSwUpdate(): (() => void) | null {
   return pendingUpdate;
@@ -86,6 +98,7 @@ export function dismissPendingSwUpdate(): void {
 /** Test seam: forget both the announcement and the acknowledgement. */
 export function clearPendingSwUpdate(): void {
   pendingUpdate = null;
+  requiredUpdate = null;
   announcedWorker = null;
 }
 
@@ -268,6 +281,7 @@ let clientUpdateRequested = false;
 /** Test seam. */
 export function resetClientUpdateForTests(): void {
   clientUpdateRequested = false;
+  requiredUpdate = null;
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -356,7 +370,8 @@ export function requestClientUpdate(options: ClientUpdateOptions = {}): void {
     })();
   };
   pendingUpdate = reload;
-  window.dispatchEvent(new CustomEvent(UPDATE_READY_EVENT, { detail: { reload } }));
+  requiredUpdate = reload;
+  window.dispatchEvent(new CustomEvent(UPDATE_READY_EVENT, { detail: { reload, required: true } }));
 }
 
 export const swEvents = {

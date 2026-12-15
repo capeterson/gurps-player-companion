@@ -238,7 +238,7 @@ describe('SpellsPanel reading and table controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close add form' }));
     expect(name).not.toBeVisible();
     expect(enqueueCreate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '+ Add spell' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Resume spell draft' }));
     expect(screen.getByLabelText('Spell')).toHaveValue('Lantern Light');
   });
 

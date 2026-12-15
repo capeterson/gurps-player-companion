@@ -37,6 +37,8 @@ test.afterAll(() => {
 test('MCP Apps bridge renders shared sheet details in an opaque sandbox, with bounded overlays', async ({
   page,
 }) => {
+  // Seven full resize/interaction passes share one sandbox and one test budget.
+  test.setTimeout(90_000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const network: string[] = [];

@@ -15,7 +15,7 @@ export function Avatar({
   const initial = name.trim().charAt(0).toUpperCase() || '?';
   return (
     <span
-      className={`num inline-flex shrink-0 items-center justify-center rounded-full bg-base-200 text-[10px] font-medium text-base-content/70 ${
+      className={`num inline-flex shrink-0 items-center justify-center rounded-full bg-base-200 text-[10px] font-medium text-muted ${
         ring ? 'border border-base-300' : ''
       }`}
       style={{ width: size, height: size }}
@@ -56,7 +56,7 @@ export function AvatarStack({
       })}
       {overflow > 0 && (
         <span
-          className="num -ml-2 inline-flex items-center justify-center rounded-full bg-base-300 px-1.5 text-[10px] text-base-content/70 border border-base-300"
+          className="num -ml-2 inline-flex items-center justify-center rounded-full bg-base-300 px-1.5 text-[10px] text-muted border border-base-300"
           style={{ height: size }}
         >
           +{overflow}

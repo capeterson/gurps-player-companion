@@ -24,7 +24,7 @@ The feature is opt-in per instance with `PREVIEW_MODE_ENABLED=true` (default
 - A banner at the top of every page reads "Read-only preview" with **Create your
   account** and **Exit preview**. Home redirects to the preview campaign.
   Notifications, Settings and the signed-in user menu are absent; the account
-  menu offers About and **Exit preview** instead of Logout.
+  menu offers About and **Exit preview** instead of **Sign out**.
 - Leaving (either button) wipes the device's preview data with the same purge
   as sign-out. **Create your account** then opens registration.
 - The light/dark menu item works but stays on the device; guests have no account
@@ -108,6 +108,10 @@ copies `bootstrap/lantern_coast.yaml` and the art directory for this purpose.
 
 ## Client
 
+- Only the mounted `/preview` run adopts a guest token; a start that finishes after
+  the page unmounted, or while a session already exists, never replaces it
+  (`adoptGuestToken` keeps the existing session), and a signed-in result sends
+  the visitor home. A StrictMode double mount sends one request.
 - `lib/guestSession.ts` owns the session. The token store records
   `guest: { campaignId }` with an empty refresh token. The shared API client
   renews an expired guest token with `POST /auth/guest`; a `404` ends the

@@ -307,7 +307,7 @@ function LoadoutRow({
           data-loadout-handle={id}
           aria-label={`Reorder ${name}`}
           aria-keyshortcuts="ArrowUp ArrowDown"
-          className="btn btn-ghost btn-xs cursor-grab px-1 text-base-content/50"
+          className="btn btn-ghost btn-xs min-h-6 min-w-6 cursor-grab px-1 text-dim pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           onKeyDown={onHandleKey}
           onDragStart={onDragStart}
           onDragEnd={onDragEnd}

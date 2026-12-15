@@ -73,7 +73,9 @@ interface TableState {
   enabled: boolean;
   filters: Filters;
   rows: readonly TableValues[];
-  setColumnEnabled: (column: string, enabled: boolean) => void;
+  setColumn: (column: string, enabled: boolean, label: string) => void;
+  /** Each heading's filter button, so removing a filter can return focus to the table. */
+  triggers: { current: Map<string, { current: HTMLButtonElement | null }> };
   register: (id: string, values: TableValues | null) => void;
   open: (
     key: string,
@@ -93,7 +95,30 @@ export interface TableProps extends ComponentProps<'table'> {
   filterable?: boolean;
   /** Supply all source rows when search, pagination or folding limits mounted rows. */
   filterRows?: readonly TableValues[];
+  /**
+   * The subset of `filterRows` the owner's own search leaves in play. Column filters
+   * apply to these rows for counts and the no-match message while `filterRows` keeps
+   * supplying every column's full option list. Defaults to all source rows.
+   */
+  searchRows?: readonly TableValues[];
+  /**
+   * Reports how many `searchRows` pass the column filters. A table whose owner shows
+   * its own result count passes this; the table then omits its own count.
+   */
+  onMatchCountChange?: (count: number) => void;
 }
+
+const ACTION_TARGET = 'min-h-6 pointer-coarse:min-h-11';
+const bounds = (range: TableRangeFilter) =>
+  range.min !== null && range.max !== null
+    ? `${formatBound(range.min)}–${formatBound(range.max)}`
+    : range.min !== null
+      ? `≥ ${formatBound(range.min)}`
+      : `≤ ${formatBound(range.max ?? 0)}`;
+const describeFilter = (filter: ColumnFilter) =>
+  isRangeFilter(filter)
+    ? bounds(filter)
+    : filter.map((value) => (value === '' ? '(Blank)' : value)).join(', ');
 
 export function Table({ preferenceKey, ...props }: TableProps) {
   // Remount preference state if the owning character/campaign/table changes.
@@ -104,6 +129,8 @@ function TableImpl({
   preferenceKey,
   filterable = true,
   filterRows,
+  searchRows,
+  onMatchCountChange,
   children,
   ...props
 }: TableProps) {
@@ -117,16 +144,21 @@ function TableImpl({
     grouping?: TableColumnGrouping;
   } | null>(null);
   const [disabledColumns, setDisabledColumns] = useState<readonly string[]>([]);
-  const setColumnEnabled = useCallback((column: string, enabled: boolean) => {
+  const [columnLabels, setColumnLabels] = useState<Readonly<Record<string, string>>>({});
+  const triggers = useRef(new Map<string, { current: HTMLButtonElement | null }>());
+  const setColumn = useCallback((column: string, enabled: boolean, label: string) => {
+    setColumnLabels((current) =>
+      current[column] === label ? current : { ...current, [column]: label },
+    );
     setDisabledColumns((current) => {
       if (enabled)
         return current.includes(column) ? current.filter((key) => key !== column) : current;
       return current.includes(column) ? current : [...current, column];
     });
   }, []);
-  const effectiveFilters = Object.fromEntries(
-    Object.entries(filters).filter(([key]) => !disabledColumns.includes(key)),
-  );
+  const effectiveFilters: Filters = filterable
+    ? Object.fromEntries(Object.entries(filters).filter(([key]) => !disabledColumns.includes(key)))
+    : {};
   const [saveFailed, setSaveFailed] = useState(false);
   const register = useMemo(
     () => (id: string, values: TableValues | null) => {
@@ -151,7 +183,8 @@ function TableImpl({
   const state: TableState = {
     enabled: filterable,
     filters: effectiveFilters,
-    setColumnEnabled,
+    setColumn,
+    triggers,
     rows: filterRows ?? Object.values(registered),
     register: filterRows ? skipRegistration : register,
     open: (key, label, trigger, rangeStep, grouping) =>
@@ -167,18 +200,82 @@ function TableImpl({
     setMenu(null);
     menu?.trigger.focus();
   }, [menu]);
-  const activeCount = filterable ? Object.keys(effectiveFilters).length : 0;
+  const activeEntries = Object.entries(effectiveFilters);
+  const activeCount = activeEntries.length;
+  const candidateRows = searchRows ?? state.rows;
+  const matchCount = candidateRows.filter((row) => rowMatchesFilters(row, effectiveFilters)).length;
+  const reportMatchCount = useRef(onMatchCountChange);
+  reportMatchCount.current = onMatchCountChange;
+  useLayoutEffect(() => {
+    reportMatchCount.current?.(matchCount);
+  }, [matchCount]);
+  useLayoutEffect(() => () => reportMatchCount.current?.(0), []);
+  /** The removed chip (or the bar) leaves the page; keep keyboard focus in the table. */
+  const [refocus, setRefocus] = useState(0);
+  const bar = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => {
+    if (!refocus) return;
+    const remaining = bar.current?.querySelector<HTMLElement>('button');
+    if (remaining) {
+      remaining.focus();
+      return;
+    }
+    for (const trigger of triggers.current.values()) {
+      const button = trigger.current;
+      if (
+        button?.isConnected &&
+        (typeof button.checkVisibility !== 'function' || button.checkVisibility())
+      ) {
+        button.focus();
+        return;
+      }
+    }
+  }, [refocus]);
+  function removeFilter(key: string) {
+    const next = { ...filters };
+    delete next[key];
+    save(next);
+    setRefocus((count) => count + 1);
+  }
   return (
     <TableContext.Provider value={state}>
       {activeCount > 0 && (
-        <output className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
-          <span>
-            {activeCount} column {activeCount === 1 ? 'filter' : 'filters'} active
-          </span>
-          <button type="button" className="btn btn-ghost btn-xs" onClick={() => save({})}>
+        <fieldset
+          ref={bar}
+          aria-label="Active filters"
+          className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs min-w-0"
+        >
+          {activeEntries.map(([key, filter]) => {
+            const text = `${columnLabels[key] ?? key}: ${describeFilter(filter)}`;
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`btn btn-outline btn-primary btn-xs h-auto max-w-full gap-1 whitespace-normal px-2 py-0.5 text-left font-normal [overflow-wrap:anywhere] ${ACTION_TARGET}`}
+                aria-label={`Remove filter ${text}`}
+                onClick={() => removeFilter(key)}
+              >
+                <span className="min-w-0">{text}</span>
+                <span aria-hidden="true">✕</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className={`btn btn-ghost btn-xs ${ACTION_TARGET}`}
+            onClick={() => {
+              save({});
+              setRefocus((count) => count + 1);
+            }}
+          >
             Clear all filters
           </button>
-        </output>
+          {!onMatchCountChange && (
+            <output aria-live="polite" className="text-base-content/60">
+              {matchCount} of {state.rows.length} shown
+            </output>
+          )}
+        </fieldset>
       )}
       {saveFailed && (
         <output className="block px-3 text-xs text-warning">
@@ -186,13 +283,13 @@ function TableImpl({
         </output>
       )}
       <table {...props}>{children}</table>
-      {activeCount > 0 &&
-        state.rows.length > 0 &&
-        !state.rows.some((row) => rowMatchesFilters(row, effectiveFilters)) && (
-          <output className="block px-3 py-4 text-sm text-base-content/60">
-            No rows match the column filters.
-          </output>
-        )}
+      {activeCount > 0 && candidateRows.length > 0 && matchCount === 0 && (
+        <output className="block px-3 py-4 text-sm text-base-content/60">
+          {candidateRows.length < state.rows.length
+            ? 'No rows match the search and column filters.'
+            : 'No rows match the column filters.'}
+        </output>
+      )}
       {filterable && menu?.rangeStep && (
         <ColumnRangeMenu
           key={menu.key}
@@ -264,12 +361,19 @@ export function TableHeader({
   indicatorClassName?: string;
 }) {
   const table = useContext(TableContext);
-  const setEnabled = table?.setColumnEnabled;
+  const setTableColumn = table?.setColumn;
   useLayoutEffect(() => {
-    setEnabled?.(column, filterable);
-    return () => setEnabled?.(column, true);
-  }, [column, filterable, setEnabled]);
+    setTableColumn?.(column, filterable, filterLabel);
+    return () => setTableColumn?.(column, true, filterLabel);
+  }, [column, filterable, filterLabel, setTableColumn]);
   const filterButton = useRef<HTMLButtonElement>(null);
+  const triggers = table?.triggers;
+  useLayoutEffect(() => {
+    triggers?.current.set(column, filterButton);
+    return () => {
+      triggers?.current.delete(column);
+    };
+  }, [column, triggers]);
   const enabled = filterable && table?.enabled;
   const active = enabled && column in table.filters;
   const open = (heading: HTMLElement) => {
@@ -382,16 +486,19 @@ const valueFilterFor = (filter: ColumnFilter | undefined): string[] =>
 const rangeFilterFor = (filter: ColumnFilter | undefined): TableRangeFilter =>
   filter && isRangeFilter(filter) ? filter : { min: null, max: null };
 
-function useFilteredRow(values: TableValues | undefined) {
+/** A row inside a `TableBody` shares that body's registration, so it is counted once. */
+const InsideBody = createContext(false);
+
+function useFilteredRow(values: TableValues | undefined, registers: boolean) {
   const table = useContext(TableContext);
   const id = useId();
   const serialized = JSON.stringify(values);
   const register = table?.register;
   useLayoutEffect(() => {
-    if (!register || !serialized) return;
+    if (!register || !serialized || !registers) return;
     register(id, JSON.parse(serialized) as TableValues);
     return () => register(id, null);
-  }, [register, id, serialized]);
+  }, [register, id, serialized, registers]);
   return Boolean(table?.enabled && values && !rowMatchesFilters(values, table.filters));
 }
 
@@ -403,8 +510,12 @@ export function TableBody({
 }: ComponentProps<'tbody'> & {
   filterValues?: TableValues;
 }) {
-  const filtered = useFilteredRow(filterValues);
-  return <tbody {...props} hidden={hidden || filtered} />;
+  const filtered = useFilteredRow(filterValues, true);
+  return (
+    <InsideBody.Provider value={true}>
+      <tbody {...props} hidden={hidden || filtered} />
+    </InsideBody.Provider>
+  );
 }
 
 export function TableRow({
@@ -414,7 +525,8 @@ export function TableRow({
 }: ComponentProps<'tr'> & {
   filterValues?: TableValues;
 }) {
-  const filtered = useFilteredRow(filterValues);
+  const inBody = useContext(InsideBody);
+  const filtered = useFilteredRow(filterValues, !inBody);
   return <tr {...props} hidden={hidden || filtered} />;
 }
 

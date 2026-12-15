@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../../lib/toast.tsx';
 import { ArmorFacetEditor } from './ArmorFacetEditor.tsx';
 import { ItemForm } from './ItemForm.tsx';
 
@@ -8,6 +9,7 @@ function renderForm(isPending = false) {
   const onSubmit = vi.fn();
   render(
     <ItemForm definitions={[]} isPending={isPending} onCancel={vi.fn()} onSubmit={onSubmit} />,
+    { wrapper: ToastProvider },
   );
   return { onSubmit };
 }
@@ -118,7 +120,7 @@ describe('ArmorFacetEditor typed facets', () => {
       const [text, setText] = useState('dr: 4\nlocations: [torso]');
       return <ArmorFacetEditor text={text} onChange={setText} />;
     }
-    render(<Harness />);
+    render(<Harness />, { wrapper: ToastProvider });
     fireEvent.click(screen.getByRole('button', { name: 'All armor fields' }));
     fireEvent.change(screen.getByLabelText('Dr'), { target: { value: '6' } });
     fireEvent.click(screen.getByRole('radio', { name: 'Front only' }));
@@ -135,6 +137,7 @@ describe('ArmorFacetEditor typed facets', () => {
         }
         onChange={vi.fn()}
       />,
+      { wrapper: ToastProvider },
     );
     expect(screen.getByLabelText('Defense Bonus')).toHaveValue(1);
     expect(screen.getByRole('radio', { name: 'Front only' })).toBeChecked();
@@ -196,6 +199,7 @@ describe('ArmorFacetEditor typed facets', () => {
         <ArmorFacetEditor text="dr: 0" onChange={vi.fn()} />
         <ArmorFacetEditor text="dr: 0" onChange={vi.fn()} />
       </>,
+      { wrapper: ToastProvider },
     );
     for (const field of screen.getAllByLabelText('Damage resistance (DR)')) {
       fireEvent.change(field, { target: { value: '-1' } });

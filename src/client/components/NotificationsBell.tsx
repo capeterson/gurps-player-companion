@@ -20,6 +20,7 @@ import {
   useInvitationResponses,
 } from '../features/campaigns/CampaignInvitation.tsx';
 import { useConnectionStatus } from '../hooks/useConnectionStatus.ts';
+import { useDropdownMenu } from '../hooks/useDropdownMenu.ts';
 import { useViewportBoundedOverlay } from '../hooks/useViewportBoundedOverlay.ts';
 import { ApiError, api } from '../lib/api.ts';
 import { useDesktopNotificationDelivery } from '../lib/desktopNotifications.ts';
@@ -38,6 +39,7 @@ export function NotificationsBell({ triggerClassName = '' }: { triggerClassName?
   const qc = useQueryClient();
   const toasts = useToasts();
   const { online } = useConnectionStatus();
+  const menu = useDropdownMenu();
   const panelRef = useViewportBoundedOverlay<HTMLDivElement>(true, undefined, {
     constrainHeight: true,
   });
@@ -53,6 +55,8 @@ export function NotificationsBell({ triggerClassName = '' }: { triggerClassName?
   useDesktopNotificationDelivery(me.data?.id, notifications.data);
   const items = notifications.data ?? [];
   const unavailableOffline = !online && notifications.data === undefined;
+  const loading = notifications.isPending && !unavailableOffline;
+  const showingStale = notifications.data !== undefined && (notifications.isError || !online);
   const unread = items.filter((n) => n.readAt === null);
 
   const invitationResponses = useInvitationResponses();
@@ -82,7 +86,7 @@ export function NotificationsBell({ triggerClassName = '' }: { triggerClassName?
   });
 
   return (
-    <details className="dropdown dropdown-end relative z-50">
+    <details ref={menu.ref} className="dropdown dropdown-end relative z-50">
       <summary
         className={`btn btn-ghost btn-sm btn-square relative ${triggerClassName}`}
         aria-label={unread.length > 0 ? `Notifications (${unread.length} unread)` : 'Notifications'}
@@ -118,6 +122,18 @@ export function NotificationsBell({ triggerClassName = '' }: { triggerClassName?
             </button>
           )}
         </div>
+        {loading && (
+          <output className="block py-4 text-center text-sm text-base-content/60">
+            Loading notifications…
+          </output>
+        )}
+        {showingStale && (
+          <p className="mb-2 text-xs text-muted">
+            {online
+              ? 'These may be out of date.'
+              : 'Showing notifications from before you went offline.'}
+          </p>
+        )}
         {unavailableOffline ? (
           <p className="text-sm text-base-content/60 py-4 text-center">
             Notifications unavailable offline.
@@ -131,7 +147,7 @@ export function NotificationsBell({ triggerClassName = '' }: { triggerClassName?
             />
           )
         )}
-        {items.length === 0 && !notifications.isError && !unavailableOffline ? (
+        {items.length === 0 && !notifications.isError && !unavailableOffline && !loading ? (
           <p className="text-sm text-base-content/60 py-4 text-center">You're all caught up.</p>
         ) : items.length > 0 ? (
           <ul className="grid gap-2">
@@ -182,10 +198,9 @@ export function NotificationsBell({ triggerClassName = '' }: { triggerClassName?
                       <Link
                         className="btn btn-ghost btn-xs"
                         to={event.data.href}
-                        onClick={(event) => {
+                        onClick={() => {
                           if (isUnread) markRead.mutate(n.id);
-                          const dropdown = event.currentTarget.closest('details');
-                          if (dropdown) dropdown.open = false;
+                          menu.close();
                         }}
                       >
                         View

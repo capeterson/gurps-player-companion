@@ -24,6 +24,19 @@ import { useToasts } from '../lib/toast.tsx';
 import { tokenStore } from '../lib/tokenStore.ts';
 import { useFlashState } from './useFlashState.ts';
 
+/**
+ * The login session that owns saves. A sandboxed read-only view (an MCP App
+ * iframe without `allow-same-origin`) denies storage access; it has no session.
+ */
+function readSessionId(): string | undefined {
+  try {
+    return tokenStore.read()?.sessionId;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'SecurityError') return undefined;
+    throw error;
+  }
+}
+
 export interface UseDraftFieldOptions<V> {
   /** Human-readable field name used in toast messages, e.g. "ST". */
   readonly name: string;
@@ -89,6 +102,12 @@ export interface UseDraftFieldReturn {
   readonly setValue: (raw: string) => void;
   /** Commit the draft.  Typically called from onBlur. */
   readonly commit: () => void;
+  /**
+   * Abandon text typed since the last commit and show the value it replaced
+   * (the latest saved value, or a commit still saving).  Returns false when
+   * there was nothing uncommitted.  Never cancels a commit already made.
+   */
+  readonly cancel: () => boolean;
   /** True while a save is in flight (or a queued follow-up is pending). */
   readonly isSaving: boolean;
   /** Last error message produced by parse/validate/save.  Cleared on next setValue. */
@@ -104,6 +123,8 @@ export interface UseDraftFieldReturn {
     readonly value: string;
     readonly onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
     readonly onBlur: () => void;
+    /** Escape cancels an uncommitted edit; it propagates when there is none. */
+    readonly onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => void;
     readonly 'data-flashing': 'true' | 'false';
     readonly 'data-flash-parity': '0' | '1';
   };
@@ -125,6 +146,8 @@ export function useDraftField<V>(opts: UseDraftFieldOptions<V>): UseDraftFieldRe
   const draftRef = useRef(draft);
   const dirty = useRef(false);
   const editVersion = useRef(0);
+  /** `editVersion` handed to the last commit: later versions are uncommitted. */
+  const committedEdit = useRef(0);
   // Knowledge advances independently of the text the user is still editing.
   // Unknown is distinct from a legitimate null/undefined field value.
   const committed = useRef<{ value: V } | null>({ value: opts.serverValue });
@@ -151,15 +174,11 @@ export function useDraftField<V>(opts: UseDraftFieldOptions<V>): UseDraftFieldRe
     storageMode: boolean;
     outcome?: Promise<Outcome>;
   };
-  const sessionId = useSyncExternalStore(
-    tokenStore.subscribe,
-    () => tokenStore.read()?.sessionId,
-    () => undefined,
-  );
+  const sessionId = useSyncExternalStore(tokenStore.subscribe, readSessionId, () => undefined);
   const newScope = useCallback(
     (key: string | undefined): Scope => ({
       key,
-      sessionId: tokenStore.read()?.sessionId,
+      sessionId: readSessionId(),
       inflight: null,
       queued: null,
       localQueue: [],
@@ -174,7 +193,7 @@ export function useDraftField<V>(opts: UseDraftFieldOptions<V>): UseDraftFieldRe
       mounted.current &&
       scope.current === origin &&
       (options.current.scopeKey ?? options.current.flashKey) === origin.key &&
-      tokenStore.read()?.sessionId === origin.sessionId,
+      readSessionId() === origin.sessionId,
     [],
   );
 
@@ -301,7 +320,7 @@ export function useDraftField<V>(opts: UseDraftFieldOptions<V>): UseDraftFieldRe
   const performSave = useCallback(
     async (attempt: Attempt): Promise<void> => {
       const owner = attempt.scope;
-      const sessionActive = () => tokenStore.read()?.sessionId === owner.sessionId;
+      const sessionActive = () => readSessionId() === owner.sessionId;
       const active = () => inScope(owner);
       // Committed follow-ups belong to their original scope even if the
       // component unmounts or starts showing another entity.
@@ -383,6 +402,7 @@ export function useDraftField<V>(opts: UseDraftFieldOptions<V>): UseDraftFieldRe
 
   const commit = useCallback(() => {
     if (!dirty.current) return;
+    committedEdit.current = editVersion.current;
     const config = options.current;
     let value: V;
     try {
@@ -415,7 +435,7 @@ export function useDraftField<V>(opts: UseDraftFieldOptions<V>): UseDraftFieldRe
       onError: config.onError ?? defaultOnError,
       storageMode: Boolean(config.persistOnCommit || config.enqueueOnCommit),
     };
-    if (tokenStore.read()?.sessionId !== attempt.scope.sessionId) return;
+    if (readSessionId() !== attempt.scope.sessionId) return;
     if (config.enqueueOnCommit) {
       // Start storage transactions synchronously with the gesture, preserving
       // ordering with relative/pool updates from other hook instances.
@@ -433,10 +453,47 @@ export function useDraftField<V>(opts: UseDraftFieldOptions<V>): UseDraftFieldRe
     else void performSave(attempt);
   }, [performSave, rollback]);
 
+  const cancel = useCallback((): boolean => {
+    if (!dirty.current || editVersion.current === committedEdit.current) return false;
+    const current = scope.current;
+    const saving = current.queued ?? current.localQueue.at(-1) ?? current.inflight;
+    editVersion.current++;
+    committedEdit.current = editVersion.current;
+    setError(null);
+    if (saving) {
+      // Back to the moment of that commit: it settles (or rolls back) the
+      // shown text exactly as if nothing had been typed after it.
+      saving.editVersion = editVersion.current;
+      show(saving.value);
+      return true;
+    }
+    dirty.current = false;
+    if (committed.current) show(committed.current.value);
+    else {
+      const read = reader();
+      if (read) void refreshRef.current(read, true);
+      else show(options.current.serverValue);
+    }
+    return true;
+  }, [show, reader]);
+
+  const onKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLElement>) => {
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+      // Only a real cancel consumes Escape; otherwise dialogs and menus close.
+      if (cancel()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    },
+    [cancel],
+  );
+
   return {
     value: draft,
     setValue,
     commit,
+    cancel,
     isSaving,
     error,
     flashing,
@@ -444,6 +501,7 @@ export function useDraftField<V>(opts: UseDraftFieldOptions<V>): UseDraftFieldRe
       value: draft,
       onChange: (event) => setValue(event.target.value),
       onBlur: commit,
+      onKeyDown,
       ...flashProps,
     },
   };

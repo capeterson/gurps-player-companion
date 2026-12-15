@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  bladeId,
   bladeName,
   mcpCharacter,
   mcpMinimalCharacter,
@@ -66,10 +67,85 @@ describe('embedded character details', () => {
   it('failure clears the character and offers an explicit refresh', () => {
     const view = show();
     view.rerender(
-      <CharacterDetailsApp data={null} error="Access denied" refresh={() => undefined} />,
+      <MemoryRouter>
+        <ToastProvider>
+          <CharacterDetailsApp data={null} error="Access denied" refresh={() => undefined} />
+        </ToastProvider>
+      </MemoryRouter>,
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Access denied');
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeVisible();
     expect(screen.queryByText('MCP Test Hero')).toBeNull();
+  });
+
+  describe('embedded inventory links', () => {
+    const stoneId = '0193b3c0-f1f0-7000-8000-00000000a0f1';
+    const stoneName = 'Moonlit powerstone';
+    function withStone() {
+      const base = mcpCharacter();
+      const blade = base.inventory.find((item) => item.id === bladeId);
+      if (!blade) throw new Error('Missing blade');
+      return {
+        ...base,
+        inventory: [
+          ...base.inventory,
+          {
+            ...blade,
+            id: stoneId,
+            name: stoneName,
+            parentId: blade.parentId,
+            weaponData: null,
+            powerstoneData: { maxEnergy: 10, currentEnergy: 4 },
+          },
+        ],
+      };
+    }
+
+    it('opens Inventory, expands the closed container and highlights the target, repeatedly', async () => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      show(withStone());
+      fireEvent.click(screen.getByRole('button', { name: 'Magic' }));
+      const link = screen.getByRole('link', { name: stoneName });
+      fireEvent.click(link);
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Inventory' })).toHaveAttribute(
+          'aria-current',
+          'page',
+        ),
+      );
+      expect(await screen.findByText(stoneName)).toBeVisible();
+      expect(document.getElementById(`inventory-${stoneId}`)).not.toBeNull();
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('button', { name: `Edit ${stoneName}` })).toBeNull();
+
+      // The same link followed again from another section re-reveals and re-scrolls.
+      fireEvent.click(screen.getByRole('button', { name: 'Skills' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Magic' }));
+      fireEvent.click(screen.getByRole('link', { name: stoneName }));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Inventory' })).toHaveAttribute(
+          'aria-current',
+          'page',
+        ),
+      );
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(2));
+    });
+
+    it('stays put and clears the hash when the linked item does not exist', () => {
+      render(
+        <MemoryRouter initialEntries={['/#inventory-missing']}>
+          <ToastProvider>
+            <CharacterDetailsApp data={withStone()} error={null} />
+          </ToastProvider>
+        </MemoryRouter>,
+      );
+      expect(screen.getByRole('button', { name: 'Overview' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(screen.getByRole('heading', { name: 'Attributes' })).toBeVisible();
+      expect(window.location.hash).toBe('');
+    });
   });
 });

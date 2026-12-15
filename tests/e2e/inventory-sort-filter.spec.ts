@@ -26,7 +26,7 @@ async function addItem(page: Page, name: string, quantity: string, cost: string)
   const dialog = await openAddItem(page);
   await dialog.getByLabel('Item name').fill(name);
   await dialog.getByLabel('Quantity').fill(quantity);
-  await dialog.getByLabel('Weight (lbs)').fill('1');
+  await dialog.getByLabel('Weight (lb)').fill('1');
   await dialog.getByLabel('Cost').fill(cost);
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -119,4 +119,75 @@ test('inventory sorts by heading and filters ranges inside the viewport', async 
       );
     });
   }
+});
+
+test('inventory search and column filters intersect, count together and clear', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/register');
+  await page.getByLabel(/email/i).fill(`inventory-intersect-${Date.now()}@example.com`);
+  await page.getByLabel(/display name/i).fill('Inventory intersect');
+  await page.getByLabel(/^password\b/i).fill('CorrectHorseBatteryStaple1');
+  await page.getByRole('button', { name: /(create account|sign up|register)/i }).click();
+  await expect(page.getByRole('navigation')).toBeVisible({ timeout: 15_000 });
+  await page.goto('/characters');
+  await page.getByLabel(/new character name/i).fill('Inventory intersect');
+  await page.getByRole('button', { name: /^create$/i }).click();
+  await expectCharacterNavigationReady(page);
+  await selectCharacterSection(page, 'Inventory');
+  await addItem(page, 'Broadsword', '1', '500');
+  await addItem(page, 'Crossbow bolts', '20', '2');
+  await addItem(page, 'Rations', '6', '2');
+
+  const carried = page.getByRole('table', { name: 'Carried inventory', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Filter inventory' });
+  const count = page.getByRole('status').filter({ hasText: /\d+ of \d+/ });
+  await expect(count).toHaveText('3 of 3');
+
+  await carried
+    .getByRole('columnheader')
+    .filter({ has: page.getByRole('button', { name: 'Sort by Qty' }) })
+    .click({ button: 'right' });
+  const menu = page.getByRole('dialog', { name: 'Filter Qty' });
+  const max = menu.getByRole('spinbutton', { name: 'Maximum Qty value' });
+  await max.fill('6');
+  await max.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(count).toHaveText('2 of 3');
+  const chip = page.getByRole('button', { name: 'Remove filter Qty: ≤ 6' });
+  await expect(chip).toBeVisible();
+  expect((await chip.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
+
+  // "w" matches Broadsword and Crossbow bolts; only Broadsword is within Qty ≤ 6.
+  await search.fill('w');
+  await expect(count).toHaveText('1 of 3');
+  await expect(carried.getByText('Broadsword', { exact: true })).toBeVisible();
+  await expect(carried.getByText('Crossbow bolts', { exact: true })).toBeHidden();
+  await expect(carried.getByText('Rations', { exact: true })).toBeHidden();
+
+  // The name search alone matches an item that the column filter excludes.
+  await search.fill('bolts');
+  await expect(count).toHaveText('0 of 3');
+  await expect(page.getByText('No rows match the search and column filters.')).toBeVisible();
+
+  await chip.click();
+  await expect(chip).toBeHidden();
+  await expect(count).toHaveText('1 of 3');
+  await expect(carried.getByText('Crossbow bolts', { exact: true })).toBeVisible();
+
+  // Clear all filters keeps the search; clearing the search restores every row.
+  await carried
+    .getByRole('columnheader')
+    .filter({ has: page.getByRole('button', { name: 'Sort by Qty' }) })
+    .click({ button: 'right' });
+  await max.fill('1');
+  await max.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(count).toHaveText('0 of 3');
+  await page.getByRole('button', { name: 'Clear all filters' }).click();
+  await expect(count).toHaveText('1 of 3');
+  await search.fill('');
+  await expect(count).toHaveText('3 of 3');
 });

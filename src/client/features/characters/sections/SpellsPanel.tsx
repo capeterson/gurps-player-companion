@@ -15,6 +15,7 @@ import { AppIcon } from '../../../components/ui/AppIcon.tsx';
 import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.tsx';
 import { RollLevelChip } from '../../../components/ui/RollLevelChip.tsx';
 import { Table, TableBody } from '../../../components/ui/Table.tsx';
+import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
 import { useDialogState } from '../../../hooks/useDialogState.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../../hooks/useDraftField.ts';
 import { useFlashGroup } from '../../../hooks/useFlashGroup.ts';
@@ -42,6 +43,11 @@ import {
 } from './useEntityRowPatch.ts';
 import { useLibraryFetcher } from './useLibraryFetcher.ts';
 import {
+  type SheetCreationDraft,
+  creationToggleLabel,
+  useSheetCreationDraft,
+} from './useSheetCreationDraft.ts';
+import {
   SortableHeader,
   compareOptionalLevel,
   compareTableText,
@@ -53,31 +59,45 @@ interface AddSpellFormProps {
   campaignId: string | null;
   canWrite: boolean;
   submission: ReturnType<typeof useAddEntityForm>;
+  creation: SheetCreationDraft<SpellCreationValues>;
 }
 
-interface SpellSnapshot {
+type SpellCreationValues = {
   name: string;
-  nameRaw: string;
   college: string;
-  collegeRaw: string;
   difficulty: SpellDifficulty;
-  points: number;
-  pointsRaw: string;
-  baseEnergyCost: number;
-  baseEnergyCostRaw: string;
-  /** Library row the name was picked from, if any. */
+  points: string;
+  baseEnergyCost: string;
+  /**
+   * Full library row when the name was picked from the autocomplete;
+   * carries book fields (maintenance, casting time, ...) into the create.
+   */
   library: LibrarySpellOut | null;
+};
+
+const SPELL_CREATION_DEFAULTS: SpellCreationValues = {
+  name: '',
+  college: '',
+  difficulty: 'H',
+  points: '1',
+  baseEnergyCost: '1',
+  library: null,
+};
+
+function describeSpellDraft(values: SpellCreationValues): string {
+  const name = values.name.trim();
+  return name ? `new spell ${name}` : 'new spell';
 }
 
-function AddSpellForm({ characterId, campaignId, canWrite, submission }: AddSpellFormProps) {
-  const [name, setName] = useState('');
-  const [college, setCollege] = useState('');
-  const [difficulty, setDifficulty] = useState<SpellDifficulty>('H');
-  const [points, setPoints] = useState('1');
-  const [baseEnergyCost, setBaseEnergyCost] = useState('1');
-  // Full library row when the name was picked from the autocomplete;
-  // carries book fields (maintenance, casting time, ...) into the create.
-  const [picked, setPicked] = useState<LibrarySpellOut | null>(null);
+function AddSpellForm({
+  characterId,
+  campaignId,
+  canWrite,
+  submission,
+  creation,
+}: AddSpellFormProps) {
+  const { draft, values, setField, setValues } = creation;
+  const { name, college, difficulty, points, baseEnergyCost } = values;
 
   const { fetchOptions, allSources, setAllSources } = useLibraryFetcher<LibrarySpellOut>(
     'spells',
@@ -85,25 +105,26 @@ function AddSpellForm({ characterId, campaignId, canWrite, submission }: AddSpel
   );
   const { creating, submit: submitEntity, flashProps } = submission;
 
-  async function submit(snap: SpellSnapshot) {
-    if (snap.library && snap.library.campaignId !== campaignId) {
+  async function submit(snapshot: SpellCreationValues, library: LibrarySpellOut | null) {
+    if (library && library.campaignId !== campaignId) {
       submission.reject('Campaign changed — select the spell again from this campaign’s library.');
       return;
     }
     const parsed = spellCreate.safeParse({
-      name: snap.name,
-      college: snap.college === '' ? null : snap.college,
-      difficulty: snap.difficulty,
-      points: snap.points,
-      baseEnergyCost: snap.baseEnergyCost,
-      ...(snap.library
+      name: snapshot.name.trim(),
+      college: snapshot.college.trim() === '' ? null : snapshot.college.trim(),
+      difficulty: snapshot.difficulty,
+      // Spells have no default in GURPS: at least 1 point to know one.
+      points: Number(snapshot.points),
+      baseEnergyCost: Number(snapshot.baseEnergyCost),
+      ...(library
         ? {
-            maintenanceCost: snap.library.maintenanceCost,
-            castingTime: snap.library.castingTime,
-            duration: snap.library.duration,
-            prerequisites: snap.library.prerequisites,
-            notes: snap.library.description,
-            librarySpellId: snap.library.id,
+            maintenanceCost: library.maintenanceCost,
+            castingTime: library.castingTime,
+            duration: library.duration,
+            prerequisites: library.prerequisites,
+            notes: library.description,
+            librarySpellId: library.id,
           }
         : {}),
     });
@@ -114,19 +135,9 @@ function AddSpellForm({ characterId, campaignId, canWrite, submission }: AddSpel
       return;
     }
     await submitEntity({ ...parsed.data, characterId }, () => {
-      // Per AGENTS.md: only clear fields whose value still matches the
-      // snapshot we sent.  We use functional setters so the comparison
-      // runs against the *live* state at completion time, not the
-      // closure-captured value from the render that submitted; that
-      // way a field the user has typed into during the await isn't
-      // wiped, which is exactly the quick-edit loss this guard exists
-      // to prevent.
-      setName((cur) => (cur === snap.nameRaw ? '' : cur));
-      setCollege((cur) => (cur === snap.collegeRaw ? '' : cur));
-      setDifficulty((cur) => (cur === snap.difficulty ? 'H' : cur));
-      setPoints((cur) => (cur === snap.pointsRaw ? '1' : cur));
-      setBaseEnergyCost((cur) => (cur === snap.baseEnergyCostRaw ? '1' : cur));
-      setPicked((cur) => (cur?.id === snap.library?.id ? null : cur));
+      // AGENTS.md rule 1: only fields still holding the submitted value
+      // reset; an edit or library pick made during the await survives.
+      creation.clearSubmitted(snapshot);
     });
   }
 
@@ -135,25 +146,12 @@ function AddSpellForm({ characterId, campaignId, canWrite, submission }: AddSpel
   return (
     <form
       {...flashProps}
-      className="field-rollback-flash grid grid-cols-2 items-end gap-2 rounded border border-base-300 bg-base-100/40 p-3 sm:grid-cols-[minmax(0,1fr)_5rem_4.5rem_4.5rem_auto]"
+      className={`field-rollback-flash grid grid-cols-2 items-end gap-2 rounded border border-base-300 bg-base-100/40 p-3 sm:grid-cols-[minmax(0,1fr)_5rem_4.5rem_4.5rem_auto] ${draftAccentClass(draft.dirty)}`}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!name.trim()) return;
-        const pParsed = Number(points);
-        const eParsed = Number(baseEnergyCost);
-        void submit({
-          name: name.trim(),
-          nameRaw: name,
-          college: college.trim(),
-          collegeRaw: college,
-          difficulty,
-          // Spells have no default in GURPS: at least 1 point to know one.
-          points: pParsed,
-          pointsRaw: points,
-          baseEnergyCost: eParsed,
-          baseEnergyCostRaw: baseEnergyCost,
-          library: picked && picked.name === name.trim() ? picked : null,
-        });
+        if (!creation.ready || !name.trim()) return;
+        const picked = values.library;
+        void submit(values, picked && picked.name === name.trim() ? picked : null);
       }}
     >
       <div className="form-control col-span-2 min-w-0 sm:col-span-5">
@@ -163,17 +161,16 @@ function AddSpellForm({ characterId, campaignId, canWrite, submission }: AddSpel
         {campaignId ? (
           <LibraryAutocomplete<LibrarySpellOut>
             value={name}
-            onChange={(v) => {
-              setName(v);
-              setPicked(null);
-            }}
-            onPick={(opt) => {
-              setName(opt.name);
-              setCollege(opt.college ?? '');
-              setDifficulty(opt.difficulty);
-              setBaseEnergyCost(String(opt.baseEnergyCost));
-              setPicked(opt);
-            }}
+            onChange={(v) => setValues({ name: v, library: null })}
+            onPick={(opt) =>
+              setValues({
+                name: opt.name,
+                college: opt.college ?? '',
+                difficulty: opt.difficulty,
+                baseEnergyCost: String(opt.baseEnergyCost),
+                library: opt,
+              })
+            }
             fetchOptions={fetchOptions}
             sourceSelection={
               campaignId && setAllSources ? { allSources, onChange: setAllSources } : undefined
@@ -195,7 +192,7 @@ function AddSpellForm({ characterId, campaignId, canWrite, submission }: AddSpel
             aria-labelledby="add-spell-name-label"
             className="input input-bordered input-sm w-full min-w-0"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => setField('name', e.target.value)}
             placeholder="e.g. Light"
           />
         )}
@@ -205,7 +202,7 @@ function AddSpellForm({ characterId, campaignId, canWrite, submission }: AddSpel
         <input
           className="input input-bordered input-sm w-full min-w-0"
           value={college}
-          onChange={(e) => setCollege(e.target.value)}
+          onChange={(e) => setField('college', e.target.value)}
           placeholder="e.g. Light"
         />
       </label>
@@ -214,7 +211,7 @@ function AddSpellForm({ characterId, campaignId, canWrite, submission }: AddSpel
         <select
           className="select select-bordered select-sm w-full min-w-0"
           value={difficulty}
-          onChange={(e) => setDifficulty(e.target.value as SpellDifficulty)}
+          onChange={(e) => setField('difficulty', e.target.value as SpellDifficulty)}
         >
           {SPELL_DIFFICULTIES.map((d) => (
             <option key={d}>{d}</option>
@@ -226,7 +223,7 @@ function AddSpellForm({ characterId, campaignId, canWrite, submission }: AddSpel
         <input
           className="input input-bordered input-sm num w-full min-w-0"
           value={points}
-          onChange={(e) => setPoints(e.target.value)}
+          onChange={(e) => setField('points', e.target.value)}
         />
       </label>
       <label className="form-control min-w-0">
@@ -234,16 +231,24 @@ function AddSpellForm({ characterId, campaignId, canWrite, submission }: AddSpel
         <input
           className="input input-bordered input-sm num w-full min-w-0"
           value={baseEnergyCost}
-          onChange={(e) => setBaseEnergyCost(e.target.value)}
+          onChange={(e) => setField('baseEnergyCost', e.target.value)}
         />
       </label>
-      <button
-        type="submit"
-        className="btn btn-sm btn-primary col-span-2 w-full sm:w-auto"
-        disabled={creating}
-      >
-        {creating ? 'Adding…' : 'Add'}
-      </button>
+      <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 sm:col-span-5">
+        <DraftStatus draft={draft} className="mr-auto" />
+        {draft.dirty && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={creation.requestDiscard}>
+            Discard draft
+          </button>
+        )}
+        <button
+          type="submit"
+          className="btn btn-sm btn-primary"
+          disabled={creating || !creation.ready}
+        >
+          {creating ? 'Adding…' : 'Add'}
+        </button>
+      </div>
     </form>
   );
 }
@@ -295,7 +300,9 @@ function SpellRow({
   onRoll,
 }: SpellRowProps) {
   const rowCastable = castable && spell.level != null;
-  const rowPatch = useEntityRowPatch('character_spell', spell.id, characterId, spell.name);
+  const rowPatch = useEntityRowPatch('character_spell', spell.id, characterId, spell.name, {
+    canWrite,
+  });
   const nameField = useEntityNameField(rowPatch, spell.name);
   const pointsField = useEntityPointsField(rowPatch, spell.name, spell.points, (raw) => {
     const value = Number(raw);
@@ -518,6 +525,7 @@ function SpellRow({
                 value={notesField.value}
                 onChange={(event) => notesField.setValue(event.target.value)}
                 onBlur={notesField.inputProps.onBlur}
+                onKeyDown={notesField.inputProps.onKeyDown}
                 data-flashing={notesField.inputProps['data-flashing']}
                 data-flash-parity={notesField.inputProps['data-flash-parity']}
               />
@@ -719,6 +727,15 @@ function SpellsTable({
     characterId: character.id,
     label: 'spell',
   });
+  const creation = useSheetCreationDraft({
+    collection: 'spell',
+    characterId: character.id,
+    campaignId: character.campaignId ?? null,
+    enabled: canWrite,
+    defaults: SPELL_CREATION_DEFAULTS,
+    describe: describeSpellDraft,
+    onDiscarded: () => setShowAdd(false),
+  });
   const { preferences, sortedRows, visibleIds, visibleRows, sortBy, saveFailed } =
     useSortableCharacterRows<SpellOut, SpellSort>({
       rows: character.spells,
@@ -782,7 +799,7 @@ function SpellsTable({
             aria-controls={addId}
             onClick={() => setShowAdd((value) => !value)}
           >
-            {showAdd ? 'Close add form' : '+ Add spell'}
+            {creationToggleLabel(showAdd, creation.draft.dirty, 'spell')}
           </button>
         )}
       </header>
@@ -792,8 +809,10 @@ function SpellsTable({
           campaignId={character.campaignId ?? null}
           canWrite={canWrite}
           submission={submission}
+          creation={creation}
         />
       </div>
+      {creation.discardDialog}
       {notice && (
         <div className={`alert alert-soft py-2 text-sm ${notice.tone}`}>{notice.text}</div>
       )}
@@ -808,6 +827,7 @@ function SpellsTable({
         <Table
           preferenceKey={`${character.id}:spells`}
           filterRows={character.spells.map(spellFilterValues)}
+          searchRows={visibleRows.map(spellFilterValues)}
           className="table table-sm w-full table-auto"
           aria-label="Spells"
         >

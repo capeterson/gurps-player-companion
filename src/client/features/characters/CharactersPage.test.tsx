@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../lib/api.ts';
+import { connectionStore } from '../../lib/connectionState.ts';
 import { ToastProvider } from '../../lib/toast.tsx';
 import { enqueueCreate, enqueueDelete, newClientId } from '../../sync/outbox.ts';
 import { CharactersPage } from './CharactersPage.tsx';
@@ -118,6 +119,7 @@ describe('CharactersPage creation', () => {
 });
 
 describe('CharactersPage deletion', () => {
+  afterEach(() => vi.restoreAllMocks());
   const row = (id: string, name: string, ownerId: string) => ({
     id,
     ownerId,
@@ -185,6 +187,25 @@ describe('CharactersPage deletion', () => {
     );
     expect(await screen.findByText('Deleted Aldric Thorne')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+
+  it('explains reconnecting and the recycle bin instead of offering an unusable Undo offline', async () => {
+    vi.spyOn(connectionStore, 'status', 'get').mockReturnValue({
+      manualOffline: false,
+      deviceOnline: false,
+      online: false,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByLabelText('Actions for Aldric Thorne'));
+    await user.click(screen.getByRole('button', { name: 'Delete…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete character?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(
+      await screen.findByText(/Reconnect to finish.*recycle bin.*30 days/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(enqueueDelete).toHaveBeenCalledOnce();
   });
 
   it('keeps the character when the confirmation is cancelled', async () => {

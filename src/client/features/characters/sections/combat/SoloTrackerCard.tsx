@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { EFFECT_TEMPLATES } from '../../../../../shared/constants/effectTemplates.ts';
 import {
   effectRemainingLabel,
@@ -17,6 +17,18 @@ import { campaignTransferStores } from '../../../../sync/localCampaignTransfer.t
 import { newClientId } from '../../../../sync/outbox.ts';
 import { mutateActiveEffects } from '../activeEffectMutations.ts';
 
+type FieldCheck = { value: number | undefined } | { error: string };
+
+/** Raw numeric draft check. Blank is "not provided" only when `blankOk`; it is never read as 0. */
+function checkWhole(raw: string, min: number, blankOk: boolean, blankMessage: string): FieldCheck {
+  const text = raw.trim();
+  if (text === '') return blankOk ? { value: undefined } : { error: blankMessage };
+  const n = Number(text);
+  if (!Number.isInteger(n)) return { error: 'Enter a whole number.' };
+  if (n < min) return { error: `Must be at least ${min}.` };
+  return { value: n };
+}
+
 export function SoloTrackerCard({
   characterId,
   canWrite,
@@ -33,6 +45,13 @@ export function SoloTrackerCard({
   const combatantAddInFlight = useRef(false);
   const effectAddInFlight = useRef(false);
   const [addingCombatant, setAddingCombatant] = useState(false);
+  const [combatantAttempted, setCombatantAttempted] = useState(false);
+  const [effectAttempted, setEffectAttempted] = useState(false);
+  const combatantInput = useRef<HTMLInputElement>(null);
+  const effectNameInput = useRef<HTMLInputElement>(null);
+  const amountInput = useRef<HTMLInputElement>(null);
+  const maintenanceInput = useRef<HTMLInputElement>(null);
+  const errorBase = useId();
   const [addingEffect, setAddingEffect] = useState(false);
   const combatantFlash = useFlashState(undefined);
   const effectFlash = useFlashState(undefined);
@@ -112,7 +131,13 @@ export function SoloTrackerCard({
       });
   }
   function addCombatant() {
-    if (!combatantName.trim() || combatantAddInFlight.current) return;
+    if (combatantAddInFlight.current) return;
+    if (!combatantName.trim()) {
+      setCombatantAttempted(true);
+      combatantInput.current?.focus();
+      return;
+    }
+    setCombatantAttempted(false);
     combatantAddInFlight.current = true;
     setAddingCombatant(true);
     const submittedName = combatantName.trim();
@@ -154,18 +179,25 @@ export function SoloTrackerCard({
   }
   function addEffect() {
     if (effectAddInFlight.current) return;
-    const amount = Number(effectAmount);
-    if (
-      !effectName.trim() ||
-      (effectUnit !== 'indefinite' && (!Number.isInteger(amount) || amount < 1))
-    )
+    const nameMissing = !effectName.trim();
+    const amountCheck =
+      effectUnit === 'indefinite'
+        ? { value: undefined }
+        : checkWhole(effectAmount, 1, false, 'Enter a duration of 1 or more.');
+    const maintenanceCheck = checkWhole(maintenance, 0, true, '');
+    if (nameMissing || 'error' in amountCheck || 'error' in maintenanceCheck) {
+      setEffectAttempted(true);
+      (nameMissing
+        ? effectNameInput.current
+        : 'error' in amountCheck
+          ? amountInput.current
+          : maintenanceInput.current
+      )?.focus();
       return;
-    const maintenanceCost = maintenance.trim() === '' ? undefined : Number(maintenance);
-    if (
-      maintenanceCost !== undefined &&
-      (!Number.isInteger(maintenanceCost) || maintenanceCost < 0)
-    )
-      return;
+    }
+    setEffectAttempted(false);
+    const amount = amountCheck.value as number;
+    const maintenanceCost = maintenanceCheck.value;
     const duration: EffectDuration =
       effectUnit === 'indefinite' ? { unit: effectUnit } : { unit: effectUnit, amount };
     effectAddInFlight.current = true;
@@ -202,6 +234,47 @@ export function SoloTrackerCard({
         effectAddInFlight.current = false;
         setAddingEffect(false);
       });
+  }
+
+  const combatantError =
+    combatantAttempted && !combatantName.trim() ? 'Enter a combatant name.' : null;
+  const effectNameError = effectAttempted && !effectName.trim() ? 'Enter an effect name.' : null;
+  const amountCheckView =
+    effectUnit === 'indefinite'
+      ? null
+      : checkWhole(effectAmount, 1, false, 'Enter a duration of 1 or more.');
+  const amountError =
+    amountCheckView && 'error' in amountCheckView && (effectAttempted || effectAmount.trim() !== '')
+      ? amountCheckView.error
+      : null;
+  const maintenanceCheckView = checkWhole(maintenance, 0, true, '');
+  const maintenanceError = 'error' in maintenanceCheckView ? maintenanceCheckView.error : null;
+
+  function removeEffect(effect: LocalSoloEncounter['effects'][number]) {
+    let index = -1;
+    void update((row) => {
+      index = row.effects.findIndex((entry) => entry.id === effect.id);
+      if (index < 0) return row;
+      return stamp({ ...row, effects: row.effects.filter((entry) => entry.id !== effect.id) });
+    })
+      .then(() => {
+        if (index < 0) return;
+        const at = index;
+        push(`Removed ${effect.name}.`, {
+          kind: 'info',
+          action: {
+            label: 'Undo',
+            onClick: () =>
+              updateEffect(`restoring ${effect.name}`, (row) => {
+                if (row.effects.some((entry) => entry.id === effect.id)) return row;
+                const effects = [...row.effects];
+                effects.splice(Math.min(at, effects.length), 0, effect);
+                return stamp({ ...row, effects });
+              }),
+          },
+        });
+      })
+      .catch((error: unknown) => reportFailure('effect removal', error));
   }
 
   return (
@@ -241,6 +314,7 @@ export function SoloTrackerCard({
           <div className="flex gap-2">
             <input
               aria-label="Solo combatant name"
+              ref={combatantInput}
               className="input input-bordered input-sm min-w-0 field-rollback-flash"
               {...combatantFlash.flashProps}
               value={combatantName}
@@ -250,6 +324,14 @@ export function SoloTrackerCard({
               }}
               placeholder="Combatant name"
               disabled={!canWrite}
+              aria-invalid={combatantError !== null}
+              aria-describedby={combatantError ? `${errorBase}-combatant` : undefined}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  addCombatant();
+                }
+              }}
             />
             <button
               type="button"
@@ -260,6 +342,11 @@ export function SoloTrackerCard({
               {addingCombatant ? 'Adding…' : 'Add'}
             </button>
           </div>
+          {combatantError && (
+            <p id={`${errorBase}-combatant`} role="alert" className="text-error text-xs">
+              {combatantError}
+            </p>
+          )}
           <ul className="space-y-1 text-sm">
             {tracker.combatants.map((combatant) => (
               <li
@@ -357,14 +444,8 @@ export function SoloTrackerCard({
                       <button
                         type="button"
                         className="btn btn-ghost btn-xs"
-                        onClick={() =>
-                          updateEffect('effect removal', (row) =>
-                            stamp({
-                              ...row,
-                              effects: row.effects.filter((entry) => entry.id !== effect.id),
-                            }),
-                          )
-                        }
+                        aria-label={`Remove ${effect.name}`}
+                        onClick={() => removeEffect(effect)}
                       >
                         Remove
                       </button>
@@ -395,6 +476,9 @@ export function SoloTrackerCard({
                   <span className="label-text">Effect name</span>
                   <input
                     aria-label="Effect name"
+                    ref={effectNameInput}
+                    aria-invalid={effectNameError !== null}
+                    aria-describedby={effectNameError ? `${errorBase}-name` : undefined}
                     className="input input-bordered input-sm field-rollback-flash"
                     {...effectFlash.flashProps}
                     value={effectName}
@@ -403,6 +487,11 @@ export function SoloTrackerCard({
                       setEffectName(event.target.value);
                     }}
                   />
+                  {effectNameError && (
+                    <span id={`${errorBase}-name`} role="alert" className="text-error text-xs">
+                      {effectNameError}
+                    </span>
+                  )}
                 </label>
                 <label className="form-control">
                   <span className="label-text">Duration</span>
@@ -426,6 +515,9 @@ export function SoloTrackerCard({
                     <span className="label-text">Duration amount</span>
                     <input
                       aria-label="Duration amount"
+                      ref={amountInput}
+                      aria-invalid={amountError !== null}
+                      aria-describedby={amountError ? `${errorBase}-amount` : undefined}
                       className="input input-bordered input-sm"
                       type="number"
                       min={1}
@@ -435,12 +527,20 @@ export function SoloTrackerCard({
                         setEffectAmount(event.target.value);
                       }}
                     />
+                    {amountError && (
+                      <span id={`${errorBase}-amount`} role="alert" className="text-error text-xs">
+                        {amountError}
+                      </span>
+                    )}
                   </label>
                 )}
                 <label className="form-control">
                   <span className="label-text">Maintenance FP/min</span>
                   <input
                     aria-label="Maintenance FP/min"
+                    ref={maintenanceInput}
+                    aria-invalid={maintenanceError !== null}
+                    aria-describedby={maintenanceError ? `${errorBase}-maintenance` : undefined}
                     className="input input-bordered input-sm"
                     type="number"
                     min={0}
@@ -450,6 +550,15 @@ export function SoloTrackerCard({
                       setMaintenance(event.target.value);
                     }}
                   />
+                  {maintenanceError && (
+                    <span
+                      id={`${errorBase}-maintenance`}
+                      role="alert"
+                      className="text-error text-xs"
+                    >
+                      {maintenanceError}
+                    </span>
+                  )}
                 </label>
                 <div className="flex items-end">
                   <button

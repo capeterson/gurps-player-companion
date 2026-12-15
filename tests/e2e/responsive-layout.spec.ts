@@ -245,7 +245,9 @@ unauthenticatedTest(
       await expect(themeItem).toBeVisible();
       await expect(themeItem).toContainText(/^(Dark|Light) mode$/);
       await themeItem.click({ trial: true });
-      await accountMenu.getByRole('button', { name: 'Logout', exact: true }).click({ trial: true });
+      await accountMenu
+        .getByRole('button', { name: 'Sign out', exact: true })
+        .click({ trial: true });
       if ([667, 1025, 1920].includes(viewport.width)) {
         await captureReviewScreenshot(page, {
           path: testInfo.outputPath(`max-name-user-menu-${viewport.width}.png`),
@@ -1082,7 +1084,7 @@ test('long recent-character and API-key names stay contained at 320px', async ({
   await page.goto('/settings');
   const apiKeyName = 'MobileApiKeyWithAnIntentionallyLongUnbrokenNameThatMustRemainContained';
   await page.getByLabel('Name', { exact: true }).fill(apiKeyName);
-  await page.getByRole('button', { name: 'Mint key' }).click();
+  await page.getByRole('button', { name: 'Create API key' }).click();
   await page.getByRole('button', { name: "I've saved it" }).click();
   const apiKeyLabel = page.getByText(apiKeyName, { exact: true });
   const revokeApiKey = page.getByRole('button', { name: `Revoke ${apiKeyName}` });

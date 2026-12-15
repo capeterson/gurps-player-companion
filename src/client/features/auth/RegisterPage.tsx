@@ -69,7 +69,11 @@ export function RegisterPage() {
             minLength={8}
           />
         </label>
-        {error && <p className="alert alert-error text-sm">{error}</p>}
+        {error && (
+          <p role="alert" className="alert alert-error text-sm">
+            {error}
+          </p>
+        )}
         <button type="submit" className="btn btn-primary" disabled={register.isPending}>
           {register.isPending ? 'Creating…' : 'Create account'}
         </button>

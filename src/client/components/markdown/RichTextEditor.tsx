@@ -25,10 +25,21 @@
 import { Link as TiptapLink } from '@tiptap/extension-link';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Markdown as TiptapMarkdown } from 'tiptap-markdown';
+import { LinkDialog, type LinkDialogValue } from './LinkDialog.tsx';
 import { Markdown } from './Markdown.tsx';
 import { containsGfmTableSyntax } from './markdownProcessor.ts';
+import {
+  type LinePrefix,
+  type SourceEdit,
+  applySourceLink,
+  findSourceLink,
+  removeSourceLink,
+  toggleCodeFence,
+  toggleInlineMarker,
+  toggleLinePrefix,
+} from './markdownSourceEdit.ts';
 
 export type EditorMode = 'rich' | 'source';
 
@@ -40,6 +51,10 @@ export interface RichTextEditorProps {
    * callers that save on explicit submit (e.g. the adventure log form)
    * can omit it. */
   onBlur?: () => void;
+  /** Keydown from the editing surface itself (rich or source). Keys typed in
+   * the toolbar, link dialog or preview never reach it, so autosaving callers
+   * can pass `useDraftField`'s `inputProps.onKeyDown` to cancel on Escape. */
+  onKeyDown?: (event: React.KeyboardEvent<HTMLElement>) => void;
   placeholder?: string;
   id?: string;
   className?: string;
@@ -48,6 +63,8 @@ export interface RichTextEditorProps {
    * association since the caller's visible label is typically a
    * non-associated `<span>`. */
   'aria-label'?: string;
+  /** Visible label element id(s); applied to both surfaces like `aria-label`. */
+  'aria-labelledby'?: string;
   /** Drives the `field-rollback-flash` keyframe (theme.css) on the
    * outer wrapper — pass through `useDraftField`'s `inputProps` flash
    * attributes for callers that autosave on blur. */
@@ -59,12 +76,14 @@ export function RichTextEditor({
   value,
   onChange,
   onBlur,
+  onKeyDown,
   placeholder = "What happened, who acted, what's left to follow up on…",
   id,
   className,
   'data-flashing': dataFlashing,
   'data-flash-parity': dataFlashParity,
   'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledBy,
 }: RichTextEditorProps) {
   const [initialHasTable] = useState(() => containsGfmTableSyntax(value));
   const [mode, setMode] = useState<EditorMode>(() => (initialHasTable ? 'source' : 'rich'));
@@ -81,6 +100,19 @@ export function RichTextEditor({
   // callback identity changes across renders.
   const onBlurRef = useRef(onBlur);
   onBlurRef.current = onBlur;
+  const sourceRef = useRef<HTMLTextAreaElement>(null);
+  const [linkDialog, setLinkDialog] = useState<LinkDialogValue | null>(null);
+  // Where a link edit applies. Rich: document positions. Source: text offsets.
+  const linkTarget = useRef<{ from: number; to: number; original: string }>({
+    from: 0,
+    to: 0,
+    original: '',
+  });
+  // Selection to restore in the textarea after a toolbar edit re-renders it.
+  const [pendingSelection, setPendingSelection] = useState<{
+    start: number;
+    end: number;
+  } | null>(null);
 
   const editor = useEditor({
     extensions: [
@@ -108,11 +140,7 @@ export function RichTextEditor({
     ],
     content: value,
     editorProps: {
-      attributes: {
-        class: 'rich-text-surface',
-        'data-placeholder': placeholder,
-        ...(ariaLabel ? { 'aria-label': ariaLabel } : {}),
-      },
+      attributes: surfaceAttributes(placeholder, id, ariaLabel, ariaLabelledBy),
       handleDOMEvents: {
         blur: () => {
           onBlurRef.current?.();
@@ -128,6 +156,18 @@ export function RichTextEditor({
       onChange(out);
     },
   });
+
+  // Keep the surface's accessible name and id current if the caller changes them.
+  useEffect(() => {
+    const dom = editor?.view.dom;
+    if (!dom) return;
+    const attrs = surfaceAttributes(placeholder, id, ariaLabel, ariaLabelledBy);
+    for (const name of ['id', 'aria-label', 'aria-labelledby']) {
+      const next = attrs[name];
+      if (next) dom.setAttribute(name, next);
+      else dom.removeAttribute(name);
+    }
+  }, [editor, placeholder, id, ariaLabel, ariaLabelledBy]);
 
   // When the parent pushes a new value that differs from what the
   // editor already shows (e.g. after loading a draft or a reset to
@@ -148,6 +188,118 @@ export function RichTextEditor({
       editor.commands.setContent(value || '', false);
     }
   }, [editor, value]);
+
+  // Restore the textarea selection after a toolbar edit changes its value.
+  useLayoutEffect(() => {
+    const ta = sourceRef.current;
+    if (!pendingSelection || !ta || mode !== 'source') return;
+    setPendingSelection(null);
+    ta.setSelectionRange(pendingSelection.start, pendingSelection.end);
+  }, [pendingSelection, mode]);
+
+  const commitSourceEdit = (edit: SourceEdit) => {
+    setPendingSelection({ start: edit.start, end: edit.end });
+    setSourceText(edit.text);
+    setSourceHasGfmTable(containsGfmTableSyntax(edit.text));
+    onChange(edit.text);
+    sourceRef.current?.focus();
+  };
+
+  const editSource = (edit: (text: string, start: number, end: number) => SourceEdit) => {
+    const ta = sourceRef.current;
+    if (!ta) return;
+    commitSourceEdit(edit(ta.value, ta.selectionStart, ta.selectionEnd));
+  };
+
+  const focusSurface = (selection?: { from: number; to: number }) => {
+    // The closing dialog restores focus to its opener, and focusing a
+    // contenteditable/textarea programmatically collapses the browser selection
+    // (the editor then adopts the collapsed caret). Reclaim focus afterwards and
+    // put the selection the dialog opened with back.
+    requestAnimationFrame(() => {
+      if (mode === 'source') {
+        const ta = sourceRef.current;
+        ta?.focus();
+        if (ta && selection) ta.setSelectionRange(selection.from, selection.to);
+      } else if (selection) {
+        editor?.chain().focus().setTextSelection(selection).run();
+      } else {
+        editor?.commands.focus();
+      }
+    });
+  };
+
+  const openLinkDialog = () => {
+    if (mode === 'source') {
+      const ta = sourceRef.current;
+      if (!ta) return;
+      const { selectionStart: start, selectionEnd: end, value: text } = ta;
+      const link = findSourceLink(text, start, end);
+      linkTarget.current = { from: start, to: end, original: link?.label ?? '' };
+      setLinkDialog({
+        url: link?.href ?? 'https://',
+        text: link?.label ?? text.slice(start, end),
+        hasLink: !!link,
+      });
+      return;
+    }
+    if (!editor) return;
+    const hasLink = editor.isActive('link');
+    if (hasLink) editor.chain().extendMarkRange('link').run();
+    const { from, to } = editor.state.selection;
+    const text = editor.state.doc.textBetween(from, to, ' ');
+    linkTarget.current = { from, to, original: text };
+    setLinkDialog({
+      url: hasLink ? ((editor.getAttributes('link').href as string | undefined) ?? '') : 'https://',
+      text,
+      hasLink,
+    });
+  };
+
+  const applyLink = ({ href, text }: { href: string; text: string }) => {
+    const { from, to, original } = linkTarget.current;
+    setLinkDialog(null);
+    if (mode === 'source') {
+      const ta = sourceRef.current;
+      commitSourceEdit(
+        applySourceLink(ta?.value ?? sourceText, from, to, { href, label: text || original }),
+      );
+    } else if (editor) {
+      const chain = editor.chain().focus().setTextSelection({ from, to });
+      if (from !== to && (text === '' || text === original)) {
+        chain.setLink({ href }).run();
+      } else {
+        chain
+          .insertContentAt(
+            { from, to },
+            { type: 'text', text: text || href, marks: [{ type: 'link', attrs: { href } }] },
+          )
+          .run();
+      }
+    }
+    focusSurface();
+  };
+
+  const removeLink = () => {
+    const { from, to } = linkTarget.current;
+    setLinkDialog(null);
+    if (mode === 'source') {
+      const ta = sourceRef.current;
+      commitSourceEdit(removeSourceLink(ta?.value ?? sourceText, from, to));
+    } else {
+      editor?.chain().focus().setTextSelection({ from, to }).unsetLink().run();
+    }
+    focusSurface();
+  };
+
+  const cancelLink = () => {
+    setLinkDialog(null);
+    const { from, to } = linkTarget.current;
+    focusSurface({ from, to });
+  };
+
+  const prefixAction = (kind: LinePrefix) => () =>
+    editSource((text, start, end) => toggleLinePrefix(text, start, end, kind));
 
   // Both directions swap out the focused DOM surface (contenteditable
   // <-> textarea) via the toolbar button, whose onMouseDown prevents the
@@ -179,79 +331,109 @@ export function RichTextEditor({
   return (
     <div
       className={`rich-text-editor ${className ?? ''}`}
+      onKeyDown={
+        onKeyDown &&
+        ((event) => {
+          const target = event.target as HTMLElement;
+          if (target.closest('.ProseMirror, .rich-text-source-input')) onKeyDown(event);
+        })
+      }
       data-flashing={dataFlashing}
       data-flash-parity={dataFlashParity}
     >
-      <div className="rich-text-toolbar">
+      <div className="rich-text-toolbar" role="toolbar" aria-label="Formatting">
         <ToolbarButton
           label="Bold"
           active={mode === 'rich' && !!editor?.isActive('bold')}
-          disabled={mode !== 'rich'}
-          onClick={() => editor?.chain().focus().toggleBold().run()}
+          onClick={() =>
+            mode === 'rich'
+              ? editor?.chain().focus().toggleBold().run()
+              : editSource((t, s, e) => toggleInlineMarker(t, s, e, '**'))
+          }
         >
           <b>B</b>
         </ToolbarButton>
         <ToolbarButton
           label="Italic"
           active={mode === 'rich' && !!editor?.isActive('italic')}
-          disabled={mode !== 'rich'}
-          onClick={() => editor?.chain().focus().toggleItalic().run()}
+          onClick={() =>
+            mode === 'rich'
+              ? editor?.chain().focus().toggleItalic().run()
+              : editSource((t, s, e) => toggleInlineMarker(t, s, e, '_'))
+          }
         >
           <i>I</i>
         </ToolbarButton>
         <ToolbarButton
           label="Strikethrough"
           active={mode === 'rich' && !!editor?.isActive('strike')}
-          disabled={mode !== 'rich'}
-          onClick={() => editor?.chain().focus().toggleStrike().run()}
+          onClick={() =>
+            mode === 'rich'
+              ? editor?.chain().focus().toggleStrike().run()
+              : editSource((t, s, e) => toggleInlineMarker(t, s, e, '~~'))
+          }
         >
           <s>S</s>
         </ToolbarButton>
         <ToolbarButton
           label="Heading"
           active={mode === 'rich' && !!editor?.isActive('heading', { level: 2 })}
-          disabled={mode !== 'rich'}
-          onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+          onClick={() =>
+            mode === 'rich'
+              ? editor?.chain().focus().toggleHeading({ level: 2 }).run()
+              : prefixAction('heading')()
+          }
         >
           H
         </ToolbarButton>
         <ToolbarButton
           label="Bullet list"
           active={mode === 'rich' && !!editor?.isActive('bulletList')}
-          disabled={mode !== 'rich'}
-          onClick={() => editor?.chain().focus().toggleBulletList().run()}
+          onClick={() =>
+            mode === 'rich'
+              ? editor?.chain().focus().toggleBulletList().run()
+              : prefixAction('bullet')()
+          }
         >
           •
         </ToolbarButton>
         <ToolbarButton
           label="Numbered list"
           active={mode === 'rich' && !!editor?.isActive('orderedList')}
-          disabled={mode !== 'rich'}
-          onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+          onClick={() =>
+            mode === 'rich'
+              ? editor?.chain().focus().toggleOrderedList().run()
+              : prefixAction('ordered')()
+          }
         >
           1.
         </ToolbarButton>
         <ToolbarButton
           label="Quote"
           active={mode === 'rich' && !!editor?.isActive('blockquote')}
-          disabled={mode !== 'rich'}
-          onClick={() => editor?.chain().focus().toggleBlockquote().run()}
+          onClick={() =>
+            mode === 'rich'
+              ? editor?.chain().focus().toggleBlockquote().run()
+              : prefixAction('quote')()
+          }
         >
           ”
         </ToolbarButton>
         <ToolbarButton
           label="Code block"
           active={mode === 'rich' && !!editor?.isActive('codeBlock')}
-          disabled={mode !== 'rich'}
-          onClick={() => editor?.chain().focus().toggleCodeBlock().run()}
+          onClick={() =>
+            mode === 'rich'
+              ? editor?.chain().focus().toggleCodeBlock().run()
+              : editSource(toggleCodeFence)
+          }
         >
           {'</>'}
         </ToolbarButton>
         <ToolbarButton
           label="Link"
           active={mode === 'rich' && !!editor?.isActive('link')}
-          disabled={mode !== 'rich'}
-          onClick={() => insertLink(editor)}
+          onClick={openLinkDialog}
         >
           <LinkIcon />
         </ToolbarButton>
@@ -263,6 +445,7 @@ export function RichTextEditor({
             onClick={() => undefined}
             disabled
             active
+            text="Rich text"
           >
             ✎
           </ToolbarButton>
@@ -271,11 +454,18 @@ export function RichTextEditor({
             label={mode === 'rich' ? 'Edit raw markdown' : 'Back to rich text'}
             active={mode === 'source'}
             onClick={mode === 'rich' ? switchToSource : switchToRich}
+            text={mode === 'rich' ? 'Markdown' : 'Rich text'}
           >
             {mode === 'rich' ? '</>' : '✎'}
           </ToolbarButton>
         )}
       </div>
+      <LinkDialog
+        value={linkDialog}
+        onApply={applyLink}
+        onRemove={removeLink}
+        onCancel={cancelLink}
+      />
 
       {mode === 'source' && sourceHasGfmTable && (
         <output className="px-2 py-1 text-xs text-muted">
@@ -288,8 +478,10 @@ export function RichTextEditor({
       ) : (
         <div className="rich-text-surface-wrap rich-text-source-wrap">
           <textarea
+            ref={sourceRef}
             id={id}
             aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
             className="rich-text-source-input"
             value={sourceText}
             onChange={(e) => {
@@ -315,51 +507,24 @@ interface MarkdownStore {
 }
 
 /**
- * Toolbar "Link" flow. Prompts for a URL and:
- *
- *   - if the cursor was inside a link and the user cleared the prompt,
- *     unlinks the existing mark (toggle-off UX);
- *   - if there is an extended selection, applies the link mark to it;
- *   - if there is no selection, inserts the URL as a fresh linked text
- *     node (so the user can see and edit the visible label afterwards).
- *
- * URLs are normalised so a bare `example.com` becomes
- * `https://example.com`. Downstream safety comes from the sanitized
- * render pipeline — `rehype-sanitize`'s default schema strips dangerous
- * protocols (`javascript:`, `data:` for link hrefs, etc.) to a null
- * href, so even a malicious URL the user pastes is inert in the
- * rendered body.
+ * Attributes for the contenteditable surface, mirroring what the source
+ * textarea exposes: the same id and accessible name in both modes. Link
+ * addresses are validated by the Link dialog and the render pipeline's
+ * sanitizer still neutralises dangerous protocols.
  */
-function insertLink(editor: ReturnType<typeof useEditor>) {
-  if (!editor) return;
-  const previousHref = (editor.getAttributes('link').href as string | undefined) ?? '';
-  const url = window.prompt('Link URL:', previousHref || 'https://');
-  if (url === null) return; // cancelled
-  if (url.trim() === '') {
-    editor.chain().focus().extendMarkRange('link').unsetLink().run();
-    return;
-  }
-  const href = normalizeUrl(url);
-  if (editor.state.selection.empty) {
-    editor
-      .chain()
-      .focus()
-      .insertContent({
-        type: 'text',
-        text: href,
-        marks: [{ type: 'link', attrs: { href } }],
-      })
-      .run();
-  } else {
-    editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
-  }
-}
-
-/** Prepend `https://` when the user typed a schemeless host. */
-function normalizeUrl(input: string): string {
-  const trimmed = input.trim();
-  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return trimmed; // already has a scheme (http:, mailto:, tel:)
-  return `https://${trimmed}`;
+function surfaceAttributes(
+  placeholder: string,
+  id?: string,
+  ariaLabel?: string,
+  ariaLabelledBy?: string,
+): Record<string, string> {
+  return {
+    class: 'rich-text-surface',
+    'data-placeholder': placeholder,
+    ...(id ? { id } : {}),
+    ...(ariaLabel ? { 'aria-label': ariaLabel } : {}),
+    ...(ariaLabelledBy ? { 'aria-labelledby': ariaLabelledBy } : {}),
+  };
 }
 
 /** Feather-style link icon. Sized to match the toolbar's 0.875rem text. */
@@ -388,10 +553,12 @@ interface ToolbarButtonProps {
   active: boolean;
   onClick: () => void;
   disabled?: boolean;
+  /** Visible text shown beside the glyph (the mode toggle). */
+  text?: string;
   children: ReactNode;
 }
 
-function ToolbarButton({ label, active, onClick, disabled, children }: ToolbarButtonProps) {
+function ToolbarButton({ label, active, onClick, disabled, text, children }: ToolbarButtonProps) {
   return (
     <button
       type="button"
@@ -405,6 +572,7 @@ function ToolbarButton({ label, active, onClick, disabled, children }: ToolbarBu
       onMouseDown={(e) => e.preventDefault()}
     >
       {children}
+      {text && <span className="ml-1.5">{text}</span>}
     </button>
   );
 }

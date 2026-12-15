@@ -22,6 +22,9 @@ export function LoginPage({ defaultReturnTo = '/' }: { defaultReturnTo?: '/' | '
     returnTo.startsWith('/oauth/consent') &&
     loginState?.reason === 'oauth-consent-reauthentication';
 
+  const isSettingsReauthentication =
+    returnTo.startsWith('/settings') && loginState?.reason === 'settings-reauthentication';
+
   const passkeyLogin = useMutation({
     mutationFn: async () => {
       if (!passkeysSupported()) throw new Error('Passkeys are not supported by this browser');
@@ -81,6 +84,12 @@ export function LoginPage({ defaultReturnTo = '/' }: { defaultReturnTo?: '/' | '
             Sign in again before reviewing and authorizing this connected app.
           </p>
         )}
+        {isSettingsReauthentication && (
+          <p className="text-sm text-muted">
+            Sign in again to continue with your security settings. You'll return to where you left
+            off.
+          </p>
+        )}
         <label className="form-control">
           <span className="label-text">Email</span>
           <input
@@ -101,7 +110,11 @@ export function LoginPage({ defaultReturnTo = '/' }: { defaultReturnTo?: '/' | '
             required
           />
         </label>
-        {error && <p className="alert alert-error text-sm">{error}</p>}
+        {error && (
+          <p role="alert" className="alert alert-error text-sm">
+            {error}
+          </p>
+        )}
         <button
           type="submit"
           className="btn btn-primary"

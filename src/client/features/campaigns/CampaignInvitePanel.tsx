@@ -6,7 +6,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { CampaignRole, InvitationOut } from '../../../shared/schemas/campaign.ts';
 import { ApiError } from '../../lib/api.ts';
 import { invitationsApi } from '../../lib/invitations.ts';
@@ -32,17 +32,34 @@ export function CampaignInvitePanel({ campaignId, viewerRole }: Props) {
     queryFn: () => invitationsApi.listForCampaign(campaignId),
   });
 
+  // Latest draft, readable from async callbacks. A send is snapshotted when
+  // submitted; the form is cleared afterwards only if the user has not begun
+  // a newer draft while the request was in flight.
+  const draft = useRef({ handle, role });
+  draft.current = { handle, role };
+  const sending = useRef(false);
+
   const create = useMutation({
-    mutationFn: () => invitationsApi.create(campaignId, { handle: handle.trim(), role }),
-    onSuccess: () => {
+    mutationFn: (snapshot: { handle: string; role: CampaignRole }) =>
+      invitationsApi.create(campaignId, snapshot),
+    onSuccess: (invitation, snapshot) => {
       qc.invalidateQueries({ queryKey });
       qc.invalidateQueries({ queryKey: ['campaigns'] });
-      setHandle('');
-      setRole('member');
+      const current = draft.current;
+      if (current.handle.trim() === snapshot.handle && current.role === snapshot.role) {
+        setHandle('');
+        setRole('member');
+      }
       setError(null);
-      toasts.push('Invitation sent', { kind: 'success' });
+      toasts.push(
+        `Invited ${invitation.inviteeDisplayName} (${invitation.inviteeEmail}) as ${invitation.role}`,
+        { kind: 'success' },
+      );
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : 'Invite failed'),
+    onSettled: () => {
+      sending.current = false;
+    },
   });
 
   const cancel = useMutation({
@@ -54,12 +71,15 @@ export function CampaignInvitePanel({ campaignId, viewerRole }: Props) {
   });
 
   function trySubmit() {
+    if (sending.current) return;
     setError(null);
-    if (!handle.trim()) {
+    const trimmed = handle.trim();
+    if (!trimmed) {
       setError('Enter an email or display name');
       return;
     }
-    create.mutate();
+    sending.current = true;
+    create.mutate({ handle: trimmed, role });
   }
 
   const pending = list.data ?? [];

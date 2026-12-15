@@ -1,6 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  clearPendingSwUpdate,
+  requestClientUpdate,
+  resetClientUpdateForTests,
+} from '../../sw/registerSW.ts';
 import { SYNCED_ENTITY_CLASSES, getLocalDb, resetLocalDb } from '../db/dexie.ts';
 import { syncEntityTable } from '../db/syncEntityStore.ts';
 import { ToastProvider } from '../lib/toast.tsx';
@@ -86,6 +91,8 @@ it('hides historical connection failures while preserving actionable sync errors
 });
 
 afterEach(async () => {
+  clearPendingSwUpdate();
+  resetClientUpdateForTests();
   vi.restoreAllMocks();
   syncNow.mockReset();
   wsStatus.state = 'connected';
@@ -1039,3 +1046,24 @@ it.each(['whole-row pull', 'whole-row failure', 'cycle failure'])(
     await waitFor(() => expect(screen.getAllByText('HP', { exact: true })).toHaveLength(2));
   },
 );
+
+it('replaces Sync now with a user-initiated Reload for a required update, even after the toast is gone', async () => {
+  const reload = vi.fn();
+  requestClientUpdate({ reload });
+  renderView();
+  expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
+  expect(screen.getByText(/needs to update before it can sync/i)).toBeVisible();
+  expect(reload).not.toHaveBeenCalled();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Reload' }));
+  expect(syncNow).not.toHaveBeenCalled();
+  await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  expect(screen.getByRole('button', { name: 'Reloading…' })).toBeDisabled();
+});
+
+it('swaps Sync now for Reload when an update becomes required while open', async () => {
+  renderView();
+  expect(screen.getByRole('button', { name: 'Sync now' })).toBeVisible();
+  act(() => requestClientUpdate({ reload: vi.fn() }));
+  expect(await screen.findByRole('button', { name: 'Reload' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
+});

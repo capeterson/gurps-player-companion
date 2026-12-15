@@ -393,3 +393,17 @@ it('adds solo combatants and effects when randomUUID is unavailable', async () =
     );
   });
 });
+
+it('removes an active effect and Undo restores the full instance in place', async () => {
+  await seed();
+  renderPanel();
+  const before = (await getLocalDb().characters.get(id))?.activeEffects?.[0];
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove Potion' }));
+  await waitFor(async () =>
+    expect((await getLocalDb().characters.get(id))?.activeEffects).toEqual([]),
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(async () =>
+    expect((await getLocalDb().characters.get(id))?.activeEffects).toEqual([before]),
+  );
+});

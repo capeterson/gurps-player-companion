@@ -156,3 +156,104 @@ describe('ToastProvider persistent option', () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 });
+
+describe('ToastProvider announcements', () => {
+  it('announces routine status politely and failures assertively', () => {
+    render(
+      <ToastProvider>
+        <Capture />
+      </ToastProvider>,
+    );
+    act(() => {
+      captured?.push('Saved', { kind: 'success' });
+      captured?.push("Couldn't save ST", { kind: 'error' });
+    });
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Saved');
+    expect(status.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't save ST");
+    expect(alert.closest('[aria-live]')).toHaveAttribute('aria-live', 'assertive');
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+  });
+});
+
+describe('ToastProvider timer pause', () => {
+  function renderWithToast() {
+    render(
+      <ToastProvider>
+        <Capture />
+      </ToastProvider>,
+    );
+    act(() => {
+      captured?.push('Deleted Ada', {
+        kind: 'success',
+        durationMs: 1000,
+        action: { label: 'Undo', onClick: () => {} },
+      });
+    });
+  }
+
+  it('holds the countdown while hovered and resumes with the time left', () => {
+    renderWithToast();
+    const toast = screen.getByRole('status');
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    fireEvent.mouseEnter(toast);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByText('Deleted Ada')).toBeInTheDocument();
+    fireEvent.mouseLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByText('Deleted Ada')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(screen.queryByText('Deleted Ada')).toBeNull();
+  });
+
+  it('holds while a toast control has focus and stays held until hover also ends', () => {
+    renderWithToast();
+    const toast = screen.getByRole('status');
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    fireEvent.focus(undo);
+    fireEvent.mouseEnter(toast);
+    fireEvent.mouseLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText('Deleted Ada')).toBeInTheDocument();
+    // Focus moving between the toast's own buttons does not release it.
+    fireEvent.blur(undo, { relatedTarget: screen.getByLabelText('Dismiss notification') });
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText('Deleted Ada')).toBeInTheDocument();
+    fireEvent.blur(undo, { relatedTarget: null });
+    act(() => {
+      vi.advanceTimersByTime(1001);
+    });
+    expect(screen.queryByText('Deleted Ada')).toBeNull();
+  });
+
+  it('restarts the countdown when the same id is pushed again', () => {
+    render(
+      <ToastProvider>
+        <Capture />
+      </ToastProvider>,
+    );
+    act(() => {
+      captured?.push('first', { id: 'x', durationMs: 1000 });
+    });
+    act(() => {
+      vi.advanceTimersByTime(800);
+      captured?.push('second', { id: 'x', durationMs: 1000 });
+      vi.advanceTimersByTime(800);
+    });
+    expect(screen.getByText('second')).toBeInTheDocument();
+  });
+});

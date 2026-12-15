@@ -138,9 +138,13 @@ test('log award details stay reachable and older entries edit in place', async (
   await page.getByRole('button', { name: 'Edit Revised older award entry' }).click();
   await page
     .getByRole('form', { name: 'Edit adventure log entry' })
-    .getByRole('button', { name: 'Cancel' })
+    .getByRole('button', { name: 'Close', exact: true })
     .click();
   await expect(
     page.getByRole('article').last().getByRole('heading', { name: 'Revised older award entry' }),
+  ).toBeVisible();
+  // Closing an unchanged editor leaves no draft behind: the row offers a plain edit again.
+  await expect(
+    page.getByRole('button', { name: 'Edit Revised older award entry', exact: true }),
   ).toBeVisible();
 });

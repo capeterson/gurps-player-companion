@@ -230,7 +230,12 @@ Joining is invite-based (`src/server/routes/invitations.ts`):
   (`POST /campaigns/{id}/invitations`). Managers may only invite at the
   `member` tier; inviting a `manager` requires the owner.
 - Invitees are resolved by **handle** via `findUserByHandle` — exact email
-  match wins, then exact display-name match, both case-insensitive.
+  match wins, then a case-insensitive display-name match. If two or more
+  accounts share that display name the request returns **409** asking for the
+  invitee's email, without naming candidates, ids or counts; system accounts
+  are excluded. The invite panel ignores repeat sends while one is in flight,
+  clears its form only if the draft is unchanged when the send succeeds, and
+  confirms with “Invited {name} ({email}) as {role}”.
 - A **notification** (`notifications` table + the header bell) tells the invitee
   unless their invitation inbox topic is disabled. Invitation email and acceptance
   email to the original sender are independently toggleable, both default on.
@@ -735,14 +740,28 @@ mechanism for sharing content between campaigns or seeding a new one.
     reports whether anything was actually written (false when the flag was
     off, the document had no `campaign` block, or the block had no
     recognized fields).
+  - **`excludeSections`** names categories (never `sources`) that are absent
+    from this import whatever the document carries, including YAML's default
+    empty traits/skills/items: they are neither upserted nor pruned.
+  - **`expected`** is the optimistic-concurrency snapshot the review was based
+    on: per section, the in-scope rows (id, name, revision) and, with
+    `applyCampaignSettings`, the campaign settings it compared. Under the
+    campaign lock the server compares it with the stored library
+    (`libraryImportConflicts`, scoped to the selected sourcebooks); any row added,
+    removed or revised since review, or a changed setting, rolls the whole
+    transaction back and answers **409** `{ error, conflicts }`. An excluded
+    category cannot carry expectations, and campaign expectations require
+    `applyCampaignSettings` (400 otherwise). The client closes the preview,
+    names the changes, pulls the cursor and asks for a new review.
 - **Staged package editing:** **Import & export → Edit library package** starts from
   the current library and offers structured add/edit/remove operations across
   all twelve categories, category inclusion, whole-library or selected-sourcebook
   scope, optional campaign settings, and Merge/Replace. A subtle **Raw YAML**
   disclosure edits the package draft; invalid text remains visible and blocks
-  review. Excluded optional categories are omitted, while excluded required
-  `traits`, `skills`, and `items` retain their baseline rows so YAML defaults
-  cannot turn exclusion into accidental pruning. Source records accompany their
+  review. Every excluded category, including `traits`, `skills` and `items`, is
+  omitted from the package and sent as `excludeSections`, so its apply-time rows
+  are untouched. A package that other edits have made stale shows the
+  differences and can be rebased or deliberately replaced. Source records accompany their
   definitions. Settings are unavailable for source-scoped packages, and the typed
   settings editor omits the campaign name because imports never rename campaigns.
   Package Review uses the same final-graph validation, edition decisions,

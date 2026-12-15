@@ -1,11 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AdventureLogOut, adventureLogUpdate } from '../../../shared/schemas/adventureLog.ts';
 import type { CampaignOut } from '../../../shared/schemas/campaign.ts';
+import { getLocalDb } from '../../db/dexie.ts';
 import { ApiError, api } from '../../lib/api.ts';
+import { ToastProvider } from '../../lib/toast.tsx';
+import { tokenStore } from '../../lib/tokenStore.ts';
 import { LogPage } from '../log/LogPage.tsx';
 
 // Mock the Tiptap-backed editor with a plain textarea so tests stay
@@ -13,8 +16,13 @@ import { LogPage } from '../log/LogPage.tsx';
 // The real <Markdown> renderer is kept (it works under node/happy-dom)
 // so the sanitized body pipeline is exercised end-to-end here.
 vi.mock('../../components/markdown/RichTextEditor.tsx', () => ({
-  RichTextEditor: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
+  RichTextEditor: ({
+    value,
+    onChange,
+    'aria-label': ariaLabel,
+  }: { value: string; onChange: (v: string) => void; 'aria-label'?: string }) => (
     <textarea
+      aria-label={ariaLabel}
       data-testid="rich-text-editor"
       value={value}
       onChange={(e) => onChange(e.target.value)}
@@ -36,9 +44,13 @@ const attachmentCharacters = vi.hoisted(() => [
     campaignId: 'c1',
   },
 ]);
+const campaignRoster = vi.hoisted(() => [
+  { id: 'roster-mine', name: 'Mine', ownerId: 'user-me', campaignId: 'c1' },
+  { id: 'roster-theirs', name: 'Theirs', ownerId: 'owner-x', campaignId: 'c1' },
+]);
 vi.mock('../characters/useCharacterDetail.ts', () => ({
   useCharactersList: () => attachmentCharacters,
-  useCampaignCharactersList: () => [],
+  useCampaignCharactersList: () => campaignRoster,
 }));
 
 const mockConfirm = vi.hoisted(() => vi.fn(() => true));
@@ -91,17 +103,24 @@ function makeEntry(over: Partial<AdventureLogOut>): AdventureLogOut {
   } as AdventureLogOut;
 }
 
-function renderPage() {
+function renderPage(initialEntry = '/') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <LogPage campaignId={CAMP_ID} />
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <LogPage campaignId={CAMP_ID} />
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
+}
+
+/** Editors read their stored draft before showing fields; wait for the real form. */
+function entryForm(mode: 'New' | 'Edit') {
+  return screen.findByRole('form', { name: `${mode} adventure log entry` });
 }
 
 function setupResponses() {
@@ -133,9 +152,16 @@ function setupResponses() {
 }
 
 describe('LogPage', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     mockConfirm.mockReturnValue(true);
+    // Drafts are stored per signed-in account, so each test starts clean.
+    tokenStore.write({
+      accessToken: `h.${btoa(JSON.stringify({ sub: ME_ID }))}.s`,
+      refreshToken: 'refresh',
+      accessTokenExpiresIn: 900,
+    });
+    await getLocalDb().workingDrafts.clear();
   });
 
   it.each<[number | null, number[], string]>([
@@ -243,6 +269,7 @@ describe('LogPage', () => {
     renderPage();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Edit Older entry' }));
+    await entryForm('Edit');
     const articles = screen.getAllByRole('article');
     expect(
       within(articles[0] as HTMLElement).getByRole('heading', { name: 'Newer entry' }),
@@ -261,7 +288,7 @@ describe('LogPage', () => {
     expect(await screen.findByRole('heading', { name: 'Revised older entry' })).toBeVisible();
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Edit Revised older entry' }));
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(within(await entryForm('Edit')).getByRole('button', { name: 'Close' }));
     expect(screen.getByRole('heading', { name: 'Revised older entry' })).toBeVisible();
   });
 
@@ -283,6 +310,7 @@ describe('LogPage', () => {
     renderPage();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: '+ New entry' }));
+    await entryForm('New');
     const attachment = screen.getByRole('combobox', { name: 'Visible to' });
     expect(attachment).toHaveValue('');
     expect(screen.getByRole('option', { name: 'Campaign members' })).toBeInTheDocument();
@@ -320,6 +348,7 @@ describe('LogPage', () => {
     renderPage();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Edit My entry' }));
+    await entryForm('Edit');
     expect(screen.getByRole('combobox', { name: 'Visible to' })).toHaveValue('legacy-private');
     expect(screen.getByRole('option', { name: 'Only me' })).toBeInTheDocument();
     await user.type(screen.getByLabelText('Title'), ' revised');
@@ -375,6 +404,7 @@ describe('LogPage', () => {
     await waitFor(() => expect(screen.getByText('My entry')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: '+ New entry' }));
+    await entryForm('New');
     await user.type(screen.getByLabelText('Title'), 'Session 14');
     await user.type(screen.getByTestId('rich-text-editor'), 'A _new_ log line.');
     await user.click(screen.getByRole('button', { name: 'Save entry' }));
@@ -407,6 +437,7 @@ describe('LogPage', () => {
     await waitFor(() => expect(screen.getByText('My entry')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: '+ New entry' }));
+    await entryForm('New');
     const sessionNumber = screen.getByLabelText('Session number') as HTMLInputElement;
     expect(sessionNumber.value).toBe('14');
     await user.type(screen.getByLabelText('Title'), 'Session 14');
@@ -438,6 +469,7 @@ describe('LogPage', () => {
     await waitFor(() => expect(screen.getByText('My entry')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: '+ New entry' }));
+    await entryForm('New');
 
     expect((screen.getByLabelText('Session number') as HTMLInputElement).value).toBe('0');
   });
@@ -449,6 +481,7 @@ describe('LogPage', () => {
     await waitFor(() => expect(screen.getByText('My entry')).toBeInTheDocument());
 
     await user.click(screen.getByLabelText('Edit My entry'));
+    await entryForm('Edit');
     expect((screen.getByLabelText('Session number') as HTMLInputElement).value).toBe('13');
     expect((screen.getByLabelText('Location') as HTMLInputElement).value).toBe(
       'The Hollow Beneath Greymoor',
@@ -480,6 +513,7 @@ describe('LogPage', () => {
     await waitFor(() => expect(screen.getByText('My entry')).toBeInTheDocument());
 
     await user.click(screen.getByLabelText('Edit My entry'));
+    await entryForm('Edit');
     await user.clear(screen.getByLabelText('Session number'));
     await user.clear(screen.getByLabelText('Location'));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -502,9 +536,11 @@ describe('LogPage', () => {
     await waitFor(() => expect(screen.getByText('My entry')).toBeInTheDocument());
 
     await user.click(screen.getByLabelText('Edit My entry'));
+    await entryForm('Edit');
     // The title field is prefilled with the entry's title.
     const titleInput = screen.getByLabelText('Title') as HTMLInputElement;
     expect(titleInput.value).toBe('My entry');
+    expect(screen.getByLabelText('Body')).toBe(screen.getByTestId('rich-text-editor'));
     await user.clear(titleInput);
     await user.type(titleInput, 'My entry (rev)');
 
@@ -552,6 +588,7 @@ describe('LogPage', () => {
       throw new ApiError(422, 'Validation error');
     });
     await user.click(screen.getByRole('button', { name: '+ New entry' }));
+    await entryForm('New');
     await user.type(screen.getByLabelText('Title'), 'Bad');
     await user.type(screen.getByTestId('rich-text-editor'), 'x');
     await user.click(screen.getByRole('button', { name: 'Save entry' }));
@@ -587,65 +624,143 @@ describe('LogPage', () => {
     // actions — otherwise clicking Edit here would silently replace the
     // in-progress draft.
     await user.click(screen.getByRole('button', { name: '+ New entry' }));
+    await entryForm('New');
     expect(screen.queryByLabelText('Edit My entry')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Delete My entry')).not.toBeInTheDocument();
 
-    // Cancelling the create form restores them.
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Closing the create form restores them.
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.getByLabelText('Edit My entry')).toBeInTheDocument();
     expect(screen.getByLabelText('Delete My entry')).toBeInTheDocument();
   });
 
-  it('keeps a newer draft when an earlier create save settles later', async () => {
+  /**
+   * A server-like slow create: the POST waits for the returned resolver, then
+   * the created entry appears in later list reads and accepts PATCHes.
+   */
+  function setupSlowCreate() {
     setupResponses();
-    const user = userEvent.setup();
-    renderPage();
-    await waitFor(() => expect(screen.getByText('My entry')).toBeInTheDocument());
+    const listEntries = vi.mocked(api).getMockImplementation();
+    const post = Promise.withResolvers<void>();
+    let created: AdventureLogOut | null = null;
+    vi.mocked(api).mockImplementation((async (
+      path: string,
+      options?: { method?: string; body?: unknown },
+    ) => {
+      if (path === `/campaigns/${CAMP_ID}/log` && options?.method === 'POST') {
+        await post.promise;
+        created = makeEntry({ id: 'e-new', authorId: ME_ID, title: 'First title' });
+        return created;
+      }
+      if (path === `/campaigns/${CAMP_ID}/log/e-new` && options?.method === 'PATCH' && created) {
+        const patch = adventureLogUpdate.parse(JSON.parse(JSON.stringify(options.body)));
+        created = { ...created, title: patch.title ?? created.title };
+        return created;
+      }
+      const result = await listEntries?.(path);
+      if (path === `/campaigns/${CAMP_ID}/log` && created && Array.isArray(result)) {
+        return [created, ...result];
+      }
+      return result;
+    }) as unknown as typeof api);
+    return post;
+  }
 
-    // Defer the POST that follows the create submit; call `releasePost()`
-    // when we want the save to settle, so we can race the user typing into
-    // the still-open form against the in-flight mutation.
-    let releasePost: () => void = () => {};
-    vi.mocked(api).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          releasePost = () =>
-            resolve(
-              makeEntry({
-                id: 'e-new',
-                authorId: ME_ID,
-                title: 'First title',
-              }) as unknown as Response,
-            );
-        }) as unknown as ReturnType<typeof api>,
-    );
+  /** Adventure-log writes only; a save's follow-up sync cursor pull is not a log write. */
+  function logWrites() {
+    return vi
+      .mocked(api)
+      .mock.calls.filter(
+        ([path, options]) =>
+          path.startsWith(`/campaigns/${CAMP_ID}/log`) && (options?.method ?? 'GET') !== 'GET',
+      );
+  }
 
+  /** Save a new entry slowly and keep typing into its title while the POST is in flight. */
+  async function typeDuringSlowCreate(user: UserEvent) {
     await user.click(screen.getByRole('button', { name: '+ New entry' }));
-    const titleInput = screen.getByLabelText('Title') as HTMLInputElement;
+    const titleInput = within(await entryForm('New')).getByLabelText('Title') as HTMLInputElement;
     await user.type(titleInput, 'First title');
     await user.type(screen.getByTestId('rich-text-editor'), 'first body');
     await user.click(screen.getByRole('button', { name: 'Save entry' }));
-
-    // The save is in flight; the editor stayed open. Keep typing into
-    // the same title field — that newer title must NOT be wiped when
-    // the earlier mutation later settles.
+    // The save is in flight; the editor stayed open. This newer title must
+    // not be wiped when the earlier save later settles.
     await user.type(titleInput, ' (rev)');
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    expect(titleInput).toHaveValue('First title (rev)');
+  }
 
-    // Sanity: the form is still on screen with the newer typed title.
-    expect(titleInput.value).toBe('First title (rev)');
+  it.each([
+    ['All', 'All'],
+    ['Private', 'All'],
+    ['Shared', 'Shared'],
+  ])(
+    'continues newer typing as an edit when an earlier create save settles later (%s filter)',
+    async (startFilter, endFilter) => {
+      const post = setupSlowCreate();
+      const user = userEvent.setup();
+      renderPage();
+      await waitFor(() => expect(screen.getByText('My entry')).toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: new RegExp(`^${startFilter}`) }));
+      await typeDuringSlowCreate(user);
 
-    // Let the slow save resolve. The mutation's onSuccess guard sees
-    // the current draft no longer matches the snapshot it was called
-    // with, so it must leave the editor (and the newer draft) alone.
-    releasePost();
+      // Let the slow save resolve. The entry now exists, so the newer typing
+      // continues as an edit of it; saving again must not create a duplicate.
+      post.resolve();
 
-    // The editor must stay mounted with the user's newer draft — if the
-    // guard regressed and wiped the draft, the title input would have
-    // been reset to empty (or the whole form unmounted).
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Save entry' })).toBeInTheDocument();
-    });
-    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('First title (rev)');
+      // The edit form appears only with the newer typing applied, never the
+      // created title alone.
+      const form = await entryForm('Edit');
+      expect(within(form).getByLabelText('Title')).toHaveValue('First title (rev)');
+      expect(screen.queryByRole('button', { name: 'Save entry' })).not.toBeInTheDocument();
+      // A filter that would hide the new entry yields to All while it is edited.
+      expect(screen.getByRole('button', { name: new RegExp(`^${endFilter}`) })).toHaveClass('on');
+
+      await user.click(within(form).getByRole('button', { name: 'Save changes' }));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('form', { name: 'Edit adventure log entry' }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(screen.getByRole('heading', { name: 'First title (rev)' })).toBeInTheDocument();
+      const writes = logWrites();
+      expect(writes.map(([path, options]) => `${options?.method} ${path}`)).toEqual([
+        `POST /campaigns/${CAMP_ID}/log`,
+        `PATCH /campaigns/${CAMP_ID}/log/e-new`,
+      ]);
+      expect(writes[1]?.[1]?.body).toMatchObject({ title: 'First title (rev)' });
+    },
+  );
+
+  it('keeps typing from a slow create as an edit draft of the new entry after leaving and returning', async () => {
+    const post = setupSlowCreate();
+    const user = userEvent.setup();
+    const first = renderPage();
+    await screen.findByText('My entry');
+    await typeDuringSlowCreate(user);
+    post.resolve();
+    expect(within(await entryForm('Edit')).getByLabelText('Title')).toHaveValue(
+      'First title (rev)',
+    );
+    first.unmount();
+
+    renderPage();
+    // The newer typing belongs to the created entry, not to a second new entry.
+    const resume = await screen.findByRole('button', { name: 'Resume draft: First title' });
+    expect(screen.getByRole('button', { name: '+ New entry' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Resume draft' })).not.toBeInTheDocument();
+    await user.click(resume);
+    const form = await entryForm('Edit');
+    expect(within(form).getByLabelText('Title')).toHaveValue('First title (rev)');
+
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByRole('heading', { name: 'First title (rev)' })).toBeVisible();
+    const writes = logWrites();
+    expect(writes.map(([path, options]) => `${options?.method} ${path}`)).toEqual([
+      `POST /campaigns/${CAMP_ID}/log`,
+      `PATCH /campaigns/${CAMP_ID}/log/e-new`,
+    ]);
+    expect(writes[1]?.[1]?.body).toMatchObject({ title: 'First title (rev)' });
   });
 
   it.each([
@@ -686,6 +801,7 @@ describe('LogPage', () => {
       renderPage();
       await screen.findByText('Legacy session');
       await user.click(screen.getByLabelText('Edit Legacy session'));
+      await entryForm('Edit');
       expect(screen.getByText('Applies to 1 selected character')).toBeInTheDocument();
       await user.clear(screen.getByTestId('rich-text-editor'));
       await user.type(screen.getByTestId('rich-text-editor'), 'Revised notes');
@@ -709,4 +825,155 @@ describe('LogPage', () => {
       ]);
     },
   );
+
+  describe('durable drafts', () => {
+    it('resumes an unsaved new entry after leaving and returning', async () => {
+      setupResponses();
+      const user = userEvent.setup();
+      const first = renderPage();
+      await user.click(await screen.findByRole('button', { name: '+ New entry' }));
+      await entryForm('New');
+      await user.type(screen.getByLabelText('Title'), 'Half written');
+      expect(screen.getByText('Unsaved changes')).toBeVisible();
+      first.unmount();
+
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Resume draft' }));
+      expect(within(await entryForm('New')).getByLabelText('Title')).toHaveValue('Half written');
+      expect(screen.queryByRole('button', { name: '+ New entry' })).not.toBeInTheDocument();
+    });
+
+    it('marks the row pencil as a draft and resumes the edit', async () => {
+      setupResponses();
+      const user = userEvent.setup();
+      const first = renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Edit My entry' }));
+      await entryForm('Edit');
+      await user.type(screen.getByLabelText('Title'), ' revised');
+      first.unmount();
+
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Resume draft: My entry' }));
+      expect(within(await entryForm('Edit')).getByLabelText('Title')).toHaveValue(
+        'My entry revised',
+      );
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    });
+
+    it('asks before discarding changes, and Keep editing retains them', async () => {
+      setupResponses();
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Edit My entry' }));
+      await entryForm('Edit');
+      await user.type(screen.getByLabelText('Title'), '!');
+      await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+      const dialog = await screen.findByRole('dialog', {
+        name: 'Discard changes to My entry?',
+      });
+      await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+      expect(screen.getByLabelText('Title')).toHaveValue('My entry!');
+
+      await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+      await user.click(
+        within(
+          await screen.findByRole('dialog', { name: 'Discard changes to My entry?' }),
+        ).getByRole('button', { name: 'Discard changes' }),
+      );
+      await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+      expect(screen.getByRole('button', { name: 'Edit My entry' })).toBeInTheDocument();
+    });
+
+    it('offers no discard when nothing changed', async () => {
+      setupResponses();
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Edit My entry' }));
+      await entryForm('Edit');
+      expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument();
+      await user.type(screen.getByLabelText('Title'), 'x');
+      await user.type(screen.getByLabelText('Title'), '{Backspace}');
+      expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument();
+    });
+
+    it('requires a choice when the entry changed elsewhere under a draft', async () => {
+      let serverTitle = 'My entry';
+      vi.mocked(api).mockImplementation((async (path: string) => {
+        if (path === '/auth/me') return { id: ME_ID };
+        if (path === `/campaigns/${CAMP_ID}`) return campaign;
+        if (path === `/campaigns/${CAMP_ID}/log`)
+          return [makeEntry({ id: 'e-mine', title: serverTitle })];
+        return undefined;
+      }) as unknown as typeof api);
+      const user = userEvent.setup();
+      const first = renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Edit My entry' }));
+      await entryForm('Edit');
+      await user.type(screen.getByLabelText('Title'), ' mine');
+      first.unmount();
+
+      serverTitle = 'Edited by GM';
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Resume draft: Edited by GM' }));
+      const review = await screen.findByRole('region', { name: 'Changed elsewhere' });
+      expect(review).toHaveTextContent('My entry mine');
+      expect(review).toHaveTextContent('Edited by GM');
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+      await user.click(within(review).getByRole('button', { name: 'Use current Title' }));
+      expect(screen.getByLabelText('Title')).toHaveValue('Edited by GM');
+      expect(screen.queryByRole('region', { name: 'Changed elsewhere' })).not.toBeInTheDocument();
+    });
+
+    it('snapshots the viewer’s own characters as point recipients for a new entry', async () => {
+      setupResponses();
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: '+ New entry' }));
+      await entryForm('New');
+      expect(screen.getByText('Applies to 1 selected character')).toBeVisible();
+      await user.type(screen.getByLabelText('Title'), 'Awards');
+      await user.click(screen.getByRole('button', { name: 'Save entry' }));
+      await waitFor(() => {
+        const call = vi
+          .mocked(api)
+          .mock.calls.find((c) => c[0] === `/campaigns/${CAMP_ID}/log` && c[1]?.method === 'POST');
+        expect(call?.[1]?.body).toMatchObject({ awardCharacterIds: ['roster-mine'] });
+      });
+    });
+
+    it('reveals and focuses the entry named by a notification link', async () => {
+      setupResponses();
+      renderPage('/#entry-e-other');
+      const article = (await screen.findByRole('heading', { name: 'Not mine' })).closest('article');
+      await waitFor(() => expect(article).toHaveFocus());
+      expect(article).toHaveAttribute('id', 'entry-e-other');
+    });
+
+    it('says so when a linked entry is not available to the viewer', async () => {
+      setupResponses();
+      renderPage('/#entry-hidden-entry');
+      expect(
+        await screen.findByText('The linked adventure log entry is no longer available to you.'),
+      ).toBeVisible();
+    });
+
+    it('offers to discard an edit whose entry no longer exists', async () => {
+      setupResponses();
+      const user = userEvent.setup();
+      const first = renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Edit My entry' }));
+      await entryForm('Edit');
+      await user.type(screen.getByLabelText('Title'), ' unsaved');
+      first.unmount();
+
+      vi.mocked(api).mockImplementation((async (path: string) => {
+        if (path === '/auth/me') return { id: ME_ID };
+        if (path === `/campaigns/${CAMP_ID}`) return campaign;
+        if (path === `/campaigns/${CAMP_ID}/log`) return [];
+        return undefined;
+      }) as unknown as typeof api);
+      renderPage();
+      expect(await screen.findByText(/Unsaved changes to “My entry” can’t be saved/)).toBeVisible();
+    });
+  });
 });

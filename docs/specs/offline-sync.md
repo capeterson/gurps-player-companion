@@ -110,6 +110,24 @@ They survive offline reloads and are excluded from the operation envelope; the s
 captures its own authoritative source version. A rejected create removes that copy,
 persists the rejection notice, and flashes the corresponding add form. Invalid local
 metadata aborts the transaction without leaving a row or queued operation.
+
+Explicit-save form drafts (`workingDrafts`, Dexie v19; see
+[interaction-design.md](interaction-design.md#working-drafts-for-explicit-save-forms))
+are a separate device-local store: never in the outbox, the sync envelope, history
+or the server. They are in `ALL_STORE_NAMES`, so logout purges them, and the
+unsynced-changes guard counts them as unsaved work. The cursor `accessible` sweep
+(`sweepDraftAccess`, run beside the library prune) **deletes** drafts for
+campaigns, characters or library entries the account can no longer read and records
+the lost scopes in `syncMeta` (`drafts:revokedScopes`, cleared by the purge), so a
+still-open editor cannot write a draft back. Regaining access does not restore a
+deleted draft. Local creations the server cannot list yet (revision < 0) are kept.
+A downgrade to minimal view also removes that character’s drafts. Losing a
+campaign revokes its entire scope; a restricted or deleted library entry is
+revoked individually. Draft cleanup runs in the same transaction as the prune
+or cursor page, so a failed cleanup retries with that pull. Stale sessions
+cannot overwrite or clear newer drafts. `settleOpenDrafts` flushes open editors
+before sign-out checks.
+
 All six source reference types are authorized through the same transactional
 resolver for REST and sync creates and patches (including whole-body patches).
 Missing, foreign, wrong-kind or no-longer-authorized definitions are rejected;
@@ -422,7 +440,9 @@ A middleware in `routes/sync.ts` checks the header on every `/sync/*` route
   rollback, no rejection toast), journals the reason, shows it on the indicator,
   pauses drain and pull until the user reloads, and calls `requestClientUpdate()`
   to show the persistent new-version toast with a **Reload** button (see
-  [architecture.md](architecture.md#stale-build-discovery)). Activation and reload
+  [architecture.md](architecture.md#stale-build-discovery)). The requirement is
+  latched: dismissing the toast does not clear it, and the sync dialog replaces
+  **Sync now** with **Reload** until the user acts. Activation and reload
   happen only after that explicit action; there is no automatic or timed reload.
   The current build then sends the preserved ops.
 - newer than the server (a rolling deploy or rollback reached an older replica)
@@ -1125,7 +1145,9 @@ enqueueing, so a draft the client can already tell is invalid stays open in its
 form.
 
 The YAML import stays an online bulk REST operation (up to 20 MB, server-side
-upsert/prune in one transaction), on the campaign Import & export tab. Sourcebook
+upsert/prune in one transaction), on the campaign Import & export tab. It carries
+the reviewed `expected` snapshot and `excludeSections`; a 409 conflict rolls back and
+the client pulls the cursor before asking for a new review. Sourcebook
 replacement prunes only selected source-UUID entries after translating YAML labels. On success the page
 triggers a cursor pull. A GM restriction change sends a removal event to
 non-owner cursors; the client also purges cached restricted rows after an owner

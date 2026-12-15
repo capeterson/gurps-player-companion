@@ -61,6 +61,12 @@ import {
   updateSyncEntity,
   writableSyncEntityTable,
 } from '../db/syncEntityStore.ts';
+import {
+  type DraftAccessSweep,
+  type LostLibraryEntry,
+  applyLibraryDraftAccess,
+  sweepDraftAccess,
+} from '../drafts/draftStore.ts';
 import { ApiError, api } from '../lib/api.ts';
 import { connectionStore } from '../lib/connectionState.ts';
 import { isNetworkError } from '../lib/networkErrors.ts';
@@ -1936,9 +1942,15 @@ class SyncOrchestrator {
       db.tombstones,
       db.syncCursors,
       db.outbox,
+      db.workingDrafts,
+      db.syncMeta,
     ];
     const pullLogEntries: NewSyncLogEntry[] = [];
     await db.transaction('rw', stores, async () => {
+      // Library entries this page hides (deleted, or Restricted from this
+      // account) or delivers again; the last change for an id wins.
+      const hiddenLibrary = new Map<string, string | null>();
+      const deliveredLibrary = new Set<string>();
       for (const change of res.changes) {
         const before = await this.readLocalEntity(change.entityClass, change.entityId);
         const priorTombstone = await db.tombstones.get([change.entityClass, change.entityId]);
@@ -1946,7 +1958,16 @@ class SyncOrchestrator {
         const staleChange =
           (typeof localRevision === 'number' && localRevision > change.revision) ||
           (priorTombstone !== undefined && priorTombstone.revision >= change.revision);
+        const library = isLibraryEntityClass(change.entityClass) && !staleChange;
+        if (library) {
+          hiddenLibrary.delete(change.entityId);
+          deliveredLibrary.delete(change.entityId);
+        }
         if (change.command === 'delete') {
+          if (library) {
+            const campaignId = before?.campaignId;
+            hiddenLibrary.set(change.entityId, typeof campaignId === 'string' ? campaignId : null);
+          }
           if (!staleChange) {
             await this.deleteLocal(change.entityClass, change.entityId);
             await db.tombstones.put({
@@ -1957,6 +1978,7 @@ class SyncOrchestrator {
             });
           }
         } else if (!staleChange && change.data && typeof change.data === 'object') {
+          if (library) deliveredLibrary.add(change.entityId);
           await this.applyServerRow(change.entityClass, change.data as Record<string, unknown>, {
             known: { entityId: change.entityId, row: before, tombstone: priorTombstone },
           });
@@ -1964,6 +1986,8 @@ class SyncOrchestrator {
         const after = await this.readLocalEntity(change.entityClass, change.entityId);
         pullLogEntries.push(pullLogEntry(change, before, after));
       }
+      // Same transaction: a failure leaves the cursor unadvanced for a retry.
+      await applyLibraryDraftAccess(hiddenLibrary, deliveredLibrary);
       await this.persistCursors(res.nextCursor);
     });
     await appendSyncLogEntries(pullLogEntries);
@@ -2678,6 +2702,22 @@ class SyncOrchestrator {
       );
     }
 
+    const staleCharacterIds = chars
+      .filter((c) => !accessibleCharacterIds.has(c.id) && c.revision >= 0)
+      .map((c) => c.id);
+    const staleCampaignIds = camps
+      .filter((c) => !accessibleCampaignIds.has(c.id) && c.revision >= 0)
+      .map((c) => c.id);
+    // `enforceMinimalViewLocally` ran first, so the mask is current. A
+    // minimal-view character is readable but no longer editable here.
+    const minimalCharacterIds = chars
+      .filter((c) => c.minimalViewMasked && accessibleCharacterIds.has(c.id))
+      .map((c) => c.id);
+    const minimal = new Set(minimalCharacterIds);
+
+    // Explicit-save drafts go with lost access, including drafts for rows
+    // kept below for queued intent; nothing restores them on regain. The
+    // sweep shares the library prune's transaction (see there).
     await this.pruneInaccessibleLibrary(
       accessibleCampaignIds,
       new Set(
@@ -2685,14 +2725,15 @@ class SyncOrchestrator {
           .filter((campaign) => campaign.ownerId === this.currentUserId)
           .map((campaign) => campaign.id),
       ),
+      {
+        accessibleCharacterIds: new Set(accessible.characterIds.filter((id) => !minimal.has(id))),
+        accessibleCampaignIds,
+        localOnlyCharacterIds: new Set(chars.filter((c) => c.revision < 0).map((c) => c.id)),
+        localOnlyCampaignIds: new Set(camps.filter((c) => c.revision < 0).map((c) => c.id)),
+        lostCharacterIds: [...staleCharacterIds, ...minimalCharacterIds],
+        lostCampaignIds: staleCampaignIds,
+      },
     );
-
-    const staleCharacterIds = chars
-      .filter((c) => !accessibleCharacterIds.has(c.id) && c.revision >= 0)
-      .map((c) => c.id);
-    const staleCampaignIds = camps
-      .filter((c) => !accessibleCampaignIds.has(c.id) && c.revision >= 0)
-      .map((c) => c.id);
 
     if (staleCharacterIds.length === 0 && staleCampaignIds.length === 0) return;
 
@@ -2787,17 +2828,24 @@ class SyncOrchestrator {
    * Library rows belong to campaigns; tombstones cannot reach an ex-member,
    * so drop every synced library row of a campaign outside the authoritative
    * accessible set. Rows with unsettled local intent are kept (S7).
+   *
+   * The draft sweep runs in the same transaction, before the deletes: its
+   * failure keeps the rows, so the next pull still finds and revokes them
+   * instead of losing the revocation with the rows.
    */
   private async pruneInaccessibleLibrary(
     accessibleCampaignIds: ReadonlySet<string>,
     ownedCampaignIds: ReadonlySet<string>,
+    drafts: Omit<DraftAccessSweep, 'lostLibraryEntries'>,
   ): Promise<void> {
     const db = getLocalDb();
     const stores = LIBRARY_STORE_NAMES.map((name) => db[name]);
-    await db.transaction('rw', [db.outbox, ...stores], async () => {
+    await db.transaction('rw', [db.outbox, db.workingDrafts, db.syncMeta, ...stores], async () => {
+      // Every unreadable entry, including ones kept below for queued intent.
+      const lost: LostLibraryEntry[] = [];
+      const deletions: Array<{ entityClass: EntityClass; ids: string[] }> = [];
       for (const entityClass of LIBRARY_ENTITY_CLASSES) {
-        const table = writableSyncEntityTable(entityClass);
-        const stale = (await table
+        const stale = await writableSyncEntityTable(entityClass)
           .filter(
             (row) =>
               row.revision >= 0 &&
@@ -2806,18 +2854,26 @@ class SyncOrchestrator {
                 ((row as { restricted?: boolean }).restricted === true &&
                   !ownedCampaignIds.has(row.campaignId))),
           )
-          .primaryKeys()) as string[];
+          .toArray();
         if (stale.length === 0) continue;
+        const ids = stale.map((row) => row.id);
+        for (const { id, campaignId } of stale) {
+          if (typeof campaignId === 'string') lost.push({ entityId: id, campaignId });
+        }
         const dirty = new Set(
           (
             await db.outbox
               .where('entityId')
-              .anyOf(stale)
+              .anyOf(ids)
               .filter((o) => ['pending', 'in_flight', 'transient_retry'].includes(o.status))
               .toArray()
           ).map((o) => o.entityId),
         );
-        await table.bulkDelete(stale.filter((id) => !dirty.has(id)));
+        deletions.push({ entityClass, ids: ids.filter((id) => !dirty.has(id)) });
+      }
+      await sweepDraftAccess({ ...drafts, lostLibraryEntries: lost });
+      for (const { entityClass, ids } of deletions) {
+        await writableSyncEntityTable(entityClass).bulkDelete(ids);
       }
     });
   }

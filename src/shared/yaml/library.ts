@@ -115,13 +115,15 @@ export function sourceScopedLibrary(
     throw new LibraryYamlError('A selected sourcebook is missing its source record');
   const selected = (row: { sourceKey?: string | null | undefined }) =>
     !!row.sourceKey && keys.has(canonicalLibraryKey(row.sourceKey));
+  // A staged package omits excluded categories before YAML defaults apply, so
+  // even traits/skills/items stay absent rather than becoming empty.
   return {
     sources,
     modifiers: library.modifiers?.filter(selected),
-    traits: library.traits.filter(selected),
-    skills: library.skills.filter(selected),
+    traits: library.traits?.filter(selected),
+    skills: library.skills?.filter(selected),
     spells: library.spells?.filter(selected),
-    items: library.items.filter(selected),
+    items: library.items?.filter(selected),
     languages: library.languages?.filter(selected),
     techniques: library.techniques?.filter(selected),
     styles: library.styles?.filter(selected),

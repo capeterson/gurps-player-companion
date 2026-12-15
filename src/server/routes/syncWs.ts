@@ -88,10 +88,11 @@ export function createSyncWsHandler(
         },
       } as WsHandler;
     });
-    // The upgradeWebSocket helper returns a Hono middleware (c, next) =>
-    // Promise<Response>.  Invoke it directly with a no-op next; the
-    // helper returns the Response on its own.
-    return await middleware(c, async () => {});
+    // Bun can decline an upgrade if the browser disconnected during auth.
+    // Hono then calls next() and returns void. This is a terminal route:
+    // finalize the request rather than falling through to the HTTP sync router.
+    const response = await middleware(c, async () => {});
+    return response ?? c.json({ error: 'WebSocket upgrade failed' }, 400);
   };
 }
 

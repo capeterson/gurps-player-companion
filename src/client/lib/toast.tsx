@@ -70,6 +70,18 @@ export interface ToastApi {
   dismiss(id: string): void;
 }
 
+const HOVER = 1;
+const FOCUS = 2;
+type HoldSource = typeof HOVER | typeof FOCUS;
+
+interface ToastTimer {
+  handle: ReturnType<typeof setTimeout> | null;
+  deadline: number;
+  remaining: number;
+  /** Bitmask of HOVER/FOCUS holding the countdown. */
+  hold: number;
+}
+
 const ToastContext = createContext<ToastApi | null>(null);
 
 export function useToasts(): ToastApi {
@@ -81,7 +93,7 @@ export function useToasts(): ToastApi {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [toastTarget, setToastTarget] = useState<HTMLElement | null>(null);
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const timers = useRef(new Map<string, ToastTimer>());
   const dismissHandlers = useRef(new Map<string, (id: string) => void>());
 
   useEffect(() => {
@@ -118,7 +130,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
     const t = timers.current.get(id);
     if (t) {
-      clearTimeout(t);
+      if (t.handle) clearTimeout(t.handle);
       timers.current.delete(id);
     }
     const onDismiss = dismissHandlers.current.get(id);
@@ -133,6 +145,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const kind = opts?.kind ?? 'info';
       const id = opts?.id ?? `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       if (opts?.onDismiss) dismissHandlers.current.set(id, opts.onDismiss);
+      // A re-push under the same id restarts its countdown; the old timer
+      // must not dismiss the replacement early.
+      const previous = timers.current.get(id);
+      if (previous?.handle) clearTimeout(previous.handle);
+      timers.current.delete(id);
       setToasts((prev) => {
         // Dedup: if a toast with this id is already on screen (re-emit
         // from bootstrap, repeated rejection of the same op) replace
@@ -149,9 +166,40 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         return id;
       }
       const durationMs = opts?.durationMs ?? (kind === 'error' ? 6000 : 3500);
-      const handle = setTimeout(() => dismiss(id), durationMs);
-      timers.current.set(id, handle);
+      const timer: ToastTimer = { handle: null, deadline: 0, remaining: durationMs, hold: 0 };
+      timer.deadline = Date.now() + durationMs;
+      timer.handle = setTimeout(() => dismiss(id), durationMs);
+      timers.current.set(id, timer);
       return id;
+    },
+    [dismiss],
+  );
+
+  /**
+   * Hover and keyboard focus each hold the countdown (so an action is never
+   * pulled out from under a pointer or focused button); it resumes with the
+   * time that was left once neither remains.
+   */
+  const holdToast = useCallback((id: string, source: HoldSource) => {
+    const timer = timers.current.get(id);
+    if (!timer) return;
+    timer.hold |= source;
+    if (timer.handle) {
+      clearTimeout(timer.handle);
+      timer.handle = null;
+      timer.remaining = Math.max(0, timer.deadline - Date.now());
+    }
+  }, []);
+
+  const releaseToast = useCallback(
+    (id: string, source: HoldSource) => {
+      const timer = timers.current.get(id);
+      if (!timer) return;
+      timer.hold &= ~source;
+      if (timer.hold === 0 && !timer.handle) {
+        timer.deadline = Date.now() + timer.remaining;
+        timer.handle = setTimeout(() => dismiss(id), timer.remaining);
+      }
     },
     [dismiss],
   );
@@ -159,7 +207,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const t = timers.current;
     return () => {
-      for (const handle of t.values()) clearTimeout(handle);
+      for (const timer of t.values()) if (timer.handle) clearTimeout(timer.handle);
       t.clear();
     };
   }, []);
@@ -167,49 +215,60 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const api = useMemo<ToastApi>(() => ({ push, dismiss }), [push, dismiss]);
 
   // Portal outside the app shell, or into the active native dialog top layer.
-  const toastLayer = (
+  // Routine status is announced politely; a rollback or failure interrupts.
+  // Each region exists before its first toast so assistive tech observes the
+  // insertion.
+  const renderToast = (t: Toast) => (
     <div
-      className="toast toast-end pointer-events-none fixed inset-x-2 bottom-2 z-50 flex max-h-[calc(100dvh-1rem)] max-w-[calc(100dvw-1rem)] flex-col gap-2 overflow-y-auto sm:left-auto sm:right-4 sm:bottom-4 sm:w-auto sm:max-w-lg"
-      aria-live="polite"
+      key={t.id}
+      role={t.kind === 'error' ? 'alert' : 'status'}
+      className={`pointer-events-auto alert min-w-0 justify-items-start text-left shadow ${
+        t.action ? 'grid-cols-[minmax(0,1fr)_auto_auto]' : 'grid-cols-[minmax(0,1fr)_auto]'
+      } ${
+        t.kind === 'error' ? 'alert-error' : t.kind === 'success' ? 'alert-success' : 'alert-info'
+      }`}
+      onMouseEnter={() => holdToast(t.id, HOVER)}
+      onMouseLeave={() => releaseToast(t.id, HOVER)}
+      onFocus={() => holdToast(t.id, FOCUS)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          releaseToast(t.id, FOCUS);
+        }
+      }}
     >
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          role="alert"
-          className={`pointer-events-auto alert min-w-0 justify-items-start text-left shadow ${
-            t.action ? 'grid-cols-[minmax(0,1fr)_auto_auto]' : 'grid-cols-[minmax(0,1fr)_auto]'
-          } ${
-            t.kind === 'error'
-              ? 'alert-error'
-              : t.kind === 'success'
-                ? 'alert-success'
-                : 'alert-info'
-          }`}
+      <span className="min-w-0 [overflow-wrap:anywhere]">{t.message}</span>
+      {t.action && (
+        <button
+          type="button"
+          className="btn btn-sm shrink-0 whitespace-nowrap"
+          onClick={() => {
+            const { onClick, dismissOnClick } = t.action as ToastAction;
+            if (dismissOnClick !== false) dismiss(t.id);
+            onClick();
+          }}
         >
-          <span className="min-w-0 [overflow-wrap:anywhere]">{t.message}</span>
-          {t.action && (
-            <button
-              type="button"
-              className="btn btn-sm shrink-0 whitespace-nowrap"
-              onClick={() => {
-                const { onClick, dismissOnClick } = t.action as ToastAction;
-                if (dismissOnClick !== false) dismiss(t.id);
-                onClick();
-              }}
-            >
-              {t.action.label}
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost btn-xs shrink-0 whitespace-nowrap"
-            onClick={() => dismiss(t.id)}
-            aria-label="Dismiss notification"
-          >
-            ✕
-          </button>
-        </div>
-      ))}
+          {t.action.label}
+        </button>
+      )}
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs shrink-0 whitespace-nowrap"
+        onClick={() => dismiss(t.id)}
+        aria-label="Dismiss notification"
+      >
+        ✕
+      </button>
+    </div>
+  );
+
+  const toastLayer = (
+    <div className="toast toast-end pointer-events-none fixed inset-x-2 bottom-2 z-50 flex max-h-[calc(100dvh-1rem)] max-w-[calc(100dvw-1rem)] flex-col gap-2 overflow-y-auto sm:left-auto sm:right-4 sm:bottom-4 sm:w-auto sm:max-w-lg">
+      <div className="contents" aria-live="polite" aria-atomic="false">
+        {toasts.filter((t) => t.kind !== 'error').map(renderToast)}
+      </div>
+      <div className="contents" aria-live="assertive" aria-atomic="false">
+        {toasts.filter((t) => t.kind === 'error').map(renderToast)}
+      </div>
     </div>
   );
 

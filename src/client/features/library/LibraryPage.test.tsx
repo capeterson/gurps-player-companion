@@ -7,6 +7,7 @@ import { activeEffectDefinitionCreate } from '../../../shared/schemas/activeEffe
 import { libraryModifierCreate } from '../../../shared/schemas/libraryMetadata.ts';
 import { type LocalLibrarySkill, type LocalLibraryTrait, getLocalDb } from '../../db/dexie.ts';
 import { ApiError, api } from '../../lib/api.ts';
+import { ToastProvider } from '../../lib/toast.tsx';
 import { LibraryPage } from './LibraryPage.tsx';
 import { plainExcerpt } from './LibrarySection.tsx';
 
@@ -157,9 +158,11 @@ function setup(initialEntry = '/', transferOnly = false) {
         })
       }
     >
-      <MemoryRouter initialEntries={[initialEntry]}>
-        <LibraryPage campaignId={CAMPAIGN} transferOnly={transferOnly} />
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <LibraryPage campaignId={CAMPAIGN} transferOnly={transferOnly} />
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -780,6 +783,96 @@ it('opens the package editor from one action and keeps it open when the import f
   expect(screen.getByLabelText('YAML file')).toBeVisible();
 });
 
+async function reviewFile(yaml: string, name: string, mode?: 'replace') {
+  const file = new File([yaml], name, { type: 'text/yaml' });
+  Object.defineProperty(file, 'text', { value: async () => yaml });
+  fireEvent.change(screen.getByLabelText('YAML file'), { target: { files: [file] } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Review import' })).toBeEnabled());
+  if (mode) fireEvent.change(screen.getByLabelText('Mode'), { target: { value: mode } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review import' }));
+  return screen.findByRole('dialog', { name: `Import ${name}?` });
+}
+
+it('names what a Replace file adds, changes and removes, and sends the reviewed library state', async () => {
+  await seed();
+  vi.mocked(api).mockResolvedValue({ mode: 'replace' });
+  setup('/', true);
+  await screen.findByRole('heading', { name: 'Import YAML' });
+  const dialog = await reviewFile(
+    'version: 14\nlibrary:\n  traits:\n    - name: Night Vision\n      kind: advantage\n      basePoints: 9\n    - name: Brand New\n      kind: advantage\n  skills: []\n  items: []\n',
+    'named.yaml',
+    'replace',
+  );
+  const traits = within(within(dialog).getByRole('list', { name: 'Import preview' })).getByText(
+    /^Traits:/,
+  );
+  expect(traits).toHaveTextContent('Traits: 2 in file · 1 to remove');
+  expect(traits).toHaveTextContent('Adds: Brand New');
+  expect(traits).toHaveTextContent('Changes: Night Vision');
+  expect(traits).toHaveTextContent('Removes: Fearfulness');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Replace selected scope' }));
+  await waitFor(() => expect(api).toHaveBeenCalled());
+  const body = vi.mocked(api).mock.calls[0]?.[1]?.body as {
+    expected: { entries: { traits: { id: string; revision: number; name: string }[] } };
+  };
+  expect(body.expected.entries.traits.map((row) => [row.name, row.revision]).sort()).toEqual([
+    ['Fearfulness', 3],
+    ['Night Vision', 3],
+  ]);
+});
+
+it('discards the review and names the entries when the server reports the library changed', async () => {
+  await seed();
+  vi.mocked(api).mockRejectedValue(
+    new ApiError(409, 'changed', {
+      error: 'changed',
+      conflicts: [
+        { section: 'traits', id: NIGHT, name: 'Night Vision', change: 'changed' },
+        { section: 'campaign', id: 'pointTarget', name: 'pointTarget', change: 'changed' },
+      ],
+    }),
+  );
+  setup('/', true);
+  await screen.findByRole('heading', { name: 'Import YAML' });
+  const dialog = await reviewFile(
+    'version: 14\nlibrary:\n  traits: []\n  skills: []\n  items: []\n',
+    'late.yaml',
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Merge library' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Traits: Night Vision changed');
+  expect(alert).toHaveTextContent('Campaign settings: Point Target changed');
+  expect(alert).toHaveTextContent('Review it again.');
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'Import late.yaml?' })).toBeNull(),
+  );
+});
+
+it('sends excluded categories from a staged package and shows them as left unchanged', async () => {
+  await seed();
+  vi.mocked(api).mockResolvedValue({ mode: 'replace' });
+  setup('/', true);
+  await screen.findByRole('heading', { name: 'Import YAML' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit library package' }));
+  const editor = await screen.findByRole('region', { name: 'Library package editor' });
+  fireEvent.click(within(editor).getByRole('checkbox', { name: 'Include Traits' }));
+  fireEvent.change(within(editor).getByLabelText('Mode'), { target: { value: 'replace' } });
+  fireEvent.click(within(editor).getByRole('button', { name: 'Review package' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Import Library package?' });
+  expect(dialog).toHaveTextContent('Traits: left unchanged');
+  expect(dialog).not.toHaveTextContent('to remove');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Replace selected scope' }));
+  await waitFor(() => expect(api).toHaveBeenCalled());
+  const body = vi.mocked(api).mock.calls[0]?.[1]?.body as {
+    excludeSections: string[];
+    expected: { entries: Record<string, unknown> };
+    yaml: string;
+  };
+  expect(body.excludeSections).toContain('traits');
+  expect(body.expected.entries).not.toHaveProperty('traits');
+  expect(body.yaml).not.toContain('Night Vision');
+});
+
 it('imports only the sourcebook selected from a full YAML file', async () => {
   await seed();
   vi.mocked(api).mockResolvedValue({ mode: 'merge' });
@@ -861,9 +954,11 @@ it('discards a Replace preview when the selected campaign changes', async () => 
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <MemoryRouter>
-        <SwitchCampaign />
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter>
+          <SwitchCampaign />
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { name: 'Import YAML' });

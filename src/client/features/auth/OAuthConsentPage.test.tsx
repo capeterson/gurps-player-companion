@@ -93,7 +93,7 @@ describe('OAuth consent', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Authorize' })).toBeDisabled());
     expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled();
     rejectDecision(new ApiError(503, 'Service temporarily unavailable'));
-    await screen.findByText('Service temporarily unavailable');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Service temporarily unavailable');
     expect(screen.getByText('Read your characters and campaign content.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Authorize' })).not.toBeDisabled();
   });
@@ -132,7 +132,9 @@ describe('OAuth consent', () => {
     await screen.findByText(
       "This authorization request can't be approved: CIMD document has invalid client metadata (grant_types).",
     );
-    expect(screen.getByText('Return to the app and start connecting again.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Return to the app and start connecting again.',
+    );
     expect(screen.queryByRole('button', { name: 'Authorize' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });

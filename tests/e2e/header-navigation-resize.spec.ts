@@ -81,10 +81,10 @@ test('authenticated header navigation and account menu survive resize', async ({
       await settleLayout(page);
       await expect(title).toBeVisible();
       await expect(
-        primaryNavigation.getByRole('link', { name: 'Character', exact: true }),
+        primaryNavigation.getByRole('link', { name: 'Characters', exact: true }),
       ).toBeVisible();
       await expect(
-        primaryNavigation.getByRole('link', { name: 'Campaign', exact: true }),
+        primaryNavigation.getByRole('link', { name: 'Campaigns', exact: true }),
       ).toBeVisible();
       await expectInsideViewport(userMenuTrigger, viewport);
       const narrow = viewport.width < 640;
@@ -103,6 +103,27 @@ test('authenticated header navigation and account menu survive resize', async ({
           expect(bounds?.width).toBeGreaterThanOrEqual(44);
           expect(bounds?.height).toBeGreaterThanOrEqual(44);
         }
+        // Both plural labels share the brand's single row, in order, clear of
+        // the sync control, rather than wrapping the header to a second row.
+        const characters = await primaryNavigation
+          .getByRole('link', { name: 'Characters', exact: true })
+          .boundingBox();
+        const campaigns = await primaryNavigation
+          .getByRole('link', { name: 'Campaigns', exact: true })
+          .boundingBox();
+        const syncBox = await sync.boundingBox();
+        expect(characters).not.toBeNull();
+        expect(campaigns).not.toBeNull();
+        expect(syncBox).not.toBeNull();
+        if (mark && characters && campaigns && syncBox) {
+          const row = mark.y + mark.height / 2;
+          expect(characters.y + characters.height / 2).toBeCloseTo(row, 0);
+          expect(campaigns.y + campaigns.height / 2).toBeCloseTo(row, 0);
+          expect(syncBox.y + syncBox.height / 2).toBeCloseTo(row, 0);
+          expect(characters.x).toBeGreaterThanOrEqual(mark.x + mark.width);
+          expect(characters.x + characters.width).toBeLessThanOrEqual(campaigns.x);
+          expect(campaigns.x + campaigns.width).toBeLessThanOrEqual(syncBox.x);
+        }
       }
     }
 
@@ -115,7 +136,7 @@ test('authenticated header navigation and account menu survive resize', async ({
     await expect(accountMenu).toContainText(displayName);
     await expect(accountMenu).toContainText('About');
     await expect(accountMenu).toContainText('Settings');
-    await expect(accountMenu).toContainText('Logout');
+    await expect(accountMenu).toContainText('Sign out');
 
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
@@ -134,7 +155,7 @@ test('authenticated header navigation and account menu survive resize', async ({
         viewport,
       );
       await expectInsideViewport(
-        accountMenu.getByRole('button', { name: 'Logout', exact: true }),
+        accountMenu.getByRole('button', { name: 'Sign out', exact: true }),
         viewport,
       );
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -156,10 +177,10 @@ test('authenticated header navigation and account menu survive resize', async ({
       await settleLayout(page);
       await expect(settingsTitle).toBeVisible();
       await expect(
-        primaryNavigation.getByRole('link', { name: 'Character', exact: true }),
+        primaryNavigation.getByRole('link', { name: 'Characters', exact: true }),
       ).toBeVisible();
       await expect(
-        primaryNavigation.getByRole('link', { name: 'Campaign', exact: true }),
+        primaryNavigation.getByRole('link', { name: 'Campaigns', exact: true }),
       ).toBeVisible();
     }
   } finally {

@@ -1,9 +1,9 @@
 /**
- * One-time display of a freshly minted API key.
+ * One-time display of a freshly created API key.
  *
  * Unlike the standard ConfirmDialog this modal cannot be dismissed via
  * Escape or backdrop click — the plaintext is unrecoverable, so an
- * accidental dismissal would force the user to mint a new key.
+ * accidental dismissal would force the user to create a new key.
  */
 
 import { useState } from 'react';
@@ -43,7 +43,7 @@ export function ApiKeyCreatedDialog({
           <p>
             This is the <strong>only time</strong> the plaintext key will be shown. Copy it
             somewhere safe (a password manager or your shell config). If you lose it, you'll need to
-            revoke and mint a new one.
+            revoke it and create a new one.
           </p>
           <code className="block break-all rounded border border-base-300 bg-base-200 px-3 py-2 text-xs num">
             {plaintextKey}

@@ -8,9 +8,13 @@
 import { type ReactNode, useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog.tsx';
 import { api } from '../../lib/api.ts';
+import { connectionStore } from '../../lib/connectionState.ts';
 import { useToasts } from '../../lib/toast.tsx';
 import { getSyncOrchestrator } from '../../sync/orchestrator.ts';
 import { enqueueDelete } from '../../sync/outbox.ts';
+
+/** How long Undo stays offered (paused while the toast is hovered or focused). */
+const UNDO_WINDOW_MS = 15_000;
 
 export interface DeleteCharacter {
   /** Open the confirmation dialog. */
@@ -43,8 +47,19 @@ export function useDeleteCharacter(character: { id: string; name: string }): Del
         entityId: character.id,
         humanName: `character "${character.name}"`,
       });
+      if (!connectionStore.status.online) {
+        // Restore is a server call, so there is nothing to undo until the
+        // delete has synced. Explain the path instead of offering a dead button.
+        toasts.push(
+          `Deleted ${character.name} on this device. Reconnect to finish; once it has synced, restore it from the recycle bin within 30 days.`,
+          { kind: 'success', durationMs: UNDO_WINDOW_MS },
+        );
+        return;
+      }
       toasts.push(`Deleted ${character.name}`, {
         kind: 'success',
+        // Long enough to find the button; the toast holds while hovered or focused.
+        durationMs: UNDO_WINDOW_MS,
         action: { label: 'Undo', onClick: () => void undo() },
       });
     } catch (err) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { MANA_LEVEL_LABELS } from '../../../../shared/constants/magic.ts';
 import { applyFatigueLoss } from '../../../../shared/domain/fatigue.ts';
 import { inventoryAvailability } from '../../../../shared/domain/inventoryAvailability.ts';
@@ -47,6 +47,21 @@ interface Allocation {
   fromHp: number;
   /** Map of inventory item id → energy drawn from that powerstone. */
   fromStones: Map<string, number>;
+}
+
+const MAX_ENERGY = 999;
+
+type WholeNumber = { value: number } | { error: string };
+
+/** Parse a raw draft as a whole number in [min, max]; never coerces blank or junk to 0. */
+function parseWhole(raw: string, min: number, max: number, blank: string): WholeNumber {
+  const text = raw.trim();
+  if (text === '') return { error: blank };
+  const n = Number(text);
+  if (!Number.isInteger(n)) return { error: 'Enter a whole number.' };
+  if (n < min) return { error: `Must be at least ${min}.` };
+  if (n > max) return { error: `Must be at most ${max}.` };
+  return { value: n };
 }
 
 function emptyAllocation(): Allocation {
@@ -134,8 +149,19 @@ export function CastSpellDialog({
   const costUnrecorded = itemSource != null && itemSource.data.energyCost == null;
   const seedRaw = costUnrecorded ? '' : String(seedCost);
   const [energyRaw, setEnergyRaw] = useState(seedRaw);
-  const costEntered = energyRaw.trim() !== '';
-  const cost = clamp(Number(energyRaw), 0, 999);
+  const energyParsed = parseWhole(
+    energyRaw,
+    0,
+    MAX_ENERGY,
+    costUnrecorded ? "Enter the spell's normal casting cost." : 'Enter 0 or more energy.',
+  );
+  const costEntered = 'value' in energyParsed;
+  const energyError = 'error' in energyParsed ? energyParsed.error : null;
+  const cost = 'value' in energyParsed ? energyParsed.value : 0;
+  const idBase = useId();
+  const castInFlight = useRef(false);
+  // Raw per-source drafts, keyed 'fp' | 'hp' | stone id; absent means "show the allocation".
+  const [spendDrafts, setSpendDrafts] = useState<Record<string, string>>({});
   // A powerstone only powers a spell if the caster is touching it
   // (M69). Carried stones are candidates; the player confirms physical touch.
   const casterHasMagery = hasMagery(characterMagicTraits(character));
@@ -169,6 +195,7 @@ export function CastSpellDialog({
   // sizes shift.
   useEffect(() => {
     setAlloc(suggestAllocation(cost, fpAvailable, hpAvailable, stones));
+    setSpendDrafts({});
   }, [cost, fpAvailable, hpAvailable, stones]);
 
   const allocated = totalAllocation(alloc);
@@ -186,23 +213,43 @@ export function CastSpellDialog({
   // One casting can draw from at most one powerstone (M69).
   const stonesUsed = [...alloc.fromStones.values()].filter((v) => v > 0).length;
 
-  function setFp(next: number) {
-    setAlloc((a) => ({ ...a, fromFp: clamp(next, 0, fpAvailable) }));
+  function spendError(key: string, max: number): string | null {
+    const raw = spendDrafts[key];
+    if (raw === undefined) return null;
+    const parsed = parseWhole(raw, 0, max, 'Enter 0 for none.');
+    return 'error' in parsed ? parsed.error : null;
   }
-  function setHp(next: number) {
-    setAlloc((a) => ({ ...a, fromHp: clamp(next, 0, hpAvailable) }));
+  function draftSpend(key: string, raw: string, max: number, apply: (n: number) => void) {
+    setSpendDrafts((d) => ({ ...d, [key]: raw }));
+    const parsed = parseWhole(raw, 0, max, 'Enter 0 for none.');
+    if ('value' in parsed) apply(parsed.value);
   }
-  function setStone(id: string, next: number, max: number) {
-    setAlloc((a) => {
-      const copy = new Map(a.fromStones);
-      const v = clamp(next, 0, max);
-      if (v === 0) copy.delete(id);
-      else copy.set(id, v);
-      return { ...a, fromStones: copy };
-    });
+  function setFp(raw: string) {
+    draftSpend('fp', raw, fpAvailable, (n) => setAlloc((a) => ({ ...a, fromFp: n })));
   }
+  function setHp(raw: string) {
+    draftSpend('hp', raw, hpAvailable, (n) => setAlloc((a) => ({ ...a, fromHp: n })));
+  }
+  function setStone(id: string, raw: string, max: number) {
+    draftSpend(id, raw, max, (n) =>
+      setAlloc((a) => {
+        const copy = new Map(a.fromStones);
+        if (n === 0) copy.delete(id);
+        else copy.set(id, n);
+        return { ...a, fromStones: copy };
+      }),
+    );
+  }
+  const fpError = spendError('fp', fpAvailable);
+  const hpError = spendError('hp', hpAvailable);
+  const stoneErrors = new Map(
+    stones.map((s) => [s.id, spendError(s.id, s.powerstoneData.currentEnergy)]),
+  );
+  const hasSpendError =
+    fpError !== null || hpError !== null || [...stoneErrors.values()].some((e) => e !== null);
 
   async function performCast() {
+    if (castInFlight.current || hasSpendError) return;
     if (stonesUsed > 1) {
       toasts.push('Use only one powerstone per casting (M69).', { kind: 'error' });
       return;
@@ -212,6 +259,7 @@ export function CastSpellDialog({
       toasts.push(`Allocate exactly ${cost} energy (currently ${allocated}).`, { kind: 'error' });
       return;
     }
+    castInFlight.current = true;
     setCasting(true);
     try {
       const batchId = newBatchId();
@@ -259,6 +307,7 @@ export function CastSpellDialog({
     } catch (err) {
       toasts.push(`Couldn't cast — ${(err as Error).message}`, { kind: 'error' });
     } finally {
+      castInFlight.current = false;
       setCasting(false);
     }
   }
@@ -340,16 +389,26 @@ export function CastSpellDialog({
         <div className="divider my-3" />
 
         <div className="mb-2 flex flex-col items-stretch gap-2 sm:flex-row sm:items-end sm:gap-3">
-          <label className="form-control w-full min-w-0 sm:w-28 sm:shrink-0">
-            <span className="label-text text-xs">Energy to spend</span>
-            <input
-              type="number"
-              className="input input-bordered input-sm num w-full min-w-0 text-right"
-              min={0}
-              value={energyRaw}
-              onChange={(e) => setEnergyRaw(e.target.value)}
-            />
-          </label>
+          <div className="form-control w-full min-w-0 sm:w-28 sm:shrink-0">
+            <label className="form-control w-full min-w-0">
+              <span className="label-text text-xs">Energy to spend</span>
+              <input
+                type="number"
+                className="input input-bordered input-sm num w-full min-w-0 text-right"
+                min={0}
+                max={MAX_ENERGY}
+                value={energyRaw}
+                aria-invalid={energyError !== null}
+                aria-describedby={energyError ? `${idBase}-energy-error` : undefined}
+                onChange={(e) => setEnergyRaw(e.target.value)}
+              />
+            </label>
+            {energyError && (
+              <span id={`${idBase}-energy-error`} role="alert" className="text-xs text-error">
+                {energyError}
+              </span>
+            )}
+          </div>
           {costUnrecorded && (
             <p className="text-xs text-base-content/60">
               This item has no recorded cost. Enter the spell&apos;s normal casting cost.
@@ -407,7 +466,8 @@ export function CastSpellDialog({
             <SourceRow
               label="Fatigue Points (FP)"
               available={fpAvailable}
-              value={alloc.fromFp}
+              value={spendDrafts.fp ?? String(alloc.fromFp)}
+              error={fpError}
               onChange={setFp}
             />
 
@@ -416,14 +476,16 @@ export function CastSpellDialog({
                 key={stone.id}
                 label={`${stone.name} (powerstone)`}
                 available={stone.powerstoneData.currentEnergy}
-                value={alloc.fromStones.get(stone.id) ?? 0}
+                value={spendDrafts[stone.id] ?? String(alloc.fromStones.get(stone.id) ?? 0)}
+                error={stoneErrors.get(stone.id) ?? null}
                 onChange={(v) => setStone(stone.id, v, stone.powerstoneData.currentEnergy)}
               />
             ))}
             <SourceRow
               label="Hit Points (HP) — risky"
               available={hpAvailable}
-              value={alloc.fromHp}
+              value={spendDrafts.hp ?? String(alloc.fromHp)}
+              error={hpError}
               onChange={setHp}
               tone="warning"
             />
@@ -461,7 +523,7 @@ export function CastSpellDialog({
           <button
             type="button"
             className="btn btn-primary w-full sm:w-auto"
-            disabled={casting || !costEntered || remaining !== 0}
+            disabled={casting || !costEntered || hasSpendError || remaining !== 0}
             onClick={() => void performCast()}
           >
             {casting
@@ -488,12 +550,14 @@ export function CastSpellDialog({
 interface SourceRowProps {
   label: string;
   available: number;
-  value: number;
-  onChange(next: number): void;
+  value: string;
+  error: string | null;
+  onChange(raw: string): void;
   tone?: 'warning';
 }
 
-function SourceRow({ label, available, value, onChange, tone }: SourceRowProps) {
+function SourceRow({ label, available, value, error, onChange, tone }: SourceRowProps) {
+  const errorId = useId();
   return (
     <tr>
       <td
@@ -515,17 +579,16 @@ function SourceRow({ label, available, value, onChange, tone }: SourceRowProps) 
           value={value}
           min={0}
           max={available}
-          onChange={(e) => {
-            const n = Number(e.target.value);
-            onChange(Number.isFinite(n) ? n : 0);
-          }}
+          aria-invalid={error !== null}
+          aria-describedby={error ? errorId : undefined}
+          onChange={(e) => onChange(e.target.value)}
         />
+        {error && (
+          <span id={errorId} role="alert" className="block text-xs text-error">
+            {error}
+          </span>
+        )}
       </td>
     </tr>
   );
-}
-
-function clamp(n: number, lo: number, hi: number): number {
-  if (!Number.isFinite(n)) return lo;
-  return Math.max(lo, Math.min(hi, Math.floor(n)));
 }

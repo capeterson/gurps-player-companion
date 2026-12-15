@@ -1,5 +1,6 @@
-import { type ReactNode, useCallback } from 'react';
+import { type Dispatch, type ReactNode, type SetStateAction, useCallback } from 'react';
 import { LibraryAuthoringContext } from '../LibraryAuthoringContext.tsx';
+import { LibraryEntryDraftContext } from '../LibraryEntryEditor.tsx';
 import {
   LibraryDeleteDialog,
   type LibraryListRow,
@@ -35,6 +36,42 @@ export interface LibraryCrudControls {
   readonly remove: LibraryMutationState & { mutate: (id: string) => void };
 }
 
+/** The slice of `useLibraryEntryMutations` an entry form saves and closes through. */
+export interface LibraryEntrySaver<Body> {
+  readonly createAsync: (body: Body) => Promise<void>;
+  readonly updateAsync: (id: string, body: Body) => Promise<void>;
+  readonly setAddOpen: (open: boolean) => void;
+  readonly setEditId: Dispatch<SetStateAction<string | null>>;
+}
+
+/**
+ * Save one form's entry locally, then close that form. A failure rejects, so
+ * the form stays open with its draft and the reason.
+ */
+export function saveLibraryEntry<Body>(
+  crud: LibraryEntrySaver<Body>,
+  row: { readonly id: string } | null,
+): (body: Body) => Promise<void> {
+  return async (body) => {
+    if (row) {
+      await crud.updateAsync(row.id, body);
+      crud.setEditId((current) => (current === row.id ? null : current));
+    } else {
+      await crud.createAsync(body);
+      crud.setAddOpen(false);
+    }
+  };
+}
+
+/** Hide a form; its working draft stays for later. */
+export function closeLibraryForm<Body>(
+  crud: LibraryEntrySaver<Body>,
+  row: { readonly id: string } | null,
+): void {
+  if (row) crud.setEditId((current) => (current === row.id ? null : current));
+  else crud.setAddOpen(false);
+}
+
 /** One section: the generic list plus its owner-only delete confirmation. */
 export function CrudLibrarySection<R extends LibraryListRow>({
   shell,
@@ -67,29 +104,34 @@ export function CrudLibrarySection<R extends LibraryListRow>({
       <LibraryAuthoringContext.Provider
         value={{ campaignId: shell.campaignId, library: shell.library }}
       >
-        <LibrarySection
-          config={config}
-          campaignId={shell.campaignId}
-          entries={
-            shell.sourceFilter
-              ? entries.filter((row) => row.sourceId === shell.sourceFilter)
-              : entries
-          }
-          words={shell.words}
-          active={shell.active}
-          isOwner={shell.isOwner}
-          expandedId={shell.expandedId}
-          onToggleExpanded={shell.onToggleExpanded}
-          editId={crud.editId}
-          onEdit={onEdit}
-          addOpen={crud.addOpen}
-          onAdd={onAdd}
-          renderForm={renderForm}
-          onDeleteRequest={setDeleteId}
-          jumpSlot={shell.jumpSlot}
-          revealId={shell.revealId}
-          onRevealed={shell.onRevealed}
-        />
+        <LibraryEntryDraftContext.Provider value={shell.campaignId}>
+          <LibrarySection
+            config={config}
+            campaignId={shell.campaignId}
+            entries={
+              shell.sourceFilter
+                ? // The entry being edited stays mounted, as it does under search.
+                  entries.filter(
+                    (row) => row.sourceId === shell.sourceFilter || row.id === crud.editId,
+                  )
+                : entries
+            }
+            words={shell.words}
+            active={shell.active}
+            isOwner={shell.isOwner}
+            expandedId={shell.expandedId}
+            onToggleExpanded={shell.onToggleExpanded}
+            editId={crud.editId}
+            onEdit={onEdit}
+            addOpen={crud.addOpen}
+            onAdd={onAdd}
+            renderForm={renderForm}
+            onDeleteRequest={setDeleteId}
+            jumpSlot={shell.jumpSlot}
+            revealId={shell.revealId}
+            onRevealed={shell.onRevealed}
+          />
+        </LibraryEntryDraftContext.Provider>
         <LibraryDeleteDialog
           open={!!crud.deleteId}
           title={config.deleteTitle}

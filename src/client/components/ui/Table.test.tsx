@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Table, TableBody, TableFilterScope, TableHeader, TableRow } from './Table.tsx';
 
@@ -50,8 +51,9 @@ function Fixture({
   );
 }
 
-function openFilter(label: string) {
-  const header = screen.getByRole('columnheader', { name: new RegExp(label) });
+/** `label` names the filter dialog; `heading` is the column heading when it differs. */
+function openFilter(label: string, heading = label) {
+  const header = screen.getByRole('columnheader', { name: new RegExp(heading) });
   fireEvent.contextMenu(header);
   return screen.getByRole('dialog', { name: `Filter ${label}` });
 }
@@ -379,4 +381,71 @@ it('ignores a stored range filter with no bounds', () => {
   render(<Fixture rangePoints />);
   expect(screen.queryByText(/column filters? active/)).not.toBeInTheDocument();
   expect(screen.getByRole('row', { name: /Empty/ })).toBeVisible();
+});
+
+function SearchFixture({ search = '' }: { search?: string }) {
+  const searched = rows.filter((row) => row.name.toLowerCase().includes(search));
+  const [count, setCount] = useState<number | null>(null);
+  return (
+    <>
+      <output aria-label="owner count">{count}</output>
+      <Table
+        aria-label="Traits"
+        preferenceKey="test:search"
+        filterRows={rows}
+        searchRows={searched}
+        onMatchCountChange={setCount}
+      >
+        <thead>
+          <tr>
+            <TableHeader column="name" label="Trait" />
+            <TableHeader column="kind" label="Type" filterLabel="Trait type" />
+            <TableHeader column="points" label="Points" rangeStep={1} />
+          </tr>
+        </thead>
+        {searched.map((row) => (
+          <TableBody key={row.name} filterValues={row}>
+            <TableRow filterValues={row} aria-label={row.name}>
+              <td>{row.name}</td>
+            </TableRow>
+          </TableBody>
+        ))}
+      </Table>
+    </>
+  );
+}
+
+it('names each active filter, removes one at a time and keeps Clear all filters', () => {
+  render(<Fixture rangePoints />);
+  const type = openFilter('Type');
+  choose(type, 'Advantage');
+  choose(type, 'Disadvantage');
+  fireEvent.keyDown(type, { key: 'Escape' });
+  const points = openFilter('Points');
+  fireEvent.change(within(points).getByLabelText('Minimum Points'), { target: { value: '6' } });
+  fireEvent.keyDown(points, { key: 'Escape' });
+  expect(screen.getByText('Type: Advantage, Disadvantage')).toBeVisible();
+  expect(screen.getByText('Points: ≥ 6')).toBeVisible();
+  expect(screen.getByText('1 of 4 shown')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove filter Points: ≥ 6' }));
+  expect(screen.queryByText('Points: ≥ 6')).not.toBeInTheDocument();
+  expect(screen.getByText('3 of 4 shown')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
+  expect(screen.queryByRole('group', { name: 'Active filters' })).not.toBeInTheDocument();
+});
+
+it('counts search and column filters together while options come from every source row', () => {
+  const view = render(<SearchFixture search="a" />);
+  const type = openFilter('Trait type', 'Type');
+  // Birch is outside the search but its type is still offered.
+  expect(within(type).getByLabelText('Disadvantage')).toBeVisible();
+  choose(type, 'Disadvantage');
+  fireEvent.keyDown(type, { key: 'Escape' });
+  expect(screen.getByLabelText('owner count')).toHaveTextContent('0');
+  expect(screen.getByText('No rows match the search and column filters.')).toBeVisible();
+  view.rerender(<SearchFixture search="" />);
+  expect(screen.getByLabelText('owner count')).toHaveTextContent('1');
+  expect(screen.queryByText('No rows match the search and column filters.')).toBeNull();
+  // The owner shows the count, so the table does not repeat it.
+  expect(screen.queryByText(/shown$/)).not.toBeInTheDocument();
 });

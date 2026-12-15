@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../../lib/toast.tsx';
 import { RaceForm } from './RaceForm.tsx';
 vi.mock('../../components/markdown/RichTextEditor.tsx', () => ({
   RichTextEditor: ({
@@ -18,7 +19,9 @@ vi.mock('./EffectsEditor.tsx', () => ({ EffectsEditor: () => null }));
 describe('Race library authoring', () => {
   it('creates a structured race through labeled fields', () => {
     const submit = vi.fn();
-    render(<RaceForm isPending={false} onSubmit={submit} onCancel={() => {}} />);
+    render(<RaceForm isPending={false} onSubmit={submit} onCancel={() => {}} />, {
+      wrapper: ToastProvider,
+    });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Stonekin' } });
     fireEvent.click(screen.getByText('Racial profile and options', { selector: 'summary' }));
     fireEvent.change(screen.getByLabelText('Points'), { target: { value: '25' } });
@@ -40,7 +43,9 @@ describe('Race library authoring', () => {
   });
   it('keeps invalid drafts available for correction', () => {
     const submit = vi.fn();
-    render(<RaceForm isPending={false} onSubmit={submit} onCancel={() => {}} />);
+    render(<RaceForm isPending={false} onSubmit={submit} onCancel={() => {}} />, {
+      wrapper: ToastProvider,
+    });
     fireEvent.click(screen.getByText('Racial profile and options', { selector: 'summary' }));
     fireEvent.change(screen.getByLabelText('ST setting'), { target: { value: 'value' } });
     fireEvent.change(screen.getByLabelText('ST'), { target: { value: '1.5' } });
@@ -52,7 +57,9 @@ describe('Race library authoring', () => {
   });
   it('exposes lens compatibility and explicit replacement keys', () => {
     const submit = vi.fn();
-    render(<RaceForm isPending={false} onSubmit={submit} onCancel={() => {}} />);
+    render(<RaceForm isPending={false} onSubmit={submit} onCancel={() => {}} />, {
+      wrapper: ToastProvider,
+    });
     fireEvent.change(screen.getByLabelText('Raw YAML'), {
       target: {
         value:

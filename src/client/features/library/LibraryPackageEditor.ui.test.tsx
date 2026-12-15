@@ -336,3 +336,97 @@ describe('LibraryPackageEditor draft retention', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
+
+describe('LibraryPackageEditor concurrent library changes', () => {
+  const withTraits = (traits: unknown[]) => ({ ...library, traits }) as unknown as LocalLibrary;
+  const nightVision = (library.traits as unknown as Record<string, unknown>[])[0] ?? {};
+  const highJump = (library.traits as unknown as Record<string, unknown>[])[1] ?? {};
+
+  function renderEditor(onReview = vi.fn()) {
+    const view = render(
+      <LibraryPackageEditor
+        campaign={campaign}
+        library={library}
+        onReview={onReview}
+        onCancel={vi.fn()}
+      />,
+    );
+    const rerender = (next: LocalLibrary) =>
+      view.rerender(
+        <LibraryPackageEditor
+          campaign={campaign}
+          library={next}
+          onReview={onReview}
+          onCancel={vi.fn()}
+        />,
+      );
+    return { onReview, rerender };
+  }
+
+  it('names excluded categories and the reviewed entries, and omits exclusions from the expectation', async () => {
+    const { onReview } = renderEditor();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include Traits' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review package' }));
+    await waitFor(() => expect(onReview).toHaveBeenCalledTimes(1));
+    const review = onReview.mock.calls[0]?.[0];
+    expect(review.excludeSections).toContain('traits');
+    expect(review.excludeSections).not.toContain('items');
+    expect(review.excludeSections).not.toContain('sources');
+    // Required YAML categories are omitted, not defaulted to empty lists.
+    expect(review.yaml).not.toContain('traits:');
+    expect(Object.keys(review.expected.entries)).not.toContain('traits');
+    expect(review.expected.entries.items.map((row: { name: string }) => row.name)).toEqual([
+      'Iron vest',
+      'Mail underlayer',
+    ]);
+  });
+
+  it('blocks review when a reviewed entry changes elsewhere, then rebases and reviews the new revision', async () => {
+    const { onReview, rerender } = renderEditor();
+    rerender(withTraits([{ ...nightVision, revision: 2, basePoints: 9 }, highJump]));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The library changed after this package was opened');
+    expect(alert).toHaveTextContent('Traits: Night Vision changed');
+    expect(screen.getByRole('button', { name: 'Review package' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Update package' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Review package' })).toBeEnabled(),
+    );
+    expect(screen.queryByText(/changed after this package was opened/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Review package' }));
+    await waitFor(() => expect(onReview).toHaveBeenCalledTimes(1));
+    const review = onReview.mock.calls[0]?.[0];
+    expect(review.yaml).toContain('basePoints: 9');
+    expect(
+      review.expected.entries.traits.find((row: { name: string }) => row.name === 'Night Vision'),
+    ).toMatchObject({ revision: 2 });
+  });
+
+  it('ignores concurrent changes in an excluded category', async () => {
+    const { rerender } = renderEditor();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include Traits' }));
+    rerender(withTraits([{ ...nightVision, revision: 2 }, highJump]));
+    expect(screen.queryByText(/changed after this package was opened/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Review package' })).toBeEnabled();
+  });
+
+  it('keeps the author’s own edit and reports the override when the same entry changed elsewhere', async () => {
+    const { onReview, rerender } = renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Night Vision' }));
+    const points = screen
+      .getAllByLabelText('Base points')
+      .find((candidate) => !candidate.closest('[hidden]'));
+    if (!points) throw new Error('no open Base points field');
+    fireEvent.change(points, { target: { value: '7' } });
+    fireEvent.blur(points);
+    rerender(withTraits([{ ...nightVision, revision: 2, basePoints: 9 }, highJump]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Update package' }));
+    expect(await screen.findByText(/replaces changes made after it was opened/)).toHaveTextContent(
+      'Traits: Night Vision changed',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Review package' }));
+    await waitFor(() => expect(onReview).toHaveBeenCalledTimes(1));
+    expect(onReview.mock.calls[0]?.[0].yaml).toContain('basePoints: 7');
+  });
+});

@@ -31,6 +31,7 @@ import { FoldSection } from '../../components/ui/FoldSection.tsx';
 import { InfoTooltip } from '../../components/ui/InfoTooltip.tsx';
 import { Stat, StatCard } from '../../components/ui/StatCard.tsx';
 import { TempBoostPopover } from '../../components/ui/TempBoostPopover.tsx';
+import { useDraftSummaries } from '../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../hooks/useDraftField.ts';
 import { useFieldFlash } from '../../hooks/useFieldFlash.ts';
 import { api } from '../../lib/api.ts';
@@ -42,7 +43,14 @@ import {
 } from '../../lib/parsers.ts';
 import { CampaignAssignmentControl } from './CampaignAssignmentControl.tsx';
 import { CharacterRaceControl } from './CharacterRaceControl.tsx';
-import { SHEET_ICONS, SHEET_TABS, SheetNavigation, type SheetTab } from './SheetNavigation.tsx';
+import {
+  SHEET_CREATE_DRAFT_KINDS,
+  SHEET_ICONS,
+  SHEET_TABS,
+  SheetNavigation,
+  type SheetTab,
+  sheetTabsWithDrafts,
+} from './SheetNavigation.tsx';
 import { parseSheetAnchor, sheetAnchor } from './sheetAnchors.ts';
 
 import { CharacterMinimalView } from './CharacterMinimalView.tsx';
@@ -237,10 +245,10 @@ function ModifierButton({
         aria-label={`Edit ${label} modifiers`}
         aria-expanded={open}
         title="Edit modifiers"
-        className={`${DRAFT_FIELD_CLASS} num text-[10px] rounded px-1 border transition-colors ${
+        className={`${DRAFT_FIELD_CLASS} num min-h-6 min-w-6 text-xs rounded px-1 border transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
           active
             ? 'border-warning text-warning'
-            : 'border-base-content/20 text-base-content/60 hover:text-base-content hover:border-base-content/40'
+            : 'border-base-content/20 text-muted hover:text-base-content hover:border-base-content/40'
         }`}
         data-flashing={flashing}
         data-flash-parity={parity}
@@ -501,7 +509,7 @@ function SecondaryModCell({
           {displayValue}
         </span>
         {adjusted && (
-          <span className="num text-[10px] text-base-content/60 flex items-baseline gap-0.5">
+          <span className="num text-xs text-muted flex items-baseline gap-0.5">
             <span>{fmtRaw(baseRaw)}</span>
             {modValue !== 0 && <span>{fmtSignedDelta(modValue, modScale ?? 1)}</span>}
             {tempTotal !== 0 && (
@@ -710,6 +718,7 @@ function IdentityPanel({
               value={appearanceField.value}
               onChange={appearanceField.setValue}
               onBlur={appearanceField.inputProps.onBlur}
+              onKeyDown={appearanceField.inputProps.onKeyDown}
               placeholder="Appearance, mannerisms, background, and other descriptive details…"
             />
           </div>
@@ -1404,6 +1413,9 @@ export function CharacterSheetPage() {
   // below for the same Rules-of-Hooks reason as `access`; the hook
   // tolerates `character` still being null/undefined.
   const tempEffects = useTempEffects(character, access.canWrite);
+  const draftSummaries = useDraftSummaries({ characterId: id, kind: SHEET_CREATE_DRAFT_KINDS });
+  const draftKinds = new Set(draftSummaries?.map((draft) => draft.kind));
+  const draftTabs = sheetTabsWithDrafts(draftKinds);
 
   if (character === undefined) {
     return <p className="text-muted">Loading…</p>;
@@ -1511,6 +1523,7 @@ export function CharacterSheetPage() {
           tabs={visibleTabs}
           active={tab}
           counts={counts}
+          draftTabs={draftTabs}
           onSelect={navigateSection}
         />
 
@@ -1569,11 +1582,13 @@ export function CharacterSheetPage() {
               preferenceKey={`${character.id}:TraitsPanel`}
               title="Traits"
               icon="traits"
+              hasDraft={draftKinds.has('sheet.create.trait')}
               forceOpen={anchor?.kind === 'trait'}
             >
               <TraitsPanel
                 character={character}
                 canWrite={canWrite}
+                hideHeading
                 anchorTraitId={anchor?.kind === 'trait' ? anchor.id : null}
               />
             </FoldSection>
@@ -1584,14 +1599,23 @@ export function CharacterSheetPage() {
                 preferenceKey={`${character.id}:SkillsPanel`}
                 title="Skills"
                 icon="skills"
+                hasDraft={draftKinds.has('sheet.create.skill')}
                 forceOpen={anchor?.kind === 'skill'}
               >
-                <SkillsPanel character={character} canWrite={canWrite} />
+                <SkillsPanel character={character} canWrite={canWrite} hideHeading />
               </FoldSection>
-              <FoldSection preferenceKey={`${character.id}:TechniquesPanel`} title="Techniques">
+              <FoldSection
+                preferenceKey={`${character.id}:TechniquesPanel`}
+                title="Techniques"
+                hasDraft={draftKinds.has('sheet.create.technique')}
+              >
                 <TechniquesPanel character={character} canWrite={canWrite} />
               </FoldSection>
-              <FoldSection preferenceKey={`${character.id}:LanguagesPanel`} title="Languages">
+              <FoldSection
+                preferenceKey={`${character.id}:LanguagesPanel`}
+                title="Languages"
+                hasDraft={draftKinds.has('sheet.create.language')}
+              >
                 <LanguagesPanel character={character} canWrite={canWrite} />
               </FoldSection>
             </div>

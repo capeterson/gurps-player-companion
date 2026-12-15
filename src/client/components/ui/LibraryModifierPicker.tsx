@@ -76,7 +76,7 @@ export function LibraryModifierPicker({
                   <span className="truncate">
                     {m.name}
                     {m.group ? (
-                      <span className="ml-1 text-[10px] uppercase tracking-wider text-base-content/50">
+                      <span className="ml-1 text-xs uppercase tracking-wider text-muted">
                         ({m.group})
                       </span>
                     ) : null}
@@ -84,9 +84,7 @@ export function LibraryModifierPicker({
                   <span className="num text-xs text-base-content/70">{cost}</span>
                 </span>
                 {m.description && (
-                  <span className="block text-[11px] text-base-content/60 truncate">
-                    {m.description}
-                  </span>
+                  <span className="block text-xs text-muted truncate">{m.description}</span>
                 )}
               </button>
             </li>

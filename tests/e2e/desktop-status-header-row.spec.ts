@@ -152,7 +152,7 @@ test('desktop character header keeps one row, the brand mark and keyboard order 
 
   /** Tab through row 1 from the Campaign link; focus must advance left to right. */
   async function expectFocusFollowsVisualOrder(tag: string, strip: boolean) {
-    await header.getByRole('link', { name: 'Campaign', exact: true }).focus();
+    await header.getByRole('link', { name: 'Campaigns', exact: true }).focus();
     const stops: Array<{ x: number; y: number; name: string }> = [];
     for (let index = 0; index < 14; index += 1) {
       await page.keyboard.press('Tab');

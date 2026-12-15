@@ -134,7 +134,9 @@ function openLanguageEditor(name = 'Latin') {
 }
 
 function openAddLanguageForm() {
-  fireEvent.click(screen.getByRole('button', { name: '+ Add language' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: /^(\+ Add language|Resume language draft)$/ }),
+  );
 }
 
 beforeEach(() => {
@@ -412,7 +414,7 @@ describe('LanguagesPanel add form', () => {
 
     await act(async () => rejectCreate?.(new Error('outbox unavailable')));
 
-    const addButton = screen.getByRole('button', { name: '+ Add language' });
+    const addButton = screen.getByRole('button', { name: 'Resume language draft' });
     await waitFor(() =>
       expect(addButton.closest('header')).toHaveAttribute('data-flashing', 'true'),
     );

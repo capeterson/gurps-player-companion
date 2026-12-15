@@ -175,7 +175,9 @@ test('column filters stay in the viewport, persist, compose with search and sort
       await dialog.getByRole('button', { name: 'Close filter' }).click();
       await expect(filterButton).toBeFocused();
       await expect(table.getByRole('rowgroup', { name: longName })).toBeVisible();
-      await expect(page.getByText('1 column filter active')).toBeVisible();
+      const traitChip = page.getByRole('button', { name: `Remove filter Trait: ${longName}` });
+      await expect(traitChip).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: /^1 of \d+ shown$/ })).toBeVisible();
 
       // Right-click remains an alternative; the second open also confirms a saved
       // choice is still selected across table remounts.
@@ -189,13 +191,24 @@ test('column filters stay in the viewport, persist, compose with search and sort
         const pointsDialog = page.getByRole('dialog', { name: 'Filter Points' });
         await expectInsideViewport(page, pointsDialog);
         await pointsDialog.locator('input[type="checkbox"]').first().check();
+        const pointsLabel = (await pointsDialog.locator('label').first().innerText()).trim();
         await pointsDialog.getByRole('button', { name: 'Close filter' }).click();
         await expectMarkerInsideHeaderAndClearOfNeighbors(pointsHeader, 'Points');
         await captureReviewScreenshot(page, {
           path: '/tmp/table-filter-points-320.png',
           fullPage: false,
         });
+        const pointsChip = page.getByRole('button', {
+          name: `Remove filter Points: ${pointsLabel}`,
+        });
+        await expect(pointsChip).toBeVisible();
+        // Removing one chip leaves the other column's filter in force.
+        await pointsChip.click();
+        await expect(pointsChip).toHaveCount(0);
+        await expect(traitChip).toBeVisible();
+        await expect(table.getByRole('rowgroup', { name: longName })).toBeVisible();
         await page.getByRole('button', { name: 'Clear all filters' }).click();
+        await expect(traitChip).toHaveCount(0);
       }
     }
 
@@ -210,8 +223,25 @@ test('column filters stay in the viewport, persist, compose with search and sort
     await expect(page.getByText(/No traits match/i)).toBeVisible();
     await page.getByRole('searchbox', { name: 'Search traits' }).clear();
     await expect(traits.getByRole('rowgroup', { name: longName })).toBeVisible();
-    await page.getByRole('button', { name: 'Clear all filters' }).click();
-    await expect(page.getByText(/column filter active/)).toHaveCount(0);
+    // Search matches another trait that the persisted column filter excludes.
+    await traits
+      .getByRole('columnheader', { name: /Trait/ })
+      .getByRole('button', { name: 'Filter Trait', exact: true })
+      .click();
+    const optionDialog = page.getByRole('dialog', { name: 'Filter Trait' });
+    const optionNames = (await optionDialog.locator('label').allInnerTexts())
+      .map((text) => text.trim())
+      .filter((text) => text && text !== longName && !text.startsWith('Search'));
+    expect(optionNames.length).toBeGreaterThan(0);
+    await optionDialog.getByRole('button', { name: 'Close filter' }).click();
+    const excluded = optionNames[0] ?? '';
+    await page.getByRole('searchbox', { name: 'Search traits' }).fill(excluded);
+    await expect(page.getByText('No rows match the search and column filters.')).toBeVisible();
+    await page.getByRole('button', { name: `Remove filter Trait: ${longName}` }).click();
+    await expect(page.getByText('No rows match the search and column filters.')).toHaveCount(0);
+    await expect(traits.getByRole('rowgroup', { name: excluded }).first()).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search traits' }).clear();
+    await expect(page.getByRole('button', { name: /^Remove filter / })).toHaveCount(0);
     await expect(traits.getByRole('rowgroup', { name: longName })).toBeVisible();
 
     await selectCharacterSection(page, 'Skills');
@@ -228,8 +258,12 @@ test('column filters stay in the viewport, persist, compose with search and sort
     const option = skillDialog.getByLabel(skillName.trim());
     await option.check();
     await skillDialog.getByRole('button', { name: 'Close filter' }).click();
-    await expect(page.getByText('1 column filter active')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: `Remove filter Skill: ${skillName.trim()}` }),
+    ).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /^\d+ of \d+ shown$/ })).toBeVisible();
     await page.getByRole('button', { name: 'Clear all filters' }).click();
+    await expect(page.getByRole('button', { name: /^Remove filter / })).toHaveCount(0);
   } finally {
     await removeLongTrait(page, characterId, traitId);
   }

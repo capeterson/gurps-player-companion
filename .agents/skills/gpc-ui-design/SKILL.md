@@ -5,7 +5,8 @@ description: Implement or review Sunbolt interface changes using the project's e
 
 # Sunbolt UI design expectations
 
-Apply this project skill alongside the installed official daisyUI guides. Read
+Apply this project skill alongside the [application-wide interaction standards](../gpc-interaction-standards/SKILL.md)
+and the installed official daisyUI guides. Read
 [AGENTS.md](../../../AGENTS.md) and the relevant parts of
 [interaction-design.md](../../../docs/specs/interaction-design.md) first.
 Preserve the requested surface, existing controls and draft behavior. These

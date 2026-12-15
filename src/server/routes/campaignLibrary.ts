@@ -5,6 +5,10 @@ import {
   validateLibraryGraph,
 } from '../../shared/domain/libraryGraph.ts';
 import { canAdoptLibraryEntry } from '../../shared/domain/libraryIdentity.ts';
+import {
+  describeLibraryImportConflicts,
+  libraryImportConflicts,
+} from '../../shared/domain/libraryImportConflicts.ts';
 import { activeEffectDefinitionOut } from '../../shared/schemas/activeEffects.ts';
 import { libraryModifierOut, librarySourceOut } from '../../shared/schemas/libraryMetadata.ts';
 import { libraryRaceOut } from '../../shared/schemas/race.ts';
@@ -47,9 +51,12 @@ import { normalizeHouseRuleSettings } from '../../shared/domain/campaignRules.ts
 import { canonicalLibraryKey } from '../../shared/domain/libraryIdentity.ts';
 import { campaignUpdate } from '../../shared/schemas/campaign.ts';
 import {
-  importMode,
+  type LibraryImportConflict,
+  type LibraryYamlDoc,
   importResult,
   libraryEnchantmentOut,
+  libraryImportConflictBody,
+  libraryImportRequest,
   libraryItemOut,
   libraryLanguageOut,
   librarySkillOut,
@@ -485,19 +492,12 @@ router.openapi(
 
 // ===================== YAML IMPORT =====================
 
-const importBody = z.object({
-  yaml: z
-    .string()
-    .min(1)
-    .max(20 * 1024 * 1024),
-  mode: importMode.default('merge'),
-  sourceKeys: z.array(z.string().min(1).max(160)).min(1).max(30).optional(),
-  /** Opt-in: apply the doc's `campaign` block (description/pointTarget/
-   * disadvantageCap/quirkCap/manaLevel/techLevel/enforceAttributeCaps) to the campaigns row. Never
-   * touches `name`.  Default off so a routine content import can't
-   * silently rewrite campaign settings. */
-  applyCampaignSettings: z.boolean().default(false),
-});
+/** Raised inside the import transaction so every write rolls back before the 409. */
+class LibraryImportConflictError extends Error {
+  constructor(readonly conflicts: LibraryImportConflict[]) {
+    super(describeLibraryImportConflicts(conflicts));
+  }
+}
 
 router.openapi(
   createRoute({
@@ -508,7 +508,7 @@ router.openapi(
     summary: 'Import a library YAML document (owner only)',
     request: {
       params: z.object({ id: uuid }),
-      body: { required: true, content: { 'application/json': { schema: importBody } } },
+      body: { required: true, content: { 'application/json': { schema: libraryImportRequest } } },
     },
     responses: {
       200: {
@@ -517,12 +517,17 @@ router.openapi(
       },
       400: errorResponse('Invalid YAML'),
       403: errorResponse('Forbidden'),
+      409: {
+        description: 'The library changed in the import scope after the import was reviewed',
+        content: { 'application/json': { schema: libraryImportConflictBody } },
+      },
     },
   }),
   async (c) => {
     const user = c.get('user');
     const { id } = c.req.valid('param');
-    const { yaml, mode, applyCampaignSettings, sourceKeys } = c.req.valid('json');
+    const { yaml, mode, applyCampaignSettings, sourceKeys, excludeSections, expected } =
+      c.req.valid('json');
     await requireCampaignOwner(id, user.id);
 
     let doc: ReturnType<typeof parseLibraryYaml>;
@@ -551,7 +556,7 @@ router.openapi(
       throw new HTTPException(400, {
         message: 'Sourcebook imports cannot apply campaign settings',
       });
-    let incoming = doc.library;
+    let incoming: Partial<LibraryYamlDoc['library']> = doc.library;
     if (scopedKeys) {
       try {
         incoming = sourceScopedLibrary(doc.library, scopedKeys);
@@ -559,6 +564,21 @@ router.openapi(
         throw new HTTPException(400, { message: (error as Error).message });
       }
     }
+    // An excluded category is absent from this import, whatever the document
+    // carries (including YAML's default empty traits/skills/items): neither
+    // upserted nor pruned, so apply-time entries stay authoritative.
+    if (excludeSections?.length) {
+      const excluded = new Set<string>(excludeSections);
+      incoming = Object.fromEntries(
+        Object.entries(incoming).filter(([section]) => !excluded.has(section)),
+      );
+    }
+    if (expected && excludeSections?.some((section) => expected.entries[section] !== undefined))
+      throw new HTTPException(400, { message: 'An excluded category cannot carry expectations' });
+    if (expected?.campaign && !applyCampaignSettings)
+      throw new HTTPException(400, {
+        message: 'Campaign setting expectations require applyCampaignSettings',
+      });
 
     // Re-validate the campaign block against the campaign settings
     // schema before touching anything: the YAML doc schema only checks
@@ -609,9 +629,9 @@ router.openapi(
       };
     }
 
-    const result = await withAudit(user.id, undefined, async (tx) => {
-      await tx
-        .select({ id: campaigns.id })
+    const outcome = await withAudit(user.id, undefined, async (tx) => {
+      const [lockedCampaign] = await tx
+        .select()
         .from(campaigns) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
         .where(eq(campaigns.id, id))
         .for('update');
@@ -639,6 +659,15 @@ router.openapi(
       const scopedSet = scopedIds && new Set(scopedIds);
       const onlySelected = (row: { sourceId?: string | null }) =>
         !!row.sourceId && !!scopedSet?.has(row.sourceId);
+      // Compare with the pre-import snapshot: the reviewed rows must still be
+      // exactly the rows in scope, or this import would overwrite newer work.
+      if (expected) {
+        const conflicts = libraryImportConflicts(currentGraph, expected, {
+          scopeSourceIds: scopedSet,
+          campaign: lockedCampaign,
+        });
+        if (conflicts.length) throw new LibraryImportConflictError(conflicts);
+      }
       try {
         validateLibraryGraph(mergeLibraryGraph(currentGraph, liveIncoming, mode, scopedIds));
       } catch (error) {
@@ -790,9 +819,14 @@ router.openapi(
         races,
         campaignSettingsApplied,
       };
+    }).catch((error: unknown) => {
+      if (error instanceof LibraryImportConflictError) return error;
+      throw error;
     });
+    if (outcome instanceof LibraryImportConflictError)
+      return c.json({ error: outcome.message, conflicts: outcome.conflicts }, 409);
     await publishLibraryInvalidation(id);
-    return c.json(result, 200);
+    return c.json(outcome, 200);
   },
 );
 

@@ -216,7 +216,8 @@ async function eventPayload(
       topic: 'adventureLog',
       title: 'New shared adventure log',
       message: `${actorName} published a shared entry in ${camp}.`,
-      href: event.campaignId ? `/campaigns/${event.campaignId}/log` : null,
+      // Only shared entries notify, so every recipient may open this exact entry.
+      href: event.campaignId ? `/campaigns/${event.campaignId}/log#entry-${event.entityId}` : null,
     };
   return null;
 }

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '../../lib/toast.tsx';
 import { TraitForm } from './TraitForm.tsx';
 
 describe('TraitForm shared authoring', () => {
@@ -13,6 +14,7 @@ describe('TraitForm shared authoring', () => {
         onCancel={vi.fn()}
         libraryItems={[]}
       />,
+      { wrapper: ToastProvider },
     );
     const editor = screen.getByLabelText('Raw YAML');
     const invalidYaml = 'name: [unfinished\n';
