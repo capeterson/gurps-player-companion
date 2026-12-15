@@ -495,7 +495,9 @@ technique, language, spell, item). A creation form owns one slot, `creationKey:
 device and the toggle or row pencil reads as resuming it (**Resume {noun} draft**,
 **Resume draft: {label}**). Reloading, navigating away, switching characters (each
 character has its own creation draft) and returning all resume it. Pending
-keystrokes are flushed on a short delay and on page hide or unmount. Typing
+keystrokes are flushed on a short delay and on page hide or unmount. In log and
+library editors, **Close** waits for pending changes to reach device storage;
+if storage fails, the editor stays open so the user can retry or discard. Typing
 during the initial read takes precedence over stored fields; submission waits
 for that read to finish. Returning to a stored draft reloads the device copy.
 If typing continues while a new adventure log entry is being created, the

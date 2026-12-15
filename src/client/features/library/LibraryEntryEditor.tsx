@@ -372,7 +372,12 @@ export function LibraryEntryEditor<T>({
               {editing ? 'Discard changes' : 'Discard draft'}
             </button>
           )}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel} disabled={busy}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => void working.closeWhenStored(onCancel)}
+            disabled={busy}
+          >
             {durable ? 'Close' : 'Cancel'}
           </button>
           <button

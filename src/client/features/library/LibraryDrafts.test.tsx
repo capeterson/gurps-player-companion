@@ -156,8 +156,8 @@ describe('library working drafts', () => {
     expect(screen.getByText('Unsaved changes')).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByLabelText('Description')).toBeNull();
     expect(await screen.findByRole('button', { name: 'Resume draft: Night Vision' })).toBeVisible();
+    expect(screen.queryByLabelText('Description')).toBeNull();
     // Saved summaries keep the committed value.
     expect(screen.getByText('See in darkness')).toBeVisible();
 

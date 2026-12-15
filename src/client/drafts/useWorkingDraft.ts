@@ -90,6 +90,8 @@ export interface WorkingDraft<T extends DraftValues> {
    * the draft restored, when the stored copy could not be deleted.
    */
   discard(): Promise<void>;
+  /** Don't unmount a persistent editor until its latest edit is durable. */
+  closeWhenStored(close: () => void): Promise<void>;
   /**
    * Save through `save`. Edits made while it runs stay as a draft rebased
    * on the saved values. A throwing `save` keeps the draft and rethrows.
@@ -581,6 +583,13 @@ export function useWorkingDraft<T extends DraftValues>(
     setValues: (patch) => edit(patch as DraftValues),
     resolveConflict: (field, choice) => resolve([field], choice),
     resolveAllConflicts: (choice) => resolve(null, choice),
+    async closeWhenStored(close) {
+      if (held.storageId && held.editSeq !== held.persistedSeq) {
+        await flush(held);
+        if (heldRef.current !== held || held.editSeq !== held.persistedSeq) return;
+      }
+      close();
+    },
     discard,
     commit,
   };

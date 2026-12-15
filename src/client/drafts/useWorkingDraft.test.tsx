@@ -365,6 +365,27 @@ describe('useWorkingDraft', () => {
     put.mockRestore();
   });
 
+  it('keeps the editor open on write failure and stores the latest edit before closing', async () => {
+    const { result } = mount({ persistDelayMs: 60_000 });
+    await ready(result);
+    const close = vi.fn();
+    const put = vi
+      .spyOn(getLocalDb().workingDrafts, 'put')
+      .mockRejectedValueOnce(new Error('Full'));
+    try {
+      act(() => result.current.setField('title', 'Harbour'));
+      await act(() => result.current.closeWhenStored(close));
+      expect(close).not.toHaveBeenCalled();
+      expect(result.current.storageFailed).toBe(true);
+      act(() => result.current.setField('title', 'Harbour at night'));
+      await act(() => result.current.closeWhenStored(close));
+      expect(close).toHaveBeenCalledTimes(1);
+      expect((await storedRow())?.changes).toEqual({ title: 'Harbour at night' });
+    } finally {
+      put.mockRestore();
+    }
+  });
+
   it('flushes debounced keystrokes before the sign-out check counts drafts', async () => {
     const { result } = mount({ persistDelayMs: 60_000 });
     await ready(result);

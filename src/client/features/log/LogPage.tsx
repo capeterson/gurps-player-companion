@@ -958,7 +958,11 @@ function LogEntryEditor({
               {mode === 'create' ? 'Discard draft' : 'Discard changes'}
             </button>
           )}
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => void draft.closeWhenStored(onClose)}
+          >
             Close
           </button>
           <button
