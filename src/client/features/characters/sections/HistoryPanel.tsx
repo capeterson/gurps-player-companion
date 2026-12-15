@@ -29,7 +29,7 @@ export function HistoryPanel({ characterId }: HistoryPanelProps) {
   }
 
   return (
-    <div className="space-y-4 py-2">
+    <div className="space-y-4 pb-2">
       <div className="panel-tabs" role="tablist" aria-label="History views">
         <button
           ref={changeTabRef}

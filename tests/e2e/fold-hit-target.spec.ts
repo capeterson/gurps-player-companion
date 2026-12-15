@@ -38,7 +38,7 @@ test('only the section title and arrow toggle the fold', async ({ page }) => {
   await expect(section.getByText('No techniques yet.')).toBeVisible();
 });
 
-test('fold content clears the heading band and shares one left edge', async ({ page }) => {
+test('fold content clears the heading band and shares one 16px gutter', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   await page.goto('/register');
   await page.getByLabel(/email/i).fill(`fold-gap-${Date.now()}@example.com`);
@@ -56,24 +56,32 @@ test('fold content clears the heading band and shares one left edge', async ({ p
   expect(response.ok(), await response.text()).toBeTruthy();
   const character = (await response.json()) as { id: string };
   await page.goto(`/characters/${character.id}`);
-  await selectCharacterSection(page, 'Skills');
 
-  const edges = [] as { name: string; gap: number; left: number }[];
-  for (const [name, first] of [
-    ['Skills', /\d+ skills?/],
-    ['Techniques', /\d+ techniques?/],
-    ['Languages', /\d+ languages?/],
-  ] as const) {
-    const section = page
-      .locator('.fold-section')
-      .filter({ has: page.getByRole('button', { name, exact: true }) });
-    const band = await section.locator('.fold-band').boundingBox();
-    const text = await section.getByText(first).first().boundingBox();
-    if (!band || !text) throw new Error(`${name} content is not visible`);
-    edges.push({ name, gap: text.y - (band.y + band.height), left: text.x - band.x });
-  }
-  for (const { name, gap, left } of edges) {
-    expect(gap, `${name} content clears its heading band`).toBeGreaterThanOrEqual(12);
-    expect(left, `${name} content shares the 16px gutter`).toBeCloseTo(edges[0]?.left ?? left, 0);
+  const sections = [
+    ['Combat', 'Attacks', /no equipped weapons/i],
+    ['History', 'History', /change history/i],
+    ['Traits', 'Traits', /\d+ traits?/],
+    ['Skills', 'Skills', /\d+ skills?/],
+    ['Skills', 'Techniques', /\d+ techniques?/],
+    ['Skills', 'Languages', /\d+ languages?/],
+  ] as const;
+  // Just below, at and above the sm breakpoint, plus the desktop width.
+  for (const width of [639, 640, 641, 1100]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [tab, name, first] of sections) {
+      await selectCharacterSection(page, tab);
+      const section = page
+        .locator('.fold-section')
+        .filter({ has: page.getByRole('button', { name, exact: true }) });
+      await expect(section).toBeVisible();
+      const band = await section.locator('.fold-band').boundingBox();
+      const text = await section.locator('.fold-body').getByText(first).first().boundingBox();
+      if (!band || !text) throw new Error(`${name} content is not visible at ${width}px`);
+      expect(
+        text.y - (band.y + band.height),
+        `${name} clears its heading band at ${width}px`,
+      ).toBeGreaterThanOrEqual(12);
+      expect(text.x - band.x, `${name} uses the 16px gutter at ${width}px`).toBeCloseTo(16, 0);
+    }
   }
 });
