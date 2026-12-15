@@ -545,7 +545,7 @@ function TechniquesTable({
   return (
     <section className="min-w-0">
       <header
-        className="field-rollback-flash flex flex-wrap items-center justify-between gap-2 pb-3 pt-2"
+        className="field-rollback-flash flex flex-wrap items-center justify-between gap-2 pb-3"
         {...submission.flashProps}
       >
         <p className="text-xs text-base-content/60">

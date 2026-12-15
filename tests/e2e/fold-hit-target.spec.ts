@@ -37,3 +37,43 @@ test('only the section title and arrow toggle the fold', async ({ page }) => {
   await title.click();
   await expect(section.getByText('No techniques yet.')).toBeVisible();
 });
+
+test('fold content clears the heading band and shares one left edge', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto('/register');
+  await page.getByLabel(/email/i).fill(`fold-gap-${Date.now()}@example.com`);
+  await page.getByLabel(/display name/i).fill('Fold Gap');
+  await page.getByLabel(/^password\b/i).fill('CorrectHorseBatteryStaple1');
+  await page.getByRole('button', { name: /create account/i }).click();
+  await expect(page.getByRole('navigation')).toBeVisible({ timeout: 15_000 });
+  const token = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('gpc.tokenPair.v1') ?? '{}').accessToken as string,
+  );
+  const response = await page.request.post('/api/v1/characters', {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { name: 'Fold Gap' },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const character = (await response.json()) as { id: string };
+  await page.goto(`/characters/${character.id}`);
+  await selectCharacterSection(page, 'Skills');
+
+  const edges = [] as { name: string; gap: number; left: number }[];
+  for (const [name, first] of [
+    ['Skills', /\d+ skills?/],
+    ['Techniques', /\d+ techniques?/],
+    ['Languages', /\d+ languages?/],
+  ] as const) {
+    const section = page
+      .locator('.fold-section')
+      .filter({ has: page.getByRole('button', { name, exact: true }) });
+    const band = await section.locator('.fold-band').boundingBox();
+    const text = await section.getByText(first).first().boundingBox();
+    if (!band || !text) throw new Error(`${name} content is not visible`);
+    edges.push({ name, gap: text.y - (band.y + band.height), left: text.x - band.x });
+  }
+  for (const { name, gap, left } of edges) {
+    expect(gap, `${name} content clears its heading band`).toBeGreaterThanOrEqual(12);
+    expect(left, `${name} content shares the 16px gutter`).toBeCloseTo(edges[0]?.left ?? left, 0);
+  }
+});
