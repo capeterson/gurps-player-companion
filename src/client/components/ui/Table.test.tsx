@@ -449,3 +449,39 @@ it('counts search and column filters together while options come from every sour
   // The owner shows the count, so the table does not repeat it.
   expect(screen.queryByText(/shown$/)).not.toBeInTheDocument();
 });
+
+it('keeps the on-screen keyboard closed when a coarse pointer opens a filter', () => {
+  const coarse = vi.fn((query: string) => ({ matches: query === '(pointer: coarse)' }));
+  vi.stubGlobal('matchMedia', coarse);
+  try {
+    render(<Fixture />);
+    const dialog = openFilter('Type');
+    // The dialog, not its search box, takes focus so values stay visible.
+    expect(dialog).toHaveFocus();
+    expect(within(dialog).getByRole('searchbox', { name: 'Search Type values' })).not.toHaveFocus();
+    // Tab and Shift+Tab still enter the trapped controls from the dialog itself.
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(within(dialog).getByRole('button', { name: 'Close filter' })).toHaveFocus();
+    dialog.focus();
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
+    expect(within(dialog).getByLabelText('Disadvantage')).toHaveFocus();
+    // A tap selects a value without the keyboard, and Escape still closes.
+    choose(dialog, 'Advantage');
+    expect(screen.getByText('Birch')).not.toBeVisible();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('focuses the value search when a fine pointer opens a filter', () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  try {
+    render(<Fixture />);
+    const dialog = openFilter('Type');
+    expect(within(dialog).getByRole('searchbox', { name: 'Search Type values' })).toHaveFocus();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

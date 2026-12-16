@@ -97,7 +97,7 @@
    name and chips on the left, weight over quantity/cost on the right, then
    the edit action. Editors take the full width so fields are never clipped
    by a table scroller. */
-@media (max-width: 639px) {
+@media (width < 640px) {
   .inventory-table {
     --inventory-step: 14px;
     --inventory-max-depth: 5;
@@ -274,6 +274,18 @@
 
   .inventory-table > tbody[hidden] {
     display: none;
+  }
+}
+
+/* Heading sort and filter hit areas extend 8px above and below on touch
+   screens; the compact heading row reserves that room so they never cover
+   the first item row. Headings have no padding here, so the gap keeps a
+   funnel's 6px side extension clear of the previous heading's sort button,
+   which reaches 4px past its heading. */
+@media (width < 640px) and (pointer: coarse) {
+  .inventory-table > thead > tr {
+    gap: 10px;
+    padding-block: 8px;
   }
 }
 

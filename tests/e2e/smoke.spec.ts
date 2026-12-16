@@ -67,7 +67,7 @@ test('roll history moves from Combat into the History tab and survives reload lo
   await expect(page.getByRole('list', { name: 'Roll history entries' })).toContainText('Dodge');
 });
 
-test('campaign workspace navigation and breadcrumbs stay usable at 320px', async ({ page }) => {
+test('campaign workspace navigation stays usable at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/register');
   const email = `e2e-menu-${TIMESTAMP_SUFFIX()}@example.com`;
@@ -84,9 +84,10 @@ test('campaign workspace navigation and breadcrumbs stay usable at 320px', async
   await page.getByRole('button', { name: /^create$/i }).click();
   await page.getByRole('link', { name: new RegExp(campaignName) }).click();
   const campaignId = page.url().split('/').at(-1);
-  const primary = page.getByRole('navigation', { name: 'Primary navigation' });
-  await expect(primary.getByRole('link', { name: campaignName })).toBeVisible({ timeout: 15_000 });
-  await expect(primary.locator('span[aria-current="page"]')).toHaveText('Overview');
+  // Below 1024px the workspace header, not the sticky app header, names the campaign
+  // and its current section.
+  const campaignHeading = page.getByRole('heading', { level: 1, name: campaignName });
+  await expect(campaignHeading).toBeVisible({ timeout: 15_000 });
 
   const workspace = page.getByRole('navigation', { name: 'Campaign sections' });
   await expect(workspace.getByRole('link', { name: 'Overview' })).toHaveAttribute(
@@ -105,17 +106,26 @@ test('campaign workspace navigation and breadcrumbs stay usable at 320px', async
 
   await workspace.getByRole('link', { name: 'Adventure log' }).click();
   await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/log$`));
-  await expect(primary.getByRole('link', { name: campaignName })).toBeVisible({ timeout: 15_000 });
-  await expect(primary.locator('span[aria-current="page"]')).toHaveText('Adventure log');
+  await expect(campaignHeading).toBeVisible({ timeout: 15_000 });
+  await expect(workspace.getByRole('link', { name: 'Adventure log' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.getByRole('heading', { name: 'Adventure Log' })).toBeVisible();
 
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}$`));
-  await expect(primary.locator('span[aria-current="page"]')).toHaveText('Overview');
+  await expect(workspace.getByRole('link', { name: 'Overview' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 
   await workspace.getByRole('link', { name: 'Library' }).click();
   await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/library$`));
-  await expect(primary.locator('span[aria-current="page"]')).toHaveText('Library');
+  await expect(workspace.getByRole('link', { name: 'Library' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 
   await page
     .getByRole('navigation', { name: 'Campaign sections' })
@@ -124,7 +134,10 @@ test('campaign workspace navigation and breadcrumbs stay usable at 320px', async
     })
     .click();
   await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/history$`));
-  await expect(primary.locator('span[aria-current="page"]')).toHaveText('History');
+  await expect(workspace.getByRole('link', { name: 'History' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 
   await page
     .getByRole('navigation', { name: 'Campaign sections' })
@@ -133,7 +146,10 @@ test('campaign workspace navigation and breadcrumbs stay usable at 320px', async
     })
     .click();
   await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}/gm$`));
-  await expect(primary.locator('span[aria-current="page"]')).toHaveText('GM dashboard');
+  await expect(workspace.getByRole('link', { name: 'GM dashboard' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.getByRole('button', { name: 'Skill lookup' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Dense' })).toHaveCount(0);
 });

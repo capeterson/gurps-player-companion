@@ -787,8 +787,8 @@ dialog.modal:not([open]) {
 
 /* Campaign library: the section/search toolbar sticks under the app header
    (its `top` is set inline from the measured header) so category, search and
-   group jumps stay reachable in long lists. The page unpins it when it would
-   consume too much of the remaining visual viewport. Rows and headings scroll
+   group jumps stay reachable in long lists. The page unpins it during compact
+   editing or when it would take over half the available height. Rows and headings scroll
    to just below it via --library-scroll-offset, set on the page. */
 .library-toolbar {
   position: sticky;

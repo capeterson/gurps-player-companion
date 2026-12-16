@@ -19,6 +19,7 @@ import { HomePage } from './features/home/HomePage.tsx';
 import { PreviewEntryPage } from './features/preview/PreviewEntryPage.tsx';
 import { setPwaConnectionControl } from './lib/api.ts';
 import { connectionStore } from './lib/connectionState.ts';
+import { installFocusedFieldVisibility } from './lib/focusedFieldVisibility.ts';
 import { SessionQueryCacheBoundary, createSessionQueryClient } from './lib/sessionQueryCache.tsx';
 import { applyStoredTheme } from './lib/theme.ts';
 import { ToastProvider } from './lib/toast.tsx';
@@ -29,6 +30,9 @@ import './styles/theme.css';
 applyStoredTheme();
 setPwaConnectionControl(true);
 registerSwLifecycle();
+const uninstallFocusedFieldVisibility = installFocusedFieldVisibility();
+// A hot update re-runs this module; drop the previous document listeners first.
+import.meta.hot?.dispose(uninstallFocusedFieldVisibility);
 // Polling and React Query retries share the PWA's intentional offline choice.
 onlineManager.setEventListener((setOnline) => {
   const update = () => setOnline(connectionStore.status.online);

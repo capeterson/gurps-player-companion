@@ -74,6 +74,7 @@ import {
   useCharacterDetail,
 } from './useCharacterDetail.ts';
 import { useMirrorCampaigns } from './useMirrorCampaigns.ts';
+import './characterSheet.css';
 
 interface CountByTab {
   Skills?: number;
@@ -609,7 +610,7 @@ function IdentityPanel({
           {canWrite ? (
             <input
               aria-label="character name"
-              className={`${DRAFT_FIELD_CLASS} font-name text-2xl sm:text-4xl bg-transparent border-0 outline-0 w-full focus:ring-2 focus:ring-primary/40 rounded px-1`}
+              className={`${DRAFT_FIELD_CLASS} font-name text-2xl sm:text-4xl text-ellipsis bg-transparent border-0 outline-0 w-full focus:ring-2 focus:ring-primary/40 rounded px-1`}
               {...nameField.inputProps}
             />
           ) : (
@@ -835,7 +836,7 @@ function SecondaryModsPanel({
 }) {
   return (
     <StatCard title="Secondary attributes" points={character.points.secondary}>
-      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3.5 min-[22.5rem]:grid-cols-3 md:grid-cols-2 lg:grid-cols-3">
         <SecondaryModCell
           label="HP"
           modField="hpMod"
@@ -1289,18 +1290,18 @@ function IdentityHero({
         {canWrite ? (
           <input
             aria-label="character name"
-            className={`${DRAFT_FIELD_CLASS} font-name w-full bg-transparent border-0 outline-0 px-0 ${compact ? 'text-2xl' : 'text-3xl sm:text-5xl'} leading-tight focus:ring-2 focus:ring-primary/40 rounded`}
+            className={`${DRAFT_FIELD_CLASS} font-name w-full text-ellipsis bg-transparent border-0 outline-0 px-0 ${compact ? 'text-2xl' : 'sheet-identity-name text-3xl sm:text-5xl'} leading-tight focus:ring-2 focus:ring-primary/40 rounded`}
             {...nameField.inputProps}
           />
         ) : (
           <h1
-            className={`font-name [overflow-wrap:anywhere] ${compact ? 'text-2xl' : 'text-3xl sm:text-5xl'} leading-tight`}
+            className={`font-name [overflow-wrap:anywhere] ${compact ? 'text-2xl' : 'sheet-identity-name text-3xl sm:text-5xl'} leading-tight`}
           >
             {character.name}
           </h1>
         )}
         <div
-          className={`${compact ? 'hidden sm:flex mt-1' : 'mt-3 flex'} flex-wrap gap-x-5 gap-y-1.5 text-sm text-muted`}
+          className={`${compact ? 'hidden sm:flex mt-1' : 'mt-1.5 flex sm:mt-3'} flex-wrap gap-x-4 gap-y-1 text-sm text-muted sm:gap-x-5 sm:gap-y-1.5`}
         >
           {chips.map(([k, v]) => (
             <span key={k}>
@@ -1514,7 +1515,7 @@ export function CharacterSheetPage() {
       canWrite={canWrite}
       userId={me.data?.id}
     >
-      <div className="space-y-6 sheet-with-navigation">
+      <div className="space-y-4 sm:space-y-6 sheet-with-navigation sheet-workspace">
         <IdentityHero character={character} canWrite={canWrite} compact={tab === 'Combat'} />
 
         {tab === 'Overview' && warnings}
@@ -1527,7 +1528,7 @@ export function CharacterSheetPage() {
           onSelect={navigateSection}
         />
 
-        <div className="space-y-4">
+        <div className="space-y-3 sm:space-y-4">
           <h2
             ref={sectionHeading}
             tabIndex={-1}
@@ -1547,9 +1548,9 @@ export function CharacterSheetPage() {
             />
           )}
           {tab === 'Overview' && (
-            <div className="space-y-4">
+            <div className="space-y-3 md:space-y-4">
               {character.libraryEffectsKnown !== false && (
-                <div className="grid items-stretch gap-4 md:grid-cols-2">
+                <div className="grid items-stretch gap-3 md:grid-cols-2 md:gap-4">
                   <AttributesPanel
                     character={character}
                     canWrite={canWrite}
@@ -1563,7 +1564,7 @@ export function CharacterSheetPage() {
                     enforceAttributeCaps={campaign?.enforceAttributeCaps ?? false}
                   />
                   <StatusPanel character={character} />
-                  <div className="flex min-w-0 flex-col gap-4">
+                  <div className="flex min-w-0 flex-col gap-3 md:gap-4">
                     <PointsPanel character={character} pointTarget={pointTarget} />
                     <EncumbrancePanel character={character} className="flex-1" />
                     {campaign?.experimentalActiveEffects === true && (

@@ -556,10 +556,12 @@ test('overview stays compact and description and conditional effects work at sup
       .getByRole('heading', { name: 'Encumbrance', exact: true })
       .locator('xpath=ancestor::section[1]');
     await expect(encumbranceCard.getByText('Carrying', { exact: true })).toBeVisible();
-    const utilities = page.locator('.flex.min-w-0.flex-col.gap-4').filter({
-      has: page.getByRole('button', { name: /^Conditional effects$/ }),
-    });
-    const utilityItems = utilities.locator(':scope > *');
+    // Points, Encumbrance and the Conditional effects fold share one column.
+    const utilities = encumbranceCard.locator('xpath=..');
+    await expect(utilities.getByRole('button', { name: /^Conditional effects$/ })).toBeVisible();
+    await expect(utilities.getByRole('heading', { name: 'Points', exact: true })).toBeVisible();
+    const utilityItems = utilities.locator('xpath=./*');
+    await expect(utilityItems).toHaveCount(3);
     for (let index = 0; index < (await utilityItems.count()) - 1; index += 1) {
       const [current, next] = await Promise.all([
         utilityItems.nth(index).boundingBox(),

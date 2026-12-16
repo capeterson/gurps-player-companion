@@ -281,7 +281,11 @@ heading without an individual fold. The Identity card follows with an icon and
 title but is not collapsible. Overview uses one column below 768px and two equal columns
 from 768px, retaining two columns on wide desktops. Paired stat cards share top
 and bottom edges, with Status starting one standard gap below Attributes.
-Secondary attributes use three columns from 640–767px and from 1024px upward,
+Below 640px sheet gutters and stat card padding are 12px, with extra clearance
+for display cutouts. On short screens under 480px high and 1280px wide the
+regular sheet name uses the phone size. Below 768px the end of the sheet
+reserves 5rem plus the bottom safe area for the navigation button.
+Secondary attributes use three columns from 360–767px and from 1024px upward,
 so wide paired cards display their values in two rows rather than leaving a hole
 below Attributes. Numeric value/modifier groups can wrap within their cells.
 The utility column holds the non-folding Points card (a header-only data card
@@ -372,6 +376,12 @@ adds a presentation-only switch above that filter's values (Inventory's
 **Group by type**); the table owner decides what grouping renders. Filtering
 preferences are device-local and scoped by character/campaign/table identity,
 never server fields or outbox operations. Action columns are ordinary headers.
+
+Touch users can tap the padding around compact heading controls. Opening a
+column filter focuses the panel instead of raising the software keyboard;
+tapping its search field starts typing. Its choices and close action have
+44px touch targets. Skill and trait pencils keep their 44px touch targets
+on tablets as well as phones.
 
 Wrap each summary and its editor in one `TableBody` with declarative
 `filterValues`, so a filter hides both together and leaves draft state
@@ -603,7 +613,13 @@ StrictMode), and an already signed-in visitor goes home.
 
 The header's destinations are **Characters** and **Campaigns** (the breadcrumb's
 first level reads the same, then `›` the entity name and, in a campaign, the page
-label). Both header menus (the account menu and the compact character hamburger)
+label). When the campaign workspace heading is present, the sticky header
+omits the repeated campaign name and section below 1024px. Campaign sections occupy
+one sideways-scrolling row. Navigation, changes to available sections and
+resizing reveal the active tab without scrolling the document or overriding
+manual scrolling through the tabs. Tabs and Settings are at least 44px high
+on touch screens.
+Both header menus (the account menu and the compact character hamburger)
 and the notification bell use `useDropdownMenu`: opening one closes the others, an
 outside press or focus closes it, Escape closes it and returns focus to the
 trigger, and navigating (or choosing a menu link) closes it. The menu entry reads
@@ -701,9 +717,13 @@ Collapsed library rows show Markdown descriptions as plain text: list, heading a
 quote markers, strong emphasis, code ticks and link targets are removed, while other
 punctuation is kept as written.
 Help and About prose wraps long external links inside its content column.
-Focused library form fields retain their draft and stay below the sticky toolbar
-after rotation, visual-viewport resizing, and keyboard focus changes. Only an
-obscured active editing field is scrolled into the remaining working area.
+In-page editors keep the focused field or caret clear of the app header,
+sheet navigation and software keyboard during typing, focus changes, rotation
+and viewport resizing. Dialogs and popovers retain their own positioning.
+Below 640px or on a coarse pointer, focusing a library text field lets the
+toolbar scroll away with the page. It stays unpinned while moving between
+entry controls and can pin again after closing the editor or leaving the
+content. This preserves the draft and keeps the field in the working area.
 Long rich-text and raw Markdown editors use the editing caret rather than the
 whole editor's bounds, preserving the selection and draft while resizing, moving
 the selection, and typing, including horizontal panning during pinch zoom.

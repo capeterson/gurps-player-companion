@@ -41,7 +41,7 @@ import { getLocalDb } from '../../db/dexie.ts';
 import { useDraftSummaries } from '../../drafts/useDraftIndicators.ts';
 import { useAppHeaderBottom } from '../../hooks/useAppHeaderBottom.ts';
 import { ApiError, api, apiFetch } from '../../lib/api.ts';
-import { editingFocusBounds } from '../../lib/editingFocusBounds.ts';
+import { isTextEntry } from '../../lib/focusedFieldVisibility.ts';
 import { readActiveUser } from '../../sync/activeUser.ts';
 import { journalCampaignMutation } from '../../sync/onlineMutationLog.ts';
 import { getSyncOrchestrator } from '../../sync/orchestrator.ts';
@@ -110,6 +110,9 @@ const SECTIONS: readonly { key: SectionKey; label: string }[] = [
 ];
 
 const LIBRARY_DRAFT_KINDS = SECTIONS.map(({ key }) => libraryDraftKind(key));
+
+/** Phones and touch screens, where a pinned toolbar competes with the software keyboard. */
+const COMPACT_EDITING_QUERY = '(width < 40rem), (pointer: coarse)';
 
 /** Everything a confirmed import sends; captured at review so later control changes cannot alter it. */
 interface ImportSnapshot {
@@ -245,7 +248,8 @@ export function LibraryPage({
   // Sticky toolbar under the app header; rows and group headings scroll to
   // just below it.
   const headerBottom = useAppHeaderBottom();
-  const pageRef = useRef<HTMLDivElement>(null);
+  // State rather than a ref, so listeners attach whenever the page mounts.
+  const [pageElement, setPageElement] = useState<HTMLDivElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const [viewportBounds, setViewportBounds] = useState(() => ({
@@ -272,11 +276,60 @@ export function LibraryPage({
       window.visualViewport?.removeEventListener('scroll', measure);
     };
   }, []);
-  // Preserve the toolbar's document space, but let it scroll when pinning it
-  // would leave less than half the visible space below the app header for edits.
+  // On compact screens, typing in an entry starts an editing session that lasts
+  // while focus stays in the library content, so moving between fields never
+  // toggles the toolbar. A removed editor (Save, Cancel) ends the session.
+  const [editingField, setEditingField] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const page = pageElement;
+    if (!page) return;
+    // Environments without media queries edit with the pinned toolbar.
+    const compact =
+      typeof window.matchMedia === 'function' ? window.matchMedia(COMPACT_EDITING_QUERY) : null;
+    const inContent = (node: EventTarget | null): node is HTMLElement =>
+      node instanceof HTMLElement && !!node.closest('.library-content') && page.contains(node);
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!compact?.matches || !inContent(target)) setEditingField(null);
+      else if (isTextEntry(target)) setEditingField(target);
+      // Other content controls continue an existing session.
+      else setEditingField((current) => (current ? target : null));
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      if (!inContent(event.relatedTarget)) setEditingField(null);
+    };
+    const onCompactChange = () => {
+      const active = document.activeElement;
+      setEditingField(compact?.matches && inContent(active) && isTextEntry(active) ? active : null);
+    };
+    onCompactChange();
+    page.addEventListener('focusin', onFocusIn);
+    page.addEventListener('focusout', onFocusOut);
+    compact?.addEventListener('change', onCompactChange);
+    return () => {
+      page.removeEventListener('focusin', onFocusIn);
+      page.removeEventListener('focusout', onFocusOut);
+      compact?.removeEventListener('change', onCompactChange);
+      setEditingField(null);
+    };
+  }, [pageElement]);
+  useEffect(() => {
+    const content = editingField?.closest('.library-content');
+    if (!editingField || !content) return;
+    // Removing a focused element fires no focusout.
+    const observer = new MutationObserver(() => {
+      if (!editingField.isConnected) setEditingField(null);
+    });
+    observer.observe(content, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [editingField]);
+  // Preserve the toolbar's document space, but let it scroll away during a
+  // compact editing session, or when pinning it would leave less than half the
+  // visible space below the app header.
   const toolbarPinned =
+    editingField === null &&
     toolbarHeight <=
-    Math.max(0, viewportBounds.bottom - Math.max(headerBottom, viewportBounds.top)) / 2;
+      Math.max(0, viewportBounds.bottom - Math.max(headerBottom, viewportBounds.top)) / 2;
   const scrollOffset = headerBottom + (toolbarPinned ? toolbarHeight : 0) + 8;
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
@@ -287,98 +340,6 @@ export function LibraryPage({
     observer?.observe(toolbar);
     return () => observer?.disconnect();
   }, []);
-  useEffect(() => {
-    const page = pageRef.current;
-    if (!page) return;
-
-    let frame = 0;
-    const keepFocusedFieldVisible = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          const active = document.activeElement;
-          const content = page.querySelector('.library-content');
-          if (!(active instanceof HTMLElement) || !content?.contains(active)) return;
-
-          const isEditable =
-            active instanceof HTMLButtonElement ||
-            active instanceof HTMLAnchorElement ||
-            active instanceof HTMLTextAreaElement ||
-            active instanceof HTMLSelectElement ||
-            active.isContentEditable ||
-            (active instanceof HTMLInputElement &&
-              ![
-                'button',
-                'checkbox',
-                'color',
-                'file',
-                'image',
-                'radio',
-                'range',
-                'reset',
-                'submit',
-              ].includes(active.type));
-          if (!isEditable) return;
-
-          const visualViewport = window.visualViewport;
-          const viewportTop = visualViewport?.offsetTop ?? 0;
-          const labelSpace =
-            active instanceof HTMLInputElement || active instanceof HTMLSelectElement ? 24 : 0;
-          const top = Math.max(viewportTop + 8, scrollOffset + labelSpace);
-          const bottom = viewportTop + (visualViewport?.height ?? window.innerHeight) - 8;
-          const left = (visualViewport?.offsetLeft ?? 0) + 8;
-          const right = left + (visualViewport?.width ?? window.innerWidth) - 16;
-          const bounds = editingFocusBounds(active);
-          if (
-            bounds.top >= top &&
-            bounds.bottom <= bottom &&
-            bounds.left >= left &&
-            bounds.right <= right
-          )
-            return;
-
-          // A whole editor can intersect the screen while its caret is clipped.
-          // Native scrolling of the editing point can also pan a pinch-zoomed
-          // visual viewport when the layout document has no horizontal overflow.
-          const marker = document.createElement('span');
-          marker.setAttribute('aria-hidden', 'true');
-          Object.assign(marker.style, {
-            position: 'absolute',
-            pointerEvents: 'none',
-            visibility: 'hidden',
-            left: `${bounds.left + window.scrollX}px`,
-            top: `${bounds.top + window.scrollY}px`,
-            width: `${Math.max(1, bounds.width)}px`,
-            height: `${bounds.height}px`,
-            scrollMarginTop: `${Math.max(8, top - viewportTop)}px`,
-            scrollMarginBottom: '8px',
-            scrollMarginInline: '8px',
-          });
-          document.body.append(marker);
-          try {
-            marker.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-          } finally {
-            marker.remove();
-          }
-        });
-      });
-    };
-
-    document.addEventListener('focusin', keepFocusedFieldVisible);
-    page.addEventListener('input', keepFocusedFieldVisible);
-    document.addEventListener('selectionchange', keepFocusedFieldVisible);
-    window.addEventListener('resize', keepFocusedFieldVisible);
-    window.visualViewport?.addEventListener('resize', keepFocusedFieldVisible);
-    keepFocusedFieldVisible();
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener('focusin', keepFocusedFieldVisible);
-      page.removeEventListener('input', keepFocusedFieldVisible);
-      document.removeEventListener('selectionchange', keepFocusedFieldVisible);
-      window.removeEventListener('resize', keepFocusedFieldVisible);
-      window.visualViewport?.removeEventListener('resize', keepFocusedFieldVisible);
-    };
-  }, [scrollOffset]);
   const [jumpSlot, setJumpSlot] = useState<HTMLElement | null>(null);
 
   const [importMode, setImportMode] = useState<LibraryImportMode>('merge');
@@ -643,8 +604,10 @@ export function LibraryPage({
     onRevealed,
   });
 
+  // The shared focused-field handler keeps fields below the pinned toolbar.
   const pageStyle = {
     '--library-scroll-offset': `${scrollOffset}px`,
+    '--editing-scroll-offset': `${scrollOffset}px`,
   } as CSSProperties;
 
   if (transferOnly)
@@ -866,7 +829,7 @@ export function LibraryPage({
     );
 
   return (
-    <div ref={pageRef} className="mx-auto max-w-5xl space-y-6" style={pageStyle}>
+    <div ref={setPageElement} className="mx-auto max-w-5xl space-y-6" style={pageStyle}>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="font-display text-2xl font-semibold leading-none">Library</h2>

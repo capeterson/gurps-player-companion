@@ -1,0 +1,40 @@
+/* Character sheet working area. `main` pads the page by 1rem below 640px and
+   1.75rem from 640px; the sheet narrows the phone gutter to 0.75rem and, with
+   viewport-fit=cover, widens either side to clear a landscape notch. Desktop
+   (no inset) resolves to zero margins. */
+.sheet-with-navigation.sheet-workspace {
+  --sheet-main-padding: 1rem;
+  --sheet-gutter: 0.75rem;
+  margin-left: calc(
+    max(env(safe-area-inset-left, 0px), var(--sheet-gutter)) -
+    var(--sheet-main-padding)
+  );
+  margin-right: calc(
+    max(env(safe-area-inset-right, 0px), var(--sheet-gutter)) -
+    var(--sheet-main-padding)
+  );
+}
+@media (width >= 640px) {
+  .sheet-with-navigation.sheet-workspace {
+    --sheet-main-padding: 1.75rem;
+    --sheet-gutter: 1.75rem;
+  }
+}
+
+/* Below 768px navigation is the corner FAB (max(1rem, inset) + 3.5rem tall),
+   not the 5rem dock, so the end of the sheet needs less clearance: the last row
+   still ends 1.5rem above the FAB. The complementary range matches
+   SheetNavigation's (min-width: 768px) query. */
+@media (width < 768px) {
+  .sheet-with-navigation.sheet-workspace {
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Short landscape phones: the 48px display name would take a fifth of the
+   height before any stats; use the 30px phone size there. */
+@media (height < 30rem) and (width < 80rem) {
+  .sheet-identity-name {
+    font-size: var(--text-3xl, 1.875rem);
+  }
+}
