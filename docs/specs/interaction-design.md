@@ -320,6 +320,12 @@ the count, points, and creation action. The existing Skills and Traits
 collections are the references for table summaries and row disclosures;
 older panels may still have their own inner title treatment.
 
+The fold body supplies the only gutter: 0.75rem above and 1rem to the sides and
+below. Panels placed inside it (Skills, Traits, Techniques, Languages, Warnings,
+History) add no top or side padding of their own, so content never touches the
+heading band and their left edges line up. A fold that is also a padded card
+(Active Effects) keeps its own extra inset.
+
 Sorting, filtering, creation, editing, and rolling are distinct actions. Do
 not add a second selector for an action already served by a column heading,
 or another display for the same mechanical utility. Keep movement in movement

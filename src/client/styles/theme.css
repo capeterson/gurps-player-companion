@@ -542,7 +542,7 @@ body {
   max-width: 100%;
 }
 .fold-body {
-  padding: 0 1rem 1rem;
+  padding: .75rem 1rem 1rem;
 }
 .fold-body[hidden] {
   display: none;
