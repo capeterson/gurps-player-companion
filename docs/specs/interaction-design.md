@@ -1075,6 +1075,75 @@ height and vertical position to the visual viewport below the sticky app header,
 and allow pointer and keyboard scrolling. Hover, focus, or tap opens the list;
 Escape dismisses it.
 
+## Group gear table and transfers
+
+Group gear (`/campaigns/:id/group-gear`, `features/groupGear/`) is one full-width
+collection in the campaign workspace, never copied into a character sheet. Its tab
+sits between Adventure log and Library and exists only while the campaign enables
+the feature; a deep link to a disabled pool shows “Group gear is turned off for this
+campaign.” with a **Campaign overview** link. With nothing cached offline the page says
+“Connect to load group gear.” instead of an empty pool. A failed campaign read keeps
+the cached pool and offers **Retry** unless membership was lost; a newer local
+campaign revision takes precedence over stale settings. Membership of any role
+grants the pool; guest previews read the table, search, filters and details without
+mutation controls.
+
+The pool reuses the shared `Table` with `SortableHeader` (Item, Qty, Wt (lb),
+Value ($); alphabetical by default) and Inventory's row vocabulary, category icons,
+container disclosure, tree guides and compact `<640px` rows. Each top-level bundle is
+one `TableBody`, so column filters hide or keep a bundle with its editor and contents
+and the count (“8 of 12”) counts bundles. The name search also matches nested names
+and temporarily reveals the matching contents and their containers. Weight is the
+gross stack plus contents; Value is unit cost × quantity plus contents. **Total
+weight** and **Total value** always describe the whole pool. Containers start
+collapsed with an item count; their read-only contents have no actions. Below 640px
+**Take** and the pencil share a right-aligned line under the name and numbers. Sort
+and filter choices are device-local and scoped to the campaign.
+
+The name opens read-only details (unit values, notes, preserved armor/weapon/magic
+data, enchantments and the nested contents list). The pencil opens Item name,
+Quantity, Unit weight (lb), Unit cost ($) and Notes inline; each saves on blur through
+`useDraftField` (flash keys `campaign_shared_item:<id>:<field>`, raw text kept,
+quantity at least 1, never clamped). **Done** closes; **Remove item** sits apart and
+confirms “Remove <name> from group gear?”, listing contained items with **Show
+more**, focus on Cancel. Escape closes the editor and returns focus to its trigger.
+Changing the bundle or its quantity invalidates an open removal confirmation.
+After a row leaves the pool focus moves to the next row's name or the heading.
+**Add item** opens the creation dialog (optional library pick with pricing choices,
+Item name, Quantity, Unit weight (lb), Unit cost ($), Notes) backed by a campaign-scoped
+`group_gear.create` working draft: closing keeps it, and the toolbar and workspace tab
+show **Resume item draft** and the draft mark. Invalid fields show inline and focus
+the first one.
+
+**Take** opens **Take from group gear**: Character lists only campaign characters the
+viewer may edit (`canEditCharacter`, duplicate names followed by the player), preferring
+the sheet named by `?character=`, else a sole eligible character, else an explicit
+choice. Splittable stacks (`canSplitStack`) show Quantity with “of N” and **All**;
+containers and stateful items move whole. Location is **On the player** (default) or
+**Stashed**; the dialog shows the transferred weight and, on the player, the
+resulting encumbrance level, including container weight reductions. Success stays
+in the pool and toasts “Took 4 × Healing
+potion for Elara.” with **View item** to `/characters/<id>#inventory-<newId>`. With no
+eligible character Take is omitted and the pool says once “You need a character you
+can edit in this campaign to take gear.”
+
+Inventory shows a **Group gear** link beside Loadouts and Add item and, in the bulk
+**Move to** menu, **Group gear…** right after Stashed, enabled for exactly one
+selected row. **Give to group gear** names the item and source character, the quantity
+for splittable stacks, the complete nested contents, the items it unequips and the
+loadouts that lose it (whole transfers only), and that campaign members see its notes;
+**Cancel**/**Give**. Success toasts “Gave 4 × Healing potion to group gear.” and stays in
+Inventory. A `SharedGearTransferError` (stale quantity, whole-only item, missing row)
+appears inline in either dialog, which stays open. Both transfer dialogs are
+single-column native dialogs with an internally scrolling body and a fixed action row.
+Transfers use the confirmed quantity, not a later total. If the server refuses
+a take, **Review** in the rejection toast returns to the campaign pool to review
+the available stock; it never retries a smaller quantity automatically.
+
+Turning group gear off in campaign settings (directly or through a preset) shows
+“Existing group gear will be hidden, not deleted. Turn this back on to access it.”
+beside the changed control. Campaign History filters these events under **Group gear**.
+
 ## Verification and file map
 
 The MCP Apps character view (`src/client/mcp-ui/`) uses the same read-only

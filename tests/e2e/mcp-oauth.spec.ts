@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { type Page, expect, test } from '@playwright/test';
 import { SignJWT, decodeJwt } from 'jose';
+import { TOOLS } from '../../src/server/mcp/operationManifest';
 import { selectCharacterSection } from './character-navigation';
 import { captureReviewScreenshot } from './review-artifacts';
 
@@ -255,9 +256,15 @@ test.describe('delegated MCP OAuth acceptance', () => {
           'character',
           'get_character',
           'get_character_history',
+          'list_group_gear',
+          'group_gear',
         ]),
       );
-      expect(tools.tools).toHaveLength(55);
+      // This grant has every player scope. Check the actual published names,
+      // not a count that can hide a missing tool behind an unexpected one.
+      expect(tools.tools.map((tool) => tool.name).sort()).toEqual(
+        [...new Set(TOOLS.map((operation) => operation.tool))].sort(),
+      );
       expect(tools.tools.some((tool) => tool.name.startsWith('gpc_'))).toBe(false);
       expect(
         tools.tools.find((tool) => tool.name === 'get_character')?.annotations?.readOnlyHint,

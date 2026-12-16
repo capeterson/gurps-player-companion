@@ -16,6 +16,8 @@ export const campaignHouseRules = z
     ruleSet: houseRuleSet.default('custom'),
     /** B269: omission follows the selected ruleset; explicit false is retained. */
     convertDamageAddsToDice: z.boolean().optional(),
+    /** Shared campaign inventory: omission follows the selected ruleset (on for J Talisar). */
+    groupGear: z.boolean().optional(),
     protectNaturalDr: z.boolean().default(true),
     /** Standard B286 layer limits; on unless a GM waives them. */
     armorLayeringLimits: z.boolean().default(true),

@@ -44,21 +44,57 @@ export function isNumberHouseRule(
   return typeof definition.standard === 'number';
 }
 
+/**
+ * Toggles stored as optional overrides: omission follows the selected rule set
+ * (on for J Talisar), so campaigns saved before the option existed get the
+ * preset's value without rewriting stored rows. Explicit values are retained.
+ */
+export const RULESET_FALLBACK_TOGGLES = ['convertDamageAddsToDice', 'groupGear'] as const;
+export type RulesetFallbackToggle = (typeof RULESET_FALLBACK_TOGGLES)[number];
+
+export function isRulesetFallbackToggle(key: string): key is RulesetFallbackToggle {
+  return (RULESET_FALLBACK_TOGGLES as readonly string[]).includes(key);
+}
+
+/** Effective value of an optional preset-following toggle. */
+export function effectiveRulesetToggle(
+  rules: Partial<CampaignHouseRules> | null | undefined,
+  key: RulesetFallbackToggle,
+): boolean {
+  return rules?.[key] ?? rules?.ruleSet === 'j_talisar';
+}
+
 /** Effective B269 policy, including legacy campaigns with no stored override. */
 export function convertsDamageAddsToDice(rules?: Partial<CampaignHouseRules> | null): boolean {
-  return rules?.convertDamageAddsToDice ?? rules?.ruleSet === 'j_talisar';
+  return effectiveRulesetToggle(rules, 'convertDamageAddsToDice');
+}
+
+/** Whether the campaign's group gear (shared inventory) is enabled. */
+export function groupGearEnabled(rules?: Partial<CampaignHouseRules> | null): boolean {
+  return effectiveRulesetToggle(rules, 'groupGear');
+}
+
+function withEffectiveFallbackToggles(rules: CampaignHouseRules): CampaignHouseRules {
+  const effective = { ...rules };
+  for (const key of RULESET_FALLBACK_TOGGLES) effective[key] = effectiveRulesetToggle(rules, key);
+  return effective;
 }
 
 /** Effective values for rule expressions in a known campaign. Parsing supplies
- * legacy defaults without expanding a named preset; the optional damage rule
- * follows the same ruleset fallback as damage calculation. Invalid data throws.
+ * legacy defaults without expanding a named preset; the optional preset-following
+ * toggles take the same ruleset fallback as their features. Invalid data throws.
  */
 export function projectCampaignRulesForEvaluation(value: unknown): CampaignHouseRules {
-  const rules = campaignHouseRules.parse(value);
-  return { ...rules, convertDamageAddsToDice: convertsDamageAddsToDice(rules) };
+  return withEffectiveFallbackToggles(campaignHouseRules.parse(value));
 }
 
 export const HOUSE_RULE_DEFINITIONS: readonly HouseRuleDefinition[] = [
+  {
+    key: 'groupGear',
+    label: 'Enable group gear',
+    description: 'Let campaign members add, edit, take and remove items from a shared inventory.',
+    group: 'General',
+  },
   {
     key: 'convertDamageAddsToDice',
     label: 'Convert damage adds to dice',
@@ -264,11 +300,7 @@ export function applyHouseRuleSet(
 ): CampaignHouseRules {
   const normalized = campaignHouseRules.parse(current);
   if (nextSet === 'custom')
-    return {
-      ...normalized,
-      convertDamageAddsToDice: convertsDamageAddsToDice(normalized),
-      ruleSet: 'custom',
-    };
+    return { ...withEffectiveFallbackToggles(normalized), ruleSet: 'custom' };
   return { ...HOUSE_RULE_SET_VALUES[nextSet] };
 }
 
@@ -278,18 +310,19 @@ export function customizeHouseRule<K extends HouseRuleKey>(
   value: CampaignHouseRules[K],
 ): CampaignHouseRules {
   return {
-    ...campaignHouseRules.parse(current),
-    convertDamageAddsToDice: convertsDamageAddsToDice(current),
+    ...withEffectiveFallbackToggles(campaignHouseRules.parse(current)),
     ruleSet: 'custom',
     [key]: value,
   };
 }
 
-/** Normalize API/import preset bundles without discarding the optional B269 override. */
+/** Normalize API/import preset bundles without discarding explicit fallback-toggle overrides. */
 export function normalizeHouseRuleSettings(current: CampaignHouseRules): CampaignHouseRules {
   if (current.ruleSet === 'custom') return campaignHouseRules.parse(current);
   const preset = applyHouseRuleSet(current, current.ruleSet);
-  return current.convertDamageAddsToDice === undefined
-    ? preset
-    : { ...preset, convertDamageAddsToDice: current.convertDamageAddsToDice };
+  for (const key of RULESET_FALLBACK_TOGGLES) {
+    const explicit = current[key];
+    if (explicit !== undefined) preset[key] = explicit;
+  }
+  return preset;
 }

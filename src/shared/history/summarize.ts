@@ -10,6 +10,7 @@ import {
   isNumberHouseRule,
 } from '../domain/campaignRules.ts';
 import { skillDisplayName, skillReferenceDisplayName } from '../domain/defenseCalc.ts';
+import { sharedGearLabel } from '../domain/sharedGear.ts';
 import { formatSigned } from '../format/number.ts';
 import { campaignHouseRules } from '../schemas/campaign.ts';
 import { MANUAL_TEMP_EFFECT_ID } from '../schemas/character.ts';
@@ -685,6 +686,48 @@ function summarizeLibraryEnchantment(
   return describeFieldChanges(`Library enchantment ${name}`, diffRows(old, next));
 }
 
+/** "4 × Healing potion" or "Travel chest and 6 contained items". */
+function sharedGearRowLabel(
+  row: Record<string, unknown> | null,
+  quantity = Number(row?.quantity ?? 1),
+): string {
+  const label = sharedGearLabel(String(row?.name ?? 'item'), quantity);
+  const contents = (row?.details as { contents?: unknown } | null | undefined)?.contents;
+  const count = Array.isArray(contents) ? contents.length : 0;
+  if (count === 0) return label;
+  return `${label} and ${count} contained ${count === 1 ? 'item' : 'items'}`;
+}
+
+type GearTransfer = { characterName: string | null };
+
+function summarizeSharedGear(
+  op: string,
+  old: Record<string, unknown> | null,
+  next: Record<string, unknown> | null,
+  transfer?: GearTransfer | null,
+): string {
+  if (transfer) {
+    const name = transfer.characterName;
+    if (op === 'insert') {
+      return `Gave ${sharedGearRowLabel(next)}${name ? ` from ${name}` : ''} to group gear`;
+    }
+    const moved = Number(old?.quantity) - Number(next?.quantity ?? 0);
+    return `Took ${sharedGearRowLabel(old, moved)} from group gear${name ? ` for ${name}` : ''}`;
+  }
+  if (op === 'insert') return `Added ${sharedGearRowLabel(next)} to group gear`;
+  if (op === 'delete') return `Removed ${sharedGearRowLabel(old)} from group gear`;
+  const name = next?.name ?? old?.name ?? 'item';
+  const changes = diffRows(old, next);
+  const c = changes[0];
+  if (!c) return `Group gear ${name} updated`;
+  if (c.field === 'quantity') return `${name} quantity ${c.oldValue} → ${c.newValue}`;
+  if (c.field === 'name') return `Renamed ${c.oldValue} to ${c.newValue} in group gear`;
+  if (c.field === 'weightLbs') return `${name} unit weight ${c.oldValue} → ${c.newValue} lb`;
+  if (c.field === 'cost') return `${name} unit cost $${c.oldValue} → $${c.newValue}`;
+  if (c.field === 'notes') return `${name} notes updated`;
+  return describeFieldChanges(`Group gear ${name}`, changes);
+}
+
 function summarizeAdventureLog(
   op: string,
   old: Record<string, unknown> | null,
@@ -710,7 +753,12 @@ export interface SummarizedEvent {
 }
 
 type Row = Record<string, unknown> | null;
-type EventSummarizer = (op: string, oldRow: Row, newRow: Row) => string;
+type EventSummarizer = (
+  op: string,
+  oldRow: Row,
+  newRow: Row,
+  gearTransfer?: GearTransfer | null,
+) => string;
 
 /** Each history entity has exactly one formatter; new classes register here. */
 const EVENT_SUMMARIZERS = {
@@ -725,6 +773,7 @@ const EVENT_SUMMARIZERS = {
   character_loadout: summarizeLoadout,
   campaign: summarizeCampaign,
   campaign_membership: summarizeMembership,
+  campaign_shared_item: summarizeSharedGear,
   campaign_library_source: (op, old, next) =>
     op === 'insert'
       ? `Added library source ${next?.name}`
@@ -766,6 +815,7 @@ export function summarizeEvent(event: {
   op: string;
   oldRow?: Record<string, unknown> | null;
   newRow?: Record<string, unknown> | null;
+  gearTransfer?: GearTransfer | null;
 }): SummarizedEvent {
   const { entityClass, op } = event;
   // Normalize snake_case column names from the jsonb snapshot to the
@@ -774,7 +824,7 @@ export function summarizeEvent(event: {
   const newRow = camelizeRow(event.newRow);
   const changes = diffRows(oldRow, newRow);
   const formatter = (EVENT_SUMMARIZERS as Record<string, EventSummarizer>)[entityClass];
-  const summary = formatter?.(op, oldRow, newRow) ?? `${entityClass} ${op}`;
+  const summary = formatter?.(op, oldRow, newRow, event.gearTransfer) ?? `${entityClass} ${op}`;
   return { summary, changes };
 }
 

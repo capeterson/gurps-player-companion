@@ -386,7 +386,9 @@ Tables (grouped):
   `campaign_library_skills`, `campaign_library_spells`,
   `campaign_library_items`, `campaign_library_languages`,
   `campaign_library_techniques`, `campaign_library_styles`,
-  `campaign_library_enchantments`, plus
+  `campaign_library_enchantments`, the sync-backed group gear pool
+  `campaign_shared_items` (see
+  [campaign-content-sharing.md](campaign-content-sharing.md#group-gear)), plus
   online-only live-session `encounters`, `encounter_combatants`, and
   `encounter_effects`.
   `campaign_library_skills.specialization_policy` is JSONB validated by the

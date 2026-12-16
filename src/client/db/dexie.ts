@@ -8,6 +8,11 @@ import type { LibraryModifierOut, LibrarySourceOut } from '../../shared/schemas/
 import type { EquipmentSwitch } from '../../shared/schemas/loadout.ts';
 import type { MediaManifest, MediaTarget } from '../../shared/schemas/media.ts';
 import type { CharacterRace, LibraryRaceOut } from '../../shared/schemas/race.ts';
+import type {
+  LocalGroupGearUndo,
+  SharedGearOut,
+  SharedGearTake,
+} from '../../shared/schemas/sharedGear.ts';
 import type { SyncLogPayloadMetadata } from '../../shared/schemas/syncLog.ts';
 import { migrateSourcebookReferences } from './migrateSourcebookReferences.ts';
 /**
@@ -30,6 +35,7 @@ import { migrateSourcebookReferences } from './migrateSourcebookReferences.ts';
  *   characterLoadouts  pk=id  (v18)
  *   campaigns          pk=id
  *   campaignLibrary*   pk=id, index campaignId  (v11, one per library class)
+ *   campaignSharedItems pk=id, index campaignId  (v20, group gear)
  *   outbox             pk=clientOpId
  *   syncCursors        pk=entityClass
  *   syncMeta           pk=key
@@ -323,6 +329,9 @@ export type LocalLibraryStyle = LocalLibraryRow<LibraryStyleOut>;
 export type LocalLibraryEnchantment = LocalLibraryRow<LibraryEnchantmentOut>;
 export type LocalLibraryActiveEffect = ActiveEffectDefinitionOut;
 
+/** A group gear entry (`campaign_shared_item`), exactly as `/sync/cursor` emits it. */
+export type LocalCampaignSharedItem = SharedGearOut;
+
 /** Device-only, unsynced initiative tracker for one character. */
 export interface LocalSoloEncounter {
   characterId: string;
@@ -374,6 +383,7 @@ export interface LocalCampaignTransferUndo {
 
 export interface OutboxEntry {
   localInventoryPromotionUndo?: LocalInventoryPromotionUndo[];
+  localGroupGearUndo?: LocalGroupGearUndo;
 
   /** Unresolved legacy source reference; preserved locally and never sent. */
   localSourceMigrationUnknown?: boolean;
@@ -561,6 +571,8 @@ export interface RejectionRecord {
   parentId?: string | undefined;
   fieldPath?: string | undefined;
   humanName?: string | undefined;
+  /** Reopen a refused take without reusing its speculative inventory ids. */
+  takeReview?: Pick<SharedGearTake, 'characterId' | 'location'> & { quantity: number };
   reason: string;
   status: 'rejected' | 'unauthorized' | 'failed_permanent' | 'conflict';
   createdAt: string;
@@ -695,6 +707,7 @@ class LocalDb extends Dexie {
   campaignLibraryStyles!: Table<LocalLibraryStyle, string>;
   campaignLibraryEnchantments!: Table<LocalLibraryEnchantment, string>;
   campaignLibraryActiveEffects!: Table<LocalLibraryActiveEffect, string>;
+  campaignSharedItems!: Table<LocalCampaignSharedItem, string>;
   soloEncounters!: Table<LocalSoloEncounter, string>;
   outbox!: Table<OutboxEntry, string>;
   syncCursors!: Table<SyncCursor, string>;
@@ -706,6 +719,8 @@ class LocalDb extends Dexie {
 
   constructor() {
     super('gurps-pc-local');
+    // v20 adds group gear; its cursor is absent, so the next pull backfills from 0.
+    this.version(20).stores({ campaignSharedItems: 'id, campaignId, revision' });
     this.version(19).stores({
       workingDrafts:
         'id, accountId, [accountId+campaignId], [accountId+characterId], [accountId+kind], updatedAt',
@@ -936,6 +951,7 @@ export const ALL_STORE_NAMES = [
   'characterLoadouts',
   'campaigns',
   ...LIBRARY_STORE_NAMES,
+  'campaignSharedItems',
   'soloEncounters',
   'outbox',
   'syncCursors',
@@ -977,6 +993,7 @@ const STORE_BY_ENTITY_CLASS: Readonly<Record<EntityClass, keyof LocalDb | null>>
   campaign_library_style: 'campaignLibraryStyles',
   campaign_library_enchantment: 'campaignLibraryEnchantments',
   campaign_library_active_effect: 'campaignLibraryActiveEffects',
+  campaign_shared_item: 'campaignSharedItems',
   adventure_log: null,
 };
 

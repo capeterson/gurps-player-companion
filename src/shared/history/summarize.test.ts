@@ -1208,3 +1208,88 @@ describe('summarizeEvent equipment loadouts', () => {
     expect(groups[0]?.groupSummary).toBe('Equipped loadout Melee');
   });
 });
+
+describe('summarizeEvent campaign_shared_item', () => {
+  const gear = (
+    op: string,
+    oldRow: Record<string, unknown> | null,
+    newRow: Record<string, unknown> | null,
+  ) => summarizeEvent({ entityClass: 'campaign_shared_item', op, oldRow, newRow }).summary;
+  const potion = {
+    name: 'Healing potion',
+    quantity: 4,
+    weight_lbs: 0.5,
+    cost: 100,
+    notes: null,
+    details: { contents: [] },
+  };
+  const chest = {
+    name: 'Travel chest',
+    quantity: 1,
+    weight_lbs: 20,
+    cost: 50,
+    notes: null,
+    details: { isContainer: true, contents: [{ key: 'a' }, { key: 'b' }] },
+  };
+
+  it('names the stack and its contents when added or removed', () => {
+    expect(gear('insert', null, potion)).toBe('Added 4 × Healing potion to group gear');
+    expect(gear('insert', null, chest)).toBe(
+      'Added Travel chest and 2 contained items to group gear',
+    );
+    expect(gear('delete', { ...potion, quantity: 1, name: 'Silver goblet' }, null)).toBe(
+      'Removed Silver goblet from group gear',
+    );
+    expect(
+      gear('delete', { ...chest, details: { isContainer: true, contents: [{ key: 'a' }] } }, null),
+    ).toBe('Removed Travel chest and 1 contained item from group gear');
+  });
+
+  it('reports the transferred quantity and contents, not the remaining stock', () => {
+    const transfer = (op: string, oldRow: typeof potion | null, newRow: typeof potion | null) =>
+      summarizeEvent({
+        entityClass: 'campaign_shared_item',
+        op,
+        oldRow,
+        newRow,
+        gearTransfer: { characterName: 'Elara' },
+      }).summary;
+    expect(transfer('insert', null, potion)).toBe(
+      'Gave 4 × Healing potion from Elara to group gear',
+    );
+    expect(transfer('update', potion, { ...potion, quantity: 3 })).toBe(
+      'Took Healing potion from group gear for Elara',
+    );
+    expect(
+      summarizeEvent({
+        entityClass: 'campaign_shared_item',
+        op: 'delete',
+        oldRow: chest,
+        gearTransfer: { characterName: null },
+      }).summary,
+    ).toBe('Took Travel chest and 2 contained items from group gear');
+  });
+
+  it('keeps a partial take visible beside a quick manual edit to the same stack', () => {
+    const entityId = crypto.randomUUID();
+    const summaries = ['Took Rope from group gear for Elara', 'Rope quantity 8 → 5'];
+    const events = summaries.map((summary) =>
+      makeEvent({ entityClass: 'campaign_shared_item', scope: 'campaign', entityId, summary }),
+    );
+    const groups = groupIntoBatches(events);
+    expect(groups.map((group) => group.groupSummary)).toEqual(summaries);
+  });
+
+  it('describes field edits with the old and new values', () => {
+    const rope = { ...potion, name: 'Rope', quantity: 8 };
+    expect(gear('update', rope, { ...rope, quantity: 5 })).toBe('Rope quantity 8 → 5');
+    expect(gear('update', rope, { ...rope, name: 'Silk rope' })).toBe(
+      'Renamed Rope to Silk rope in group gear',
+    );
+    expect(gear('update', rope, { ...rope, weight_lbs: 1.5 })).toBe(
+      'Rope unit weight 0.5 → 1.5 lb',
+    );
+    expect(gear('update', rope, { ...rope, cost: 120 })).toBe('Rope unit cost $100 → $120');
+    expect(gear('update', rope, { ...rope, notes: 'Frayed' })).toBe('Rope notes updated');
+  });
+});

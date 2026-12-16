@@ -385,3 +385,38 @@ it('saves an explicit disabled conversion and retains it through a refetch', asy
     ),
   );
 });
+
+it('explains that turning group gear off hides the pool, beside the setting or the preset', () => {
+  setup('owner', { ...campaign, houseRules: campaignHouseRules.parse({ ruleSet: 'j_talisar' }) });
+  fireEvent.click(screen.getByRole('button', { name: 'Rules' }));
+  const warning =
+    'Existing group gear will be hidden, not deleted. Turn this back on to access it.';
+  const selector = screen.getByRole('combobox', { name: 'House rule set' });
+  const groupGear = screen.getByRole('checkbox', { name: /Enable group gear/ });
+  expect(groupGear).toBeChecked();
+  expect(screen.queryByText(warning)).not.toBeInTheDocument();
+
+  // A preset change that turns it off names the consequence by the preset.
+  fireEvent.change(selector, { target: { value: 'none' } });
+  expect(groupGear).not.toBeChecked();
+  expect(screen.getByText(warning).closest('label')).toContainElement(selector);
+
+  // Custom keeps the preset's value; unchecking it moves the note beside the setting.
+  fireEvent.change(selector, { target: { value: 'j_talisar' } });
+  expect(screen.queryByText(warning)).not.toBeInTheDocument();
+  fireEvent.change(selector, { target: { value: 'custom' } });
+  fireEvent.click(groupGear);
+  expect(groupGear).not.toBeChecked();
+  expect(screen.getByText(warning).closest('label')).toContainElement(groupGear);
+  fireEvent.click(groupGear);
+  expect(screen.queryByText(warning)).not.toBeInTheDocument();
+});
+
+it('shows no group gear warning when the campaign never had it on', () => {
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: 'Rules' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'House rule set' }), {
+    target: { value: 'none' },
+  });
+  expect(screen.queryByText(/Existing group gear will be hidden/)).not.toBeInTheDocument();
+});

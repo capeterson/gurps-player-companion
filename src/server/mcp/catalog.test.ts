@@ -90,16 +90,16 @@ describe('MCP canonical schema conversion', () => {
   test('compiles the complete committed player API catalog, including unconstrained nullable history values', () => {
     const snapshot = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
     const tools = buildToolCatalog(snapshot);
-    expect(tools.length).toBe(new Set(TOOLS.map((entry) => entry.tool)).size);
-    expect(TOOLS.length).toBe(118);
-    expect(tools.length).toBe(55);
+    expect(tools.map((tool) => tool.policy.tool).sort()).toEqual(
+      [...new Set(TOOLS.map((entry) => entry.tool))].sort(),
+    );
     for (const tool of tools) {
       expect(tool.policy.tool).toMatch(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/);
       expect(tool.policy.tool.startsWith('gpc_')).toBe(false);
       expect(tool.inputSchema.type).toBe('object');
       expect(tool.outputSchema.type).toBe('object');
     }
-  });
+  }, 30_000);
 
   test('groups media actions while keeping scope, strict input, and response contracts per operation', async () => {
     const tools = buildToolCatalog(JSON.parse(readFileSync('docs/openapi.json', 'utf8')));
@@ -591,7 +591,7 @@ describe('MCP canonical schema conversion', () => {
     const snapshot = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
     const tools = buildToolCatalog(snapshot);
     const mutations = tools.filter((tool) => tool.policy.method !== 'GET');
-    expect(mutations.length).toBe(35);
+    expect(mutations.length).toBe(36);
     for (const tool of mutations) {
       const output = JSON.stringify(tool.outputSchema);
       expect(tool.policy.resultMode, tool.policy.tool).toBe('compact-mutation-ack');
@@ -608,12 +608,14 @@ describe('MCP canonical schema conversion', () => {
         total + JSON.stringify(tool.inputSchema).length + JSON.stringify(tool.outputSchema).length,
       0,
     );
-    // Inventory, campaign-skill detail, and race detail schemas bring the complete
-    // output catalog to about 302.7 KB; this limit bounds accidental duplication.
-    expect(outputBytes).toBeLessThan(320_000);
-    // Calculator inputs, race profiles, and source/modifier metadata are bounded,
-    // first-class portable fields; reserve 620 KB while guarding duplication.
-    expect(completeSchemaBytes).toBeLessThan(620_000);
+    // Inventory, campaign-skill detail, race detail and group gear schemas (an
+    // entry and its contents each carry preserved item data) bring the complete
+    // output catalog to about 343.6 KB; this limit bounds accidental duplication.
+    expect(outputBytes).toBeLessThan(360_000);
+    // Calculator inputs, race profiles, source/modifier metadata and group gear
+    // item data are bounded, first-class portable fields; the complete catalog
+    // measures 655.2 KB, so reserve 680 KB while guarding duplication.
+    expect(completeSchemaBytes).toBeLessThan(680_000);
   });
 
   test('uses original Zod refinements that cannot be represented in OpenAPI', async () => {

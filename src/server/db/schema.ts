@@ -70,6 +70,7 @@ import {
   type NotificationPreferences,
 } from '../../shared/schemas/notificationPreferences.ts';
 import type { CharacterRace, LibraryRaceCreate } from '../../shared/schemas/race.ts';
+import type { SharedGearDetails } from '../../shared/schemas/sharedGear.ts';
 import type { SkillPrerequisite, SkillTechLevelPolicy } from '../../shared/schemas/skill.ts';
 import type { SituationalModifier } from '../../shared/schemas/skill.ts';
 import type { SkillProcedures } from '../../shared/schemas/skillProcedures.ts';
@@ -1910,3 +1911,37 @@ export const campaignLibraryRaces = pgTable(
     ),
   }),
 );
+
+/**
+ * Group gear: a campaign's optional shared inventory (migration 0078).
+ * Sync class `campaign_shared_item`.
+ */
+export const campaignSharedItems = pgTable(
+  'campaign_shared_items',
+  {
+    id: id(),
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => campaigns.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 160 }).notNull(),
+    quantity: integer('quantity').notNull().default(1),
+    weightLbs: numeric('weight_lbs').notNull().default('0'),
+    cost: numeric('cost').notNull().default('0'),
+    notes: text('notes'),
+    /** Preserved item data and nested contents, validated by `sharedGearDetails`
+     * (src/shared/schemas/sharedGear.ts). */
+    details: jsonb('details').$type<SharedGearDetails>().notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    revision: revision(),
+  },
+  (t) => ({
+    campaignIdx: index('campaign_shared_items_campaign_idx').on(t.campaignId),
+    campaignRevisionIdx: index('campaign_shared_items_campaign_revision_idx').on(
+      t.campaignId,
+      t.revision,
+    ),
+  }),
+);
+
+export type DbCampaignSharedItem = typeof campaignSharedItems.$inferSelect;

@@ -70,6 +70,8 @@ export function groupIntoBatches(events: HistoryEventOut[]): HistoryGroup[] {
       !isRealBatch(lastEvent) &&
       ev.op === 'update' &&
       lastEvent.op === 'update' &&
+      // A partial take is also an update. Keep each group gear gesture visible.
+      ev.entityClass !== 'campaign_shared_item' &&
       lastEvent.entityId === ev.entityId &&
       lastEvent.entityClass === ev.entityClass &&
       lastEvent.actorUserId != null &&

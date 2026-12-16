@@ -67,7 +67,8 @@ Any one of these on its own stops a guest write:
    attempted while handling a guest request.
 4. **Database guard** (migration 0072). `guard_preview_campaign_trg` on the
    campaign, membership, invitation, character and character-child, encounter,
-   adventure-log and every campaign-library table rejects any insert, update or
+   adventure-log, group gear (migration 0078) and every campaign-library table
+   rejects any insert, update or
    delete touching the preview campaign while an application actor
    (`app.actor_id`) is set. This also protects the campaign from its owner, admin
    tools and bugs (`403 preview_read_only`). Only provisioning, which sets the

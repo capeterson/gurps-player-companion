@@ -23,7 +23,7 @@
  * in tests.
  */
 
-import { isLibraryEntityClass } from '../../shared/schemas/sync.ts';
+import { isCampaignContentClass } from './groupGearOps.ts';
 
 export interface SweepInputCharacter {
   readonly id: string;
@@ -153,9 +153,9 @@ export function isOutboxAccessRestricted(
   op: OutboxAccessSubject,
   access: LocalCharacterAccess,
 ): boolean {
-  // Library entries are campaign content every member may read; their
-  // parentId is the campaign, so only losing that campaign restricts them.
-  if (isLibraryEntityClass(op.entityClass))
+  // Library entries and group gear are campaign content every member may read;
+  // their parentId is the campaign, so only losing that campaign restricts them.
+  if (isCampaignContentClass(op.entityClass))
     return op.parentId !== undefined && access.revokedCampaigns.has(op.parentId);
   const characterId = op.parentId ?? (op.entityClass === 'character' ? op.entityId : undefined);
   if (!characterId) return false;
@@ -187,7 +187,7 @@ export function isRecordAccessRestricted(
     access.revokedCampaigns.has(record.entityId)
   )
     return true;
-  if (isLibraryEntityClass(record.entityClass))
+  if (isCampaignContentClass(record.entityClass))
     return record.parentId !== undefined && access.revokedCampaigns.has(record.parentId);
   const characterId =
     record.parentId ?? (record.entityClass === 'character' ? record.entityId : undefined);

@@ -4,6 +4,7 @@ import { type EntityClass, entityClass } from '../../shared/schemas/sync.ts';
 import type { SyncLogEntry } from '../db/dexie.ts';
 import {
   focusedSyncLogValues,
+  rejectionToastText,
   syncEntityLabel,
   syncEntityName,
   syncFieldLabel,
@@ -69,6 +70,7 @@ const destinations: Record<EntityClass, [string, string]> = {
     'Library modifier',
     '/campaigns/parent/library?section=modifiers&open=entity',
   ],
+  campaign_shared_item: ['Group gear', '/campaigns/parent/group-gear'],
   adventure_log: ['Adventure log entry', '/campaigns/parent/log'],
 };
 
@@ -106,6 +108,31 @@ describe('sync entity presentation', () => {
     expect(syncLogEntityLink(entry('character_combat', { parentId: undefined }), {})).toBe(
       '/characters/entity',
     );
+  });
+
+  it('shows a self-explaining group gear refusal on its own in the rejection toast', () => {
+    expect(
+      rejectionToastText({
+        entityClass: 'campaign_shared_item',
+        fieldPath: 'take',
+        humanName: 'Take 4 × Healing potion',
+        reason: "Couldn't take 4 × Healing potion — only 2 remain.",
+      }),
+    ).toBe("Couldn't take 4 × Healing potion — only 2 remain.");
+    expect(
+      rejectionToastText({
+        entityClass: 'campaign_shared_item',
+        humanName: 'Give 4 × Healing potion',
+        reason: 'Group gear is turned off for this campaign.',
+      }),
+    ).toBe("Couldn't sync Give 4 × Healing potion — Group gear is turned off for this campaign.");
+    expect(
+      rejectionToastText({
+        entityClass: 'character',
+        fieldPath: 'st',
+        reason: "Couldn't apply ST",
+      }),
+    ).toBe("Couldn't sync st — Couldn't apply ST");
   });
 
   it('retains old gesture labels, names scalars, and reports cycle failures', () => {

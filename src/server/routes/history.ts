@@ -27,6 +27,36 @@ const router = createOpenApiApp();
 router.use('/characters/*', requireActiveUser);
 router.use('/campaigns/*', requireActiveUser);
 
+// A transfer writes both sides in one transaction. Batch ids are client-supplied:
+// match the actor, campaign, transaction timestamp and opposite stock movement.
+// Only a current roster name can leave this lookup. A departed character still
+// has a transfer, but no name; a manual edit has no matching row at all.
+const gearTransfer = sql<{ characterName: string | null } | null>`CASE
+  WHEN ${entityHistory.entityClass} = 'campaign_shared_item' AND ${entityHistory.batchId} IS NOT NULL
+  THEN (
+    SELECT json_build_object('characterName', roster.name)
+    FROM entity_history AS inventory
+    LEFT JOIN characters AS roster ON roster.id = inventory.character_id
+      AND roster.campaign_id = inventory.campaign_id AND roster.deleted_at IS NULL
+    WHERE inventory.batch_id = ${entityHistory.batchId}
+      AND inventory.actor_user_id = ${entityHistory.actorUserId}
+      AND inventory.campaign_id = ${entityHistory.campaignId}
+      AND inventory.created_at = ${entityHistory.createdAt}
+      AND inventory.scope = 'character' AND inventory.entity_class = 'character_inventory'
+      AND (
+        (${entityHistory.op} = 'insert' AND inventory.op IN ('delete', 'update')
+          AND inventory.old_row->>'name' = ${entityHistory.newRow}->>'name'
+          AND (inventory.old_row->>'quantity')::int - COALESCE((inventory.new_row->>'quantity')::int, 0)
+            = (${entityHistory.newRow}->>'quantity')::int)
+        OR (${entityHistory.op} IN ('delete', 'update') AND inventory.op = 'insert'
+          AND inventory.new_row->>'name' = ${entityHistory.oldRow}->>'name'
+          AND (inventory.new_row->>'quantity')::int = (${entityHistory.oldRow}->>'quantity')::int
+            - COALESCE((${entityHistory.newRow}->>'quantity')::int, 0))
+      )
+    LIMIT 1
+  )
+END`;
+
 /**
  * Column set shared by both history endpoints below: every
  * `entity_history` column plus the actor's display name via a left
@@ -50,6 +80,7 @@ const historyEventColumns = {
   agentClientId: entityHistory.agentClientId,
   agentGrantId: entityHistory.agentGrantId,
   agentClientName: oauthClients.name,
+  gearTransfer,
 };
 
 /** Base select+join shared by both endpoints; callers add `.where()`, `.orderBy()`, `.limit()`. */
@@ -74,6 +105,7 @@ function toHistoryEvent(row: HistoryEventRow, detail: boolean): z.infer<typeof h
     op: row.op,
     oldRow: (row.oldRow as Record<string, unknown>) ?? null,
     newRow: (row.newRow as Record<string, unknown>) ?? null,
+    gearTransfer: row.gearTransfer,
   });
 
   const event: z.infer<typeof historyEventOut> = {

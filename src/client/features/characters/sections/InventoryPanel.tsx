@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { groupGearEnabled } from '../../../../shared/domain/campaignRules.ts';
 import {
   inventoryAvailability,
   inventoryOnPlayer,
@@ -55,10 +57,14 @@ import { useDialogState } from '../../../hooks/useDialogState.ts';
 import { useFlashState } from '../../../hooks/useFlashState.ts';
 import { useRangeSelect } from '../../../hooks/useRangeSelect.ts';
 import { useViewportBoundedOverlay } from '../../../hooks/useViewportBoundedOverlay.ts';
+import { useIsGuestSession } from '../../../lib/guestSession.ts';
 import { useToasts } from '../../../lib/toast.tsx';
 import { makeFlashKey } from '../../../sync/flashBus.ts';
 import { enqueueDeletes, enqueueFieldPatches } from '../../../sync/outbox.ts';
+import { GiveToGroupGearDialog } from '../../groupGear/GiveToGroupGearDialog.tsx';
+import { groupGearPath } from '../../groupGear/groupGearRoute.ts';
 import type { EffectAwareCharacterDetail as CharacterDetail } from '../useCharacterDetail.ts';
+import { useMirroredCampaign } from '../useMirrorCampaigns.ts';
 import { FacetChipRow } from './FacetChips.tsx';
 import { InventoryRow } from './InventoryRow.tsx';
 import { InventoryLocationGroup } from './inventory/InventoryLocationGroup.tsx';
@@ -198,6 +204,30 @@ export function InventoryPanel({
     shiftVertically: true,
     minimumTop: headerBottom,
   });
+  // Group gear belongs to the campaign; Inventory only links to it and gives to it.
+  const mirror = useMirroredCampaign(campaignId);
+  const groupGearOn = groupGearEnabled(mirror?.campaign?.houseRules);
+  const guest = useIsGuestSession();
+  const [giving, setGiving] = useState<{
+    campaignId: string;
+    characterId: string;
+    itemId: string;
+  } | null>(null);
+  const giveBlocked =
+    !canWrite || guest
+      ? 'You can no longer edit this character.'
+      : giving && (giving.campaignId !== campaignId || giving.characterId !== characterId)
+        ? 'The character or campaign changed.'
+        : !mirror?.campaign
+          ? 'You no longer have access to this campaign.'
+          : !groupGearOn
+            ? 'Group gear is turned off for this campaign.'
+            : null;
+  useEffect(() => {
+    if (!giving || !giveBlocked) return;
+    setGiving(null);
+    toasts.push(`Give to group gear closed. ${giveBlocked}`, { kind: 'error' });
+  }, [giving, giveBlocked, toasts]);
 
   const [filterText, setFilterText] = useState('');
   // Rows each table leaves after the name search and its column filters.
@@ -1086,6 +1116,28 @@ export function InventoryPanel({
                       Stashed
                     </button>
                   </li>
+                  {!giveBlocked && campaignId && (
+                    <li>
+                      <button
+                        type="button"
+                        className="text-primary font-medium"
+                        disabled={count !== 1}
+                        onClick={() => {
+                          const itemId = selectedIds.values().next().value;
+                          if (itemId) setGiving({ campaignId, characterId, itemId });
+                        }}
+                      >
+                        <span>
+                          Group gear…
+                          {count !== 1 && (
+                            <span className="block text-xs font-normal text-base-content/60">
+                              Select one item to give it
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  )}
                   <li className="border-b border-base-300/60 my-1" aria-hidden />
                   {bulkMoveTargets.length === 0 && (
                     <li className="text-base-content/40 text-xs px-2 py-1">No other containers</li>
@@ -1116,7 +1168,12 @@ export function InventoryPanel({
               </button>
             </div>
           )}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {groupGearOn && campaignId && (
+              <Link className="btn btn-sm" to={groupGearPath(campaignId, characterId)}>
+                Group gear
+              </Link>
+            )}
             {(canWrite || loadoutData.loadouts.length > 0) && (
               <LoadoutsMenu
                 characterId={characterId}
@@ -1660,6 +1717,20 @@ export function InventoryPanel({
       )}
 
       {creation.discardDialog}
+      {giving && !giveBlocked && (
+        <GiveToGroupGearDialog
+          campaignId={giving.campaignId}
+          characterId={giving.characterId}
+          characterName={character.name}
+          items={items}
+          itemId={giving.itemId}
+          loadouts={loadoutData.loadouts}
+          onClose={(given) => {
+            setGiving(null);
+            if (given) clear();
+          }}
+        />
+      )}
 
       <ConfirmDialog
         open={pendingDelete !== null}

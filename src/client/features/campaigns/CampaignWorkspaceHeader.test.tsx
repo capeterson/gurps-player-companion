@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { campaignHouseRules } from '../../../shared/schemas/campaign.ts';
 import type { LocalCampaign } from '../../db/dexie.ts';
 import { getLocalDb } from '../../db/dexie.ts';
 import { writeStoredDraft } from '../../drafts/draftStore.ts';
@@ -41,6 +42,7 @@ function workspace(overrides: Partial<CampaignWorkspace> = {}): CampaignWorkspac
     viewerId: 'member',
     viewerRole: 'member',
     canManage: false,
+    accessLost: false,
     isLoading: false,
     error: null,
     ...overrides,
@@ -253,5 +255,41 @@ describe('CampaignWorkspaceHeader', () => {
     await waitFor(() => expect(screen.getByRole('link', { name: 'Library' })).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Adventure log' })).toBeInTheDocument();
     expect(screen.queryByText(/unsaved draft/)).not.toBeInTheDocument();
+  });
+  it('shows Group gear between Adventure log and Library only when the campaign enables it', () => {
+    const { unmount } = render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/campaigns/camp-1']}>
+          <CampaignWorkspaceHeader campaignId="camp-1" workspace={workspace()} />
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+    expect(screen.queryByRole('link', { name: 'Group gear' })).not.toBeInTheDocument();
+    unmount();
+
+    const enabled = { ...campaign, houseRules: campaignHouseRules.parse({ ruleSet: 'j_talisar' }) };
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/campaigns/camp-1/group-gear']}>
+          <CampaignWorkspaceHeader
+            campaignId="camp-1"
+            workspace={workspace({ campaign: enabled })}
+          />
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+    const tabs = screen
+      .getAllByRole('link')
+      .filter((link) => link.closest('nav[aria-label="Campaign sections"]'))
+      .map((link) => link.textContent);
+    expect(tabs.slice(0, 4)).toEqual(['Overview', 'Adventure log', 'Group gear', 'Library']);
+    expect(screen.getByRole('link', { name: 'Group gear' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.getByRole('link', { name: 'Group gear' })).toHaveAttribute(
+      'href',
+      '/campaigns/camp-1/group-gear',
+    );
   });
 });

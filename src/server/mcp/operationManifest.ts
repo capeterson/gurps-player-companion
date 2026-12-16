@@ -454,6 +454,23 @@ export const OPERATION_POLICY: readonly OperationPolicy[] = [
     'gpc:manage',
     true,
   ),
+  tool('GET', '/api/v1/campaigns/{id}/group-gear', 'list_group_gear', 'gpc:read'),
+  task('POST', '/api/v1/campaigns/{id}/group-gear', 'group_gear', 'create', 'gpc:write'),
+  task('PATCH', '/api/v1/campaigns/{id}/group-gear/{itemId}', 'group_gear', 'update', 'gpc:write'),
+  task(
+    'DELETE',
+    '/api/v1/campaigns/{id}/group-gear/{itemId}',
+    'group_gear',
+    'delete',
+    'gpc:manage',
+  ),
+  task(
+    'POST',
+    '/api/v1/campaigns/{id}/group-gear/{itemId}/take',
+    'group_gear',
+    'take',
+    'gpc:write',
+  ),
   tool('GET', '/api/v1/campaigns/{id}/log', 'list_adventure_log', 'gpc:read'),
   task('POST', '/api/v1/campaigns/{id}/log', 'adventure_log_entry', 'create', 'gpc:write'),
   task(

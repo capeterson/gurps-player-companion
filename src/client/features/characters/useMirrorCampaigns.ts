@@ -10,25 +10,54 @@
  * responses older than the local cursor revision.
  */
 
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect } from 'react';
 import type { CampaignOut } from '../../../shared/schemas/campaign.ts';
 import { getLocalDb } from '../../db/dexie.ts';
 import { readUserIdFromToken } from '../../lib/tokenStore.ts';
+import { readRevokedCampaigns } from '../../sync/syncLog.ts';
+
+// The cursor's access set changes even when no campaign revision changes.
+// A pending cover edit can keep the row around after access has been lost.
+async function readCampaignAccess(viewerId: string | null) {
+  const [access, revoked] = await Promise.all([
+    viewerId ? getLocalDb().syncMeta.get(`accessible:${viewerId}`) : undefined,
+    readRevokedCampaigns(),
+  ]);
+  const ids = (access?.value as { campaignIds?: string[] } | undefined)?.campaignIds;
+  return (id: string) => !revoked.includes(id) && (!ids || ids.includes(id));
+}
+
+/** Wait for this account and campaign's access decision before exposing cached data. */
+export function useMirroredCampaign(id: string | null, viewerId = readUserIdFromToken()) {
+  const snapshot = useLiveQuery(async () => {
+    if (!id) return undefined;
+    const allowed = await readCampaignAccess(viewerId);
+    const accessLost = !allowed(id);
+    const campaign = accessLost ? undefined : await getLocalDb().campaigns.get(id);
+    return { id, viewerId, campaign, accessLost };
+  }, [id, viewerId]);
+  return snapshot?.id === id && snapshot.viewerId === viewerId ? snapshot : undefined;
+}
 
 export function useMirrorCampaigns(campaigns: CampaignOut[] | undefined): void {
   useEffect(() => {
     if (!campaigns || campaigns.length === 0) return;
     const db = getLocalDb();
     const viewerId = readUserIdFromToken();
-    void db.transaction('rw', [db.campaigns, db.outbox], async () => {
+    void db.transaction('rw', [db.campaigns, db.outbox, db.syncMeta], async () => {
       if (readUserIdFromToken() !== viewerId) return;
+      // Neither a cached query nor a delayed response may undo a cursor prune.
+      const allowed = await readCampaignAccess(viewerId);
+      const visible = campaigns.filter((campaign) => allowed(campaign.id));
+      if (!visible.length) return;
       const pending = await db.outbox
         .where('status')
         .anyOf(['pending', 'in_flight', 'transient_retry'])
         .toArray();
-      const stored = await db.campaigns.bulkGet(campaigns.map((c) => c.id));
+      const stored = await db.campaigns.bulkGet(visible.map((c) => c.id));
       await db.campaigns.bulkPut(
-        campaigns.map((c, index) => {
+        visible.map((c, index) => {
           const existing = stored[index];
           if (existing && existing.revision > c.revision) return existing;
           const memberRole = c.members?.find((member) => member.userId === viewerId)?.role;

@@ -29,6 +29,7 @@ export const entityClass = z.enum([
   'campaign_library_race',
   'campaign_library_source',
   'campaign_library_modifier',
+  'campaign_shared_item',
   'adventure_log',
 ]);
 export type EntityClass = z.infer<typeof entityClass>;

@@ -24,6 +24,7 @@ export function appEntityBreadcrumbTarget(pathname: string): AppEntityBreadcrumb
 export function appBreadcrumbPage(pathname: string): string | null {
   if (/^\/campaigns\/[^/]+\/?$/.test(pathname)) return 'Overview';
   if (/^\/campaigns\/[^/]+\/log\/?$/.test(pathname)) return 'Adventure log';
+  if (/^\/campaigns\/[^/]+\/group-gear\/?$/.test(pathname)) return 'Group gear';
   if (/^\/campaigns\/[^/]+\/library\/?$/.test(pathname)) return 'Library';
   if (/^\/campaigns\/[^/]+\/library-transfer\/?$/.test(pathname)) return 'Import & export';
   if (/^\/campaigns\/[^/]+\/history\/?$/.test(pathname)) return 'History';

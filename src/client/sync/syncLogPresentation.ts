@@ -1,11 +1,17 @@
 /** Presentation metadata for every protocol class, including reserved classes. */
 import type { EntityClass } from '../../shared/schemas/sync.ts';
-import type { SyncLogEntry } from '../db/dexie.ts';
+import type { RejectionRecord, SyncLogEntry } from '../db/dexie.ts';
 import { type SheetAnchorKind, sheetAnchorHash } from '../features/characters/sheetAnchors.ts';
 
 type EntityPresentation = {
   label: string;
-  destination: 'character' | 'characterChild' | 'campaign' | 'library' | 'campaignLog';
+  destination:
+    | 'character'
+    | 'characterChild'
+    | 'campaign'
+    | 'library'
+    | 'campaignLog'
+    | 'groupGear';
   anchor?: SheetAnchorKind;
   section?: string;
 };
@@ -60,6 +66,7 @@ const ENTITIES: Record<EntityClass, EntityPresentation> = {
     destination: 'library',
     section: 'modifiers',
   },
+  campaign_shared_item: { label: 'Group gear', destination: 'groupGear' },
   adventure_log: { label: 'Adventure log entry', destination: 'campaignLog' },
 };
 
@@ -119,6 +126,19 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
 
 export function syncEntityLabel(entityClass: EntityClass): string {
   return ENTITIES[entityClass].label;
+}
+
+/**
+ * The persistent rejection toast. A refused group gear change already
+ * explains itself ("Couldn't take 4 × Healing potion — only 2 remain."), so
+ * such a reason is shown alone instead of after a generic prefix.
+ */
+export function rejectionToastText(
+  rec: Pick<RejectionRecord, 'entityClass' | 'fieldPath' | 'humanName' | 'reason'>,
+): string {
+  if (rec.entityClass === 'campaign_shared_item' && /^Couldn['’]t /.test(rec.reason))
+    return rec.reason;
+  return `Couldn't sync ${rec.humanName ?? rec.fieldPath ?? rec.entityClass} — ${rec.reason}`;
 }
 
 /** Shared label treatment for scalar patches and changed object keys. */
@@ -205,6 +225,10 @@ export function syncLogEntityLink(
     case 'campaignLog': {
       const campaign = text(row.campaignId) ?? entry.parentId;
       return campaign ? `/campaigns/${encodeURIComponent(campaign)}/log` : undefined;
+    }
+    case 'groupGear': {
+      const campaign = text(row.campaignId) ?? entry.parentId;
+      return campaign ? `/campaigns/${encodeURIComponent(campaign)}/group-gear` : undefined;
     }
   }
 }

@@ -28,6 +28,7 @@ import { characterSubResourcesRouter } from './routes/characterSubResources.ts';
 import { charactersRouter } from './routes/characters.ts';
 import { createEmailWebhookRouter } from './routes/emailWebhook.ts';
 import { encounterRouter } from './routes/encounters.ts';
+import { groupGearRouter } from './routes/groupGear.ts';
 import { healthRouter } from './routes/health.ts';
 import { historyRouter } from './routes/history.ts';
 import { invitationsRouter } from './routes/invitations.ts';
@@ -290,6 +291,7 @@ export function createApp(
   app.route('/api/v1', notificationsRouter);
   app.route('/api/v1', adminRouter);
   app.route('/api/v1', campaignLibraryRouter);
+  app.route('/api/v1', groupGearRouter);
   app.route('/api/v1', adventureLogRouter);
   app.route('/api/v1', encounterRouter);
   app.route('/api/v1', charactersRouter);

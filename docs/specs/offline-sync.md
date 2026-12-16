@@ -27,13 +27,14 @@ for a newly introduced server route.
 
 ## Scope — what is actually sync-backed
 
-The outbox + cursor system covers the **character family** and the
-**campaign library**:
+The outbox + cursor system covers the **character family**, **group gear** and
+the **campaign library**:
 
 ```
 character  character_trait  character_skill  character_spell
 character_language  character_technique  character_inventory
 character_combat  character_loadout
+campaign_shared_item
 
 campaign_library_trait  campaign_library_skill  campaign_library_spell
 campaign_library_item  campaign_library_language  campaign_library_technique
@@ -426,8 +427,9 @@ execution: `/sync/operations` does not persist outcome receipts by `clientOpId`.
 
 An installed PWA can stay offline across several deploys and return with outbox
 operations, and a Dexie layout, written by an older build. `src/shared/syncProtocol.ts`
-defines `SYNC_PROTOCOL_VERSION` (currently 3; 3 added the `character_loadout`
-class and `characters.lastEquipmentSwitch`) and `MIN_SUPPORTED_SYNC_PROTOCOL` (2).
+defines `SYNC_PROTOCOL_VERSION` (currently 4; 4 added `campaign_shared_item`,
+3 added `character_loadout` and `characters.lastEquipmentSwitch`) and
+`MIN_SUPPORTED_SYNC_PROTOCOL` (2).
 `lib/api.ts` sends `X-GPC-Sync-Protocol` on every request; a missing header counts
 as protocol 1 because clients before the header spoke it.
 
@@ -1285,3 +1287,21 @@ switches of the character, restores the previous record, persists one toast,
 flashes the affected rows and the Loadouts button, and clears the `character`
 and `character_inventory` cursors so the server's current rows are pulled again.
 See [equipment-loadouts.md](equipment-loadouts.md).
+
+### Group gear
+
+`campaign_shared_item` uses Dexie v20 `campaignSharedItems`, keyed by entry id
+and indexed by campaign and revision. Its outbox parent is the campaign, but
+unlike the library all members may write. Ordinary creates, field patches and
+deletes use the common path. A give is one create with `from`; a take is one
+`take` patch with fresh inventory ids. Both sides and the outbox operation commit
+together locally. Transfers serialize with affected inventory operations and pool
+edits; a pending transfer protects its source quantity or removal from cursor pulls.
+
+The local-only `localGroupGearUndo` journal restores given rows or removes
+speculative taken rows on rejection. The client resets the inventory and pool
+cursors for reconciliation, emits rollback flashes and persists the rejection.
+For a lost response, the server recognizes the original destination insert by
+actor, batch, class, destination id and parent in history even after removal.
+Campaign access loss prunes pool rows and logout clears the store. See
+[Group gear](group-gear.md).

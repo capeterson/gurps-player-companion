@@ -587,6 +587,93 @@ describe('delegated operation behavioral parity', () => {
     await call(member, 'character_loadout', { action: 'delete', ...loadoutPath });
   });
 
+  it('executes group gear tools', async () => {
+    // The member's own J Talisar campaign has group gear on; its budget keeps
+    // the owner's matrix inside the per-client rate limit.
+    const party = (
+      await call<{ id: string }>(member, 'campaign', {
+        action: 'create',
+        body: { name: `Party ${suffix}`, houseRules: { ruleSet: 'j_talisar' } },
+      })
+    ).body;
+    const hero = (
+      await call<{ id: string }>(member, 'character', {
+        action: 'create',
+        body: { name: `Porter ${suffix}`, campaignId: party.id },
+      })
+    ).body;
+    const potions = (
+      await call<{ item: { id: string } }>(member, 'character_inventory', {
+        action: 'create',
+        ...path(hero.id),
+        body: { name: `Potion ${suffix}`, quantity: 6 },
+      })
+    ).body;
+    const given = (
+      await call<{ id: string; quantity: number }>(member, 'group_gear', {
+        action: 'create',
+        ...path(party.id),
+        body: {
+          name: `Potion ${suffix}`,
+          from: { characterId: hero.id, inventoryItemId: potions.item.id, quantity: 4 },
+        },
+      })
+    ).body;
+    expect(given.quantity).toBe(4);
+    const rope = (
+      await call<{ id: string }>(member, 'group_gear', {
+        action: 'create',
+        ...path(party.id),
+        body: { name: `Rope ${suffix}`, quantity: 8, weightLbs: 1.5 },
+      })
+    ).body;
+    await call(member, 'group_gear', {
+      action: 'update',
+      ...path(party.id, { itemId: rope.id }),
+      body: { quantity: 5, notes: 'Frayed' },
+    });
+    const taken = await call<{ entry: { quantity: number } | null; inventoryItemIds: string[] }>(
+      member,
+      'group_gear',
+      {
+        action: 'take',
+        ...path(party.id, { itemId: given.id }),
+        body: { characterId: hero.id, quantity: 1, location: 'stashed' },
+      },
+    );
+    expect(taken.body.entry?.quantity).toBe(3);
+    expect(taken.body.inventoryItemIds).toHaveLength(1);
+    const pool = await call<Array<{ name: string; quantity: number }>>(
+      member,
+      'list_group_gear',
+      path(party.id),
+    );
+    expect(pool.body.map((entry) => [entry.name, entry.quantity])).toEqual([
+      [`Potion ${suffix}`, 3],
+      [`Rope ${suffix}`, 5],
+    ]);
+    await call(member, 'group_gear', {
+      action: 'delete',
+      ...path(party.id, { itemId: rope.id }),
+    });
+
+    // An over-take is refused identically on both doors, never reduced.
+    const refusedTake = {
+      action: 'take',
+      ...path(party.id, { itemId: given.id }),
+      body: { characterId: hero.id, quantity: 4 },
+    };
+    const restRefused = await previewRest(member, 'group_gear', refusedTake);
+    const mcpRefused = await callAny(member, 'group_gear', refusedTake);
+    expect(restRefused.status).toBe(400);
+    expect(mcpRefused.isError).toBe(true);
+    expect(mcpRefused.structured.status).toBe(restRefused.status);
+    expect(mcpRefused.structured.body).toEqual(restRefused.body);
+    expect(mcpRefused.structured.body).toMatchObject({
+      error: `Couldn't take 4 × Potion ${suffix} — only 3 remain.`,
+    });
+  });
+
   it('executes campaign library tools', async () => {
     await call(owner, 'get_campaign_library', path(campaignId));
     const libraryKinds = [

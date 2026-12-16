@@ -27,7 +27,10 @@ import {
 export interface UseSheetCreationDraftOptions<T extends DraftValues> {
   /** Collection noun used in the draft kind, e.g. `language` → `sheet.create.language`. */
   readonly collection: string;
-  readonly characterId: string;
+  /** Overrides the `sheet.create.<collection>` kind for campaign-level collections. */
+  readonly kind?: string;
+  /** Null for a campaign-level collection such as Group gear. */
+  readonly characterId: string | null;
   readonly campaignId: string | null;
   /** False for read-only viewers: no draft is read or written. */
   readonly enabled: boolean;
@@ -74,6 +77,7 @@ export function creationToggleLabel(open: boolean, hasDraft: boolean, noun: stri
 
 export function useSheetCreationDraft<T extends DraftValues>({
   collection,
+  kind,
   characterId,
   campaignId,
   enabled,
@@ -91,7 +95,7 @@ export function useSheetCreationDraft<T extends DraftValues>({
       ? {
           campaignId,
           characterId,
-          kind: sheetCreationDraftKind(collection),
+          kind: kind ?? sheetCreationDraftKind(collection),
           target: { creationKey: 'new' },
         }
       : null,

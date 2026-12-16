@@ -147,6 +147,13 @@ const router = createBrowserRouter([
                 ),
               },
               {
+                path: '/campaigns/:id/group-gear',
+                element: page(
+                  () => import('./features/campaigns/CampaignGroupGearPage.tsx'),
+                  'CampaignGroupGearPage',
+                ),
+              },
+              {
                 path: '/campaigns/:id/library',
                 element: page(
                   () => import('./features/campaigns/CampaignLibraryPage.tsx'),

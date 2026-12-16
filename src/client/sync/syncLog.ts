@@ -1,9 +1,9 @@
 import Dexie from 'dexie';
-import { isLibraryEntityClass } from '../../shared/schemas/sync.ts';
 import type { SyncLogEntry } from '../db/dexie.ts';
 import { getLocalDb } from '../db/dexie.ts';
 import { isNetworkErrorMessage } from '../lib/networkErrors.ts';
 import { readUserIdFromToken } from '../lib/tokenStore.ts';
+import { isCampaignContentClass } from './groupGearOps.ts';
 import { newClientId } from './outbox.ts';
 import { packSyncLogEntry } from './syncLogPayload.ts';
 
@@ -295,8 +295,8 @@ export async function redactSyncLogForCampaigns(campaignIds: Iterable<string>): 
           ((entry.entityClass === 'campaign' &&
             entry.entityId !== undefined &&
             ids.has(entry.entityId)) ||
-            // Library journal rows are parented by their campaign.
-            (isLibraryEntityClass(entry.entityClass) &&
+            // Library and group gear journal rows are parented by their campaign.
+            (isCampaignContentClass(entry.entityClass) &&
               entry.parentId !== undefined &&
               ids.has(entry.parentId))),
       )

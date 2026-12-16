@@ -6,6 +6,7 @@ describe('safeReturnDestination', () => {
     '/characters/abc?section=inventory#inventory-item-1',
     '/campaigns/abc/library?section=traits&search=abc',
     '/campaigns/abc/log',
+    '/campaigns/abc/group-gear?character=def',
     '/settings',
     '/oauth/consent?client_id=abc&redirect_uri=https%3A%2F%2Fexample.com%2Fcb&state=x%2Fy',
   ])('preserves a registered player destination exactly: %s', (path) => {

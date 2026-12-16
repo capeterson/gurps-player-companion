@@ -72,6 +72,13 @@ function dependencies(value: unknown): Dependencies {
     const id = record(enchantment).definitionId;
     if (typeof id === 'string') result.ids.add(id);
   }
+  // A group gear entry keeps its own item data, and each nested item's, in `details`.
+  if (Object.hasOwn(body, 'details'))
+    for (const item of [body.details, ...array(record(body.details).contents)]) {
+      const nested = dependencies(item);
+      for (const id of nested.ids) result.ids.add(id);
+      result.rules.push(...nested.rules);
+    }
   return result;
 }
 
