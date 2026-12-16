@@ -90,9 +90,9 @@ describe('MCP canonical schema conversion', () => {
   test('compiles the complete committed player API catalog, including unconstrained nullable history values', () => {
     const snapshot = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
     const tools = buildToolCatalog(snapshot);
-    expect(tools.length).toBe(new Set(TOOLS.map((entry) => entry.tool)).size);
-    expect(TOOLS.length).toBe(123);
-    expect(tools.length).toBe(57);
+    expect(tools.map((tool) => tool.policy.tool).sort()).toEqual(
+      [...new Set(TOOLS.map((entry) => entry.tool))].sort(),
+    );
     for (const tool of tools) {
       expect(tool.policy.tool).toMatch(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/);
       expect(tool.policy.tool.startsWith('gpc_')).toBe(false);

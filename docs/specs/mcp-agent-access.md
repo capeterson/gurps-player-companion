@@ -325,7 +325,7 @@ clear result for partial/bulk failures consistent with the underlying operation.
 ## Operation execution and parity evidence
 
 `src/server/mcp/operationManifest.ts` is the exact mapping for every OpenAPI
-method/path. It exposes 55 player-domain tools covering 118 exact operations and gives each excluded
+method/path. It exposes 57 player-domain tools covering 123 exact operations and gives each excluded
 operation its own reason. Agents can list the recycle bin (`list_recycle_bin`) and
 restore characters and campaigns; permanent deletion from the bin
 (`DELETE /api/v1/recycle-bin/characters/{id}` and `/campaigns/{id}`) is excluded and
