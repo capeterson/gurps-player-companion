@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CampaignOut } from '../../../shared/schemas/campaign.ts';
 import type { EncounterOut } from '../../../shared/schemas/encounter.ts';
+import { getLocalDb } from '../../db/dexie.ts';
 import { ToastProvider } from '../../lib/toast.tsx';
 import { EncounterPage } from './EncounterPage.tsx';
 import { cleanupLinkedSheetEffect } from './effectSheetCleanup.ts';
@@ -17,19 +18,6 @@ const encounter = vi.hoisted(() => ({
   refetch: vi.fn(),
 }));
 
-// Like Dexie, the live query keeps one result reference until its data changes;
-// a fresh array per render would make every suggestion lookup look outdated.
-const casterSpells = vi.hoisted(() => [
-  {
-    id: 'spell',
-    characterId: 'mage',
-    name: 'Stunned',
-    duration: '3 minutes',
-    maintenanceCost: 2,
-  },
-  { id: 'other', characterId: 'mage', name: 'Haze', duration: 'variable', maintenanceCost: null },
-]);
-vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => casterSpells }));
 vi.mock('../../drafts/index.ts', () => ({ useDraftSummaries: () => [] }));
 vi.mock('../../components/MediaImage.tsx', () => ({ MediaImage: () => null }));
 vi.mock('../characters/useCharacterDetail.ts', () => ({
@@ -69,6 +57,8 @@ vi.mock('../../lib/api.ts', async (original) => ({
     path === '/auth/me'
       ? { id: 'owner' }
       : ({
+          id: 'campaign',
+          revision: 1,
           ownerId: 'owner',
           members: [],
           experimentalTurnTracker: encounter.trackerEnabled,
@@ -165,7 +155,7 @@ describe('EncounterPage', () => {
         <button
           type="button"
           onClick={() => {
-            encounter.data = makeEncounter({ id: 'second' });
+            encounter.data = makeEncounter({ id: 'second', name: 'Second encounter' });
             navigate('/campaigns/campaign/encounters/second');
           }}
         >
@@ -190,9 +180,8 @@ describe('EncounterPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'End combat' }));
     expect(screen.getByRole('dialog', { name: 'End this combat?' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open encounter B' }));
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'End this combat?' })).toBeNull(),
-    );
+    expect(await screen.findByRole('heading', { name: 'Second encounter' })).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: 'End this combat?' })).toBeNull();
     expect(encountersApi.update).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'End combat' }));
     fireEvent.click(
@@ -480,6 +469,23 @@ describe('EncounterPage', () => {
   });
 
   it('distinguishes spell and template names, replacing only prefill fields before explicit save', async () => {
+    const spell = {
+      characterId: 'mage',
+      college: null,
+      points: 1,
+      baseEnergyCost: 1,
+      castingTime: null,
+      prerequisites: null,
+      notes: null,
+      librarySpellId: null,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+      revision: 1,
+    };
+    await getLocalDb().characterSpells.bulkPut([
+      { ...spell, id: 'spell', name: 'Stunned', duration: '3 minutes', maintenanceCost: 2 },
+      { ...spell, id: 'other', name: 'Haze', duration: 'variable', maintenanceCost: null },
+    ]);
     const [npc] = makeEncounter().combatants;
     if (!npc) throw new Error('missing combatant');
     encounter.data = makeEncounter({
