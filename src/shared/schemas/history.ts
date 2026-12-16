@@ -88,5 +88,6 @@ export const SYNCABLE_TABLES: Record<string, { table: string; family: 'character
       table: 'campaign_library_enchantments',
       family: 'campaign',
     },
+    campaign_shared_item: { table: 'campaign_shared_items', family: 'campaign' },
     adventure_log: { table: 'adventure_log_entries', family: 'campaign' },
   };

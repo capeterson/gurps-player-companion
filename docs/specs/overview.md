@@ -59,6 +59,7 @@ to confirm the original or destination campaign in the sync log before replay.
 | [mcp-agent-access.md](mcp-agent-access.md) | Same-process MCP/OAuth delegation, player API coverage, and parity gates. |
 | [notifications.md](notifications.md) | Notification recipients, account settings, email policy, desktop opt-in and durable delivery. |
 | [equipment-loadouts.md](equipment-loadouts.md) | Named equipment loadouts, the atomic Equip/Restore switch, Last Equipped and the active-loadout display. |
+| [group-gear.md](group-gear.md) | Optional campaign inventory, permissions, sharing loot and taking gear onto a sheet. |
 | [json-fields.md](json-fields.md) | Catalog of every JSON/JSONB field, its Zod schema, and where it's validated. |
 | [recycle-bin.md](recycle-bin.md) | The 30-day recycle bin for characters and campaigns: soft delete, restore, nightly purge, sync behaviour and the agent restriction. |
 | [preview-mode.md](preview-mode.md) | The read-only guest preview: guest tokens, the route allow-list, the database guard, system accounts and provisioning. |
@@ -108,7 +109,7 @@ then resumes the complete consent request after login.
 Authorization discovery supports ChatGPT-style Client ID Metadata Documents and
 Claude-compatible Dynamic Client Registration, so supported public clients need
 no per-client server configuration or shared secret.
-The 51 tools use server-local names such as `list_characters` and `character_skill`,
+The 57 tools use server-local names such as `list_characters` and `character_skill`,
 without an application prefix. Related writes share entity tools with explicit
 actions; reads remain separate. Clients refresh tool discovery after the rename.
 Every player-domain raw API operation has an exact tool/action mapping; typed
@@ -1082,7 +1083,7 @@ existing whole-field rollback feedback. Invalid newer owned-effect drafts
 survive older save/removal settlements.
 
 ### Campaigns
-Routes `/campaigns`, `/campaigns/:id`, `/campaigns/:id/log`,
+Routes `/campaigns`, `/campaigns/:id`, `/campaigns/:id/log`, `/campaigns/:id/group-gear`,
 `/campaigns/:id/library`, `/campaigns/:id/history`, `/campaigns/:id/encounters`,
 and `/campaigns/:id/gm` form one campaign workspace. Every destination uses the
 same campaign identity header and sibling navigation; the app-header breadcrumb
@@ -1095,6 +1096,7 @@ roster rather than embedding unrelated tools in one long page. Every member
 character in the campaign is listed there, regardless of the share gate; rows a
 viewer only sees minimally deep-link to `/characters/:id`, which renders
 `CharacterMinimalView`. Adventure Log and History have dedicated sibling routes.
+Group gear appears between Adventure log and Library when the campaign enables it.
 Encounters appears when the experimental turn tracker is enabled, and GM dashboard
 appears for owners and managers. Campaign cards show stored covers when available, without a decorative cover
 slot when no image is assigned. Cover uploads and their help live in the
@@ -1196,6 +1198,27 @@ settings sections; switching sections retains drafts.
   policies and per-catalog-option rule overrides; portable YAML v15 retains them.
   Technique form explanations for default penalties and level caps wrap within
   their fields on narrow screens, keeping the examples readable without horizontal scrolling.
+- **Group gear** (`/campaigns/:id/group-gear`): an optional campaign-owned shared
+  inventory, enabled by **Campaign settings → Rules → House rules → General → Enable
+  group gear** (off for None, on for J Talisar including campaigns without a stored
+  value). Turning it off hides the pool and blocks changes without deleting entries;
+  the settings dialog says so beside the setting or the preset that turned it off, and
+  a deep link explains that it is turned off with a link to the campaign overview.
+  Every member may add, edit, take and remove; guest previews read only. One shared
+  table lists top-level bundles with **Qty**, gross **Wt (lb)** and **Value ($)**
+  including contents, sortable headers, column filters, a name search that reveals
+  nested matches, and whole-pool **Total weight**/**Total value**. Containers start
+  collapsed and expand to read-only contents. The item name opens read-only details
+  (preserved mechanics and contents); the pencil edits name, quantity, unit weight,
+  unit cost and notes inline, with **Remove item** behind a named confirmation. **Add
+  item** keeps an unfinished creation as a **Resume item draft**. **Take** moves an
+  entry (or part of a splittable stack) into a character the viewer can edit, On the
+  player or Stashed, with a **View item** toast link. Inventory links to the pool
+  carrying the character as the preferred Take destination and adds **Move to →
+  Group gear…** for exactly one selected item (**Give to group gear** names contents,
+  unequipped items and affected loadouts). Group gear never counts toward a
+  character's encumbrance or wealth. History filters it under **Group gear**. See
+  [group-gear.md](group-gear.md).
 - **Adventure log**: session log entries visible to **Campaign members** (default)
   or **Only me — <character>** (private, attached to an owned character), chosen
   with a **Visible to** dropdown, an optional **session number** (running
@@ -1612,6 +1635,12 @@ src/
     lib/guestSession.ts  Guest session state, renewal and local write refusal
     features/encounters/  EncounterPage (campaign tracker and effects), Initiative,
                  NpcForm, CombatQuickActions and PlayerCharacterQuickActions
+    features/groupGear/  Group gear: GroupGearPanel (shared Table pool, search, totals,
+                 removal), GroupGearRow (bundle rows, read-only contents and details,
+                 inline useDraftField editor), Add/Take/Give dialogs, useTakeCharacters
+                 (editable campaign characters via canEditCharacter), groupGearTree
+                 (bundle rollups and nested search), per-campaign device-local sort;
+                 page features/campaigns/CampaignGroupGearPage.tsx
     features/characters/WarningsPanel.tsx  Overview warning list and tab-specific notices
     features/characters/CampaignAssignmentControl.tsx  Overview campaign link,
                  pencil warning, dropdown and final local-first confirmation

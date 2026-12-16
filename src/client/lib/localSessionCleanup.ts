@@ -13,6 +13,7 @@ import { clearAllRollHistory } from '../features/characters/sections/rollHistory
 import { clearAllSkillTablePreferences } from '../features/characters/sections/skillTablePreferences.ts';
 import { clearAllSpellTablePreferences } from '../features/characters/sections/spellTablePreferences.ts';
 import { clearAllTraitTablePreferences } from '../features/characters/sections/traitTablePreferences.ts';
+import { groupGearTablePreferences } from '../features/groupGear/groupGearPreferences.ts';
 import { clearAllLibraryTablePreferences } from '../features/library/libraryTablePreferences.ts';
 import { clearActiveUser } from '../sync/activeUser.ts';
 import { api } from './api.ts';
@@ -40,6 +41,7 @@ export function clearLocalUserPreferences(): void {
   clearAllSpellTablePreferences();
   clearAllTraitTablePreferences();
   clearAllLibraryTablePreferences();
+  groupGearTablePreferences.clearAll();
   clearAllTableFilters();
 }
 

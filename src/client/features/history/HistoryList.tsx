@@ -38,6 +38,10 @@ const CAMPAIGN_FILTERS = [
   },
   { label: 'Members', match: (e: HistoryEventOut) => e.entityClass === 'campaign_membership' },
   { label: 'Library', match: (e: HistoryEventOut) => isLibraryEntityClass(e.entityClass) },
+  {
+    label: 'Group gear',
+    match: (e: HistoryEventOut) => e.entityClass === 'campaign_shared_item',
+  },
 ] as const;
 
 // History rows store the DB-level op values (`insert` / `update` /

@@ -1,0 +1,45 @@
+/* Group gear reuses the inventory table (inventory.css): category icons,
+   container disclosure, depth guides and the compact phone rows. Its rows
+   end in two actions, Take and the pencil, instead of one. */
+.inventory-table.group-gear-table .group-gear-actions {
+  white-space: nowrap;
+}
+
+.group-gear-name.btn {
+  display: block;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 20px;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: normal;
+}
+
+@media (width < 640px) {
+  /* Name and icons left, weight over quantity/value right, then Take and the
+     pencil together on a right-aligned line of their own. */
+  .inventory-table.group-gear-table .inventory-item-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "main weight weight"
+      "main qty cost"
+      "actions actions actions";
+  }
+
+  .inventory-table.group-gear-table .inventory-item-row > td.group-gear-actions {
+    grid-area: actions;
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+    padding: 0 0 6px;
+  }
+
+  .inventory-table.group-gear-table .inventory-item-row > td.group-gear-actions:empty {
+    display: none;
+  }
+}

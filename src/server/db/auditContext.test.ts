@@ -31,6 +31,7 @@ const MUTATING_ROUTE_FILES = [
   'src/server/routes/characterSubResources.ts',
   'src/server/routes/characterLoadouts.ts',
   'src/server/routes/encounters.ts',
+  'src/server/routes/groupGear.ts',
 ];
 
 /**

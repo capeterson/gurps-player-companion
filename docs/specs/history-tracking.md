@@ -209,8 +209,8 @@ Diff helpers live alongside (`diffRows(old, new, ignoreKeys)` ignoring `revision
 The server-backed Change history and Campaign panels are read-only and share a
 `useHistoryQuery` hook plus `HistoryList`/`HistoryGroupRow` presentation in
 `src/client/features/history/`; the local Roll history panel deliberately does not
-use that data path. Campaign history offers Campaign, Members and Library
-categories; the Library category covers all campaign-library entity classes.
+use that data path. Campaign history offers Campaign, Members, Library and Group
+gear categories; the Library category covers all campaign-library entity classes.
 Switching between character and campaign scopes clears an incompatible category
 while retaining the operation and search filters. Details remain on-demand and
 subject to the existing authorization checks.
@@ -342,3 +342,26 @@ Equipped") and every item row it changed share the sync op's batch id (REST
 equip/restore pass a fresh batch id), and `groupIntoBatches` titles the fold with
 the switch summary. The character History filter lists loadouts under Inventory.
 See [equipment-loadouts.md](equipment-loadouts.md).
+
+## Group gear
+
+`campaign_shared_items` (sync class `campaign_shared_item`) is a campaign-family
+table with revision, tombstone, history and preview-guard triggers (migration
+0078). Its events are campaign scope; summaries read "Added 4 × Healing potion to
+group gear", "Added Travel chest and 6 contained items to group gear", "Removed
+Silver goblet from group gear", "Rope quantity 8 → 5", "Renamed Rope to Silk rope
+in group gear", "Rope unit weight 0.5 → 1.5 lb" and "Rope unit cost $100 → $120".
+A give or take is one audit batch: the shared row's insert, quantity change or
+delete and every inventory row it removed, changed or created share the sync op's
+batch id (REST give/take pass a fresh batch id). Campaign History matches the
+opposite inventory movement for the same item and quantity in that actor's
+transaction, campaign and batch. It shows one attributed event per gesture,
+such as "Gave 4 × Healing potion from Elara to group gear" or "Took Travel chest
+and 6 contained items from group gear for Rowan". A partial take reports the
+amount moved, not the remaining stock. Rapid group gear updates stay separate
+so a take is not hidden in a burst of edits.
+
+Only the character's current public roster name is used. If the character has
+left the campaign or been deleted, the transfer still appears without a name.
+Inventory events, snapshots and character IDs stay out of the campaign feed,
+including its details and batch counts.

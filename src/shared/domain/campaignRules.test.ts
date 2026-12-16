@@ -3,9 +3,12 @@ import { campaignHouseRules } from '../schemas/campaign.ts';
 import {
   HOUSE_RULE_DEFINITIONS,
   HOUSE_RULE_SET_VALUES,
+  RULESET_FALLBACK_TOGGLES,
   applyHouseRuleSet,
   convertsDamageAddsToDice,
   customizeHouseRule,
+  effectiveRulesetToggle,
+  groupGearEnabled,
   isNumberHouseRule,
   normalizeHouseRuleSettings,
   projectCampaignRulesForEvaluation,
@@ -69,30 +72,46 @@ describe('campaign house-rule sets', () => {
   });
 });
 
-describe('optional damage-adds policy', () => {
+describe.each(RULESET_FALLBACK_TOGGLES)('optional preset-following %s', (key) => {
   it.each(['none', 'custom', 'j_talisar'] as const)(
     'defaults legacy %s records by ruleset',
     (ruleSet) => {
       const rules = campaignHouseRules.parse({ ruleSet });
-      expect(rules.convertDamageAddsToDice).toBeUndefined();
-      expect(convertsDamageAddsToDice(rules)).toBe(ruleSet === 'j_talisar');
+      expect(rules[key]).toBeUndefined();
+      expect(effectiveRulesetToggle(rules, key)).toBe(ruleSet === 'j_talisar');
       for (const value of [false, true]) {
-        const explicit = campaignHouseRules.parse({ ruleSet, convertDamageAddsToDice: value });
-        expect(convertsDamageAddsToDice(explicit)).toBe(value);
-        expect(convertsDamageAddsToDice(normalizeHouseRuleSettings(explicit))).toBe(value);
+        const explicit = campaignHouseRules.parse({ ruleSet, [key]: value });
+        expect(effectiveRulesetToggle(explicit, key)).toBe(value);
+        expect(effectiveRulesetToggle(normalizeHouseRuleSettings(explicit), key)).toBe(value);
       }
     },
   );
   it('defaults campaignless and empty legacy settings off', () => {
-    expect(convertsDamageAddsToDice()).toBe(false);
-    expect(convertsDamageAddsToDice(campaignHouseRules.parse({}))).toBe(false);
+    expect(effectiveRulesetToggle(undefined, key)).toBe(false);
+    expect(effectiveRulesetToggle(campaignHouseRules.parse({}), key)).toBe(false);
   });
   it('keeps an inherited J Talisar value when customizing another option', () => {
     const legacy = campaignHouseRules.parse({ ruleSet: 'j_talisar' });
-    expect(convertsDamageAddsToDice(applyHouseRuleSet(legacy, 'custom'))).toBe(true);
-    expect(convertsDamageAddsToDice(customizeHouseRule(legacy, 'forbidAcidMagic', false))).toBe(
+    expect(effectiveRulesetToggle(applyHouseRuleSet(legacy, 'custom'), key)).toBe(true);
+    expect(effectiveRulesetToggle(customizeHouseRule(legacy, 'forbidAcidMagic', false), key)).toBe(
       true,
     );
+  });
+});
+
+describe('group gear toggle', () => {
+  it('is off in the None set and on in the J Talisar set', () => {
+    expect(groupGearEnabled(HOUSE_RULE_SET_VALUES.none)).toBe(false);
+    expect(groupGearEnabled(HOUSE_RULE_SET_VALUES.j_talisar)).toBe(true);
+    expect(groupGearEnabled(applyHouseRuleSet(campaignHouseRules.parse({}), 'none'))).toBe(false);
+  });
+  it('lets a Custom campaign turn it on or off without touching the damage rule', () => {
+    const on = customizeHouseRule(HOUSE_RULE_SET_VALUES.none, 'groupGear', true);
+    expect(groupGearEnabled(on)).toBe(true);
+    expect(convertsDamageAddsToDice(on)).toBe(false);
+    const off = customizeHouseRule(HOUSE_RULE_SET_VALUES.j_talisar, 'groupGear', false);
+    expect(groupGearEnabled(off)).toBe(false);
+    expect(convertsDamageAddsToDice(off)).toBe(true);
   });
 });
 

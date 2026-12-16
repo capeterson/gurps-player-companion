@@ -324,6 +324,121 @@ describe('GET /characters/{id}/history', () => {
 // ===================== CAMPAIGN HISTORY =====================
 
 describe('GET /campaigns/{id}/history', () => {
+  it('distinguishes transfers from manual group gear edits without exposing inventory', async () => {
+    const owner = await registerUser('gear-owner');
+    const member = await registerUser('gear-viewer');
+    const campaign = await createCampaign(owner.accessToken, {
+      houseRules: { ruleSet: 'j_talisar' },
+      shareCharacterSheets: false,
+    });
+    await addMember(owner.accessToken, campaign.id as string, member.email);
+    const character = await createCharacter(owner.accessToken, {
+      campaignId: campaign.id,
+      name: 'Elara',
+    });
+    const write = async (path: string, body: unknown, method = 'POST') => {
+      const response = await app.request(`/api/v1${path}`, {
+        method,
+        headers: jsonHeaders(owner.accessToken),
+        body: JSON.stringify(body),
+      });
+      expect(response.ok).toBe(true);
+      return response;
+    };
+    const inventory = await write(`/characters/${character.id}/inventory`, {
+      name: 'Healing potion',
+      quantity: 8,
+    });
+    const { item } = (await inventory.json()) as { item: { id: string } };
+    const gear = `/campaigns/${campaign.id}/group-gear`;
+    const give = await write(gear, {
+      name: 'Healing potion',
+      from: { characterId: character.id, inventoryItemId: item.id, quantity: 5 },
+    });
+    const entry = (await give.json()) as { id: string };
+    await write(`${gear}/${entry.id}`, { quantity: 4 }, 'PATCH');
+    await write(`${gear}/${entry.id}/take`, { characterId: character.id, quantity: 3 });
+    await write(`${gear}/${entry.id}/take`, { characterId: character.id });
+
+    const readGear = async () => {
+      const res = await app.request(`/api/v1/campaigns/${campaign.id}/history?detail=1`, {
+        headers: bearer(member.accessToken),
+      });
+      expect(res.status).toBe(200);
+      const events = (await res.json()) as HistoryEvent[];
+      return events.filter((event) => event.entityClass === 'campaign_shared_item');
+    };
+    const events = await readGear();
+    expect(events.map((event) => event.summary)).toEqual([
+      'Took Healing potion from group gear for Elara',
+      'Took 3 × Healing potion from group gear for Elara',
+      'Healing potion quantity 5 → 4',
+      'Gave 5 × Healing potion from Elara to group gear',
+    ]);
+    expect(events.every((event) => event.actorDisplayName === owner.displayName)).toBe(true);
+    expect(events[0]?.batchSize).toBe(1);
+    expect(JSON.stringify(events)).not.toContain(character.id as string);
+    expect(JSON.stringify(events)).not.toContain(item.id);
+
+    await write(`/characters/${character.id}`, undefined, 'DELETE');
+    expect((await readGear()).map((event) => event.summary)).toEqual([
+      'Took Healing potion from group gear',
+      'Took 3 × Healing potion from group gear',
+      'Healing potion quantity 5 → 4',
+      'Gave 5 × Healing potion to group gear',
+    ]);
+  });
+
+  it('does not infer transfers from a reused batch id or an unrelated inventory edit', async () => {
+    const owner = await registerUser('gear-batch');
+    const campaign = await createCampaign(owner.accessToken);
+    const character = await createCharacter(owner.accessToken, { campaignId: campaign.id });
+    const batchId = crypto.randomUUID();
+    const fixture = historyFixture({
+      entityId: crypto.randomUUID(),
+      ownerId: character.ownerId as string,
+      campaignId: campaign.id as string,
+      characterId: character.id as string,
+      batchId,
+      name: 'Rope',
+    });
+    const item = { name: 'Rope', quantity: 2 };
+    const shared = {
+      ...fixture,
+      scope: 'campaign',
+      characterId: null,
+      entityClass: 'campaign_shared_item',
+    };
+    const inventory = {
+      ...fixture,
+      entityClass: 'character_inventory',
+      entityId: crypto.randomUUID(),
+      op: 'insert',
+      oldRow: null,
+      newRow: item,
+    };
+    await getDb()
+      .insert(entityHistory)
+      .values([
+        { ...shared, op: 'insert', oldRow: null, newRow: item },
+        { ...shared, op: 'delete', oldRow: item, newRow: null },
+        { ...inventory, actorUserId: crypto.randomUUID() },
+        { ...inventory, batchId: crypto.randomUUID() },
+        { ...inventory, newRow: { ...item, name: 'Private item' } },
+        { ...inventory, newRow: { ...item, quantity: 1 } },
+      ]);
+    const res = await app.request(`/api/v1/campaigns/${campaign.id}/history`, {
+      headers: bearer(owner.accessToken),
+    });
+    expect(res.status).toBe(200);
+    const events = (await res.json()) as HistoryEvent[];
+    const batch = events.filter((event) => event.batchId === batchId);
+    expect(batch.map((event) => event.summary)).toEqual([
+      'Removed 2 × Rope from group gear',
+      'Added 2 × Rope to group gear',
+    ]);
+  });
+
   it('filters minimal-view manager history before pagination and batch counts, including deleted and departure mirrors', async () => {
     const owner = await registerUser('camp-hist-private-owner');
     const manager = await registerUser('camp-hist-private-manager');

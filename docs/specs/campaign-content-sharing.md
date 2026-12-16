@@ -984,3 +984,40 @@ with no browser-side mirror or direct HTTP calls in the embedded MCP card.
 ## Racial templates
 
 YAML v15 adds optional `library.races`, including templates, variants, forms and lenses. Omission in an older replace import preserves the race catalog. Source-scoped packages and owner restrictions apply to races. Minimal character views expose raceName only, never owned racial mechanics. See [races.md](races.md).
+
+## Group gear
+
+**Enable group gear** (`houseRules.groupGear`, House rules → General) turns on a
+campaign-level shared inventory. Like Convert damage adds to dice it is an optional
+stored boolean whose effective value is `groupGear ?? (ruleSet === 'j_talisar')`
+(`groupGearEnabled`): off for None and legacy Custom records, on for J Talisar
+including existing campaigns without the field, and explicit values survive preset
+selection, readback, cursor replication and YAML settings.
+
+The pool (`campaign_shared_items`, sync class `campaign_shared_item`) belongs to
+the campaign, not to a character:
+
+- **Read:** every campaign role (owner, manager, member) through
+  `GET /campaigns/{id}/group-gear` and `/sync/cursor`. It is campaign data like the
+  library, so the character-sheet share gate does not apply; outsiders and
+  ex-members get nothing, and the cursor's `accessible.campaignIds` prunes their
+  cached rows. Entries stay readable while the feature is off (hidden, not deleted).
+- **Write:** any campaign role may add, edit, take from and remove entries while the
+  feature is on and the campaign is not in the recycle bin. Otherwise every write is
+  refused with "Group gear is turned off for this campaign." (REST 409, sync
+  `rejected`); the campaign row is share-locked for the write so a concurrent
+  disable cannot let a queued transfer through.
+- **Give and take** move items between the pool and a character in one audited
+  transaction. They also require write access to that character through the same
+  lock path as inventory writes (`lockLibraryReferenceScope`): its owner, or an
+  owner/manager when GM character editing is allowed. Membership or full sheet
+  visibility never grants it. The character must belong to the campaign.
+- A give builds the entry from the character's stored rows; a container moves whole
+  with its subtree, and stacks with stored state (powerstones) or contents cannot be
+  split. A take creates a root item On the player or Stashed with its contents nested
+  inside, unequipped; library links survive only while the definition still exists
+  in this campaign. Taking more than remains is refused with the remaining count,
+  never reduced.
+- REST (`services/sharedGear.ts` via `routes/groupGear.ts`), MCP (`list_group_gear`,
+  `group_gear`) and `/sync/operations` share the same service functions and checks
+  (AGENTS.md S12). Group gear is not on the guest preview allow-list.

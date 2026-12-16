@@ -3,6 +3,12 @@ import { equipmentSwitchProblem } from '../../shared/domain/loadouts.ts';
 import { localInventoryPromotionUndo } from '../../shared/schemas/inventory.ts';
 import { type EquipmentSwitch, equipmentSwitch } from '../../shared/schemas/loadout.ts';
 import { HUMAN_RACE, characterRace } from '../../shared/schemas/race.ts';
+import {
+  groupGearTransferCharacter,
+  isCampaignContentClass,
+  isGroupGearTake,
+  isGroupGearTransfer,
+} from './groupGearOps.ts';
 import { libraryDependencyHeld } from './libraryDependencies.ts';
 import { patchesOverlap, unsettledPatch } from './patchKeys.ts';
 /**
@@ -109,6 +115,8 @@ export interface EnqueueFieldPatchArgs {
   readonly flashKey?: string | undefined;
   /** Optional parent for child entity classes (trait/skill/inventory/combat). */
   readonly characterId?: string | undefined;
+  /** Owning campaign of group gear (the envelope's `parentId`). */
+  readonly campaignId?: string | undefined;
   /** Groups mutations from one user gesture for history fold-grouping. */
   readonly batchId?: string | undefined;
   /** Optional local-only deadline before this operation may be sent. */
@@ -167,7 +175,7 @@ async function enqueueFieldPatchInTransaction(input: EnqueueFieldPatchArgs): Pro
     if (JSON.stringify(row[args.fieldPath]) === JSON.stringify(args.attemptedValue)) return;
   }
   const ckey = coalesceKey(args.entityId, args.fieldPath);
-  const now = await afterEquipmentSwitches(
+  const now = await afterInventoryBarriers(
     args.entityClass === 'character_inventory' ? args.characterId : undefined,
     await nextPatchTime(args.entityId),
   );
@@ -291,7 +299,7 @@ async function enqueueFieldPatchInTransaction(input: EnqueueFieldPatchArgs): Pro
     attemptedValue: args.attemptedValue,
     prevValue: prev,
     baseRevision: baseRev,
-    parentId: parentIdFor(args.entityClass, args.characterId, args.entityId),
+    parentId: parentIdFor(args.entityClass, args.characterId, args.entityId, args.campaignId),
     validationVersion: 1,
     status: 'pending',
     enqueuedAt: now,
@@ -336,16 +344,26 @@ async function coalesceSameKeyOps(dupes: readonly OutboxEntry[]): Promise<{
   carriedPrev: { value: unknown } | undefined;
   predecessorClientOpId: string | undefined;
 }> {
-  const mixed = (await getLocalDb().outbox.toArray()).filter(unsettledPatch);
+  const unsettled = (await getLocalDb().outbox.toArray()).filter((op) =>
+    ['pending', 'in_flight', 'transient_retry'].includes(op.status),
+  );
+  const mixed = unsettled.filter(unsettledPatch);
+  const transfers = unsettled.filter(isGroupGearTransfer);
   const protectedIds = new Set(
     dupes
-      .filter((d) =>
-        mixed.some(
-          (other) =>
-            other.fieldPath !== d.fieldPath &&
-            other.enqueuedAt > d.enqueuedAt &&
-            (patchesOverlap(d, other) || raceCampaignOrder(d, other)),
-        ),
+      .filter(
+        (d) =>
+          mixed.some(
+            (other) =>
+              other.fieldPath !== d.fieldPath &&
+              other.enqueuedAt > d.enqueuedAt &&
+              (patchesOverlap(d, other) || raceCampaignOrder(d, other)),
+          ) ||
+          // A later give or take was planned on this edit's value; coalescing
+          // would move the edit behind the transfer.
+          transfers.some(
+            (transfer) => transfer.enqueuedAt > d.enqueuedAt && transferPlannedOn(transfer, d),
+          ),
       )
       .map((d) => d.clientOpId),
   );
@@ -428,7 +446,7 @@ export async function enqueueEntityPatch(args: EnqueueEntityPatchArgs): Promise<
       (op) => op.command === 'patch' && op.fieldPath === undefined,
     );
     const { carriedPrev, predecessorClientOpId } = await coalesceSameKeyOps(dupes);
-    const now = await afterEquipmentSwitches(
+    const now = await afterInventoryBarriers(
       args.entityClass === 'character_inventory' ? args.characterId : undefined,
       await nextPatchTime(args.entityId),
     );
@@ -454,10 +472,20 @@ export async function enqueueEntityPatch(args: EnqueueEntityPatchArgs): Promise<
   });
 }
 
+/** A give or take was planned on the result of `edit` (an earlier patch). */
+function transferPlannedOn(transfer: OutboxEntry, edit: OutboxEntry): boolean {
+  if (edit.entityClass === 'campaign_shared_item') return edit.entityId === transfer.entityId;
+  return (
+    edit.entityClass === 'character_inventory' &&
+    edit.parentId !== undefined &&
+    edit.parentId === groupGearTransferCharacter(transfer)
+  );
+}
+
 /**
  * Resolve the canonical parent id for an outbox row: the character for
- * character children, the campaign for library classes (S6).  For
- * combat the entityId IS the characterId (1:1 keyed), so we fall back
+ * character children, the campaign for library classes and group gear (S6).
+ * For combat the entityId IS the characterId (1:1 keyed), so we fall back
  * to it when the caller didn't pass `characterId` explicitly.  For
  * character / campaign rows the parent concept doesn't apply.
  */
@@ -468,7 +496,7 @@ function parentIdFor(
   campaignId?: string,
 ): string | undefined {
   if (entityClass === 'character' || entityClass === 'campaign') return undefined;
-  if (isLibraryEntityClass(entityClass)) {
+  if (isCampaignContentClass(entityClass)) {
     if (!campaignId) throw new Error(`${entityClass} operations need their campaign id`);
     return campaignId;
   }
@@ -479,8 +507,9 @@ function parentIdFor(
 
 /**
  * Field patches read their prior value and base revision from the local
- * character-family row. Library entries use whole-entry patches and
- * campaigns are cursor-only, so neither has a field-patch base here.
+ * character-family or group gear row. Library entries use whole-entry
+ * patches and campaigns are cursor-only, so neither has a field-patch base
+ * here.
  */
 const FIELD_PATCH_CLASSES: ReadonlySet<EntityClass> = new Set([
   'campaign',
@@ -493,6 +522,7 @@ const FIELD_PATCH_CLASSES: ReadonlySet<EntityClass> = new Set([
   'character_inventory',
   'character_combat',
   'character_loadout',
+  'campaign_shared_item',
 ]);
 
 async function readFieldPatchRow(
@@ -558,22 +588,9 @@ export async function enqueueEquipmentSwitch<T extends { record: EquipmentSwitch
     const record = equipmentSwitch.parse(planned.record);
     const problem = equipmentSwitchProblem(items, record);
     if (problem) throw new Error(problem);
-    // Strictly after the character's queued inventory operations: replay
-    // order between the two kinds is decided by this timestamp.
-    const inventoryOps = await db.outbox
-      .filter(
-        (op) =>
-          op.entityClass === 'character_inventory' &&
-          op.parentId === args.characterId &&
-          ['pending', 'in_flight', 'transient_retry'].includes(op.status),
-      )
-      .toArray();
-    const now = new Date(
-      Math.max(
-        Date.parse(await nextPatchTime(args.characterId)),
-        ...inventoryOps.map((op) => Date.parse(op.enqueuedAt) + 1),
-      ),
-    ).toISOString();
+    // Strictly after the character's queued inventory operations and group
+    // gear transfers: replay order between them is decided by this timestamp.
+    const now = await inventoryOrderTime(args.characterId, args.characterId);
     for (const change of record.changes)
       await db.characterInventory.update(change.itemId, { ...change.after, updatedAt: now });
     await db.characters.update(args.characterId, { lastEquipmentSwitch: record, updatedAt: now });
@@ -643,7 +660,7 @@ export async function enqueueCreate<T extends Record<string, unknown>>(
     batchId: args.batchId,
   };
   await db.transaction('rw', [db.outbox, ...storesForOp(args.entityClass)], async () => {
-    if (op.parentId && !isLibraryEntityClass(args.entityClass)) {
+    if (op.parentId && !isCampaignContentClass(args.entityClass)) {
       op.localWaitForCampaignAssignment = Boolean(
         await db.outbox
           .where('entityId')
@@ -659,7 +676,7 @@ export async function enqueueCreate<T extends Record<string, unknown>>(
       );
     }
     if (args.entityClass === 'character_inventory')
-      op.enqueuedAt = await afterEquipmentSwitches(op.parentId, op.enqueuedAt);
+      op.enqueuedAt = await afterInventoryBarriers(op.parentId, op.enqueuedAt);
     await applyLocalCreate(args);
     await db.outbox.add(op);
   });
@@ -699,9 +716,11 @@ export async function enqueueDeletes(args: readonly EnqueueDeleteArgs[]): Promis
 
 async function enqueueDeleteInTransaction(args: EnqueueDeleteArgs): Promise<void> {
   const db = getLocalDb();
-  const now = await afterEquipmentSwitches(
+  const now = await afterInventoryBarriers(
     args.entityClass === 'character_inventory' ? args.characterId : undefined,
-    new Date().toISOString(),
+    args.entityClass === 'campaign_shared_item'
+      ? await nextPatchTime(args.entityId)
+      : new Date().toISOString(),
   );
   const prevValue =
     args.prevValue === undefined
@@ -800,9 +819,9 @@ async function applyLocalCreate<T extends Record<string, unknown>>(
      */
     revision: -1,
     ...args.attemptedValue,
-    // Library rows are looked up by campaign; the id travels as parentId,
+    // Campaign content is looked up by campaign; the id travels as parentId,
     // never inside the (strict) create body.
-    ...(isLibraryEntityClass(args.entityClass) && args.campaignId
+    ...(isCampaignContentClass(args.entityClass) && args.campaignId
       ? { campaignId: args.campaignId }
       : {}),
   } as Record<string, unknown>;
@@ -1023,9 +1042,9 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
           (previous.fieldPath === undefined || op.fieldPath === undefined) &&
           patchesOverlap(previous, op),
       );
-    let libraryCampaignId = isLibraryEntityClass(op.entityClass) ? op.parentId : undefined;
+    let libraryCampaignId = isCampaignContentClass(op.entityClass) ? op.parentId : undefined;
     const libraryCharacterId = op.entityClass === 'character' ? op.entityId : op.parentId;
-    if (libraryWrites.length && !isLibraryEntityClass(op.entityClass) && libraryCharacterId) {
+    if (libraryWrites.length && !isCampaignContentClass(op.entityClass) && libraryCharacterId) {
       if (!campaignsByCharacter.has(libraryCharacterId))
         campaignsByCharacter.set(
           libraryCharacterId,
@@ -1037,22 +1056,45 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
     const earlierRaceCampaignPatch = unsettled.some(
       (previous) => previous.enqueuedAt < op.enqueuedAt && raceCampaignOrder(previous, op),
     );
-    // A loadout switch was planned against the inventory its character's
-    // earlier operations produced, and later inventory edits were made on
-    // top of the switch. Each waits until the other kind has settled.
-    const switchCharacter = equipmentSwitchCharacter(op);
-    const switchOrderHeld =
-      switchCharacter !== undefined &&
+    // A loadout switch or group gear transfer was planned against the
+    // inventory its character's earlier operations produced, and later
+    // inventory edits (including edits of taken items) were made on top of
+    // it. Each waits until the other kind has settled.
+    const orderCharacter = inventoryOrderCharacter(op);
+    const inventoryOrderHeld =
+      orderCharacter !== undefined &&
       unsettled.some(
         (previous) =>
           previous.clientOpId !== op.clientOpId &&
           previous.enqueuedAt < op.enqueuedAt &&
-          equipmentSwitchCharacter(previous) === switchCharacter &&
-          (isEquipmentSwitchOp(previous) || isEquipmentSwitchOp(op)),
+          inventoryOrderCharacter(previous) === orderCharacter &&
+          (isInventoryBarrier(previous) || isInventoryBarrier(op)),
       );
+    // A group gear entry's edits, takes and removal wait for its unsettled
+    // create, and never pass a take. Removal also waits for the edits
+    // included in the player's confirmation, even across a retry.
+    // A transfer also waits for an earlier move of its character between
+    // campaigns: the server checks the character belongs to the entry's.
+    const groupGearHeld =
+      (op.entityClass === 'campaign_shared_item' &&
+        op.command !== 'create' &&
+        (unsettledCreates.has(op.entityId) ||
+          unsettled.some(
+            (previous) =>
+              previous.clientOpId !== op.clientOpId &&
+              previous.entityClass === 'campaign_shared_item' &&
+              previous.entityId === op.entityId &&
+              previous.enqueuedAt < op.enqueuedAt &&
+              (op.command === 'delete' || isGroupGearTake(previous) || isGroupGearTake(op)),
+          ))) ||
+      (isGroupGearTransfer(op) &&
+        assignmentsFor(groupGearTransferCharacter(op)).some(
+          (move) => move.enqueuedAt < op.enqueuedAt,
+        ));
     const dependencyHeld =
       earlierRaceCampaignPatch ||
-      switchOrderHeld ||
+      inventoryOrderHeld ||
+      groupGearHeld ||
       Boolean(op.localMediaUploadId && !op.localMediaReady) ||
       (libraryWrites.length > 0 && libraryDependencyHeld(op, libraryWrites, libraryCampaignId)) ||
       mixedPatchHeld ||
@@ -1085,10 +1127,36 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
   return ready;
 }
 
-/** The character whose switch ordering an operation joins, if any. */
-function equipmentSwitchCharacter(op: OutboxEntry): string | undefined {
+/** The character whose inventory replay order an operation joins, if any. */
+function inventoryOrderCharacter(op: OutboxEntry): string | undefined {
   if (isEquipmentSwitchOp(op)) return op.entityId;
-  return op.entityClass === 'character_inventory' ? op.parentId : undefined;
+  if (op.entityClass === 'character_inventory') return op.parentId;
+  return groupGearTransferCharacter(op);
+}
+
+/** Loadout switches and group gear transfers order a character's inventory operations. */
+function isInventoryBarrier(op: OutboxEntry): boolean {
+  return isEquipmentSwitchOp(op) || isGroupGearTransfer(op);
+}
+
+/**
+ * Enqueue time for an operation that joins `characterId`'s inventory order
+ * (a loadout switch or group gear transfer): strictly after every unsettled
+ * operation of that order and every unsettled patch of `entityId`.
+ */
+export async function inventoryOrderTime(characterId: string, entityId: string): Promise<string> {
+  const unsettled = await getLocalDb()
+    .outbox.where('status')
+    .anyOf(['pending', 'in_flight', 'transient_retry'])
+    .toArray();
+  return new Date(
+    Math.max(
+      Date.parse(await nextPatchTime(entityId)),
+      ...unsettled
+        .filter((op) => inventoryOrderCharacter(op) === characterId)
+        .map((op) => Date.parse(op.enqueuedAt) + 1),
+    ),
+  ).toISOString();
 }
 
 /** Milliseconds until the next explicitly delayed pending/retry row becomes eligible. */
@@ -1324,15 +1392,19 @@ export const MAX_ATTEMPTS = 8;
 
 /**
  * A character's inventory operations replay after its earlier loadout
- * switches (see `readDrainableOps`), so never let them share a timestamp.
+ * switches and group gear transfers (see `readDrainableOps`), so never let
+ * them share a timestamp.
  */
-async function afterEquipmentSwitches(characterId: string | undefined, at: string) {
+async function afterInventoryBarriers(characterId: string | undefined, at: string) {
   if (!characterId) return at;
-  const switches = (
-    await getLocalDb().outbox.where('entityId').equals(characterId).toArray()
-  ).filter((op) => unsettledPatch(op) && isEquipmentSwitchOp(op));
+  const barriers = (
+    await getLocalDb()
+      .outbox.where('status')
+      .anyOf(['pending', 'in_flight', 'transient_retry'])
+      .toArray()
+  ).filter((op) => isInventoryBarrier(op) && inventoryOrderCharacter(op) === characterId);
   return new Date(
-    Math.max(Date.parse(at), ...switches.map((op) => Date.parse(op.enqueuedAt) + 1)),
+    Math.max(Date.parse(at), ...barriers.map((op) => Date.parse(op.enqueuedAt) + 1)),
   ).toISOString();
 }
 

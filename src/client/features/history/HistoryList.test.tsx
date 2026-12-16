@@ -61,6 +61,21 @@ it('filters every campaign library category and composes search and operation fi
   else expect(screen.getByText('No matches.')).toBeVisible();
 });
 
+it('filters group gear events under their own campaign category', () => {
+  render(
+    <HistoryList
+      {...props}
+      scope="campaign"
+      events={[...events, event('campaign_shared_item', events.length + 3)]}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Group gear' }));
+  expect(screen.getByText('Event campaign_shared_item')).toBeVisible();
+  expect(screen.queryByText('Event campaign_library_trait')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Library' }));
+  expect(screen.queryByText('Event campaign_shared_item')).not.toBeInTheDocument();
+});
+
 it('switches category families and resets incompatible selection while retaining search and operation', () => {
   const { rerender } = render(<HistoryList {...props} scope="campaign" />);
   fireEvent.click(screen.getByRole('button', { name: 'Members' }));

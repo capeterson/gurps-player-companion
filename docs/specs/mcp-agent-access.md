@@ -187,6 +187,7 @@ tools. The current covered surface is:
 | Characters | List/detail/create/update/delete, warning dismissal, all trait/skill/spell/language/technique/inventory/loadout writes, loadout equip and Last Equipped restore, combat updates, condition-group activation/deactivation. Include every writable field, optional/null/default behavior, and computed detail field. |
 | Campaigns | List/detail/create/update/delete, member and role changes, ownership transfer; use existing role checks. |
 | Campaign library | Read and CRUD for every library type, plus YAML import/export with sourcebook selection and existing options. Restricted entries are owner-only. Reads support section/name/limit/offset narrowing; preserve YAML export as a typed text payload. |
+| Group gear | List, add, give from a character, edit, take into a character and remove; any campaign role while the campaign has group gear on, plus character write access for gives and takes. Over-takes are refused with the remaining count. |
 | Invitations and notifications | All list, invite/cancel/accept/reject, mark-read/read-all, and deletion operations. |
 | Adventure log | All reads/writes, privacy, session/location fields, optional points gained and recipient subsets, concrete XP award snapshots, character cap adjustments on create/edit/delete, and identical owner/own-character authorization. |
 | Encounters | List/detail/create/update, advance turn, combatant and effect CRUD; retain optimistic turn-concurrency checks and hidden-NPC/PC privacy. |
@@ -230,10 +231,10 @@ parent's revision to the deleted child. Target selection follows route parameter
 order, independent of input object key order. Media cancellation by
 `clientUploadId` reports the canonical asset ID from the validated manifest;
 the retry alias is never labeled as the affected resource ID.
-The complete generated input/output catalog has a regression budget of 550 KB;
-the current bounded calculator, source, and modifier contracts account for
-about 438 KB after grouping (previously about 549 KB). Compact mutation acknowledgements remain independently capped at
-2 KB per mutation operation (including grouped actions) and aggregate outputs at 260 KB, so future schema growth
+The complete generated input/output catalog, including shared gear and nested
+item data, has a regression budget of 680 KB. Compact mutation acknowledgements
+remain independently capped at 2 KB per mutation tool (including grouped
+actions) and aggregate outputs at 360 KB, so future schema growth
 must remain bounded and avoid duplicating shared definitions.
 Tool names are server-local, unprefixed snake_case identifiers such as
 `list_characters`, `character_skill`, and `media`. The MCP naming guidance
@@ -621,3 +622,15 @@ with the sync dispatcher: the server plans and applies each switch atomically
 under the character's inventory lock, in one audit batch. Guests may read the
 list; every write is refused. The parity matrix exercises every action with the
 second actor's rate budget. See [equipment-loadouts.md](equipment-loadouts.md).
+
+## Group gear
+
+`list_group_gear` reads `GET /campaigns/{id}/group-gear` (any campaign role). The
+`group_gear` task tool covers `create` (add, or give with `from`), `update`,
+`delete` (`gpc:manage`) and `take`, sharing the REST handlers and
+`services/sharedGear.ts` with the sync dispatcher: the feature gate, membership,
+character write access, the inventory tree lock and the transfer validation are
+identical on every door. A take without `itemIds` gets database-generated ids.
+Guests are refused. The parity matrix exercises every action with the second
+actor's rate budget and compares an over-take refusal through REST and MCP. See
+[campaign-content-sharing.md](campaign-content-sharing.md#group-gear).

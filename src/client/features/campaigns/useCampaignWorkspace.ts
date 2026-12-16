@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { CampaignOut, CampaignRole } from '../../../shared/schemas/campaign.ts';
-import { type LocalCampaign, getLocalDb } from '../../db/dexie.ts';
+import type { LocalCampaign } from '../../db/dexie.ts';
 import { ApiError, api } from '../../lib/api.ts';
+import { isAccessLostError } from '../../lib/readState.ts';
 import { readUserIdFromToken } from '../../lib/tokenStore.ts';
-import { useMirrorCampaigns } from '../characters/useMirrorCampaigns.ts';
+import { rememberRevokedCampaigns } from '../../sync/syncLog.ts';
+import { useMirrorCampaigns, useMirroredCampaign } from '../characters/useMirrorCampaigns.ts';
 
 export interface CampaignWorkspace {
   campaign: CampaignOut | LocalCampaign | undefined;
@@ -13,14 +14,14 @@ export interface CampaignWorkspace {
   viewerId: string | null;
   viewerRole: CampaignRole;
   canManage: boolean;
+  accessLost: boolean;
   isLoading: boolean;
   error: Error | null;
 }
 
 /**
- * One campaign identity source for every campaign page. The local mirror is
- * deliberately the fallback so the library shell and its navigation remain
- * available offline; explicit authorization failures still hide stale rows.
+ * One campaign identity source for every campaign page. The cursor can
+ * advance roles and settings while React Query still has a fresh cache.
  */
 export function useCampaignWorkspace(id: string): CampaignWorkspace {
   const me = useQuery({
@@ -32,27 +33,61 @@ export function useCampaignWorkspace(id: string): CampaignWorkspace {
     queryFn: () => api<CampaignOut>(`/campaigns/${id}`),
     enabled: id.length > 0,
   });
-  const local = useLiveQuery(() => (id ? getLocalDb().campaigns.get(id) : undefined), [id], null);
+  const viewerId = me.data?.id ?? readUserIdFromToken();
+  const mirror = useMirroredCampaign(id, viewerId);
+  const local = mirror?.campaign;
+  const current =
+    remote.data && (!local || remote.data.revision >= local.revision) ? remote.data : undefined;
+  const membership = current?.members.find((member) => member.userId === viewerId);
+  const missingMember = Boolean(
+    mirror && current && viewerId && current.ownerId !== viewerId && !membership,
+  );
+  const denied = isAccessLostError(remote.error) ? remote.error : remote.failureReason;
+  const accessLost =
+    mirror?.accessLost === true ||
+    isAccessLostError(denied) ||
+    isAccessLostError(me.error) ||
+    missingMember;
+  // Keep Back to Inventory from restoring a revoked campaign before the
+  // next cursor pull. Sync clears this marker when access returns.
+  const revoked =
+    missingMember ||
+    (denied instanceof ApiError && (denied.status === 403 || denied.status === 404));
+  useEffect(() => {
+    if (revoked && viewerId && viewerId === readUserIdFromToken()) {
+      void rememberRevokedCampaigns([id]);
+    }
+  }, [id, revoked, viewerId]);
+  const remoteCampaign = mirror && !accessLost ? current : undefined;
+  const campaign = accessLost ? undefined : (remoteCampaign ?? local);
 
   // Keep this identity stable. Rebuilding `[remote.data]` on every render can
   // restart the mirror write and starve sibling Dexie live queries.
-  const campaignMirror = useMemo(() => (remote.data ? [remote.data] : undefined), [remote.data]);
+  const campaignMirror = useMemo(
+    () => (remoteCampaign ? [remoteCampaign] : undefined),
+    [remoteCampaign],
+  );
   useMirrorCampaigns(campaignMirror);
 
-  const denied = remote.error instanceof ApiError && [401, 403, 404].includes(remote.error.status);
-  const campaign = denied ? undefined : (remote.data ?? local ?? undefined);
-  const viewerId = me.data?.id ?? readUserIdFromToken();
-  const membership = remote.data?.members.find((member) => member.userId === viewerId);
   const viewerRole: CampaignRole =
-    viewerId === campaign?.ownerId ? 'owner' : (membership?.role ?? local?.viewerRole ?? 'member');
+    !campaign || !viewerId
+      ? 'member'
+      : viewerId === campaign.ownerId
+        ? 'owner'
+        : (membership?.role ?? local?.viewerRole ?? 'member');
 
   return {
     campaign,
-    remoteCampaign: remote.data,
+    remoteCampaign,
     viewerId,
     viewerRole,
     canManage: viewerRole === 'owner' || viewerRole === 'manager',
-    isLoading: campaign === undefined && (remote.isLoading || local === null),
-    error: remote.error instanceof Error ? remote.error : null,
+    accessLost,
+    isLoading: !accessLost && (!mirror || (!campaign && remote.isLoading)),
+    error: accessLost
+      ? isAccessLostError(denied)
+        ? denied
+        : new Error('You no longer have access to this campaign.')
+      : remote.error,
   };
 }

@@ -45,6 +45,7 @@ import { getDb, runReadSnapshotWorkers } from '../db/client.ts';
 import {
   type DbCharacter,
   campaignMemberships,
+  campaignSharedItems,
   campaigns,
   characters,
   combatStates,
@@ -53,6 +54,7 @@ import {
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
 import { CHARACTER_CHILD_TABLES } from '../services/characterChildren.ts';
 import { withLibraryMechanics } from '../services/libraryMechanics.ts';
+import { sharedGearRowOut } from '../services/sharedGear.ts';
 import {
   createDispatchBatch,
   dispatchOperation,
@@ -754,6 +756,25 @@ async function fetchClassUpserts(
         accessibleCampaignIds,
         userId,
       );
+    case 'campaign_shared_item': {
+      // Group gear is campaign data every member reads, like the library; it
+      // is not character sheet data, so the share gate does not apply.
+      if (accessibleCampaignIds.length === 0) return [];
+      const rows = await db
+        .select()
+        .from(campaignSharedItems)
+        .where(
+          and(
+            gt(campaignSharedItems.revision, sinceRevision),
+            inArray(campaignSharedItems.campaignId, [...accessibleCampaignIds]),
+          ),
+        )
+        .orderBy(asc(campaignSharedItems.revision))
+        .limit(limit);
+      return rows.map((row) =>
+        upsertChange(entityClass, row.id, Number(row.revision), sharedGearRowOut(row)),
+      );
+    }
     default:
       // Other entity classes (campaign membership, adventure log) are not
       // synced through this endpoint.  Returning empty keeps the cursor

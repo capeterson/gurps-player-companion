@@ -1,9 +1,11 @@
 import { type ReactNode, useState } from 'react';
 import { Link, NavLink, useMatch } from 'react-router-dom';
 import { MANA_LEVEL_LABELS } from '../../../shared/constants/magic.ts';
+import { groupGearEnabled } from '../../../shared/domain/campaignRules.ts';
 import { MediaImage } from '../../components/MediaImage.tsx';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
 import { useDraftSummaries } from '../../drafts/index.ts';
+import { GROUP_GEAR_CREATION_KIND } from '../groupGear/groupGearRoute.ts';
 import { CampaignSettingsDialog } from './CampaignSettingsDialog.tsx';
 import type { CampaignWorkspace } from './useCampaignWorkspace.ts';
 
@@ -40,6 +42,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
       : false;
   const hasLibraryDraft = holdsDraft((kind) => kind.startsWith('library.'));
   const hasLogDraft = holdsDraft((kind) => kind === 'adventure_log.entry');
+  const hasGroupGearDraft = holdsDraft((kind) => kind === GROUP_GEAR_CREATION_KIND);
   const { campaign, remoteCampaign, viewerRole, canManage } = workspace;
   if (!campaign) return null;
 
@@ -53,6 +56,13 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
       end: true,
       show: true,
       hasDraft: hasLogDraft,
+    },
+    {
+      label: 'Group gear',
+      to: `/campaigns/${campaignId}/group-gear`,
+      end: true,
+      show: groupGearEnabled(campaign.houseRules),
+      hasDraft: hasGroupGearDraft,
     },
     {
       label: 'Library',
@@ -151,10 +161,10 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
             ),
           )}
       </nav>
-      {settingsOpen && (
+      {settingsOpen && canManage && (
         <CampaignSettingsDialog
           open
-          campaign={remoteCampaign ?? campaign}
+          campaign={campaign}
           onlineAvailable={Boolean(remoteCampaign)}
           viewerRole={viewerRole}
           onClose={() => setSettingsOpen(false)}

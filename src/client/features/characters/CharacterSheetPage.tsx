@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -31,6 +32,7 @@ import { FoldSection } from '../../components/ui/FoldSection.tsx';
 import { InfoTooltip } from '../../components/ui/InfoTooltip.tsx';
 import { Stat, StatCard } from '../../components/ui/StatCard.tsx';
 import { TempBoostPopover } from '../../components/ui/TempBoostPopover.tsx';
+import { getLocalDb } from '../../db/dexie.ts';
 import { useDraftSummaries } from '../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../hooks/useDraftField.ts';
 import { useFieldFlash } from '../../hooks/useFieldFlash.ts';
@@ -1318,11 +1320,9 @@ export function CharacterSheetPage() {
   const { id = '' } = useParams<{ id: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const [selectedTab, setTab] = useState<SheetTab>('Overview');
-  useEffect(() => {
-    void id;
-    setTab('Overview');
-  }, [id]);
+  // Keep the section on the history entry. Back can then restore the right
+  // page height and scroll position, including after a trip to Group gear.
+  const selectedTab: SheetTab = location.state?.sheetTab ?? 'Overview';
   const sectionHeading = useRef<HTMLHeadingElement>(null);
   const anchor = parseSheetAnchor(location.hash);
   const anchorTab: SheetTab | null = anchor
@@ -1348,6 +1348,12 @@ export function CharacterSheetPage() {
   // pulls /sync/cursor in the background to keep this fresh; we never
   // hit /characters/{id} directly anymore.
   const character = useCharacterDetail(id);
+  // Sync keeps a revoked character row while an older edit is unsettled.
+  // That row is not permission to keep the sheet or a transfer dialog open.
+  const accessCheck = useLiveQuery(async () => {
+    const row = await getLocalDb().characters.get(id);
+    return { id, revoked: row?.accessRevoked === true };
+  }, [id]);
   useEffect(() => {
     if (location.hash !== '#history' || !character?.id) return;
     const frame = requestAnimationFrame(() => {
@@ -1373,7 +1379,7 @@ export function CharacterSheetPage() {
   // Mirror the fetched campaigns into Dexie — see useMirrorCampaigns.ts.
   // The local-first detail builder (useCharacterDetail) reads caps +
   // mana level from `db.campaigns`, so this keeps offline sessions warm.
-  useMirrorCampaigns(campaigns.data);
+  useMirrorCampaigns(campaigns.isSuccess ? campaigns.data : undefined);
 
   // Access + share-gate decision, single-sourced (AGENTS.md: never
   // re-derive the share gate ad hoc; see useCharacterAccess.ts). Reads
@@ -1417,8 +1423,15 @@ export function CharacterSheetPage() {
   const draftKinds = new Set(draftSummaries?.map((draft) => draft.kind));
   const draftTabs = sheetTabsWithDrafts(draftKinds);
 
-  if (character === undefined) {
+  if (character === undefined || accessCheck?.id !== id) {
     return <p className="text-muted">Loading…</p>;
+  }
+  if (accessCheck.revoked) {
+    return (
+      <p role="alert" className="alert alert-error">
+        You no longer have access to this character.
+      </p>
+    );
   }
   if (character === null) {
     return (
@@ -1492,8 +1505,10 @@ export function CharacterSheetPage() {
         ? selectedTab
         : 'Overview';
   function navigateSection(next: SheetTab) {
-    setTab(next);
-    if (location.hash) navigate({ pathname: location.pathname, search: location.search, hash: '' });
+    navigate(
+      { pathname: location.pathname, search: location.search, hash: '' },
+      { replace: !location.hash, state: { ...location.state, sheetTab: next } },
+    );
     requestAnimationFrame(() => {
       sectionHeading.current?.focus({ preventScroll: true });
       sectionHeading.current?.scrollIntoView({ block: 'start' });
@@ -1635,10 +1650,9 @@ export function CharacterSheetPage() {
               anchorItemId={anchor?.kind === 'inventory' ? anchor.id : null}
               onDismissAnchor={() => {
                 // Stay on Inventory once the link no longer selects the tab.
-                setTab('Inventory');
                 navigate(
                   { pathname: location.pathname, search: location.search, hash: '' },
-                  { replace: true },
+                  { replace: true, state: { ...location.state, sheetTab: 'Inventory' } },
                 );
               }}
             />

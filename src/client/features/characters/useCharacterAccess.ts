@@ -58,6 +58,21 @@ export interface CharacterAccess {
   readonly campaign: CampaignSummary | undefined;
 }
 
+/**
+ * Whether the viewer may edit a character: its owner always, campaign staff
+ * (owner or manager) only when the campaign allows GM character editing.
+ */
+export function canEditCharacter(
+  characterOwnerId: string,
+  viewerId: string | null,
+  campaign: Pick<CampaignSummary, 'ownerId' | 'viewerRole' | 'allowGmCharacterEditing'> | undefined,
+): boolean {
+  if (viewerId === null) return false;
+  if (viewerId === characterOwnerId) return true;
+  const isStaff = viewerId === campaign?.ownerId || campaign?.viewerRole === 'manager';
+  return isStaff && campaign?.allowGmCharacterEditing === true;
+}
+
 export function useCharacterAccess(
   character: CharacterDetail | null | undefined,
   campaigns: CampaignSummary[] | undefined,
@@ -72,8 +87,7 @@ export function useCharacterAccess(
 
   const isOwner = character != null && myId !== null && myId === character.ownerId;
   const isGm = myId !== null && campaign != null && myId === campaign.ownerId;
-  const isStaff = isGm || campaign?.viewerRole === 'manager';
-  const canWrite = isOwner || (isStaff && campaign?.allowGmCharacterEditing === true);
+  const canWrite = character != null && canEditCharacter(character.ownerId, myId, campaign);
 
   // Minimal-view gate: when the character belongs to a campaign that
   // has flipped `shareCharacterSheets` off, members other than the

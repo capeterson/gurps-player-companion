@@ -18,9 +18,11 @@ import {
   type NumberHouseRuleDefinition,
   type NumberHouseRuleKey,
   applyHouseRuleSet,
-  convertsDamageAddsToDice,
   customizeHouseRule,
+  effectiveRulesetToggle,
+  groupGearEnabled,
   isNumberHouseRule,
+  isRulesetFallbackToggle,
 } from '../../../shared/domain/campaignRules.ts';
 import { campaignHouseRules } from '../../../shared/schemas/campaign.ts';
 import type {
@@ -117,6 +119,14 @@ export function CampaignSettingsDialog({
   const [houseRuleDrafts, setHouseRuleDrafts] = useState<
     Partial<Record<NumberHouseRuleKey, string>>
   >({});
+  // Turning group gear off hides the pool without deleting it; say so beside
+  // the change, including when a preset change turns it off.
+  const hidesGroupGear = groupGearEnabled(campaign.houseRules) && !groupGearEnabled(houseRules);
+  const groupGearHiddenNote = (
+    <output className="block text-xs text-warning">
+      Existing group gear will be hidden, not deleted. Turn this back on to access it.
+    </output>
+  );
   const [error, setError] = useState<string | null>(null);
   const [transferTarget, setTransferTarget] = useState<CampaignMemberOut | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -564,6 +574,7 @@ export function CampaignSettingsDialog({
                     Named sets load their complete bundle. Choose Custom to edit the current bundle;
                     none of its options are reset.
                   </span>
+                  {hidesGroupGear && houseRules.ruleSet !== 'custom' && groupGearHiddenNote}
                 </label>
 
                 {(['General', 'Combat', 'Magic', 'Path magic', 'Campaign content'] as const).map(
@@ -616,8 +627,8 @@ export function CampaignSettingsDialog({
                                   type="checkbox"
                                   className="checkbox checkbox-sm mt-0.5"
                                   checked={
-                                    rule.key === 'convertDamageAddsToDice'
-                                      ? convertsDamageAddsToDice(houseRules)
+                                    isRulesetFallbackToggle(rule.key)
+                                      ? effectiveRulesetToggle(houseRules, rule.key)
                                       : houseRules[rule.key]
                                   }
                                   disabled={houseRules.ruleSet !== 'custom'}
@@ -632,6 +643,10 @@ export function CampaignSettingsDialog({
                                   <span className="block text-xs text-base-content/60">
                                     {rule.description}
                                   </span>
+                                  {rule.key === 'groupGear' &&
+                                    hidesGroupGear &&
+                                    houseRules.ruleSet === 'custom' &&
+                                    groupGearHiddenNote}
                                 </span>
                               </label>
                             ),

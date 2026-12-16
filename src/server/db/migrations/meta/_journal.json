@@ -547,6 +547,13 @@
       "when": 1800032000000,
       "tag": "0077_solar_glass_themes",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1800033000000,
+      "tag": "0078_group_gear",
+      "breakpoints": true
     }
   ]
 }

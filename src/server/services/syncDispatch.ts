@@ -30,6 +30,7 @@ import { prepareRace } from './races.ts';
  * those GUCs so every history row is properly attributed.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { and, eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
@@ -38,6 +39,12 @@ import { combatStateUpdate } from '../../shared/schemas/combat.ts';
 import { inventoryItemCreate, inventoryItemUpdate } from '../../shared/schemas/inventory.ts';
 import { languageUpdate } from '../../shared/schemas/language.ts';
 import { type LoadoutUpdate, loadoutCreate, loadoutUpdate } from '../../shared/schemas/loadout.ts';
+import {
+  sharedGearCreate,
+  sharedGearOut,
+  sharedGearTake,
+  sharedGearUpdate,
+} from '../../shared/schemas/sharedGear.ts';
 import { skillUpdate } from '../../shared/schemas/skill.ts';
 import { spellUpdate } from '../../shared/schemas/spell.ts';
 import {
@@ -62,10 +69,12 @@ import { getDb } from '../db/client.ts';
 import { driverError, isUniqueViolation } from '../db/errors.ts';
 import {
   campaignMemberships,
+  campaignSharedItems,
   campaigns,
   characterLoadouts,
   characters,
   combatStates,
+  entityHistory,
   inventoryItems,
 } from '../db/schema.ts';
 import {
@@ -105,6 +114,14 @@ import {
 import { detachLibraryReferencesForTransfer } from './ownedLibraryMechanics.ts';
 import { buildPatchSet } from './patchSet.ts';
 import { binCharacter } from './recycleBin.ts';
+import {
+  createSharedGear,
+  deleteSharedGear,
+  lockGroupGearCampaign,
+  sharedGearRowOut,
+  sharedGearWhere,
+  takeSharedGear,
+} from './sharedGear.ts';
 import { publish as wsPublish } from './wsBus.ts';
 
 /**
@@ -128,6 +145,7 @@ const FIELD_VALIDATORS = {
   character_inventory: inventoryItemUpdate,
   character_combat: combatStateUpdate,
   character_loadout: loadoutUpdate,
+  campaign_shared_item: sharedGearUpdate,
 } as const;
 
 type WritableEntityClass = keyof typeof FIELD_VALIDATORS;
@@ -159,6 +177,8 @@ const WRITABLE_FOR_PATCH: Record<EntityClass, readonly string[] | null> = {
   campaign_library_active_effect: null,
   campaign_library_source: null,
   campaign_library_modifier: null,
+  // Field patches; the `take` transfer is dispatched before this whitelist.
+  campaign_shared_item: Object.keys(sharedGearUpdate.shape) as readonly string[],
   adventure_log: null,
 };
 
@@ -233,6 +253,7 @@ const DISPATCHABLE_CLASSES = new Set<EntityClass>([
   'campaign_library_active_effect',
   'campaign_library_source',
   'campaign_library_modifier',
+  'campaign_shared_item',
 ]);
 
 /**
@@ -272,6 +293,13 @@ function dbFreeRejection(op: OperationEnvelope): OperationOutcome | null {
         reason: 'library entries accept whole-entry patches only',
       };
     }
+  }
+  if (op.entityClass === 'campaign_shared_item' && typeof op.parentId !== 'string') {
+    return {
+      clientOpId: op.clientOpId,
+      status: 'rejected',
+      reason: 'campaign id required for group gear operations',
+    };
   }
   return null;
 }
@@ -339,7 +367,7 @@ export async function dispatchOperation(
       if (err.status === 403 || err.status === 404) {
         return { clientOpId: op.clientOpId, status: 'unauthorized', reason: err.message };
       }
-      if (err.status === 422 || err.status === 400) {
+      if (err.status === 422 || err.status === 400 || err.status === 409) {
         return { clientOpId: op.clientOpId, status: 'rejected', reason: err.message };
       }
     }
@@ -385,12 +413,32 @@ async function publishSyncInvalidation(actorId: string, op: OperationEnvelope): 
   const recipients = await characterInvalidationRecipients(actorId, op);
   const message = {
     kind: 'sync_invalidate' as const,
-    entityClasses: [op.entityClass],
+    entityClasses: invalidatedClasses(op),
     emittedAt: new Date().toISOString(),
   };
   for (const userId of recipients) {
     wsPublish(userId, message);
   }
+}
+
+/** The character whose inventory a group gear give or take changed. */
+function groupGearCharacterId(op: OperationEnvelope): string | undefined {
+  if (op.entityClass !== 'campaign_shared_item') return undefined;
+  const value = op.attemptedValue as
+    | { characterId?: unknown; from?: { characterId?: unknown } | null }
+    | null
+    | undefined;
+  const characterId =
+    op.command === 'create'
+      ? value?.from?.characterId
+      : op.fieldPath === 'take'
+        ? value?.characterId
+        : undefined;
+  return typeof characterId === 'string' ? characterId : undefined;
+}
+
+function invalidatedClasses(op: OperationEnvelope): EntityClass[] {
+  return groupGearCharacterId(op) ? [op.entityClass, 'character_inventory'] : [op.entityClass];
 }
 
 async function characterInvalidationRecipients(
@@ -403,6 +451,24 @@ async function characterInvalidationRecipients(
       for (const id of await campaignRecipients(op.entityId)) recipients.add(id);
     } catch {
       // A failed post-commit nudge must not turn an applied cover edit into rejection.
+    }
+    return recipients;
+  }
+  if (op.entityClass === 'campaign_shared_item') {
+    // Every member reads group gear. A give or take also changes a
+    // character's inventory, whose viewers are those members plus its owner.
+    try {
+      for (const id of await campaignRecipients(requireParentId(op))) recipients.add(id);
+      const characterId = groupGearCharacterId(op);
+      if (characterId) {
+        const [charRow] = await getDb()
+          .select({ ownerId: characters.ownerId })
+          .from(characters) // recycle-bin: includes binned: nudge recipients
+          .where(eq(characters.id, characterId));
+        if (charRow) recipients.add(charRow.ownerId);
+      }
+    } catch {
+      // A failed post-commit nudge must not turn an applied write into rejection.
     }
     return recipients;
   }
@@ -481,10 +547,15 @@ export async function publishBatchInvalidations(
       continue;
     }
     const { op } = invalidation;
-    const key = op.entityClass === 'character' ? op.entityId : (op.parentId ?? op.entityId);
+    const key =
+      op.entityClass === 'character'
+        ? op.entityId
+        : op.entityClass === 'campaign_shared_item'
+          ? `${op.parentId}|${groupGearCharacterId(op) ?? ''}`
+          : (op.parentId ?? op.entityId);
     const group = characterOps.get(key);
-    if (group) group.classes.add(op.entityClass);
-    else characterOps.set(key, { op, classes: new Set([op.entityClass]) });
+    if (group) for (const cls of invalidatedClasses(op)) group.classes.add(cls);
+    else characterOps.set(key, { op, classes: new Set(invalidatedClasses(op)) });
   }
 
   for (const { op, classes } of characterOps.values()) {
@@ -533,6 +604,16 @@ async function resolveReplayedCreate(
       case 'character': {
         const [row] = await db.select().from(characters).where(eq(characters.id, op.entityId)); // recycle-bin: includes binned: replay detection and nudge recipients
         return row && row.ownerId === userId ? appliedOutcome(op, Number(row.revision)) : null;
+      }
+      case 'campaign_shared_item': {
+        // Any member may write group gear; the entry must be in this campaign.
+        const campaignId = requireParentId(op);
+        await loadCampaignOr403(campaignId, userId);
+        const [row] = await db
+          .select({ revision: campaignSharedItems.revision })
+          .from(campaignSharedItems)
+          .where(sharedGearWhere(campaignId, op.entityId));
+        return row ? appliedOutcome(op, Number(row.revision)) : null;
       }
       default: {
         if (isCharacterChildClass(op.entityClass)) {
@@ -607,6 +688,8 @@ async function dispatchOperationInner(
       return dispatchCombat(ctx, op, tx);
     case 'character_loadout':
       return dispatchLoadout(ctx, op, tx);
+    case 'campaign_shared_item':
+      return dispatchSharedGear(ctx, op, tx);
     case 'campaign_library_trait':
     case 'campaign_library_skill':
     case 'campaign_library_spell':
@@ -1074,6 +1157,124 @@ async function dispatchLoadout(
   });
 }
 
+// ---------- campaign_shared_item (group gear) ----------
+
+const reviewedRemoval = sharedGearOut.omit({ revision: true, createdAt: true, updatedAt: true });
+
+/**
+ * Group gear writes share REST's services (services/sharedGear.ts). Any
+ * campaign member may write while the campaign has group gear turned on; the
+ * entry must belong to the campaign named by the envelope's `parentId`.
+ */
+async function dispatchSharedGear(
+  ctx: DispatchContext,
+  op: OperationEnvelope,
+  tx: AuditTx,
+): Promise<OperationOutcome> {
+  const campaignId = requireParentId(op);
+  // A lost response may be retried after someone has already moved or
+  // removed the destination. Its live row can no longer prove delivery.
+  // Match the original audited insert, not just a client-supplied batch id.
+  const take =
+    op.command === 'patch' && op.fieldPath === 'take'
+      ? sharedGearTake.parse(op.attemptedValue)
+      : null;
+  if (op.command === 'create' || take) {
+    const insertedId = take ? take.itemIds?.[0] : op.entityId;
+    if (insertedId) {
+      const [receipt] = await tx
+        .select({ id: entityHistory.id })
+        .from(entityHistory)
+        .where(
+          and(
+            eq(entityHistory.batchId, op.batchId ?? op.clientOpId),
+            eq(entityHistory.actorUserId, ctx.userId),
+            eq(entityHistory.entityClass, take ? 'character_inventory' : 'campaign_shared_item'),
+            eq(entityHistory.entityId, insertedId),
+            eq(entityHistory.op, 'insert'),
+            take
+              ? eq(entityHistory.characterId, take.characterId)
+              : eq(entityHistory.campaignId, campaignId),
+          ),
+        )
+        .limit(1);
+      if (receipt) {
+        await lockGroupGearCampaign(tx, campaignId, ctx.userId);
+        const [entry] = await tx
+          .select({ revision: campaignSharedItems.revision })
+          .from(campaignSharedItems)
+          .where(sharedGearWhere(campaignId, op.entityId));
+        return entry
+          ? appliedOutcome(op, Number(entry.revision))
+          : { clientOpId: op.clientOpId, status: 'applied' };
+      }
+    }
+  }
+  if (op.command === 'create') {
+    const body = sharedGearCreate.parse(op.attemptedValue);
+    const created = await createSharedGear(tx, ctx.userId, campaignId, body, op.entityId);
+    return appliedOutcome(op, Number(created.revision));
+  }
+  if (op.command === 'delete') {
+    // A confirmation can predate another member's edits, or our own
+    // earlier queued patches. Compare what the player actually reviewed
+    // under the delete lock; an acknowledgement alone changes the revision.
+    if (op.prevValue !== undefined || op.baseRevision !== undefined) {
+      await lockGroupGearCampaign(tx, campaignId, ctx.userId);
+      const [current] = await tx
+        .select()
+        .from(campaignSharedItems)
+        .where(sharedGearWhere(campaignId, op.entityId))
+        .for('update');
+      if (current) {
+        const latest = sharedGearRowOut(current);
+        if (
+          (op.baseRevision !== undefined && op.baseRevision !== latest.revision) ||
+          (op.prevValue !== undefined &&
+            !isDeepStrictEqual(reviewedRemoval.parse(op.prevValue), reviewedRemoval.parse(latest)))
+        )
+          return {
+            clientOpId: op.clientOpId,
+            status: 'conflict',
+            latestEntity: latest,
+            reason: 'This item changed. Review it before removing it.',
+          };
+      }
+    }
+    // Replayed deletes are idempotent once membership and the feature hold.
+    await deleteSharedGear(tx, ctx.userId, campaignId, op.entityId);
+    return { clientOpId: op.clientOpId, status: 'applied' };
+  }
+  if (take) {
+    // Client ids let the new inventory rows render at once and make a
+    // retried take recognizable (AGENTS.md S7).
+    if (!take.itemIds)
+      return { clientOpId: op.clientOpId, status: 'rejected', reason: 'itemIds are required' };
+    const { entry } = await takeSharedGear(
+      tx,
+      ctx.userId,
+      campaignId,
+      op.entityId,
+      take,
+      op.prevValue,
+    );
+    return entry
+      ? appliedOutcome(op, Number(entry.revision))
+      : { clientOpId: op.clientOpId, status: 'applied' };
+  }
+  await lockGroupGearCampaign(tx, campaignId, ctx.userId);
+  return patchEntity({
+    op,
+    userId: ctx.userId,
+    entityClass: 'campaign_shared_item',
+    tx,
+    table: campaignSharedItems,
+    childWhere: () => sharedGearWhere(campaignId, op.entityId),
+    valueTransform: (field, value) => (NUMERIC_INVENTORY_FIELDS.has(field) ? String(value) : value),
+    latestEntityOut: sharedGearRowOut,
+  });
+}
+
 // ---------- character_combat ----------
 
 async function dispatchCombat(
@@ -1153,10 +1354,14 @@ interface PatchEntityArgs {
   readonly valueTransform?: (field: string, value: unknown) => unknown | Promise<unknown>;
   readonly extraValidate?: (field: string, value: unknown) => Promise<void> | void;
   readonly prepareUpdates?: (updates: Record<string, unknown>) => Promise<void>;
+  /** The client's row shape for `stale_base`; defaults to the raw DB row. */
+  // biome-ignore lint/suspicious/noExplicitAny: drizzle row of `table`
+  readonly latestEntityOut?: (row: any) => unknown;
 }
 
 async function patchEntity(args: PatchEntityArgs): Promise<OperationOutcome> {
   const { op, entityClass, tx, table, childWhere, valueTransform, extraValidate } = args;
+  const latestEntityOut = args.latestEntityOut ?? ((row: unknown) => row);
   const writableFields = WRITABLE_FOR_PATCH[entityClass];
   if (!writableFields) {
     return { clientOpId: op.clientOpId, status: 'rejected', reason: 'entity class not writable' };
@@ -1195,7 +1400,7 @@ async function patchEntity(args: PatchEntityArgs): Promise<OperationOutcome> {
         clientOpId: op.clientOpId,
         status: 'stale_base',
         reason: 'newer server revision',
-        latestEntity: current,
+        latestEntity: latestEntityOut(current),
       };
     }
     await args.prepareUpdates?.(updates);
@@ -1232,7 +1437,7 @@ async function patchEntity(args: PatchEntityArgs): Promise<OperationOutcome> {
       clientOpId: op.clientOpId,
       status: 'stale_base',
       reason: 'newer server revision',
-      latestEntity: current,
+      latestEntity: latestEntityOut(current),
     };
   }
 

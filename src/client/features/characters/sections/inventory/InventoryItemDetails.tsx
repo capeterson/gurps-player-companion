@@ -1,11 +1,39 @@
 import { locationLabel } from '../../../../../shared/constants/hitLocations.ts';
 import { formatRangedRange } from '../../../../../shared/domain/rangedRange.ts';
 import { weaponModes } from '../../../../../shared/domain/weaponModes.ts';
-import type { InventoryItemOut } from '../../../../../shared/schemas/inventory.ts';
+import type {
+  ArmorData,
+  InventoryItemOut,
+  WeaponData,
+} from '../../../../../shared/schemas/inventory.ts';
 import { Markdown } from '../../../../components/markdown/Markdown.tsx';
 
+/** What the details read; group gear entries carry the same stored item data. */
+export type InventoryDetailsItem = Pick<
+  InventoryItemOut,
+  | 'notes'
+  | 'quantity'
+  | 'weightLbs'
+  | 'cost'
+  | 'isContainer'
+  | 'hideawayCapacityLbs'
+  | 'isArmor'
+  | 'weightReductionPercent'
+  | 'powerstoneData'
+  | 'magicItemData'
+> &
+  Partial<
+    Pick<
+      InventoryItemOut,
+      'externalLocation' | 'effectiveWeightReductionPercent' | 'enchantmentBreakdown'
+    >
+  > & {
+    armor: InventoryItemOut['armor'] | ArmorData | null;
+    weaponData: InventoryItemOut['weaponData'] | WeaponData | null;
+  };
+
 /** Read-only details use the same effective stat blocks as inventory rows. */
-export function InventoryItemDetails({ item }: { item: InventoryItemOut }) {
+export function InventoryItemDetails({ item }: { item: InventoryDetailsItem }) {
   return (
     <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
       {item.notes && <Markdown source={item.notes} />}

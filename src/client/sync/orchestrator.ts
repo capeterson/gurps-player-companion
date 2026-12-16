@@ -44,8 +44,10 @@ import { requestClientUpdate } from '../../sw/registerSW.ts';
 import {
   ALL_STORE_NAMES,
   LIBRARY_STORE_NAMES,
+  type LocalCampaignSharedItem,
   type LocalCharacter,
   type LocalCharacterCombat,
+  type LocalCharacterInventory,
   type OutboxEntry,
   type RejectionRecord,
   SYNCED_ENTITY_CLASSES,
@@ -73,6 +75,12 @@ import { isNetworkError } from '../lib/networkErrors.ts';
 import { tokenStore } from '../lib/tokenStore.ts';
 import { clearActiveUser } from './activeUser.ts';
 import { flashBus, makeFlashKey } from './flashBus.ts';
+import {
+  isCampaignContentClass,
+  isGroupGearGive,
+  isGroupGearTake,
+  isGroupGearTransfer,
+} from './groupGearOps.ts';
 import {
   campaignTransferStores,
   localCampaignReferenceUndo,
@@ -237,12 +245,13 @@ function pullLogEntry(
   after: Record<string, unknown> | undefined,
 ): NewSyncLogEntry {
   const characterRow = after ?? before;
-  // Character children are parented by their character, library rows by
-  // their campaign (so a campaign's journal rows can be redacted together).
+  // Character children are parented by their character, library rows and
+  // group gear by their campaign (so a campaign's journal rows can be
+  // redacted together).
   const parentId =
     typeof characterRow?.characterId === 'string'
       ? characterRow.characterId
-      : isLibraryEntityClass(change.entityClass) && typeof characterRow?.campaignId === 'string'
+      : isCampaignContentClass(change.entityClass) && typeof characterRow?.campaignId === 'string'
         ? characterRow.campaignId
         : undefined;
   const changedFields =
@@ -803,13 +812,16 @@ class SyncOrchestrator {
             : snapshotValue(op.attemptedValue),
         newValue: snapshotValue(restoredValue),
       });
-      if (op.fieldPath) {
+      if (isGroupGearTransfer(op)) {
+        for (const key of rollbackFlashKeys(op))
+          flashBus.emit({ key, reason: 'Local change reverted by user' });
+      } else if (op.fieldPath) {
         flashBus.emit({
           key: op.flashKey ?? makeFlashKey(op.entityClass, op.entityId, op.fieldPath),
           reason: 'Local change reverted by user',
         });
       } else if (
-        (isLibraryEntityClass(op.entityClass) ||
+        (isCampaignContentClass(op.entityClass) ||
           op.entityClass === 'character_trait' ||
           op.entityClass === 'character_inventory') &&
         op.command !== 'create'
@@ -1205,6 +1217,7 @@ class SyncOrchestrator {
           if (
             op.command === 'patch' &&
             op.fieldPath !== undefined &&
+            !isGroupGearTake(op) &&
             outcome.latestEntity &&
             typeof outcome.latestEntity === 'object'
           ) {
@@ -1293,7 +1306,9 @@ class SyncOrchestrator {
                     baseRevision: newRevision,
                     humanName: op.humanName,
                     flashKey: op.flashKey,
-                    characterId: op.parentId ?? undefined,
+                    ...(isCampaignContentClass(op.entityClass)
+                      ? { campaignId: op.parentId }
+                      : { characterId: op.parentId ?? undefined }),
                     // Preserve the original gesture's batch id so a stale_base
                     // retry of one patch in a bulk action (e.g. "Revert all
                     // temporary buffs") stays in the same history fold instead
@@ -1458,6 +1473,13 @@ class SyncOrchestrator {
       await this.revertEquipmentSwitch(op);
       return undefined;
     }
+    if (
+      op.entityClass === 'campaign_shared_item' &&
+      (isGroupGearTransfer(op) || (op.command === 'create' && !outcome.latestEntity))
+    ) {
+      await this.revertGroupGear(op);
+      return undefined;
+    }
     if (op.command === 'patch' && op.fieldPath !== undefined) {
       const fieldPath = op.fieldPath;
       const db = getLocalDb();
@@ -1598,6 +1620,162 @@ class SyncOrchestrator {
     });
     for (const key of flashed)
       flashBus.emit({ key, reason: 'Loadout switch reverted; equipment restored' });
+  }
+
+  /**
+   * Undo a refused group gear create or transfer, both sides at once. A
+   * refused add or give removes the speculative entry and withdraws the
+   * queued work built on it (a withdrawn take's items go too); a give also
+   * returns its items to the character. A refused take removes the items it
+   * created, with the queued work on them, and restores the entry. A
+   * transfer then re-pulls inventory and group gear from the start, since
+   * the server's rows may have moved on (the usual cause of a refusal).
+   */
+  private async revertGroupGear(op: OutboxEntry): Promise<void> {
+    const db = getLocalDb();
+    await db.transaction('rw', ALL_STORE_NAMES, async () => {
+      if (op.command === 'create') {
+        const built = (await db.outbox.where('entityId').equals(op.entityId).toArray()).filter(
+          (entry) =>
+            entry.clientOpId !== op.clientOpId &&
+            ['pending', 'in_flight', 'transient_retry'].includes(entry.status),
+        );
+        for (const entry of built) if (isGroupGearTake(entry)) await this.removeTakenItems(entry);
+        await db.outbox.bulkDelete(built.map((entry) => entry.clientOpId));
+        await db.campaignSharedItems.delete(op.entityId);
+        if (isGroupGearGive(op)) await this.restoreGivenItems(op);
+      } else {
+        await this.removeTakenItems(op);
+        await this.restoreTakenEntry(op);
+      }
+      if (isGroupGearTransfer(op))
+        await db.syncCursors.bulkDelete(['character_inventory', 'campaign_shared_item']);
+    });
+  }
+
+  /** Remove the inventory items a take created, and the queued work on them. */
+  private async removeTakenItems(take: OutboxEntry): Promise<void> {
+    const db = getLocalDb();
+    const queued = await db.outbox
+      .where('status')
+      .anyOf(['pending', 'in_flight', 'transient_retry'])
+      .filter((entry) => entry.entityClass === 'character_inventory')
+      .toArray();
+    const removed = new Set(take.localGroupGearUndo?.createdInventoryIds ?? []);
+    // Items added to a taken container since leave with it; existing items
+    // moved into it go back where they were.
+    let containers = [...removed];
+    while (containers.length > 0) {
+      const inside = await db.characterInventory.where('parentId').anyOf(containers).toArray();
+      containers = [];
+      for (const item of inside) {
+        if (removed.has(item.id)) continue;
+        const move = queued.find(
+          (entry) =>
+            entry.entityId === item.id &&
+            entry.command === 'patch' &&
+            entry.fieldPath === 'parentId' &&
+            typeof entry.attemptedValue === 'string' &&
+            removed.has(entry.attemptedValue),
+        );
+        const created = queued.some(
+          (entry) => entry.entityId === item.id && entry.command === 'create',
+        );
+        if (move && !created) {
+          await db.characterInventory.update(item.id, {
+            parentId: (move.prevValue as string | null | undefined) ?? null,
+          });
+          await db.outbox.delete(move.clientOpId);
+          continue;
+        }
+        removed.add(item.id);
+        containers.push(item.id);
+      }
+    }
+    await db.characterInventory.bulkDelete([...removed]);
+    await db.outbox.bulkDelete(
+      queued.filter((entry) => removed.has(entry.entityId)).map((entry) => entry.clientOpId),
+    );
+  }
+
+  /**
+   * Return a refused give's items to the character. A newer queued edit of a
+   * split stack keeps its value and inherits the restored rollback baseline;
+   * an item deleted on the server meanwhile stays deleted.
+   */
+  private async restoreGivenItems(give: OutboxEntry): Promise<void> {
+    const db = getLocalDb();
+    const newer = await db.outbox
+      .where('status')
+      .anyOf(['pending', 'in_flight', 'transient_retry'])
+      .filter(
+        (entry) =>
+          entry.entityClass === 'character_inventory' && entry.enqueuedAt > give.enqueuedAt,
+      )
+      .toArray();
+    for (const { before, after } of give.localGroupGearUndo?.inventory ?? []) {
+      const tombstone = await db.tombstones.get(['character_inventory', before.id]);
+      if (tombstone && tombstone.revision >= before.revision) continue;
+      const current = await db.characterInventory.get(before.id);
+      if (!after) {
+        if (!current) await db.characterInventory.put(before);
+        continue;
+      }
+      const edits = newer.filter((entry) => entry.entityId === before.id);
+      const restored: Partial<LocalCharacterInventory> = {};
+      for (const key of Object.keys(after) as (keyof typeof after)[]) {
+        for (const edit of edits) {
+          const baseline = asRecord(edit.prevValue);
+          if (edit.fieldPath === key && fieldValuesEqual(edit.prevValue, after[key]))
+            await db.outbox.update(edit.clientOpId, { prevValue: before[key] });
+          else if (!edit.fieldPath && baseline && fieldValuesEqual(baseline[key], after[key]))
+            await db.outbox.update(edit.clientOpId, {
+              prevValue: { ...baseline, [key]: before[key] },
+            });
+        }
+        if (!edits.some((edit) => patchKeys(edit).includes(key))) restored[key] = before[key];
+      }
+      if (current && Object.keys(restored).length > 0)
+        await db.characterInventory.update(before.id, restored);
+    }
+  }
+
+  /**
+   * Put back the entry a refused take changed. Later queued edits and takes
+   * of it were made on the remaining stack: they replay onto the restored
+   * entry, each inheriting the restored rollback baseline. An entry deleted
+   * on the server meanwhile stays deleted.
+   */
+  private async restoreTakenEntry(take: OutboxEntry): Promise<void> {
+    const db = getLocalDb();
+    const prior = take.prevValue as LocalCampaignSharedItem | undefined;
+    if (!prior) return;
+    const tombstone = await db.tombstones.get(['campaign_shared_item', take.entityId]);
+    if (tombstone && tombstone.revision >= prior.revision) return;
+    const later = (await db.outbox.where('entityId').equals(take.entityId).toArray())
+      .filter(
+        (entry) =>
+          entry.enqueuedAt > take.enqueuedAt &&
+          ['pending', 'in_flight', 'transient_retry'].includes(entry.status),
+      )
+      .sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt));
+    let entry: LocalCampaignSharedItem = { ...prior };
+    for (const op of later) {
+      if (isGroupGearTake(op)) {
+        await db.outbox.update(op.clientOpId, { prevValue: entry });
+        entry = {
+          ...entry,
+          quantity: entry.quantity - Number(asRecord(op.attemptedValue)?.quantity),
+        };
+      } else if (op.command === 'patch' && op.fieldPath) {
+        if (op.fieldPath === 'quantity')
+          await db.outbox.update(op.clientOpId, { prevValue: entry.quantity });
+        entry = { ...entry, [op.fieldPath]: op.attemptedValue };
+      }
+    }
+    if (later.some((op) => op.command === 'delete')) return;
+    if (entry.quantity >= 1) await db.campaignSharedItems.put(entry);
+    else await db.campaignSharedItems.delete(entry.id);
   }
 
   /**
@@ -1756,28 +1934,8 @@ class SyncOrchestrator {
     syncStateStore.setError(
       `Couldn't sync ${op.humanName ?? op.entityClass} — ${outcome.reason ?? 'sync rejected'}`,
     );
-    if (op.fieldPath) {
-      flashBus.emit({
-        key: makeFlashKey(op.entityClass, op.entityId, op.fieldPath),
-        reason: outcome.reason ?? 'sync rejected',
-      });
-    } else if (op.command === 'create' && op.parentId) {
-      flashBus.emit({
-        key: makeFlashKey(op.entityClass, op.parentId, 'create'),
-        reason: outcome.reason ?? 'sync rejected',
-      });
-    } else if (
-      isLibraryEntityClass(op.entityClass) ||
-      op.entityClass === 'character_trait' ||
-      op.entityClass === 'character_inventory' ||
-      op.entityClass === 'character_loadout'
-    ) {
-      // Whole-entry patches and deletes pulse the entry's row (S5/S13).
-      flashBus.emit({
-        key: makeFlashKey(op.entityClass, op.entityId, 'entry'),
-        reason: outcome.reason ?? 'sync rejected',
-      });
-    }
+    for (const key of rollbackFlashKeys(op))
+      flashBus.emit({ key, reason: outcome.reason ?? 'sync rejected' });
     await appendSyncLog({
       direction: 'push',
       result: 'rolled_back',
@@ -1818,20 +1976,7 @@ class SyncOrchestrator {
    */
   private async failPermanently(op: OutboxEntry, outcome: OperationOutcome): Promise<void> {
     const db = getLocalDb();
-    const rec: RejectionRecord = {
-      id: op.clientOpId,
-      clientOpId: op.clientOpId,
-      userId: this.currentUserId ?? undefined,
-      entityClass: op.entityClass,
-      entityId: op.entityId,
-      parentId: op.parentId,
-      fieldPath: op.fieldPath,
-      humanName: op.humanName,
-      reason: outcome.reason ?? 'sync failed',
-      status: 'failed_permanent',
-      createdAt: new Date().toISOString(),
-    };
-    const preserved = await db.transaction('rw', ALL_STORE_NAMES, async () => {
+    const { preserved, rec } = await db.transaction('rw', ALL_STORE_NAMES, async () => {
       if (op.fieldPath === 'portraitAssetId' || op.fieldPath === 'coverAssetId')
         await db.mediaUploads
           .filter(
@@ -1841,33 +1986,14 @@ class SyncOrchestrator {
           )
           .modify({ state: 'failed', reason: outcome.reason ?? 'Image attachment rejected' });
       const preserved = await this.revertLocal(op, outcome);
-      await db.rejectionToasts.put(rec);
+      const rec = await this.recordRejection(op, outcome);
       await db.outbox.delete(op.clientOpId);
-      return preserved;
+      return { preserved, rec };
     });
     notifyRejection(rec);
     syncStateStore.setError(`Couldn't sync ${rec.humanName ?? op.entityClass} — ${rec.reason}`);
-    if (op.fieldPath) {
-      flashBus.emit({
-        key: makeFlashKey(op.entityClass, op.entityId, op.fieldPath),
-        reason: outcome.reason ?? 'sync failed',
-      });
-    } else if (op.command === 'create' && op.parentId) {
-      flashBus.emit({
-        key: makeFlashKey(op.entityClass, op.parentId, 'create'),
-        reason: outcome.reason ?? 'sync failed',
-      });
-    } else if (
-      isLibraryEntityClass(op.entityClass) ||
-      op.entityClass === 'character_trait' ||
-      op.entityClass === 'character_inventory' ||
-      op.entityClass === 'character_loadout'
-    ) {
-      flashBus.emit({
-        key: makeFlashKey(op.entityClass, op.entityId, 'entry'),
-        reason: outcome.reason ?? 'sync failed',
-      });
-    }
+    for (const key of rollbackFlashKeys(op))
+      flashBus.emit({ key, reason: outcome.reason ?? 'sync failed' });
     await appendSyncLog({
       direction: 'push',
       result: 'rolled_back',
@@ -1897,11 +2023,11 @@ class SyncOrchestrator {
   ): Promise<RejectionRecord> {
     const db = getLocalDb();
     const status: RejectionRecord['status'] =
-      outcome.status === 'rejected' ||
-      outcome.status === 'unauthorized' ||
-      outcome.status === 'conflict'
-        ? outcome.status
-        : 'rejected';
+      outcome.status === 'suspended'
+        ? 'failed_permanent'
+        : outcome.status === 'unauthorized' || outcome.status === 'conflict'
+          ? outcome.status
+          : 'rejected';
     const rec: RejectionRecord = {
       id: op.clientOpId,
       clientOpId: op.clientOpId,
@@ -1912,9 +2038,16 @@ class SyncOrchestrator {
       fieldPath: op.fieldPath,
       humanName: op.humanName,
       reason: outcome.reason ?? 'sync failed',
-      status: status as RejectionRecord['status'],
+      status,
       createdAt: new Date().toISOString(),
     };
+    if (isGroupGearTake(op)) {
+      // The outbox always records the explicit quantity, even for a whole stack.
+      const { characterId, quantity, location } = op.attemptedValue as NonNullable<
+        RejectionRecord['takeReview']
+      >;
+      rec.takeReview = { characterId, quantity, location };
+    }
     await db.rejectionToasts.put(rec);
     return rec;
   }
@@ -1939,6 +2072,7 @@ class SyncOrchestrator {
       db.characterLoadouts,
       db.campaigns,
       ...LIBRARY_STORE_NAMES.map((name) => db[name]),
+      db.campaignSharedItems,
       db.tombstones,
       db.syncCursors,
       db.outbox,
@@ -2102,6 +2236,7 @@ class SyncOrchestrator {
   }
 
   private async discardSpeculativeCreate(op: OutboxEntry): Promise<void> {
+    if (op.entityClass === 'campaign_shared_item') return this.revertGroupGear(op);
     const db = getLocalDb();
     const relatedEntityIds = new Set([op.entityId]);
     if (op.entityClass === 'character_inventory') {
@@ -2270,6 +2405,7 @@ class SyncOrchestrator {
         db.tombstones,
         ...campaignTransferStores(),
         ...LIBRARY_STORE_NAMES.map((name) => db[name]),
+        db.campaignSharedItems,
       ],
       () => this.mergeServerRow(entityClass, row, opts),
     );
@@ -2337,6 +2473,12 @@ class SyncOrchestrator {
         // A whole-entry patch owns every key of its body (S13).
         for (const key of entityPatchKeys(op)) delete merged[key];
       }
+      // An unsettled take owns its entry's quantity and keeps a wholly taken
+      // entry removed until it settles.
+      if (dirty.some(isGroupGearTake)) {
+        if (!existingRow) return;
+        Reflect.deleteProperty(merged, 'quantity');
+      }
     }
     if (!opts.ignoreOutboxConflict && entityClass === 'character_inventory') {
       const deletes = await db.outbox
@@ -2372,6 +2514,19 @@ class SyncOrchestrator {
             .data?.changes.find((entry) => entry.itemId.toLowerCase() === id.toLowerCase());
           if (change) for (const key of Object.keys(change.after)) delete merged[key];
         }
+      }
+      // An unsettled give keeps the items it moved out removed and owns the
+      // quantity it left of a split stack.
+      const gives = await db.outbox
+        .where('status')
+        .anyOf(['pending', 'in_flight', 'transient_retry'])
+        .filter(isGroupGearGive)
+        .toArray();
+      for (const op of gives) {
+        const given = op.localGroupGearUndo?.inventory?.find((entry) => entry.before.id === id);
+        if (!given) continue;
+        if (!given.after) return;
+        for (const key of Object.keys(given.after)) delete merged[key];
       }
     }
     // Campaign moves also change child links locally. Cursor rows must not
@@ -2825,9 +2980,10 @@ class SyncOrchestrator {
   }
 
   /**
-   * Library rows belong to campaigns; tombstones cannot reach an ex-member,
-   * so drop every synced library row of a campaign outside the authoritative
-   * accessible set. Rows with unsettled local intent are kept (S7).
+   * Library rows and group gear belong to campaigns; tombstones cannot reach
+   * an ex-member, so drop every synced row of a campaign outside the
+   * authoritative accessible set. Rows with unsettled local intent are kept
+   * (S7).
    *
    * The draft sweep runs in the same transaction, before the deletes: its
    * failure keeps the rows, so the next pull still finds and revokes them
@@ -2839,12 +2995,13 @@ class SyncOrchestrator {
     drafts: Omit<DraftAccessSweep, 'lostLibraryEntries'>,
   ): Promise<void> {
     const db = getLocalDb();
-    const stores = LIBRARY_STORE_NAMES.map((name) => db[name]);
+    const stores = [...LIBRARY_STORE_NAMES.map((name) => db[name]), db.campaignSharedItems];
     await db.transaction('rw', [db.outbox, db.workingDrafts, db.syncMeta, ...stores], async () => {
-      // Every unreadable entry, including ones kept below for queued intent.
+      // Every unreadable library entry, including ones kept below for queued
+      // intent. Group gear has no drafts beyond its campaign's scope.
       const lost: LostLibraryEntry[] = [];
       const deletions: Array<{ entityClass: EntityClass; ids: string[] }> = [];
-      for (const entityClass of LIBRARY_ENTITY_CLASSES) {
+      for (const entityClass of [...LIBRARY_ENTITY_CLASSES, 'campaign_shared_item'] as const) {
         const stale = await writableSyncEntityTable(entityClass)
           .filter(
             (row) =>
@@ -2858,7 +3015,8 @@ class SyncOrchestrator {
         if (stale.length === 0) continue;
         const ids = stale.map((row) => row.id);
         for (const { id, campaignId } of stale) {
-          if (typeof campaignId === 'string') lost.push({ entityId: id, campaignId });
+          if (isLibraryEntityClass(entityClass) && typeof campaignId === 'string')
+            lost.push({ entityId: id, campaignId });
         }
         const dirty = new Set(
           (
@@ -2964,6 +3122,37 @@ function toEnvelope(op: OutboxEntry): OperationEnvelope {
     batchId: op.batchId,
     createdAt: op.enqueuedAt,
   };
+}
+
+/**
+ * Where a rollback pulses (S5): the refused field, a refused create's add
+ * button, or the row of a refused whole-entry patch or delete. A group gear
+ * transfer also pulses the collection (the row may no longer be mounted)
+ * and, for a give, every item returned to the character.
+ */
+function rollbackFlashKeys(op: OutboxEntry): string[] {
+  if (
+    op.entityClass === 'campaign_shared_item' &&
+    (isGroupGearTransfer(op) || op.command === 'delete')
+  )
+    return [
+      makeFlashKey('campaign_shared_item', op.entityId, 'entry'),
+      ...(op.parentId ? [makeFlashKey('campaign_shared_item', op.parentId, 'collection')] : []),
+      ...(op.localGroupGearUndo?.inventory ?? []).map(({ before }) =>
+        makeFlashKey('character_inventory', before.id, 'entry'),
+      ),
+    ];
+  if (op.fieldPath) return [makeFlashKey(op.entityClass, op.entityId, op.fieldPath)];
+  if (op.command === 'create' && op.parentId)
+    return [makeFlashKey(op.entityClass, op.parentId, 'create')];
+  if (
+    isCampaignContentClass(op.entityClass) ||
+    op.entityClass === 'character_trait' ||
+    op.entityClass === 'character_inventory' ||
+    op.entityClass === 'character_loadout'
+  )
+    return [makeFlashKey(op.entityClass, op.entityId, 'entry')];
+  return [];
 }
 
 /**

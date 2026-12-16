@@ -49,7 +49,7 @@ export function safeReturnDestination(candidate: unknown, area: 'player' | 'admi
           /^\/oauth\/consent$/,
           new RegExp(`^/characters/${id}$`),
           new RegExp(
-            `^/campaigns/${id}(?:/(?:log|library|library-transfer|history|encounters|gm))?$`,
+            `^/campaigns/${id}(?:/(?:log|group-gear|library|library-transfer|history|encounters|gm))?$`,
           ),
           new RegExp(`^/campaigns/${id}/encounters/${id}$`),
         ];
