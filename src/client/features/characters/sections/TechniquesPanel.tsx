@@ -406,7 +406,7 @@ function TechniqueRow({
             onRoll={(level) => onRoll({ label: technique.name, baseTarget: level })}
           />
         </td>
-        <td className="px-1 text-right">
+        <td className="px-0.5 text-right sm:px-1">
           {canWrite && (
             <button
               type="button"
@@ -545,7 +545,7 @@ function TechniquesTable({
   return (
     <section className="min-w-0">
       <header
-        className="field-rollback-flash flex flex-wrap items-center justify-between gap-2 pb-3 pt-2"
+        className="field-rollback-flash flex flex-wrap items-center justify-between gap-2 pb-3"
         {...submission.flashProps}
       >
         <p className="text-xs text-base-content/60">
@@ -615,7 +615,8 @@ function TechniquesTable({
                   label="Level"
                   className="w-12 px-1 text-right sm:w-16"
                 />
-                <th scope="col" className="w-12 px-1 sm:w-16">
+                {/* Wide enough for Done plus the reserved saving slot, so the action never spills past the table. */}
+                <th scope="col" className="w-16 px-0.5 sm:w-20 sm:px-1">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>

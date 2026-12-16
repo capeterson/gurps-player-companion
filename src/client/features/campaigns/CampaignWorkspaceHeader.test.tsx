@@ -116,6 +116,55 @@ describe('CampaignWorkspaceHeader', () => {
     expect(screen.queryByText(/Image uploads are unavailable/)).not.toBeInTheDocument();
   });
 
+  it('reveals a late-shown current tab in the strip without retaking the user scroll', () => {
+    const tree = (overrides: Partial<CampaignWorkspace>) => (
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/campaigns/camp-1/gm']}>
+          <CampaignWorkspaceHeader campaignId="camp-1" workspace={workspace(overrides)} />
+        </MemoryRouter>
+      </ToastProvider>
+    );
+    // jsdom has no layout: a 300px strip whose GM dashboard tab sits at 400–480px.
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const [left, right] =
+        this.getAttribute('aria-label') === 'Campaign sections'
+          ? [0, 300]
+          : this.textContent === 'GM dashboard'
+            ? [400, 480]
+            : [0, 0];
+      return { left, right, x: left, width: right - left } as DOMRect;
+    });
+    try {
+      const { rerender } = render(tree({ canManage: false }));
+      const strip = screen.getByRole('navigation', { name: 'Campaign sections' });
+      let scrollLeft = 0;
+      Object.defineProperty(strip, 'scrollLeft', {
+        get: () => scrollLeft,
+        set: (value: number) => {
+          scrollLeft = value;
+        },
+      });
+      expect(screen.queryByRole('link', { name: 'GM dashboard' })).not.toBeInTheDocument();
+
+      // Manage permission arrives after the first render: the current tab appears.
+      rerender(tree({ viewerRole: 'manager', canManage: true }));
+      expect(screen.getByRole('link', { name: 'GM dashboard' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(scrollLeft).toBe(180);
+
+      // The user scrolls the strip back; an update with the same tabs leaves it there.
+      scrollLeft = 0;
+      rerender(tree({ viewerRole: 'owner', canManage: true }));
+      expect(scrollLeft).toBe(0);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it('marks Library and Adventure log only when this campaign holds their drafts', async () => {
     tokenStore.write({
       accessToken: `h.${btoa(JSON.stringify({ sub: 'a1' }))}.s`,

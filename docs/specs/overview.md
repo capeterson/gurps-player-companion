@@ -765,7 +765,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
 - **Balanced Overview cards.** The sheet uses one column on phones and two
   columns from 768px, including wide desktops. Attributes and Secondary attributes
   align at both edges; Status starts immediately below Attributes. Secondary
-  values use three columns where the available width supports them, and modifier
+  values use three columns at 360–767px and from 1024px up, and modifier
   groups wrap inside their cells. Utility disclosures retain their content height.
 - **Concise interaction copy.** Sheet tables, editors, combat controls, inventory,
   settings, campaign pages and library authoring omit obvious click/save/close
@@ -1086,8 +1086,9 @@ survive older save/removal settlements.
 Routes `/campaigns`, `/campaigns/:id`, `/campaigns/:id/log`, `/campaigns/:id/group-gear`,
 `/campaigns/:id/library`, `/campaigns/:id/history`, `/campaigns/:id/encounters`,
 and `/campaigns/:id/gm` form one campaign workspace. Every destination uses the
-same campaign identity header and sibling navigation; the app-header breadcrumb
-continues to show `Campaigns › campaign name › destination`. The workspace uses
+same campaign identity header and sibling navigation. Below 1024px the
+workspace heading and active tab replace the repeated campaign trail
+in the sticky header. The workspace uses
 the local campaign mirror as its fallback, so the navigation and sync-backed
 library remain available offline.
 
@@ -1165,6 +1166,8 @@ settings sections; switching sections retains drafts.
   entry in place. The category chips, search and jump strip stay pinned under
   the app header when they leave enough room for content; if the toolbar would
   occupy more than half the visible area below the header, it scrolls with the page.
+  On phones and touch screens the toolbar also scrolls away while editing
+  an entry, so the software keyboard leaves room for the form.
   Focused library form fields retain their draft and scroll below
   that toolbar when rotation, viewport resizing, or keyboard focus would conceal
   the active field. Long rich-text and raw Markdown editors track the editing
@@ -1313,7 +1316,10 @@ settings sections; switching sections retains drafts.
   their page label. Global Log and Library pages resolve their `?campaign=`
   selection into `Campaigns › <campaign name> › Log/Library`. The first level
   returns to its collection and the named level returns to that entity's main
-  page. Campaign sub-navigation carries the current campaign into Log/Library.
+  page. When the campaign workspace is present, only the first level remains
+  in the sticky header below 1024px.
+  The single row of section tabs scrolls sideways and reveals the current tab on
+  navigation and rotation. Campaign sub-navigation carries the current campaign into Log/Library.
   The window title shows `<name> · Sunbolt` while a character or campaign is
   open (`useEntityDocumentTitle`) and otherwise keeps the default
   `Sunbolt · A GURPS 4th edition companion`.
@@ -1623,6 +1629,8 @@ src/
     drafts/      Device-local explicit-save working drafts (`useWorkingDraft`, `DraftUi`, `draftStore`,
                  `useDraftIndicators`); `workingDrafts` Dexie table, never synced; lost access deletes drafts
     lib/localSessionCleanup.ts  Sign-out steps shared by the player and admin apps (no orchestrator import)
+    lib/focusedFieldVisibility.ts  In-page field and caret visibility around sticky headers,
+                 sheet navigation and the software keyboard, installed in main.tsx
     features/settings/SecurityListStatus.tsx, recentAuth.tsx  Security-list states and the
                  re-authentication round trip
     components/markdown/LinkDialog.tsx, markdownSourceEdit.ts  Themed link dialog and raw-mode formatting

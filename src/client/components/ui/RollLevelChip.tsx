@@ -25,7 +25,8 @@ export function RollLevelChip({ level, name, title, onRoll }: RollLevelChipProps
   return (
     <button
       type="button"
-      className="num rounded-md bg-primary/10 px-2 py-0.5 text-right text-base font-bold text-primary transition hover:bg-primary/20"
+      // A coarse pointer gets a 44px-tall hit area within the cell padding.
+      className="num relative rounded-md bg-primary/10 px-2 py-0.5 text-right text-base font-bold text-primary transition hover:bg-primary/20 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-2"
       aria-label={`Roll ${name}`}
       title={`Roll ${name}`}
       onClick={() => onRoll(level)}

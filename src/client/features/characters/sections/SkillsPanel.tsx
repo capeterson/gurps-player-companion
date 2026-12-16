@@ -1023,8 +1023,10 @@ function SkillsTable({
   });
 
   return (
-    <section className="card p-0">
-      <header className="flex items-center justify-between gap-3 px-4 pb-3 pt-4 sm:px-5 sm:pt-5">
+    <section className={hideHeading ? 'min-w-0' : 'card p-0'}>
+      <header
+        className={`flex items-center justify-between gap-3 pb-3 ${hideHeading ? '' : 'px-4 pt-4 sm:px-5 sm:pt-5'}`}
+      >
         <div>
           {!hideHeading && (
             <>
@@ -1049,7 +1051,11 @@ function SkillsTable({
         )}
       </header>
 
-      <div id={addId} hidden={!showAdd || !canWrite} className="px-4 pb-3 sm:px-5">
+      <div
+        id={addId}
+        hidden={!showAdd || !canWrite}
+        className={hideHeading ? 'pb-3' : 'px-4 pb-3 sm:px-5'}
+      >
         <AddSkillForm
           characterId={character.id}
           campaignId={character.campaignId ?? null}
@@ -1060,10 +1066,12 @@ function SkillsTable({
       {creation.discardDialog}
 
       {character.skills.length === 0 ? (
-        <p className="px-4 pb-5 text-sm text-base-content/60 sm:px-5">No skills yet.</p>
+        <p className={`pb-5 text-sm text-base-content/60 ${hideHeading ? '' : 'px-4 sm:px-5'}`}>
+          No skills yet.
+        </p>
       ) : (
         <>
-          <div className="px-4 pb-3 sm:px-5">
+          <div className={hideHeading ? 'pb-3' : 'px-4 pb-3 sm:px-5'}>
             <label className="input input-sm flex w-full items-center gap-2 bg-base-200">
               <svg
                 className="h-4 w-4 shrink-0 fill-none stroke-current text-base-content/50"
@@ -1150,7 +1158,9 @@ function SkillsTable({
             </p>
           )}
           {saveFailed && (
-            <output className="block px-4 pb-3 text-xs text-warning sm:px-5">
+            <output
+              className={`block pb-3 text-xs text-warning ${hideHeading ? '' : 'px-4 sm:px-5'}`}
+            >
               This browser could not save the skill order. It will reset when you leave this page.
             </output>
           )}

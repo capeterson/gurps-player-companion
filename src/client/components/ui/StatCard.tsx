@@ -20,7 +20,7 @@ export function StatCard({
 }) {
   return (
     <section className={`card rounded-box border border-base-300/60 bg-base-100 ${className}`}>
-      <header className="stat-band flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-5 py-3">
+      <header className="stat-band flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2 sm:px-5 sm:py-3">
         <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-base-content">
           {icon && <AppIcon name={icon} size={18} className="text-muted" />}
           {title}
@@ -32,7 +32,7 @@ export function StatCard({
           )}
         </span>
       </header>
-      {children != null && <div className="card-body p-5">{children}</div>}
+      {children != null && <div className="card-body p-3 sm:p-5">{children}</div>}
     </section>
   );
 }
