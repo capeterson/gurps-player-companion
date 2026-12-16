@@ -211,7 +211,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
         </div>
       </div>
       <CampaignSectionTabs links={links.filter((link) => link.show)} />
-      {settingsOpen && (
+      {settingsOpen && canManage && (
         <CampaignSettingsDialog
           open
           campaign={campaign}
