@@ -2,6 +2,7 @@ import { type Locator, type Page, expect } from '@playwright/test';
 import { test } from './authenticated-fixture';
 import { expectCharacterNavigationReady, selectCharacterSection } from './character-navigation';
 import { captureReviewScreenshot } from './review-artifacts';
+import { expectHeadingLabelsShareLine, expectSingleLineNamesMeetValues } from './table-alignment';
 
 /**
  * Sheet collection tables on touch screens: heading sort/filter controls, level
@@ -240,6 +241,12 @@ test('collection tables keep touch-sized sort, filter, roll and edit targets wit
     await expectNoHorizontalScroll(page, skills);
     await expectNoHorizontalScroll(page, languages);
     await expectNoHorizontalScroll(page, techniques);
+    for (const table of [skills, languages, techniques]) {
+      await expectHeadingLabelsShareLine(table);
+    }
+    // A one-line name centers on its 44px pencil and level chip, not above them.
+    const singleLineSkills = await expectSingleLineNamesMeetValues(skills);
+    if (width >= 640) expect(singleLineSkills, 'one-line skill rows').toBeGreaterThan(0);
     // Heading controls take touches in the heading padding around them.
     await expectHeadingTargets(skills, 'Skill');
     const skillFilter = skills.getByRole('button', { name: 'Filter Skill', exact: true });
@@ -325,6 +332,7 @@ test('collection tables keep touch-sized sort, filter, roll and edit targets wit
 
     await selectCharacterSection(page, 'Traits');
     await expectNoHorizontalScroll(page, traits);
+    await expectHeadingLabelsShareLine(traits);
     await expectHitArea(traits.getByRole('button', { name: 'Filter Trait', exact: true }), [
       'above',
       'below',
@@ -333,6 +341,7 @@ test('collection tables keep touch-sized sort, filter, roll and edit targets wit
 
     await selectCharacterSection(page, 'Inventory');
     await expectNoHorizontalScroll(page, inventory);
+    await expectHeadingLabelsShareLine(inventory);
     // Compact headings have no padding: a funnel's side touch area must not
     // reach the previous heading's sort button.
     for (const label of ['Qty', 'Wt', 'Cost']) await expectHeadingTargets(inventory, label);

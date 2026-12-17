@@ -25,7 +25,7 @@ export function StatCard({
           {icon && <AppIcon name={icon} size={18} className="text-muted" />}
           {title}
         </h2>
-        <span className="flex items-center gap-2">
+        <span className="ml-auto flex items-center gap-2">
           {headerExtra}
           {points !== undefined && (
             <span className="num text-[11px] tracking-wider text-muted">{points} pts</span>

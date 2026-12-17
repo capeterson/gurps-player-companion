@@ -115,6 +115,16 @@ test('Overview stat cards align without gaps and both columns end together', asy
             expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
             expect(s.y).toBeGreaterThanOrEqual(b.y + b.height);
           }
+          // Status values (Basic Lift, Thr / Sw, ...) never break across lines:
+          // the grid drops columns before a value outgrows its cell.
+          const statusValues = await status.locator('.num').all();
+          const lineHeight = (await box(statusValues[0])).height;
+          for (const value of statusValues) {
+            expect(
+              (await box(value)).height,
+              `Status "${await value.textContent()}" stays on one line at ${width}px`,
+            ).toBeLessThanOrEqual(lineHeight + 1);
+          }
           if (width >= 1024) {
             const [hp, will, per, fp, speed, move] = await Promise.all([
               box(page.locator('#attribute-HP')),
@@ -155,6 +165,43 @@ test('Overview stat cards align without gaps and both columns end together', asy
                 expect(controlBox.y + controlBox.height).toBeLessThanOrEqual(
                   parentBox.y + parentBox.height + 1,
                 );
+              }
+            }
+          }
+          if (state.name !== 'large-values') {
+            // Every ✦ action keeps one position per card column and row, whether
+            // or not its value carries a modifier breakdown.
+            for (const names of [
+              ['ST', 'DX', 'IQ', 'HT'],
+              ['HP', 'Will', 'Per', 'FP', 'Speed', 'Move'],
+            ]) {
+              const cells = await Promise.all(
+                names.map(async (name) => {
+                  const cell = page.locator(`#attribute-${name}`);
+                  return {
+                    name,
+                    cell: await box(cell),
+                    action: await box(
+                      cell.getByRole('button', { name: `Edit ${name} modifiers`, exact: true }),
+                    ),
+                  };
+                }),
+              );
+              for (const a of cells) {
+                for (const b of cells) {
+                  if (Math.abs(a.cell.x - b.cell.x) <= 1) {
+                    expect(
+                      Math.abs(a.action.x - b.action.x),
+                      `${a.name} and ${b.name} actions share a column at ${width}px`,
+                    ).toBeLessThanOrEqual(1);
+                  }
+                  if (Math.abs(a.cell.y - b.cell.y) <= 1) {
+                    expect(
+                      Math.abs(a.action.y - b.action.y),
+                      `${a.name} and ${b.name} actions share a row at ${width}px`,
+                    ).toBeLessThanOrEqual(1);
+                  }
+                }
               }
             }
           }

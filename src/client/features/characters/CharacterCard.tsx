@@ -52,7 +52,7 @@ export function CharacterCard({
     </h2>
   );
   return (
-    <article className="card block min-w-0 p-4 transition hover:border-border-strong">
+    <article className="card block h-full min-w-0 p-4 transition hover:border-border-strong">
       {menu ? (
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">{heading}</div>

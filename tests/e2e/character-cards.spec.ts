@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
+import { ensureThemeMode } from './header-theme';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const password = 'CorrectHorseBatteryStaple1';
@@ -42,21 +43,30 @@ test('shared character cards work across home, characters, campaign, and GM page
     ht: 14,
   });
 
+  // Inside the campaign's own pages the card omits the link back to that campaign.
   const surfaces = [
-    { name: 'home', path: '/', card: page.locator('article').filter({ hasText: longName }) },
+    {
+      name: 'home',
+      path: '/',
+      linksCampaign: true,
+      card: page.locator('article').filter({ hasText: longName }),
+    },
     {
       name: 'characters',
       path: '/characters',
+      linksCampaign: true,
       card: page.locator('article').filter({ hasText: longName }),
     },
     {
       name: 'campaign',
       path: `/campaigns/${campaign.id}`,
+      linksCampaign: false,
       card: page.locator('article').filter({ hasText: longName }),
     },
     {
       name: 'gm-dashboard',
       path: `/campaigns/${campaign.id}/gm`,
+      linksCampaign: false,
       card: page.locator('article').filter({ hasText: longName }),
     },
   ];
@@ -73,7 +83,11 @@ test('shared character cards work across home, characters, campaign, and GM page
       await expect(characterLink).toHaveAttribute('target', '_blank');
     }
     const campaignLink = surface.card.getByRole('link', { name: longCampaignName });
-    await expect(campaignLink).toHaveAttribute('href', `/campaigns/${campaign.id}`);
+    if (surface.linksCampaign) {
+      await expect(campaignLink).toHaveAttribute('href', `/campaigns/${campaign.id}`);
+    } else {
+      await expect(campaignLink).toHaveCount(0);
+    }
     for (const attribute of ['ST 11', 'DX 12', 'IQ 13', 'HT 14']) {
       await expect(surface.card.getByText(attribute, { exact: true })).toBeVisible();
     }
@@ -82,7 +96,7 @@ test('shared character cards work across home, characters, campaign, and GM page
       await page.setViewportSize({ width, height: 800 });
       await expect(surface.card).toBeVisible();
       await expect(heading).toBeVisible();
-      await expect(campaignLink).toBeVisible();
+      if (surface.linksCampaign) await expect(campaignLink).toBeVisible();
       for (const attribute of ['ST 11', 'DX 12', 'IQ 13', 'HT 14']) {
         await expect(surface.card.getByText(attribute, { exact: true })).toBeVisible();
       }
@@ -99,7 +113,7 @@ test('shared character cards work across home, characters, campaign, and GM page
       }
       for (const label of [
         heading,
-        campaignLink,
+        ...(surface.linksCampaign ? [campaignLink] : []),
         ...['ST 11', 'DX 12', 'IQ 13', 'HT 14'].map((attribute) =>
           surface.card.getByText(attribute, { exact: true }),
         ),
@@ -131,7 +145,7 @@ test('shared character cards work across home, characters, campaign, and GM page
 
   await page.setViewportSize({ width: 1113, height: 900 });
   await page.goto('/');
-  await page.getByRole('button', { name: /switch to dark mode/i }).click();
+  await ensureThemeMode(page, 'Dark');
   for (const surface of surfaces.filter(({ name }) => ['campaign', 'characters'].includes(name))) {
     await page.goto(surface.path);
     await expect(surface.card).toBeVisible({ timeout: 25_000 });

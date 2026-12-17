@@ -1,6 +1,7 @@
 import { type Locator, type Page, expect, test } from '@playwright/test';
 import { selectCharacterSection } from './character-navigation';
 import { captureReviewScreenshot } from './review-artifacts';
+import { expectHeadingLabelsShareLine, expectSingleLineNamesMeetValues } from './table-alignment';
 
 const PASSWORD = 'change-me-please-this-is-a-seed-account';
 
@@ -144,6 +145,11 @@ test('trait table and expanded editor wrap long names, notes, and modifiers resp
       } else {
         await expect(page.getByRole('button', { name: 'Sort by Type' })).toBeVisible();
       }
+      // Labels share one line even where a narrow numeric heading wraps its funnel,
+      // and a one-line trait name sits level with its numbers beside the pencil.
+      await expectHeadingLabelsShareLine(table);
+      const singleLineRows = await expectSingleLineNamesMeetValues(table);
+      if (width >= 640) expect(singleLineRows, 'one-line trait rows').toBeGreaterThan(0);
 
       const row = table.getByRole('rowgroup', { name: traitName });
       const pointsBefore = await page.getByRole('button', { name: 'Sort by Points' }).boundingBox();

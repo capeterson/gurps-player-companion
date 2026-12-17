@@ -12,6 +12,13 @@ export const CHARACTER_SECTIONS = [
 
 /** Select a sheet section through its desktop dock or mobile FAB menu. */
 export async function selectCharacterSection(page: Page, section: string) {
+  // A viewport change re-renders the dock/FAB variant on the next frames; let
+  // it settle so the variant chosen below is not unmounted mid-click.
+  await page.evaluate(() => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    return promise;
+  });
   await expectCharacterNavigationReady(page);
   // Both responsive variants intentionally share the same navigation label;
   // use the rendered variant to avoid selecting hidden mobile petals at a

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   maxIqWithMentalSecondaryCaps,
@@ -248,7 +248,7 @@ function ModifierButton({
         aria-label={`Edit ${label} modifiers`}
         aria-expanded={open}
         title="Edit modifiers"
-        className={`${DRAFT_FIELD_CLASS} num min-h-6 min-w-6 text-xs rounded px-1 border transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${
+        className={`${DRAFT_FIELD_CLASS} num relative min-h-6 min-w-6 text-xs rounded px-1 border transition-colors pointer-coarse:min-h-8 pointer-coarse:min-w-8 pointer-coarse:after:absolute pointer-coarse:after:-inset-2 ${
           active
             ? 'border-warning text-warning'
             : 'border-base-content/20 text-muted hover:text-base-content hover:border-base-content/40'
@@ -339,9 +339,37 @@ function fmtSignedDelta(value: number, scale = 1): string {
 }
 
 /**
+ * Value block of an attribute cell. The value and its ✦ action share the first
+ * line, with the action at the end of a capped width so every cell in a card
+ * column places it at the same x. A modified value's breakdown always sits on
+ * its own line below, so modified and unmodified cells keep the value and
+ * action in the same place. A value too wide for its cell wraps the action as
+ * a group instead of overlapping it.
+ */
+function StatValueRow({
+  value,
+  breakdown,
+  action,
+}: {
+  value: ReactNode;
+  breakdown?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="max-w-36">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        {value}
+        {action}
+      </div>
+      {breakdown}
+    </div>
+  );
+}
+
+/**
  * Single primary-attribute cell. When the effective value differs from the base, the
  * effective value reads as the big number and the input shrinks to a
- * small "base ±adjustment" line alongside it, including racial and trait effects.
+ * small "base ±adjustment" line below it, including racial and trait effects.
  * Tooltip on the label shows points spent / next +1 cost / what
  * the attribute influences.
  */
@@ -386,16 +414,32 @@ function PrimaryAttrCell({
       >
         <span className="label-eyebrow">{label}</span>
       </InfoTooltip>
-      <span className="flex flex-wrap items-baseline gap-2">
-        {totalAdjustment !== 0 ? (
-          <>
+      <StatValueRow
+        value={
+          totalAdjustment !== 0 ? (
             <span
               className={`num text-2xl font-semibold ${tempTotal !== 0 ? 'text-warning' : ''}`}
               title={`Effective ${effective} (base ${baseValue} ${fmtSignedDelta(totalAdjustment)})`}
             >
               {effective}
             </span>
-            <span className="num text-[11px] text-base-content/60 flex items-baseline gap-0.5">
+          ) : (
+            <AttrInput
+              label={`${label} base`}
+              field={base}
+              value={baseValue}
+              characterId={characterId}
+              canWrite={canWrite}
+              min={min}
+              max={max}
+              width="w-14"
+              size="lg"
+            />
+          )
+        }
+        breakdown={
+          totalAdjustment !== 0 && (
+            <span className="num mt-0.5 flex items-baseline gap-0.5 text-[11px] text-base-content/60">
               <AttrInput
                 label={`${label} base`}
                 field={base}
@@ -411,32 +455,22 @@ function PrimaryAttrCell({
                 {fmtSignedDelta(totalAdjustment)}
               </span>
             </span>
-          </>
-        ) : (
-          <AttrInput
-            label={`${label} base`}
-            field={base}
-            value={baseValue}
-            characterId={characterId}
-            canWrite={canWrite}
-            min={min}
-            max={max}
-            width="w-14"
-            size="lg"
-          />
-        )}
-        {canWrite && (
-          <ModifierButton
-            label={label}
-            tempTotal={tempTotal}
-            tempManual={tempManual}
-            onApplyTempManual={(v) => tempEffects.setManualAxis(axis, v)}
-            tempFlashKey={tempEffects.flashKey}
-            baseValue={baseValue}
-            characterId={characterId}
-          />
-        )}
-      </span>
+          )
+        }
+        action={
+          canWrite && (
+            <ModifierButton
+              label={label}
+              tempTotal={tempTotal}
+              tempManual={tempManual}
+              onApplyTempManual={(v) => tempEffects.setManualAxis(axis, v)}
+              tempFlashKey={tempEffects.flashKey}
+              baseValue={baseValue}
+              characterId={characterId}
+            />
+          )
+        }
+      />
     </div>
   );
 }
@@ -504,39 +538,45 @@ function SecondaryModCell({
       >
         <span className="label-eyebrow">{label}</span>
       </InfoTooltip>
-      <span className="flex flex-wrap items-baseline gap-2">
-        <span
-          className={`num text-xl font-semibold ${tempTotal !== 0 ? 'text-warning' : ''}`}
-          title={adjusted ? `Effective ${displayValue} (${breakdown})` : undefined}
-        >
-          {displayValue}
-        </span>
-        {adjusted && (
-          <span className="num text-xs text-muted flex items-baseline gap-0.5">
-            <span>{fmtRaw(baseRaw)}</span>
-            {modValue !== 0 && <span>{fmtSignedDelta(modValue, modScale ?? 1)}</span>}
-            {tempTotal !== 0 && (
-              <span className="text-warning">{fmtSignedDelta(tempTotal, modScale ?? 1)}</span>
-            )}
+      <StatValueRow
+        value={
+          <span
+            className={`num text-xl font-semibold ${tempTotal !== 0 ? 'text-warning' : ''}`}
+            title={adjusted ? `Effective ${displayValue} (${breakdown})` : undefined}
+          >
+            {displayValue}
           </span>
-        )}
-        {canWrite && (
-          <ModifierButton
-            label={label}
-            baseValue={baseRaw}
-            characterId={characterId}
-            tempTotal={tempTotal}
-            tempManual={tempManual}
-            onApplyTempManual={(v) => tempEffects.setManualAxis(axis, v)}
-            tempFlashKey={tempEffects.flashKey}
-            permField={modField}
-            permValue={modValue}
-            permCostLabel={info.nextCostLabel}
-            permMax={permMax}
-            displayScale={modScale}
-          />
-        )}
-      </span>
+        }
+        breakdown={
+          adjusted && (
+            <span className="num flex items-baseline gap-0.5 text-xs text-muted">
+              <span>{fmtRaw(baseRaw)}</span>
+              {modValue !== 0 && <span>{fmtSignedDelta(modValue, modScale ?? 1)}</span>}
+              {tempTotal !== 0 && (
+                <span className="text-warning">{fmtSignedDelta(tempTotal, modScale ?? 1)}</span>
+              )}
+            </span>
+          )
+        }
+        action={
+          canWrite && (
+            <ModifierButton
+              label={label}
+              baseValue={baseRaw}
+              characterId={characterId}
+              tempTotal={tempTotal}
+              tempManual={tempManual}
+              onApplyTempManual={(v) => tempEffects.setManualAxis(axis, v)}
+              tempFlashKey={tempEffects.flashKey}
+              permField={modField}
+              permValue={modValue}
+              permCostLabel={info.nextCostLabel}
+              permMax={permMax}
+              displayScale={modScale}
+            />
+          )
+        }
+      />
     </div>
   );
 }
@@ -921,7 +961,7 @@ function StatusPanel({ character }: { character: CharacterDetail }) {
 
   return (
     <StatCard title="Status">
-      <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <Stat
           singleLine
           label={

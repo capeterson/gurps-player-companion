@@ -347,11 +347,25 @@ test.describe('character sheet on coarse-touch phones', () => {
         await expect(page.locator('#attribute-ST')).toContainText('+50');
         for (const name of ['ST', 'HP', 'Will', 'Speed']) {
           const button = page.getByRole('button', { name: `Edit ${name} modifiers`, exact: true });
+          // The ✦ box is compact; its touch area covers the 44px square around it.
+          await button.evaluate((element) => element.scrollIntoView({ block: 'center' }));
           const target = await box(button);
-          expect(
-            Math.min(target.width, target.height),
-            `${name} modifier keeps a 44px touch target at ${label}`,
-          ).toBeGreaterThanOrEqual(43.5);
+          const cx = target.x + target.width / 2;
+          const cy = target.y + target.height / 2;
+          for (const [dx, dy] of [
+            [-21, -21],
+            [21, -21],
+            [-21, 21],
+            [21, 21],
+          ]) {
+            const hit = await page.evaluate(
+              ([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.ariaLabel ?? null,
+              [cx + dx, cy + dy],
+            );
+            expect(hit, `${name} modifier keeps a 44px touch target at ${label}`).toBe(
+              `Edit ${name} modifiers`,
+            );
+          }
         }
         await expectCellsContainControls(page, ['ST', 'DX', 'IQ', 'HT', ...SECONDARY]);
 

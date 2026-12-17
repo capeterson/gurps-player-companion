@@ -690,7 +690,7 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
         className={`${expanded ? 'bg-primary/5 ' : ''}scroll-mt-24 target:!bg-primary/20 target:outline target:outline-2 target:outline-primary`}
       >
         <td className="min-w-0 py-2">
-          <div className="flex min-w-0 items-start gap-1">
+          <div className="flex min-w-0 items-center gap-1">
             <div className="min-w-0 flex-1">
               <span className="flex min-w-0 items-center gap-1.5">
                 {hasDetails ? (
@@ -1113,7 +1113,7 @@ function SkillsTable({
                     sort="basis"
                     preferences={preferences}
                     onSort={sortBy}
-                    headerClassName="w-0 p-0 text-center sm:w-20"
+                    headerClassName="w-0 px-0 text-center sm:w-20"
                     hideButtonOnMobile
                   />
                   <SortableHeader

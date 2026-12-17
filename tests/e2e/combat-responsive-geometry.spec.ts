@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { Pool } from 'pg';
 import { selectCharacterSection } from './character-navigation';
 import { attachReviewScreenshot } from './review-artifacts';
+import { expectHeadingLabelsShareLine } from './table-alignment';
 
 const widths = [
   { width: 320, height: 568 },
@@ -446,6 +448,7 @@ test('Combat names illegal armor in the warning and incoming damage dialog acros
 
 test('Attacks keep one dense, contained row per attack mode across viewports', async ({
   page,
+  browser,
 }, testInfo) => {
   test.skip(
     !process.env.ADMIN_E2E_DATABASE_URL,
@@ -625,6 +628,8 @@ test('Attacks keep one dense, contained row per attack mode across viewports', a
     for (const viewport of viewports) {
       await test.step(`${viewport.width}×${viewport.height}`, async () => {
         await page.setViewportSize(viewport);
+        // Sort-button and plain headings keep one label line and type size.
+        await expectHeadingLabelsShareLine(attacks);
         await expect(attacks.getByRole('link', { name: longPistol })).toHaveText(longPistol);
         await expect(
           attacks.getByRole('rowgroup', { name: 'Rapier' }).getByRole('button', {
@@ -771,6 +776,52 @@ test('Attacks keep one dense, contained row per attack mode across viewports', a
             .evaluate((node) => node.setAttribute('data-theme', 'heliolance'));
         }
       });
+    }
+
+    // On a coarse pointer the drag handle keeps its 44px target; a one-line
+    // weapon name centers on it instead of leaving the gap below the name.
+    const touch = await browser.newContext({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 390, height: 844 },
+      serviceWorkers: 'block',
+    });
+    try {
+      const touchPage = await touch.newPage();
+      const login = await touchPage.request.post('/api/v1/auth/login', {
+        data: { email, password: 'CorrectHorseBatteryStaple1' },
+      });
+      expect(login.status(), await login.text()).toBe(200);
+      // Match the session snapshot shape the app requires (see authenticated-fixture).
+      const snapshot = {
+        ...(await login.json()),
+        sessionId: randomUUID(),
+        version: 0,
+        refreshRequestId: randomUUID(),
+      };
+      await touch.addInitScript((pair) => {
+        if (!localStorage.getItem('gpc.tokenPair.v1')) {
+          localStorage.setItem('gpc.tokenPair.v1', JSON.stringify(pair));
+        }
+      }, snapshot);
+      await touchPage.goto(`/characters/${characterId}`);
+      await selectCharacterSection(touchPage, 'Combat');
+      const touchAttacks = touchPage.getByRole('table', { name: 'Attacks' });
+      await expect(touchAttacks).toBeVisible();
+      await expectHeadingLabelsShareLine(touchAttacks);
+      for (const name of ['Rapier', 'Main-Gauche', 'Large Knife', 'Brass Knuckles']) {
+        const group = touchAttacks.getByRole('rowgroup', { name });
+        const handle = group.getByRole('button', { name: /^Reorder attack/ });
+        const weapon = group.getByRole('link', { name, exact: true });
+        const [handleBox, weaponBox] = [await handle.boundingBox(), await weapon.boundingBox()];
+        expect(handleBox && weaponBox).toBeTruthy();
+        if (!handleBox || !weaponBox) continue;
+        expect(handleBox.height).toBeGreaterThanOrEqual(43.5);
+        const offset = weaponBox.y + weaponBox.height / 2 - (handleBox.y + handleBox.height / 2);
+        expect(Math.abs(offset), `${name} centers on its drag handle`).toBeLessThanOrEqual(1);
+      }
+    } finally {
+      await touch.close();
     }
   } finally {
     try {

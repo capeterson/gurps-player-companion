@@ -139,7 +139,7 @@ export function SettingsPage() {
       <NotificationsSection userId={me.data?.id} />
       <ExperimentalFeaturesSection userId={me.data?.id} />
 
-      <section className="max-w-lg">
+      <section>
         <div className="card gap-4 p-card">
           <div>
             <p className="label-eyebrow">Preferences</p>
@@ -159,7 +159,7 @@ export function SettingsPage() {
         </div>
       </section>
 
-      <section className="max-w-lg">
+      <section>
         <form
           className="card gap-4 p-card"
           onSubmit={(e) => {
@@ -218,7 +218,7 @@ export function SettingsPage() {
         </form>
       </section>
 
-      <section id="passkeys" className="max-w-lg scroll-mt-20">
+      <section id="passkeys" className="scroll-mt-20">
         <div className="card gap-4 p-card">
           <div>
             <p className="label-eyebrow">Security</p>
