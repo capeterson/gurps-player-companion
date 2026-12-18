@@ -11,7 +11,12 @@ test('signed-in home is the characters listing with recent-first cards', async (
 }, testInfo) => {
   test.setTimeout(90_000);
   const suffix = `${Date.now()}`;
-  const names = [`Older hero ${suffix}`, `Newer hero ${suffix}`];
+  // The older name wraps over several lines so its card is taller than a
+  // neighbouring card's content.
+  const names = [
+    `Older hero ${suffix} of the Long Winding Eastern Marches and Distant Western Reaches`,
+    `Newer hero ${suffix}`,
+  ];
   for (const name of names) {
     await page.goto('/');
     await page.getByLabel('New character name').fill(name);
@@ -35,6 +40,33 @@ test('signed-in home is the characters listing with recent-first cards', async (
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
       .toBeLessThanOrEqual(width);
+    // Cards sharing a grid row share their top and bottom edges.
+    const cardRows = await page.locator('main ul > li > article').evaluateAll((articles) => {
+      const rows = new Map<number, number[]>();
+      for (const article of articles) {
+        const box = article.getBoundingClientRect();
+        const top = Math.round(box.top);
+        rows.set(top, [...(rows.get(top) ?? []), Math.round(box.bottom)]);
+      }
+      return [...rows.values()];
+    });
+    expect(cardRows.length).toBeGreaterThan(0);
+    for (const bottoms of cardRows) {
+      expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThanOrEqual(1);
+    }
+    // From 640px the name field fills its column, with Create beside it.
+    if (width >= 640) {
+      const input = await page.getByLabel('New character name').boundingBox();
+      const create = await page.getByRole('button', { name: 'Create', exact: true }).boundingBox();
+      expect(input).not.toBeNull();
+      expect(create).not.toBeNull();
+      if (input && create) {
+        const gap = create.x - (input.x + input.width);
+        expect(gap).toBeGreaterThanOrEqual(8);
+        expect(gap).toBeLessThanOrEqual(16);
+        expect(create.y + create.height).toBeCloseTo(input.y + input.height, 0);
+      }
+    }
     await expect(
       page
         .getByRole('navigation', { name: 'Primary navigation' })

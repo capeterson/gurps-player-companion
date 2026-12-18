@@ -171,6 +171,22 @@ test('account security, API key and connected app controls fit responsive viewpo
           expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.width);
           expect(metrics.right).toBeLessThanOrEqual(viewport.width);
         }
+        // Every settings card spans the same column: shared left and right edges.
+        const cardEdges = await page
+          .getByRole('main')
+          .getByRole('heading', { level: 2 })
+          .evaluateAll((headings) =>
+            headings.map((heading) => {
+              const box = heading.closest('section')?.getBoundingClientRect();
+              return { name: heading.textContent, left: box?.left, right: box?.right };
+            }),
+          );
+        expect(cardEdges.length).toBeGreaterThanOrEqual(8);
+        const [firstCard] = cardEdges;
+        for (const card of cardEdges) {
+          expect(card.left, card.name ?? '').toBeCloseTo(firstCard?.left ?? Number.NaN, 0);
+          expect(card.right, card.name ?? '').toBeCloseTo(firstCard?.right ?? Number.NaN, 0);
+        }
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           viewport.width,
         );

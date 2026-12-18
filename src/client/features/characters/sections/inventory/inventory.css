@@ -110,7 +110,9 @@
     width: 100%;
   }
 
-  /* Headings stay as one compact row so phones can still sort and filter. */
+  /* Headings stay as one compact row so phones can still sort and filter.
+     Labels share the row's top line; a funnel that wraps under a narrow
+     label (Item at 320px) must not push its neighbors' labels down. */
   .inventory-table > thead {
     display: block;
     border-bottom: 1px solid var(--color-base-300);
@@ -118,7 +120,7 @@
 
   .inventory-table > thead > tr {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 2px;
     padding: 2px 4px 2px var(--inventory-gutter);
   }

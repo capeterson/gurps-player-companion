@@ -121,7 +121,8 @@ test('authenticated header navigation and account menu survive resize', async ({
           expect(campaigns.y + campaigns.height / 2).toBeCloseTo(row, 0);
           expect(syncBox.y + syncBox.height / 2).toBeCloseTo(row, 0);
           expect(characters.x).toBeGreaterThanOrEqual(mark.x + mark.width);
-          expect(characters.x + characters.width).toBeLessThanOrEqual(campaigns.x);
+          // The labels have no padding on phones, so a visible gap separates them.
+          expect(campaigns.x - (characters.x + characters.width)).toBeGreaterThanOrEqual(4);
           expect(campaigns.x + campaigns.width).toBeLessThanOrEqual(syncBox.x);
         }
       }

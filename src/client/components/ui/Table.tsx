@@ -398,7 +398,7 @@ export function TableHeader({
   if (!enabled) {
     // Isolated so a sort button's touch extension stays above the heading.
     return (
-      <th {...props} className={`isolate ${props.className ?? ''}`} scope="col">
+      <th {...props} className={`isolate align-top ${props.className ?? ''}`} scope="col">
         {children ?? label}
       </th>
     );
@@ -407,6 +407,7 @@ export function TableHeader({
   return (
     <th
       {...props}
+      className={`align-top ${props.className ?? ''}`}
       scope="col"
       onContextMenu={(event) => {
         event.preventDefault();
@@ -428,7 +429,9 @@ export function TableHeader({
     >
       {/* Right-aligned headings render the filter button first so the label's
           edge lines up with the values; it wraps below a label that fills a
-          narrow column instead of overflowing. The row is isolated so touch
+          narrow column instead of overflowing. Headings align to the top so a
+          wrapped funnel hangs below its label instead of lifting that label
+          above its neighbors. The row is isolated so touch
           extensions paint above the heading but below its visible controls;
           the label and funnel wrapper let those extensions take their taps. */}
       <span

@@ -43,7 +43,7 @@ export function ConnectedAppsSection() {
   });
 
   return (
-    <section className="max-w-lg">
+    <section>
       <div className="card gap-4 p-card">
         <div>
           <p className="label-eyebrow">Delegated access</p>

@@ -27,6 +27,10 @@ expectations come from observed regressions and explicit user preferences.
 - Let numeric values and their modifier controls wrap as a group when necessary;
   never overlap adjacent values, clip controls or assume a sample value is the
   maximum supported value. Keep editable values close to their own action.
+- Repeated cells keep each inline action in one position whether or not the
+  value is modified. Put variable breakdowns (base, mods, temporary deltas) on
+  their own line instead of between a value and its action, so actions line up
+  across a card's rows and columns.
 - Saving feedback must not reflow an editor or anchored popup during a click.
   Skill and trait editors show no saving indicator (saves are local); adding
   a caption on blur can move a contributor link between pointer down and up.

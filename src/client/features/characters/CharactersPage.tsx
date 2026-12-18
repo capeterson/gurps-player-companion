@@ -114,7 +114,7 @@ export function CharactersPage() {
           <label className="form-control">
             <span className="label-text">New character name</span>
             <input
-              className="input input-bordered"
+              className="input input-bordered w-full"
               value={name}
               onChange={(e) => {
                 latestName.current = e.target.value;

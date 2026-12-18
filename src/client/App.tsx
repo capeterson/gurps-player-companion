@@ -252,7 +252,7 @@ export function App() {
             <nav
               data-workspace-row
               aria-label="Primary navigation"
-              className={`flex min-w-0 flex-1 flex-wrap items-center sm:gap-1 ${characterDetail ? 'min-[1280px]:flex-nowrap' : ''}`}
+              className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 sm:gap-1 ${characterDetail ? 'min-[1280px]:flex-nowrap' : ''}`}
             >
               <div
                 className={`flex min-w-0 items-center rounded-field transition ${
@@ -262,7 +262,7 @@ export function App() {
                 <Link
                   to="/characters"
                   aria-current={charactersListing ? 'page' : undefined}
-                  className={`inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-field px-0.5 text-xs font-medium transition sm:h-9 sm:px-3.5 sm:text-sm ${
+                  className={`inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-field text-xs font-medium transition sm:h-9 sm:px-3.5 sm:text-sm ${
                     characterActive
                       ? 'text-base-content'
                       : 'text-muted hover:bg-base-content/10 hover:text-base-content'
@@ -295,7 +295,7 @@ export function App() {
                 <Link
                   to={CAMPAIGN_ROOT}
                   aria-current={location.pathname === CAMPAIGN_ROOT ? 'page' : undefined}
-                  className={`inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-field px-0.5 text-xs font-medium transition sm:h-9 sm:px-3.5 sm:text-sm ${
+                  className={`inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-field text-xs font-medium transition sm:h-9 sm:px-3.5 sm:text-sm ${
                     campaignActive
                       ? 'text-base-content'
                       : 'text-muted hover:bg-base-content/10 hover:text-base-content'

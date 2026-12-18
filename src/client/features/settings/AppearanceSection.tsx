@@ -13,7 +13,7 @@ export function AppearanceSection() {
   const { preferences } = useThemeState();
   const { flashProps } = useFlashState(themePreferenceFlashKey('lightTheme'));
   return (
-    <section className="max-w-lg">
+    <section>
       <div className="card gap-4 p-card">
         <div>
           <p className="label-eyebrow">Preferences</p>

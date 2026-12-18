@@ -231,9 +231,11 @@ function AttackTable({ character, openRoll }: AttacksCardProps) {
         className={`px-1.5 ${className}`}
         aria-sort={active ? (preferences.descending ? 'descending' : 'ascending') : 'none'}
       >
+        {/* Inherit the heading row's type size so sort labels match the plain
+            Damage and Reach / Range labels beside them. */}
         <button
           type="button"
-          className="btn btn-ghost btn-xs -ml-1 h-auto min-h-0 whitespace-nowrap px-1 py-1 font-semibold"
+          className="btn btn-ghost btn-xs -ml-1 h-auto min-h-0 whitespace-nowrap px-1 py-1 text-[length:inherit] font-semibold"
           aria-label={phoneLabel ? label : undefined}
           onClick={() => sortBy(sort)}
         >
@@ -365,8 +367,8 @@ function AttackTable({ character, openRoll }: AttacksCardProps) {
           className="table table-sm w-full max-sm:block"
         >
           <caption className="sr-only">Equipped weapon attacks.</caption>
-          <thead className="max-sm:block">
-            <tr className="max-sm:flex max-sm:items-center">
+          <thead className="text-xs max-sm:block">
+            <tr className="max-sm:flex max-sm:items-start">
               <th scope="col" className="w-8 px-1 max-sm:w-6 max-sm:shrink-0 max-sm:px-0">
                 <span className="sr-only">Custom order</span>
               </th>
@@ -375,7 +377,7 @@ function AttackTable({ character, openRoll }: AttacksCardProps) {
               <TableHeader
                 column="damage"
                 label="Damage"
-                className="px-1.5 text-right max-sm:ml-auto sm:w-20"
+                className="px-1.5 text-right max-sm:ml-auto sm:w-24"
               />
               {sortHeader('Type', 'type', 'max-sm:hidden sm:w-12')}
               <th scope="col" className="w-9 px-1 max-sm:hidden">
@@ -676,7 +678,7 @@ function AttackTable({ character, openRoll }: AttacksCardProps) {
                         <th
                           scope="rowgroup"
                           rowSpan={rows.length}
-                          className={`${CELL} ${rule} pt-2 font-normal max-sm:col-span-3 max-sm:col-start-2 max-sm:row-start-1 max-sm:pt-1 max-sm:pb-0`}
+                          className={`${CELL} ${rule} pt-2 font-normal max-sm:col-span-3 max-sm:col-start-2 max-sm:row-start-1 max-sm:self-center max-sm:py-0`}
                         >
                           <InventoryAnchorLink
                             itemId={w.id}

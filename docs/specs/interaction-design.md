@@ -59,7 +59,8 @@ GM dashboard use `features/characters/CharacterCard.tsx`. Its shared shell:
 portrait/name linked to the sheet, a separate campaign link (`showCampaign`,
 off inside the campaign's own pages), and a
 single compact ST/DX/IQ/HT line. Long character and campaign names wrap inside
-the card. Grid breakpoints remain appropriate to each surrounding page.
+the card. Grid breakpoints remain appropriate to each surrounding page; cards in
+the same grid row share their top and bottom edges.
 
 The roster evaluates the local share gate before displaying attributes, so
 minimal viewers keep an identity-only card even before the masking sweep runs.
@@ -287,12 +288,20 @@ regular sheet name uses the phone size. Below 768px the end of the sheet
 reserves 5rem plus the bottom safe area for the navigation button.
 Secondary attributes use three columns from 360–767px and from 1024px upward,
 so wide paired cards display their values in two rows rather than leaving a hole
-below Attributes. Numeric value/modifier groups can wrap within their cells.
+below Attributes. In Attributes and Secondary attributes each value shares its
+line with its ✦ modifier button, which ends a capped cell width so the buttons
+line up by column and row; a modified value's base and adjustment breakdown sits
+on its own line below, so modifiers never shift the value or button. A value too
+wide for its cell wraps the button below it rather than overlapping. On coarse
+pointers the ✦ button draws a 32px box with an invisible 44px touch target, so
+values keep room beside it in three-column phone cells.
 The utility column holds the non-folding Points card (a header-only data card
 whose total opens the bucket breakdown in a tooltip), the non-folding
 Encumbrance card (the same stat-card chrome, with its tier badge in the header
 and the carry bar inside), and Conditional effects, which shows only its heading
-when folded. Status uses a four-column grid with single-line labels; Parry + and
+when folded. Status uses single-line labels in two columns on phones, four in the
+full-width card from 640px, two in the half-width card from 768px, three from
+1024px and four from 1280px, so values such as Thr / Sw stay on one line; Parry + and
 Block + are shown only when nonzero. In two
 columns, Status and the utility column end on the same line: the Encumbrance
 card stretches to fill the remaining column height while Points and Conditional
@@ -376,6 +385,11 @@ adds a presentation-only switch above that filter's values (Inventory's
 **Group by type**); the table owner decides what grouping renders. Filtering
 preferences are device-local and scoped by character/campaign/table identity,
 never server fields or outbox operations. Action columns are ordinary headers.
+Labels in one heading row share a top line and type size, whether a heading
+sorts or not; a funnel that does not fit beside its label in a narrow column
+wraps below it rather than lifting the label above its neighbors. A summary
+row's values center on its name block, so a one-line trait or skill name sits
+level with its points and level beside the taller pencil.
 
 Touch users can tap the padding around compact heading controls. Opening a
 column filter focuses the panel instead of raising the software keyboard;
@@ -750,7 +764,8 @@ Section bands and sheet navigation carry only a quieter reflection and a fine ri
 rows, forms, and open menus stay matte.
 The current Characters or Campaigns destination has no fill, so the spell stays
 visible behind the navigation: from 640px a fine glass-rim outline marks it,
-and below 640px (where the labels have no padding) a 2px primary underline sits
+and below 640px (where the labels have no padding and a 6px gap separates them,
+keeping the phone header to one row at 320px) a 2px primary underline sits
 under the label, while a soft veil fades the spell behind the labels. Hover uses
 a faint foreground tint and keyboard focus an inset solid primary outline; open
 menus stay opaque.
@@ -950,7 +965,8 @@ that line takes a further −4 (B14, MA83) unless Off-Hand Weapon Training cover
 its skill (MA50). The choice is turn-local, held in `DualWeaponProvider`, and
 cleared by a new maneuver or character. B417 itself was not readable; the rule is
 taken from the Martial Arts entries that restate it. Below 640px the same table rows become a
-grid: the weapon name and handle take the group's first line, each mode keeps its
+grid: the weapon name and handle take the group's first line (a one-line name
+centers on the handle's 44px coarse-pointer target), each mode keeps its
 skill/level and damage/type chips on one line, Reach / Range drops to a muted
 line beneath it, and the Type and Reach / Range headings are hidden, so Type is
 not sortable there. The table elements keep their native roles at every width.

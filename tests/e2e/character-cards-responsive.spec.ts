@@ -94,7 +94,9 @@ test('character cards wrap long names and keep sheet and campaign links reachabl
             if (box) {
               expect(box.x).toBeGreaterThanOrEqual(0);
               expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
-              expect(box.y).toBeGreaterThanOrEqual(0);
+              // Scrolling snaps to whole pixels, so a label at a half-pixel offset
+              // can sit 0.5px above the top edge; the other edges allow 1px too.
+              expect(box.y).toBeGreaterThanOrEqual(-1);
               expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
             }
             const widths = await label.evaluate((element) => ({

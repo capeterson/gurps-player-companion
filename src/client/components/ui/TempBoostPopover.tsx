@@ -233,9 +233,9 @@ function Section({
 }) {
   return (
     <div className="mb-3">
-      <div className="flex items-baseline justify-between mb-1">
-        <span className="label-eyebrow">{title}</span>
-        {hint && <span className="text-xs text-dim">{hint}</span>}
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <span className="label-eyebrow shrink-0">{title}</span>
+        {hint && <span className="min-w-0 text-xs text-dim">{hint}</span>}
       </div>
       <div className="flex items-center gap-1.5">
         <button

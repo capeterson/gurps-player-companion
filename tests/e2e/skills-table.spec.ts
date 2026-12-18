@@ -1,6 +1,7 @@
 import { type Locator, type Page, expect, test } from '@playwright/test';
 import { selectCharacterSection } from './character-navigation';
 import { captureReviewScreenshot } from './review-artifacts';
+import { expectHeadingLabelsShareLine, expectSingleLineNamesMeetValues } from './table-alignment';
 
 const PASSWORD = 'change-me-please-this-is-a-seed-account';
 
@@ -109,6 +110,11 @@ test('skill table and inline editor stay compact across mobile and desktop break
       } else {
         await expect(page.getByRole('button', { name: 'Sort by Attr/Dif' })).toBeVisible();
       }
+      // Labels share one line even where a narrow numeric heading wraps its funnel,
+      // and a one-line skill name sits level with its numbers beside the pencil.
+      await expectHeadingLabelsShareLine(table);
+      const singleLineRows = await expectSingleLineNamesMeetValues(table);
+      if (width >= 640) expect(singleLineRows, 'one-line skill rows').toBeGreaterThan(0);
       const pointsBefore = await page.getByRole('button', { name: 'Sort by Points' }).boundingBox();
       const levelBefore = await page.getByRole('button', { name: 'Sort by Level' }).boundingBox();
 
