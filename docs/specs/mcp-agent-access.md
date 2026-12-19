@@ -618,9 +618,18 @@ The `library_race` tool covers owner-only race create/update/delete with REST-sh
 `get_character_loadouts` reads `GET /characters/{id}/loadouts` (full view only).
 The `character_loadout` task tool covers `create`, `update`, `delete`, `equip`
 and `restore_last_equipped`, sharing the REST handlers and `services/loadouts.ts`
-with the sync dispatcher: the server plans and applies each switch atomically
-under the character's inventory lock, in one audit batch. Guests may read the
-list; every write is refused. The parity matrix exercises every action with the
+with the sync dispatcher. In `itemIds`, a UUID means equip; an instruction
+specifies `itemId`, `action` (`equip`, `carry`, `stash`, `unchanged`), an
+optional saved item `name` and, only for stash, an optional `location`.
+`mode: "complete"` (default) unequips unlisted items in place; `"partial"`
+leaves them alone. Missing items remain in the list for repair.
+
+The server applies each switch atomically under the character's inventory
+lock, in one audit batch. Reapplying an already active loadout without
+changes keeps Last Equipped intact. For `restore_last_equipped`, pass
+`query: { "preserveChanges": "true" }` to keep manual changes made after the
+switch; by default restore returns to the previous equipment. Guests may read
+the list but cannot write. The parity matrix exercises every action with the
 second actor's rate budget. See [equipment-loadouts.md](equipment-loadouts.md).
 
 ## Group gear

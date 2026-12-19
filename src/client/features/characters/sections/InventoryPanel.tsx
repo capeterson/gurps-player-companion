@@ -70,6 +70,7 @@ import { InventoryRow } from './InventoryRow.tsx';
 import { InventoryLocationGroup } from './inventory/InventoryLocationGroup.tsx';
 import { InventoryTypeGroup } from './inventory/InventoryTypeGroup.tsx';
 import { LoadoutEditor } from './inventory/LoadoutEditor.tsx';
+import { LoadoutThreshold } from './inventory/LoadoutPreview.tsx';
 import { LoadoutsMenu } from './inventory/LoadoutsMenu.tsx';
 import { clearOpenSections } from './inventory/inventoryEditorState.ts';
 import {
@@ -243,6 +244,9 @@ export function InventoryPanel({
   const editedLoadout = canWrite
     ? loadoutData.loadouts.find((loadout) => loadout.id === editingLoadout?.id)
     : undefined;
+  function editLoadout(id: string, created = false) {
+    setEditingLoadout({ id, focusName: created });
+  }
   const [sorts, setSorts] = useState(() => ({
     worn: readInventoryTablePreferences(characterId, 'worn'),
     stashed: readInventoryTablePreferences(characterId, 'stashed'),
@@ -1021,6 +1025,7 @@ export function InventoryPanel({
               </span>
             </span>
           </InfoTooltip>
+          <LoadoutThreshold encumbrance={encumbrance} />
         </header>
       )}
 
@@ -1176,16 +1181,10 @@ export function InventoryPanel({
             )}
             {(canWrite || loadoutData.loadouts.length > 0) && (
               <LoadoutsMenu
-                characterId={characterId}
+                character={character}
                 canWrite={canWrite}
-                items={items}
-                basicLift={
-                  character.libraryEffectsKnown === false ? undefined : encumbrance?.basicLift
-                }
                 data={loadoutData}
-                onEdit={(loadoutId, created) =>
-                  setEditingLoadout({ id: loadoutId, focusName: created === true })
-                }
+                onEdit={editLoadout}
               />
             )}
             {canWrite && (
@@ -1206,9 +1205,9 @@ export function InventoryPanel({
         <div className="px-2 pt-2 sm:px-5">
           <LoadoutEditor
             key={editedLoadout.id}
-            characterId={characterId}
+            character={character}
             loadout={editedLoadout}
-            items={items}
+            onEdit={editLoadout}
             focusName={editingLoadout?.focusName ?? false}
             onClose={() => setEditingLoadout(null)}
           />

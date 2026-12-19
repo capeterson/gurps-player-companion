@@ -1187,12 +1187,15 @@ describe('summarizeEvent equipment loadouts', () => {
       oldRow: Record<string, unknown> | null,
       newRow: Record<string, unknown> | null,
     ) => summarizeEvent({ entityClass: 'character_loadout', op, oldRow, newRow }).summary;
-    const melee = { name: 'Melee', item_ids: [], sort_order: 0 };
+    const melee = { name: 'Melee', mode: 'complete', item_ids: [], sort_order: 0 };
     expect(loadout('insert', null, melee)).toBe('Created loadout Melee');
     expect(loadout('update', melee, { ...melee, name: 'Duel' })).toBe(
       'Renamed loadout Melee to Duel',
     );
     expect(loadout('update', melee, { ...melee, item_ids: ['a'] })).toBe('Changed items in Melee');
+    expect(loadout('update', melee, { ...melee, mode: 'partial' })).toBe(
+      'Changed loadout Melee to partial',
+    );
     expect(loadout('update', melee, { ...melee, sort_order: 2 })).toBe('Reordered loadout Melee');
     expect(loadout('delete', melee, null)).toBe('Deleted loadout Melee');
   });

@@ -4,6 +4,7 @@ import {
   type LoadoutInventoryItem,
   equipmentSwitchProblem,
   equipmentSwitchUpdates,
+  isRedundantSwitch,
   loadoutDelta,
   loadoutMoveUpdates,
   nextLoadoutSortOrder,
@@ -135,20 +136,153 @@ describe('planLoadoutSwitch', () => {
     });
   });
 
-  it('skips items with nothing to carry and ignores deleted ids', () => {
+  it('distinguishes deleted IDs from items with no quantity', () => {
     const items = [item(ids.arrows, { quantity: 0 }), item(ids.sword)];
-    const { record, skipped } = planLoadoutSwitch(
+    const { record, skipped, missingIds } = planLoadoutSwitch(
       items,
       { id: ids.melee, name: 'Melee', itemIds: [ids.arrows, ids.sword, ids.quiver] },
       null,
       NOW,
     );
     expect(skipped).toEqual([{ itemId: ids.arrows, reason: 'quantity' }]);
+    expect(missingIds).toEqual([ids.quiver]);
     expect(
       apply(items, record)
         .filter((row) => row.equipped)
         .map((row) => row.id),
     ).toEqual([ids.sword]);
+  });
+
+  it('stashes a partial pack, extracting only explicit carry and equip exceptions', () => {
+    const items = [
+      item(ids.arrows, { parentId: ids.quiver, worn: false }),
+      item(ids.quiver, { parentId: ids.backpack, worn: false, isContainer: true }),
+      item(ids.bow, { parentId: ids.backpack, worn: false }),
+      item(ids.rope, { parentId: ids.backpack, worn: false, equipped: true }),
+      item(ids.backpack, { equipped: true, isContainer: true }),
+      item(ids.sword, { equipped: true }),
+    ];
+    const loadout = {
+      id: ids.travel,
+      name: 'Drop pack',
+      mode: 'partial',
+      itemIds: [
+        ids.bow,
+        { itemId: ids.arrows, action: 'carry' },
+        { itemId: ids.quiver, action: 'carry' },
+        { itemId: ids.backpack, action: 'stash', location: 'Camp' },
+      ],
+    } as const;
+    const { record } = planLoadoutSwitch(items, loadout, null, NOW);
+    expect(equipmentSwitchProblem(items, record)).toBeNull();
+    const after = apply(items, record);
+    expect(after).toMatchObject([
+      { parentId: ids.quiver },
+      { parentId: null, worn: true, equipped: false },
+      { parentId: null, worn: true, equipped: true },
+      { parentId: ids.backpack, equipped: false },
+      { parentId: null, worn: false, equipped: false, externalLocation: 'Camp' },
+      { equipped: true },
+    ]);
+    expect(loadoutDelta(after, loadout).exact).toBe(true);
+    const undo = planLastEquippedRestore(after, record, NOW);
+    expect(undo.conflicts).toEqual([]);
+    expect(undo.retrievals).toEqual([]);
+    expect(apply(after, undo.record)).toEqual(items);
+  });
+
+  it('keeps compatible nesting, splits different named stashes and warns on inherited retrieval', () => {
+    const items = [
+      item(ids.chest, { isContainer: true, worn: false, externalLocation: 'Inn' }),
+      item(ids.backpack, { parentId: ids.chest, isContainer: true, worn: false }),
+      item(ids.rope, { parentId: ids.backpack, worn: false }),
+      item(ids.sword, { parentId: ids.backpack, worn: false }),
+      item(ids.shield, { parentId: ids.backpack, worn: false }),
+    ];
+    const loadout = {
+      id: ids.travel,
+      name: 'Travel',
+      itemIds: [
+        { itemId: ids.shield, action: 'stash', location: 'Stable' },
+        { itemId: ids.backpack, action: 'stash', location: 'Stable' },
+        { itemId: ids.rope, action: 'stash', location: 'Inn' },
+        { itemId: ids.sword, action: 'carry' },
+      ],
+    } as const;
+    const plan = planLoadoutSwitch(items, loadout, null, NOW);
+    expect(plan.retrievals).toEqual([{ itemId: ids.sword, location: 'Inn' }]);
+    const after = apply(items, plan.record);
+    expect(after).toMatchObject([
+      { externalLocation: 'Inn' },
+      { parentId: null, worn: false, externalLocation: 'Stable' },
+      { parentId: null, worn: false, externalLocation: 'Inn' },
+      { parentId: null, worn: true, equipped: false, externalLocation: null },
+      { parentId: ids.backpack, externalLocation: null },
+    ]);
+    expect(loadoutDelta(after, loadout).exact).toBe(true);
+    expect(apply(after, planLastEquippedRestore(after, plan.record, NOW).record)).toEqual(items);
+  });
+
+  it('allows explicit unchanged in complete mode while unequipping unspecified gear', () => {
+    const items = inventory();
+    const loadout = {
+      id: ids.melee,
+      name: 'Melee',
+      itemIds: [
+        { itemId: ids.sword, action: 'unchanged' },
+        { itemId: ids.bow, action: 'carry' },
+      ],
+    } as const;
+    const after = apply(items, planLoadoutSwitch(items, loadout, null, NOW).record);
+    expect(after.filter((row) => row.equipped).map((row) => row.id)).toEqual([ids.sword]);
+    expect(after.find((row) => row.id === ids.bow)).toMatchObject({
+      parentId: null,
+      worn: true,
+      equipped: false,
+    });
+    expect(loadoutDelta(after, loadout).exact).toBe(true);
+  });
+
+  it('leaves exhausted items and inaccessible contents in place and marks the loadout incomplete', () => {
+    const items = [
+      item(ids.chest, { isContainer: true, worn: false, quantity: 0, externalLocation: 'Inn' }),
+      item(ids.bow, { parentId: ids.chest, worn: false }),
+      item(ids.arrows, { worn: false, quantity: 0, externalLocation: 'Inn' }),
+      item(ids.rope, { quantity: 0 }),
+    ];
+    const loadout = {
+      id: ids.travel,
+      name: 'Travel',
+      itemIds: [
+        ids.bow,
+        { itemId: ids.arrows, action: 'carry' },
+        { itemId: ids.rope, action: 'stash' },
+      ],
+    } as const;
+    const plan = planLoadoutSwitch(items, loadout, null, NOW);
+    expect(plan.skipped).toEqual([
+      { itemId: ids.bow, reason: 'unavailable' },
+      { itemId: ids.arrows, reason: 'quantity' },
+      { itemId: ids.rope, reason: 'quantity' },
+    ]);
+    expect(plan.record.changes).toEqual([]);
+    expect(plan.retrievals).toEqual([]);
+    const delta = loadoutDelta(items, loadout);
+    expect(delta.exact).toBe(false);
+    expect(delta.different).toEqual(items.slice(1));
+  });
+
+  it('protects a useful switch only for an already-active no-op', () => {
+    const items = inventory();
+    const loadout = { id: ids.melee, name: 'Melee', itemIds: [ids.sword] };
+    const first = planLoadoutSwitch(items, loadout, null, NOW);
+    const after = apply(items, first.record);
+    const repeat = planLoadoutSwitch(after, loadout, first.record, NOW);
+    expect(isRedundantSwitch(repeat, first.record)).toBe(true);
+    const different = planLoadoutSwitch(after, { ...loadout, id: ids.travel }, first.record, NOW);
+    expect(isRedundantSwitch(different, first.record)).toBe(false);
+    const repaired = planLoadoutSwitch(items, loadout, first.record, NOW);
+    expect(isRedundantSwitch(repaired, first.record)).toBe(false);
   });
 
   it('remembers the previously active loadout', () => {
@@ -253,6 +387,111 @@ describe('planLastEquippedRestore', () => {
       equipped: true,
     });
   });
+
+  it('offers to preserve manually changed equipment, including rows outside the switch', () => {
+    const items = inventory();
+    const { record } = planLoadoutSwitch(
+      items,
+      { id: ids.travel, name: 'Travel', itemIds: [ids.sword, ids.bow] },
+      null,
+      NOW,
+    );
+    const manual = apply(items, record).map((row) => {
+      if (row.id === ids.sword) return { ...row, equipped: false };
+      if (row.id === ids.armor) return { ...row, equipped: true };
+      if (row.id === ids.bow)
+        return { ...row, equipped: false, parentId: ids.backpack, worn: false };
+      return row;
+    });
+    const full = planLastEquippedRestore(manual, record, NOW);
+    expect(full.conflicts).toEqual([ids.sword, ids.armor, ids.bow]);
+    expect(apply(manual, full.record)).toEqual(items);
+    const kept = planLastEquippedRestore(manual, record, NOW, true);
+    expect(kept.conflicts).toEqual(full.conflicts);
+    expect(kept.record.previousEquippedIds).toEqual([ids.armor]);
+    expect(kept.record.changes.map((change) => change.itemId)).toEqual([ids.shield]);
+    expect(equipmentSwitchProblem(manual, kept.record)).toBeNull();
+  });
+
+  it('does not send manually equipped contents back into a stash when preserving edits', () => {
+    const items = inventory();
+    const { record } = planLoadoutSwitch(
+      items,
+      {
+        id: ids.travel,
+        name: 'Travel',
+        mode: 'partial',
+        itemIds: [{ itemId: ids.chest, action: 'carry' }],
+      },
+      null,
+      NOW,
+    );
+    const manual = apply(items, record).map((row) =>
+      row.id === ids.bow ? { ...row, equipped: true } : row,
+    );
+    const keep = planLastEquippedRestore(manual, record, NOW, true);
+    expect(keep.conflicts).toEqual([ids.bow]);
+    expect(apply(manual, keep.record)).toEqual(manual);
+    const full = planLastEquippedRestore(manual, record, NOW);
+    expect(apply(manual, full.record)).toEqual(items);
+  });
+
+  it('warns for manually stashed containers even when their child did not move directly', () => {
+    const items = [
+      item(ids.backpack, { isContainer: true }),
+      item(ids.bow, { parentId: ids.backpack, worn: false, equipped: true }),
+    ];
+    const { record } = planLoadoutSwitch(
+      items,
+      { id: ids.melee, name: 'Melee', itemIds: [] },
+      null,
+      NOW,
+    );
+    const manual = apply(items, record).map((row) =>
+      row.id === ids.backpack ? { ...row, worn: false, externalLocation: 'Inn' } : row,
+    );
+    const full = planLastEquippedRestore(manual, record, NOW);
+    expect(full.conflicts).toEqual([ids.bow]);
+    expect(full.retrievals).toEqual([{ itemId: ids.bow, location: 'Inn' }]);
+    expect(equipmentSwitchProblem(manual, full.record)).toBeNull();
+    const keep = planLastEquippedRestore(manual, record, NOW, true);
+    expect(keep.retrievals).toEqual([]);
+    expect(apply(manual, keep.record)).toEqual(manual);
+  });
+
+  it('keeps current gear when preserving an incomplete previous equipped set', () => {
+    const items = [item(ids.sword, { equipped: true }), item(ids.bow)];
+    const { record } = planLoadoutSwitch(
+      items,
+      { id: ids.travel, name: 'Travel', itemIds: [ids.bow] },
+      null,
+      NOW,
+    );
+    const remaining = apply(items, record).filter((row) => row.id !== ids.sword);
+    const restore = planLastEquippedRestore(remaining, record, NOW, true);
+    expect(restore.missingIds).toEqual([ids.sword]);
+    expect(restore.skipped).toEqual([]);
+    expect(apply(remaining, restore.record)).toEqual(remaining);
+  });
+
+  it('does not retrieve a previously equipped item exhausted since the switch', () => {
+    const items = [item(ids.sword, { equipped: true })];
+    const { record } = planLoadoutSwitch(
+      items,
+      {
+        id: ids.travel,
+        name: 'Travel',
+        itemIds: [{ itemId: ids.sword, action: 'stash', location: 'Camp' }],
+      },
+      null,
+      NOW,
+    );
+    const empty = apply(items, record).map((row) => ({ ...row, quantity: 0 }));
+    const restore = planLastEquippedRestore(empty, record, NOW, true);
+    expect(restore.skipped).toEqual([{ itemId: ids.sword, reason: 'quantity' }]);
+    expect(restore.conflicts).toEqual([]);
+    expect(apply(empty, restore.record)).toEqual(empty);
+  });
 });
 
 describe('equipmentSwitchProblem', () => {
@@ -331,6 +570,34 @@ describe('loadoutDelta', () => {
     expect(delta.exact).toBe(false);
     expect(delta.extraEquipped.map((row) => row.name)).toEqual(['shield']);
     expect(delta.missing.map((row) => row.name)).toEqual(['armor']);
+    expect(delta.missingIds).toEqual([ids.quiver]);
+  });
+
+  it('checks inherited stash labels, carry status and missing references even in partial mode', () => {
+    const items = inventory();
+    const loadout = {
+      mode: 'partial',
+      itemIds: [
+        { itemId: ids.bow, action: 'stash', location: 'Inn' },
+        { itemId: ids.sword, action: 'carry' },
+        { itemId: ids.rope, action: 'carry' },
+      ],
+    } as const;
+    const delta = loadoutDelta(items, loadout);
+    expect(delta.extraEquipped.map((row) => row.id)).toEqual([ids.sword]);
+    expect(delta.different.map((row) => row.id)).toEqual([ids.bow]);
+    const matching = items.map((row) => {
+      if (row.id === ids.chest) return { ...row, externalLocation: 'Inn' };
+      if (row.id === ids.sword) return { ...row, equipped: false };
+      return row;
+    });
+    expect(loadoutDelta(matching, loadout).exact).toBe(true);
+    const missing = loadoutDelta(matching, {
+      ...loadout,
+      itemIds: [...loadout.itemIds, ids.quiver],
+    });
+    expect(missing.exact).toBe(false);
+    expect(missing.missingIds).toEqual([ids.quiver]);
   });
 });
 

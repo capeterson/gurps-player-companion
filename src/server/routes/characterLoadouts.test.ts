@@ -4,7 +4,11 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
-import { equipmentSwitch } from '../../shared/schemas/loadout.ts';
+import {
+  LOADOUT_ITEM_MAX,
+  type LoadoutOut,
+  equipmentSwitch,
+} from '../../shared/schemas/loadout.ts';
 import { SYNC_PROTOCOL_HEADER, SYNC_PROTOCOL_VERSION } from '../../shared/syncProtocol.ts';
 import { createApp } from '../app.ts';
 import { getDb } from '../db/client.ts';
@@ -52,6 +56,7 @@ interface Item {
   equipped: boolean;
   worn: boolean;
   parentId: string | null;
+  externalLocation: string | null;
 }
 
 async function setup(label: string, campaignId?: string, token?: string) {
@@ -142,6 +147,11 @@ describe('equipment loadouts over REST', () => {
       ),
     ).toHaveLength(3);
 
+    // A second Equip with no changes must not replace the useful undo record.
+    const repeated = await ok(s.token, `${path}/${archery.id}/equip`, 'POST');
+    expect(repeated.lastEquipmentSwitch).toEqual(record);
+    expect((await ok(s.token, path)).lastEquipmentSwitch).toEqual(record);
+
     await ok(s.token, `${path}/restore-last-equipped`, 'POST');
     items = await inventory(s.token, s.characterId);
     expect(items.get('Bow')).toMatchObject({ equipped: false, parentId: s.chest.id });
@@ -164,12 +174,72 @@ describe('equipment loadouts over REST', () => {
     expect((await call(s.token, `${path}/${melee.id}/equip`, 'POST')).status).toBe(404);
   });
 
+  it('applies partial instructions and restores around a manual location change', async () => {
+    const s = await setup('mixed');
+    const path = `/characters/${s.characterId}/loadouts`;
+    const missingId = crypto.randomUUID();
+    const kit = await ok<LoadoutOut>(s.token, path, 'POST', {
+      name: 'Scout',
+      mode: 'partial',
+      itemIds: [
+        { itemId: s.sword.id.toUpperCase(), action: 'stash', location: '  Inn  ' },
+        { itemId: s.bow.id, action: 'carry' },
+        { itemId: missingId, action: 'equip', name: 'Quiver' },
+      ],
+    });
+    expect(kit.itemIds[0]).toEqual({ itemId: s.sword.id, action: 'stash', location: 'Inn' });
+    const applied = await ok(s.token, `${path}/${kit.id}/equip`, 'POST');
+    expect(applied.missingIds).toEqual([missingId]);
+    const items = await inventory(s.token, s.characterId);
+    expect(items.get('Shield')?.equipped).toBe(true);
+    expect(items.get('Sword')).toMatchObject({ equipped: false, externalLocation: 'Inn' });
+    expect(items.get('Bow')).toMatchObject({ equipped: false, parentId: null, worn: true });
+
+    await ok(s.token, `/characters/${s.characterId}/inventory/${s.sword.id}`, 'PATCH', {
+      externalLocation: 'Camp',
+    });
+    const restored = await ok(
+      s.token,
+      `${path}/restore-last-equipped?preserveChanges=true`,
+      'POST',
+    );
+    expect(restored.conflicts).toEqual([s.sword.id]);
+    const after = await inventory(s.token, s.characterId);
+    expect(after.get('Sword')).toMatchObject({ equipped: false, externalLocation: 'Camp' });
+    expect(after.get('Bow')?.parentId).toBe(s.chest.id);
+    const renamed = await ok<LoadoutOut>(s.token, `${path}/${kit.id}`, 'PATCH', { name: 'Patrol' });
+    expect(renamed).toMatchObject({ mode: 'partial', itemIds: kit.itemIds });
+  });
+
+  it('preserves an explicit exception in complete mode and reports a named retrieval', async () => {
+    const s = await setup('complete');
+    await ok(s.token, `/characters/${s.characterId}/inventory/${s.chest.id}`, 'PATCH', {
+      externalLocation: 'Lodge',
+    });
+    const path = `/characters/${s.characterId}/loadouts`;
+    const kit = await ok<LoadoutOut>(s.token, path, 'POST', {
+      name: 'Archery',
+      itemIds: [s.bow.id, { itemId: s.shield.id, action: 'unchanged' }],
+    });
+    const applied = await ok(s.token, `${path}/${kit.id}/equip`, 'POST');
+    expect(applied.retrievals).toEqual([{ itemId: s.bow.id, location: 'Lodge' }]);
+    const items = await inventory(s.token, s.characterId);
+    expect(items.get('Bow')?.equipped).toBe(true);
+    expect(items.get('Shield')?.equipped).toBe(true);
+    expect(items.get('Sword')?.equipped).toBe(false);
+  });
+
   it('refuses items from another character and writes by non-owners', async () => {
     const mine = await setup('own');
     const theirs = await setup('foreign');
     const path = `/characters/${mine.characterId}/loadouts`;
     const foreign = await call(mine.token, path, 'POST', { name: 'X', itemIds: [theirs.bow.id] });
     expect(foreign.status).toBe(400);
+    const own = await ok<LoadoutOut>(mine.token, path, 'POST', { name: 'Guard' });
+    const patch = await call(mine.token, `${path}/${own.id}`, 'PATCH', {
+      itemIds: [{ itemId: theirs.bow.id, action: 'unchanged' }],
+    });
+    expect(patch.status).toBe(400);
     expect((await call(theirs.token, path, 'POST', { name: 'X' })).status).toBe(403);
     expect((await call(theirs.token, path)).status).toBe(403);
   });
@@ -261,6 +331,90 @@ describe('equipment loadouts over /sync', () => {
     expect(bow).toMatchObject({ equipped: true, parentId: null });
   });
 
+  it('round-trips mixed entries and mode through sync, REST and cursor reads', async () => {
+    const s = await setup('sync-mixed');
+    const entityId = crypto.randomUUID();
+    const target = { entityClass: 'character_loadout', entityId, parentId: s.characterId };
+    const itemIds = [
+      s.sword.id,
+      { itemId: s.bow.id, action: 'stash', location: 'Inn', name: 'Bow' },
+    ];
+    const results = await sync(s.token, [
+      op({ ...target, command: 'create', attemptedValue: { name: 'Kit', itemIds } }),
+      op({ ...target, command: 'patch', fieldPath: 'mode', attemptedValue: 'partial' }),
+      op({
+        ...target,
+        command: 'patch',
+        fieldPath: 'itemIds',
+        attemptedValue: [
+          s.sword.id.toUpperCase(),
+          { itemId: s.bow.id.toUpperCase(), action: 'carry', name: 'Bow' },
+        ],
+      }),
+    ]);
+    expect(results.map((result) => result.status)).toEqual(['applied', 'applied', 'applied']);
+    const expected = {
+      mode: 'partial',
+      itemIds: [s.sword.id, { itemId: s.bow.id, action: 'carry', name: 'Bow' }],
+    };
+    const listed = await ok<{ loadouts: LoadoutOut[] }>(
+      s.token,
+      `/characters/${s.characterId}/loadouts`,
+    );
+    expect(listed.loadouts[0]).toMatchObject(expected);
+    const cursor = await ok<{ changes: { entityId: string; data: unknown }[] }>(
+      s.token,
+      '/sync/cursor',
+      'POST',
+      { cursors: [{ entityClass: 'character_loadout', sinceRevision: 0 }] },
+    );
+    expect(cursor.changes.find((row) => row.entityId === entityId)?.data).toMatchObject(expected);
+  });
+
+  it('rejects malformed or duplicate instructions on both write paths without replacing the kit', async () => {
+    const s = await setup('limits');
+    const path = `/characters/${s.characterId}/loadouts`;
+    const stash = {
+      itemId: s.bow.id,
+      action: 'stash',
+      name: 'B'.repeat(160),
+      location: 'L'.repeat(160),
+    };
+    const itemIds = [
+      stash,
+      ...Array.from({ length: LOADOUT_ITEM_MAX - 1 }, () => crypto.randomUUID()),
+    ];
+    const kit = await ok<LoadoutOut>(s.token, path, 'POST', { name: 'Kit', itemIds });
+    const invalid = [
+      { mode: 'other' },
+      { itemIds: [s.bow.id.toUpperCase(), stash] },
+      { itemIds: [{ ...stash, action: 'carry' }] },
+      { itemIds: [{ ...stash, action: 'pack' }] },
+      { itemIds: [{ ...stash, location: '   ' }] },
+      { itemIds: [{ ...stash, location: 'L'.repeat(161) }] },
+      { itemIds: [{ ...stash, name: 'B'.repeat(161) }] },
+      { itemIds: [...itemIds, s.sword.id] },
+    ];
+    const patches = [];
+    for (const body of invalid) {
+      expect((await call(s.token, `${path}/${kit.id}`, 'PATCH', body)).status).toBe(422);
+      patches.push(
+        op({
+          command: 'patch',
+          entityClass: 'character_loadout',
+          entityId: kit.id,
+          parentId: s.characterId,
+          fieldPath: 'mode' in body ? 'mode' : 'itemIds',
+          attemptedValue: 'mode' in body ? body.mode : body.itemIds,
+        }),
+      );
+    }
+    const outcomes = await sync(s.token, patches);
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(invalid.map(() => 'rejected'));
+    const listed = await ok<{ loadouts: LoadoutOut[] }>(s.token, path);
+    expect(listed.loadouts[0]).toEqual(kit);
+  });
+
   it('applies the same write guards as REST', async () => {
     const mine = await setup('sync-own');
     const theirs = await setup('sync-foreign');
@@ -270,7 +424,11 @@ describe('equipment loadouts over /sync', () => {
         entityId: crypto.randomUUID(),
         command: 'create',
         parentId: mine.characterId,
-        attemptedValue: { name: 'X', itemIds: [theirs.bow.id], sortOrder: 0 },
+        attemptedValue: {
+          name: 'X',
+          itemIds: [{ itemId: theirs.bow.id, action: 'stash', location: 'Home' }],
+          sortOrder: 0,
+        },
       }),
     ]);
     expect(foreign?.status).toBe('rejected');

@@ -1,7 +1,22 @@
-import { type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { loadoutDelta, nextLoadoutSortOrder } from '../../../../../shared/domain/loadouts.ts';
+import {
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  type PlannedSwitch,
+  isRedundantSwitch,
+  loadoutDelta,
+  planLoadoutSwitch,
+} from '../../../../../shared/domain/loadouts.ts';
 import type { InventoryItemOut } from '../../../../../shared/schemas/inventory.ts';
+import type { EquipmentSwitch, LoadoutMode } from '../../../../../shared/schemas/loadout.ts';
 import { AppIcon } from '../../../../components/ui/AppIcon.tsx';
+import { ConfirmDialog } from '../../../../components/ui/ConfirmDialog.tsx';
 import { InfoTooltip } from '../../../../components/ui/InfoTooltip.tsx';
 import { useAppHeaderBottom } from '../../../../hooks/useAppHeaderBottom.ts';
 import { useFlashState } from '../../../../hooks/useFlashState.ts';
@@ -9,7 +24,11 @@ import { useViewportBoundedOverlay } from '../../../../hooks/useViewportBoundedO
 import { useToasts } from '../../../../lib/toast.tsx';
 import { makeFlashKey } from '../../../../sync/flashBus.ts';
 import { InventoryAnchorLink } from '../../InventoryAnchorLink.tsx';
+import type { EffectAwareCharacterDetail } from '../../useCharacterDetail.ts';
+import { LoadoutPreview } from './LoadoutPreview.tsx';
+import { LoadoutWarnings } from './LoadoutWarnings.tsx';
 import {
+  SwitchReview,
   createLoadout,
   equipLoadout,
   moveLoadout,
@@ -25,28 +44,32 @@ const ACTIVE_CLASS: Record<ActiveState, string> = {
   changed: 'italic text-base-content/60',
 };
 
-/**
- * Loadouts dropdown in the Inventory toolbar: equip, edit, reorder and create
- * loadouts, and restore Last Equipped. The button names the last equipped
- * loadout, emphasized while the equipment still matches it.
- */
+type SavedLoadout = CharacterLoadouts['loadouts'][number];
+type Request = { loadout: SavedLoadout } | { restore: EquipmentSwitch };
+
+/** Inventory manages presets. Combat uses the same switcher without management. */
 export function LoadoutsMenu({
-  characterId,
+  character,
   canWrite,
-  items,
-  basicLift,
   data,
   onEdit,
 }: {
-  characterId: string;
+  character: EffectAwareCharacterDetail;
   canWrite: boolean;
-  items: readonly InventoryItemOut[];
-  /** Absent while sheet mechanics are unavailable: no encumbrance wording. */
-  basicLift: number | undefined;
   data: CharacterLoadouts;
   /** `created` opens the editor with the default name selected. */
-  onEdit: (loadoutId: string, created?: boolean) => void;
+  onEdit?: (loadoutId: string, created?: boolean) => void;
 }) {
+  const { id: characterId, inventory: items } = character;
+  const toastId = `equipment-switch:${characterId}`;
+  const [review, setReview] = useState<{
+    request: Request;
+    plan: PlannedSwitch;
+    preserved?: PlannedSwitch | undefined;
+  } | null>(null);
+  const [preserve, setPreserve] = useState(true);
+  const [pending, setPending] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const toasts = useToasts();
   const headerBottom = useAppHeaderBottom();
   const [open, setOpen] = useState(false);
@@ -60,7 +83,15 @@ export function LoadoutsMenu({
   const buttonFlash = useFlashState(makeFlashKey('character', characterId, 'lastEquipmentSwitch'));
   const { loadouts, lastSwitch } = data;
   const active = loadouts.find((loadout) => loadout.id === lastSwitch?.activeLoadoutId);
-  const delta = active ? loadoutDelta(items, active) : null;
+  const delta = useMemo(() => (active ? loadoutDelta(items, active) : null), [items, active]);
+  const restoreName = lastSwitch?.previousActiveLoadoutName ?? 'Last Equipped';
+  const canPreserve =
+    !!review?.preserved && (review.plan.conflicts.length > 0 || review.plan.missingIds.length > 0);
+  const reviewPlan = review
+    ? preserve && canPreserve
+      ? review.preserved
+      : review.plan
+    : undefined;
   const activeState: ActiveState | null = delta ? (delta.exact ? 'exact' : 'changed') : null;
 
   useEffect(() => {
@@ -69,7 +100,10 @@ export function LoadoutsMenu({
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const dismiss = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        trigger.current?.focus();
+      }
     };
     document.addEventListener('pointerdown', close);
     document.addEventListener('keydown', dismiss);
@@ -96,36 +130,58 @@ export function LoadoutsMenu({
     }
   }
 
-  function equip(loadout: (typeof loadouts)[number]) {
+  async function apply(request: Request, reviewed?: PlannedSwitch, keep = false) {
     setOpen(false);
-    void run(async () => {
-      const plan = await equipLoadout(characterId, loadout);
-      toasts.push(describeSwitch(`Equipped ${loadout.name}`, plan, items, basicLift), {
+    setPending(true);
+    trigger.current?.focus();
+    const equipping = 'loadout' in request;
+    try {
+      const plan = equipping
+        ? await equipLoadout(characterId, request.loadout, reviewed)
+        : await restoreLastEquipped(characterId, request.restore, reviewed, keep);
+      setReview(null);
+      if (isRedundantSwitch(plan, lastSwitch)) {
+        toasts.push('Equipment already matches.', { kind: 'info' });
+        return;
+      }
+      const title = equipping
+        ? `Equipped ${request.loadout.name}`
+        : `Restored ${request.restore.previousActiveLoadoutName ?? 'Last Equipped'}`;
+      toasts.push(describeSwitch(title, plan, character), {
+        id: toastId,
         kind: 'success',
-        action: { label: 'Restore', onClick: restore },
+        action: equipping
+          ? { label: 'Restore', onClick: () => void latestApply.current({ restore: plan.record }) }
+          : undefined,
       });
-    }, `Couldn't equip ${loadout.name}`);
+    } catch (error) {
+      if (error instanceof SwitchReview) {
+        setReview({ request, plan: error.plan, preserved: error.preserved });
+        setPreserve(true);
+      } else {
+        setReview(null);
+        toasts.push(
+          `Couldn't ${equipping ? `equip ${request.loadout.name}` : 'restore equipment'} — ${(error as Error).message}`,
+          { kind: 'error' },
+        );
+      }
+    } finally {
+      setPending(false);
+    }
   }
 
-  function restore() {
-    setOpen(false);
-    void run(async () => {
-      const plan = await restoreLastEquipped(characterId);
-      toasts.push(describeSwitch('Restored Last Equipped', plan, items, basicLift), {
-        kind: 'success',
-      });
-    }, "Couldn't restore Last Equipped");
-  }
+  // The toast can outlive a render (including a subsequent manual move).
+  // Keep the journal identity from the click, but use current inventory for feedback.
+  const latestApply = useRef(apply);
+  useEffect(() => {
+    latestApply.current = apply;
+  });
 
-  function create() {
+  function create(mode: LoadoutMode) {
     setOpen(false);
     void run(async () => {
-      const id = await createLoadout(characterId, {
-        name: 'New loadout',
-        itemIds: items.filter((item) => item.equipped).map((item) => item.id),
-        sortOrder: nextLoadoutSortOrder(loadouts),
-      });
-      onEdit(id, true);
+      const id = await createLoadout(characterId, mode);
+      onEdit?.(id, true);
     }, "Couldn't create a loadout");
   }
 
@@ -151,7 +207,9 @@ export function LoadoutsMenu({
   const label = active ? (
     <>
       <span className="sr-only">Loadouts: </span>
-      <span className={activeState ? ACTIVE_CLASS[activeState] : ''}>{active.name}</span>
+      <span className={`min-w-0 truncate ${activeState ? ACTIVE_CLASS[activeState] : ''}`}>
+        {active.name}
+      </span>
     </>
   ) : (
     'Loadouts'
@@ -159,7 +217,8 @@ export function LoadoutsMenu({
   const toggle = (describedBy?: string) => (
     <button
       type="button"
-      className="btn btn-sm field-rollback-flash"
+      ref={trigger}
+      className="btn btn-sm max-w-full field-rollback-flash"
       aria-expanded={open}
       aria-haspopup="menu"
       aria-describedby={describedBy}
@@ -181,11 +240,20 @@ export function LoadoutsMenu({
           Not equipped: <ItemLinks items={delta.missing} />
         </p>
       )}
+      {delta.different.length > 0 && (
+        <p>
+          Different from plan: <ItemLinks items={delta.different} />
+        </p>
+      )}
+      {delta.missingIds.length > 0 && <p>Missing items: {delta.missingIds.length}</p>}
     </div>
   );
 
   return (
-    <div ref={rootRef} className={`dropdown dropdown-end ${open ? 'dropdown-open' : ''}`}>
+    <div
+      ref={rootRef}
+      className={`dropdown dropdown-end min-w-0 max-w-full ${open ? 'dropdown-open' : ''}`}
+    >
       {tooltip ? (
         <InfoTooltip content={tooltip} side="top" scrollable renderTrigger={toggle} />
       ) : (
@@ -202,53 +270,128 @@ export function LoadoutsMenu({
             maxHeight:
               'min(24rem, calc(100dvh - 1rem), var(--viewport-overlay-available-height, 100dvh))',
           }}
-          className="dropdown-content z-30 mt-1 w-72 max-w-[min(calc(100dvw-1rem),var(--viewport-overlay-available-width,calc(100dvw-1rem)))] overflow-y-auto [overflow-wrap:anywhere] rounded-box border border-base-300/60 bg-base-100 p-1 text-sm shadow-lg"
+          className="dropdown-content z-30 mt-1 w-96 max-w-[min(calc(100dvw-1rem),var(--viewport-overlay-available-width,calc(100dvw-1rem)))] overflow-y-auto [overflow-wrap:anywhere] rounded-box border border-base-300/60 bg-base-100 p-1 text-sm shadow-lg"
         >
           {loadouts.length === 0 && <p className="px-3 py-2 text-base-content/60">No loadouts</p>}
           <ul className="flex flex-col">
-            {loadouts.map((loadout, index) => (
-              <LoadoutRow
-                key={loadout.id}
-                id={loadout.id}
-                name={loadout.name}
-                nameClass={
-                  loadout.id === active?.id && activeState ? ACTIVE_CLASS[activeState] : ''
-                }
-                canWrite={canWrite}
-                dragging={dragFrom === index}
-                onEquip={() => equip(loadout)}
-                onEdit={() => {
-                  setOpen(false);
-                  onEdit(loadout.id);
-                }}
-                onHandleKey={(event) => handleKey(event, index)}
-                onDragStart={(event) => {
-                  event.dataTransfer.effectAllowed = 'move';
-                  event.dataTransfer.setData('text/plain', loadout.id);
-                  setDragFrom(index);
-                }}
-                onDragEnd={() => setDragFrom(null)}
-                onDrop={(event) => drop(event, index)}
-              />
-            ))}
+            {loadouts.map((loadout, index) => {
+              const plan = canWrite
+                ? planLoadoutSwitch(items, loadout, lastSwitch, character.updatedAt)
+                : null;
+              return (
+                <LoadoutRow
+                  key={loadout.id}
+                  id={loadout.id}
+                  name={loadout.name}
+                  nameClass={
+                    loadout.id === active?.id && activeState ? ACTIVE_CLASS[activeState] : ''
+                  }
+                  canWrite={canWrite}
+                  dragging={dragFrom === index}
+                  preview={
+                    plan && (
+                      <>
+                        <LoadoutPreview character={character} plan={plan} compact />
+                        <LoadoutWarnings character={character} loadout={loadout} plan={plan} />
+                      </>
+                    )
+                  }
+                  active={loadout.id === active?.id ? (delta?.exact ? 'Active' : 'Changed') : null}
+                  onEquip={() => void apply({ loadout })}
+                  onEdit={
+                    onEdit &&
+                    (() => {
+                      setOpen(false);
+                      onEdit(loadout.id);
+                    })
+                  }
+                  onHandleKey={(event) => handleKey(event, index)}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', loadout.id);
+                    setDragFrom(index);
+                  }}
+                  onDragEnd={() => setDragFrom(null)}
+                  onDrop={(event) => drop(event, index)}
+                />
+              );
+            })}
           </ul>
           {canWrite && (
             <ul className="menu menu-sm mt-1 w-full border-t border-base-300/60 p-0 pt-1">
               {lastSwitch && (
                 <li>
-                  <button type="button" role="menuitem" onClick={restore}>
-                    Restore Last Equipped
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void apply({ restore: lastSwitch })}
+                  >
+                    Restore {restoreName}
                   </button>
                 </li>
               )}
-              <li>
-                <button type="button" role="menuitem" onClick={create}>
-                  New loadout
-                </button>
-              </li>
+              {onEdit && (
+                <>
+                  <li>
+                    <button type="button" role="menuitem" onClick={() => create('complete')}>
+                      New loadout
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" role="menuitem" onClick={() => create('partial')}>
+                      New partial loadout
+                    </button>
+                  </li>
+                </>
+              )}
             </ul>
           )}
         </div>
+      )}
+      {canWrite && review && reviewPlan && (
+        <ConfirmDialog
+          open
+          compact
+          pending={pending}
+          title={
+            'loadout' in review.request
+              ? `Equip ${review.request.loadout.name}?`
+              : `Restore ${review.request.restore.previousActiveLoadoutName ?? 'Last Equipped'}?`
+          }
+          confirmLabel={'loadout' in review.request ? 'Equip' : 'Restore'}
+          onCancel={() => setReview(null)}
+          onConfirm={() => void apply(review.request, reviewPlan, preserve && canPreserve)}
+        >
+          <div className="space-y-3">
+            {canPreserve && (
+              <>
+                {review.plan.conflicts.length > 0 && (
+                  <p>
+                    Changed since the switch:{' '}
+                    {review.plan.conflicts
+                      .map((id) => items.find((item) => item.id === id)?.name ?? 'Deleted item')
+                      .join(', ')}
+                  </p>
+                )}
+                <label className="flex items-center gap-2">
+                  <input
+                    className="checkbox checkbox-sm"
+                    type="checkbox"
+                    checked={preserve}
+                    onChange={(event) => setPreserve(event.target.checked)}
+                  />
+                  Keep my later changes
+                </label>
+              </>
+            )}
+            <LoadoutWarnings
+              character={character}
+              loadout={'loadout' in review.request ? review.request.loadout : undefined}
+              plan={reviewPlan}
+            />
+            <LoadoutPreview character={character} plan={reviewPlan} />
+          </div>
+        </ConfirmDialog>
       )}
     </div>
   );
@@ -268,6 +411,8 @@ function LoadoutRow({
   name,
   nameClass,
   canWrite,
+  preview,
+  active,
   dragging,
   onEquip,
   onEdit,
@@ -280,9 +425,11 @@ function LoadoutRow({
   name: string;
   nameClass: string;
   canWrite: boolean;
+  preview: ReactNode;
+  active: string | null;
   dragging: boolean;
   onEquip: () => void;
-  onEdit: () => void;
+  onEdit: (() => void) | undefined;
   onHandleKey: (event: KeyboardEvent) => void;
   onDragStart: (event: DragEvent) => void;
   onDragEnd: () => void;
@@ -291,7 +438,7 @@ function LoadoutRow({
   const flash = useFlashState(undefined, undefined, `character_loadout:${id}:`);
   return (
     <li
-      className={`field-rollback-flash flex items-center gap-1 rounded-field px-1 py-0.5 ${dragging ? 'opacity-50' : ''}`}
+      className={`field-rollback-flash flex items-center gap-1 rounded-field px-1 py-1.5 ${dragging ? 'opacity-50' : ''}`}
       onDragOver={(event) => {
         if (!canWrite) return;
         event.preventDefault();
@@ -300,7 +447,7 @@ function LoadoutRow({
       onDrop={onDrop}
       {...flash.flashProps}
     >
-      {canWrite && (
+      {canWrite && onEdit && (
         <button
           type="button"
           draggable
@@ -315,21 +462,32 @@ function LoadoutRow({
           <AppIcon name="gripVertical" size={14} />
         </button>
       )}
-      <span className={`min-w-0 flex-1 px-1 ${nameClass}`}>{name}</span>
+      <div className="min-w-0 flex-1 px-1">
+        <span className={nameClass}>{name}</span>
+        {canWrite && active && <span className="ml-2 text-xs text-base-content/70">{active}</span>}
+        {preview}
+      </div>
       {canWrite && (
         <>
-          <button type="button" role="menuitem" className="btn btn-xs" onClick={onEquip}>
-            Equip
-          </button>
           <button
             type="button"
             role="menuitem"
-            aria-label={`Edit ${name}`}
-            className="btn btn-ghost btn-xs"
-            onClick={onEdit}
+            className="btn btn-xs pointer-coarse:min-h-11"
+            onClick={onEquip}
           >
-            <AppIcon name="edit" size={14} />
+            Equip
           </button>
+          {onEdit && (
+            <button
+              type="button"
+              role="menuitem"
+              aria-label={`Edit ${name}`}
+              className="btn btn-ghost btn-xs pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              onClick={onEdit}
+            >
+              <AppIcon name="edit" size={14} />
+            </button>
+          )}
         </>
       )}
     </li>

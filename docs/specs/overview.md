@@ -58,7 +58,7 @@ to confirm the original or destination campaign in the sync log before replay.
 | [history-tracking.md](history-tracking.md) | The append-only audit-log subsystem (character + campaign history). |
 | [mcp-agent-access.md](mcp-agent-access.md) | Same-process MCP/OAuth delegation, player API coverage, and parity gates. |
 | [notifications.md](notifications.md) | Notification recipients, account settings, email policy, desktop opt-in and durable delivery. |
-| [equipment-loadouts.md](equipment-loadouts.md) | Named equipment loadouts, the atomic Equip/Restore switch, Last Equipped and the active-loadout display. |
+| [equipment-loadouts.md](equipment-loadouts.md) | Complete and partial packing instructions, encumbrance previews and atomic Equip/Restore from Inventory or Combat. |
 | [group-gear.md](group-gear.md) | Optional campaign inventory, permissions, sharing loot and taking gear onto a sheet. |
 | [json-fields.md](json-fields.md) | Catalog of every JSON/JSONB field, its Zod schema, and where it's validated. |
 | [recycle-bin.md](recycle-bin.md) | The 30-day recycle bin for characters and campaigns: soft delete, restore, nightly purge, sync behaviour and the agent restriction. |
@@ -640,16 +640,15 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   the toolbar row with search and Add item. While items are selected that toolbar
   sticks below the sheet header, so **Move to** (On the player, Stashed or a
   container) moves rows from anywhere in a long list without dragging.
-  **Loadouts** (beside Add item) lists named item sets in a hand-ordered menu
-  (drag or ArrowUp/ArrowDown on the handle). **Equip** moves the loadout's items
-  that are off the player to the root of On the player, equips them and unequips
-  every other item in place, as one atomic switch; the state it replaces becomes
-  **Last Equipped**, and restoring that toggles back. The success toast names
-  what changed, skipped items and a new encumbrance level, and offers Restore.
-  The button names the last equipped loadout, emphasized while equipment matches
-  it and de-emphasized with an explanatory tooltip once it differs. Edit and New
-  loadout open an inline editor (name, item checklist, delete). Read-only viewers
-  see names only. See [equipment-loadouts.md](equipment-loadouts.md). Every editable
+  **Loadouts** (beside Add item and in Combat by Attacks) previews weight,
+  encumbrance, Move and Dodge. **Equip**, **Carry**, **Stash** and **Unchanged**
+  instructions switch together. Complete loadouts unequip other items in place;
+  partial ones leave them alone. Containers keep their contents except explicit
+  overrides. Missing items and named stash retrievals prompt review. Restore
+  toggles back and offers to keep later manual edits. Inventory shows the
+  next weight threshold and supports reordering, creating, duplicating and
+  updating loadouts, filtering and bulk assignment, and repairing missing gear.
+  Read-only viewers cannot switch or edit. See [equipment-loadouts.md](equipment-loadouts.md). Every editable
   row has a **Select {item}** checkbox with Space / Shift+Space range selection over
   the visible rows; hidden rows are deselected and bulk **Delete** names what it
   removes. The add form's fields are labelled (**Weight (lb)**, **Cost ($)**).
@@ -1590,8 +1589,9 @@ src/
                                       bulk Move menu and drag and drop), enchantment effects form and
                                       update preview, library link/Unlink,
                                       and itemCategories (the category list behind tags and type filters);
-                                      LoadoutsMenu, LoadoutEditor, loadoutMutations and loadoutPresentation
-                                      (equipment loadouts; planning lives in shared/domain/loadouts.ts)
+                                      LoadoutsMenu, LoadoutEditor, LoadoutPreview, LoadoutWarnings,
+                                      loadoutMutations and loadoutPresentation (equipment loadouts;
+                                      planning lives in shared/domain/loadouts.ts)
       characters/sections/inventoryTree.ts and inventoryTablePreferences.ts  Inventory tree filtering,
                                       per-list sorting, cost rollups and device-local sort choices
       characters/sections/  Sheet-panel form plumbing shared across

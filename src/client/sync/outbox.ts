@@ -1,5 +1,9 @@
 import { promotedInventoryLocation } from '../../shared/domain/inventoryAvailability.ts';
-import { equipmentSwitchProblem } from '../../shared/domain/loadouts.ts';
+import {
+  type PlannedSwitch,
+  equipmentSwitchProblem,
+  isRedundantSwitch,
+} from '../../shared/domain/loadouts.ts';
 import { localInventoryPromotionUndo } from '../../shared/schemas/inventory.ts';
 import { type EquipmentSwitch, equipmentSwitch } from '../../shared/schemas/loadout.ts';
 import { HUMAN_RACE, characterRace } from '../../shared/schemas/race.ts';
@@ -555,12 +559,15 @@ export function isEquipmentSwitchOp(
   );
 }
 
-export interface EnqueueEquipmentSwitchArgs<T extends { record: EquipmentSwitch }> {
+export interface EnqueueEquipmentSwitchArgs {
   readonly characterId: string;
   /** Toast label, e.g. "Equip Melee". */
   readonly humanName: string;
   /** Plans the switch from the stored inventory, inside the enqueue transaction. */
-  readonly plan: (items: readonly LocalCharacterInventory[], current: EquipmentSwitch | null) => T;
+  readonly plan: (
+    items: readonly LocalCharacterInventory[],
+    current: EquipmentSwitch | null,
+  ) => PlannedSwitch;
 }
 
 /**
@@ -572,9 +579,9 @@ export interface EnqueueEquipmentSwitchArgs<T extends { record: EquipmentSwitch 
  * in order with the character's other inventory operations; see
  * `readDrainableOps`). A rejection restores every item (orchestrator).
  */
-export async function enqueueEquipmentSwitch<T extends { record: EquipmentSwitch }>(
-  args: EnqueueEquipmentSwitchArgs<T>,
-): Promise<T> {
+export async function enqueueEquipmentSwitch(
+  args: EnqueueEquipmentSwitchArgs,
+): Promise<PlannedSwitch> {
   assertWritableSession();
   const db = getLocalDb();
   return db.transaction('rw', [db.outbox, db.characters, db.characterInventory], async () => {
@@ -585,6 +592,8 @@ export async function enqueueEquipmentSwitch<T extends { record: EquipmentSwitch
       .equals(args.characterId)
       .toArray();
     const planned = args.plan(items, character.lastEquipmentSwitch ?? null);
+    // A repeated tap must not replace the last useful undo record.
+    if (isRedundantSwitch(planned, character.lastEquipmentSwitch ?? null)) return planned;
     const record = equipmentSwitch.parse(planned.record);
     const problem = equipmentSwitchProblem(items, record);
     if (problem) throw new Error(problem);

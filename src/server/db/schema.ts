@@ -64,7 +64,7 @@ import type {
 } from '../../shared/schemas/inventory.ts';
 import { FLUENCY_LEVELS } from '../../shared/schemas/language.ts';
 import type { LibraryMechanics } from '../../shared/schemas/libraryMechanics.ts';
-import type { EquipmentSwitch } from '../../shared/schemas/loadout.ts';
+import type { EquipmentSwitch, LoadoutEntry, LoadoutMode } from '../../shared/schemas/loadout.ts';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   type NotificationPreferences,
@@ -925,7 +925,7 @@ export const inventoryItems = pgTable(
   }),
 );
 
-/** Named equipment loadouts (migration 0073). */
+/** Named equipment loadouts (migrations 0073, 0079). */
 export const characterLoadouts = pgTable(
   'character_loadouts',
   {
@@ -934,8 +934,9 @@ export const characterLoadouts = pgTable(
       .notNull()
       .references(() => characters.id, { onDelete: 'cascade' }),
     name: varchar('name', { length: 80 }).notNull(),
+    mode: text('mode').$type<LoadoutMode>().notNull().default('complete'),
     /** Validated by `loadoutItemIds` (src/shared/schemas/loadout.ts). */
-    itemIds: jsonb('item_ids').$type<string[]>().notNull().default([]),
+    itemIds: jsonb('item_ids').$type<LoadoutEntry[]>().notNull().default([]),
     sortOrder: doublePrecision('sort_order').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

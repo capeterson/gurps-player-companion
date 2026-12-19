@@ -1,12 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildInventoryItemOut } from '../../../../../shared/domain/characterDetail.ts';
-import type { CharacterDetail } from '../../../../../shared/schemas/character.ts';
 import { type LocalCharacterInventory, getLocalDb, resetLocalDb } from '../../../../db/dexie.ts';
 import { ToastProvider } from '../../../../lib/toast.tsx';
 import { flashBus } from '../../../../sync/flashBus.ts';
+import { useCharacterDetail } from '../../useCharacterDetail.ts';
 import { InventoryPanel } from '../InventoryPanel.tsx';
 
 const CHARACTER = '0193b3c0-f1f0-7000-8000-00000000f001';
@@ -102,18 +100,8 @@ async function seed(extra: LocalCharacterInventory[] = []) {
 
 /** The panel over live Dexie rows, as the sheet renders it. */
 function LiveInventory({ canWrite }: { canWrite: boolean }) {
-  const rows = useLiveQuery(() =>
-    getLocalDb().characterInventory.where('characterId').equals(CHARACTER).toArray(),
-  );
-  if (!rows) return null;
-  const character = {
-    id: CHARACTER,
-    campaignId: null,
-    inventory: rows.map((entry) => buildInventoryItemOut(entry, new Map())),
-    skills: [],
-    libraryEffectsKnown: true,
-    encumbrance: { playerWeightLbs: 0, basicLift: 20, level: 0 },
-  } as unknown as CharacterDetail;
+  const character = useCharacterDetail(CHARACTER);
+  if (!character) return null;
   return <InventoryPanel character={character} canWrite={canWrite} />;
 }
 
@@ -153,11 +141,9 @@ describe('Inventory loadouts', () => {
     await seed();
     await renderInventory();
     const menu = openMenu();
-    expect(
-      within(menu)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['MeleeEquip', 'ArcheryEquip', 'New loadout']);
+    expect(within(menu).getByText('Melee')).toBeVisible();
+    expect(within(menu).getByText('Archery')).toBeVisible();
+    expect(within(menu).getByRole('menuitem', { name: 'New partial loadout' })).toBeVisible();
     fireEvent.click(
       within(within(menu).getByText('Archery').closest('li') as HTMLElement).getByRole('menuitem', {
         name: 'Equip',
@@ -226,6 +212,10 @@ describe('Inventory loadouts', () => {
         { name: 'Equip' },
       ),
     );
+    const review = await screen.findByRole('dialog', { name: 'Equip Melee?' });
+    expect(within(review).getByText('Arrows: quantity 0')).toBeVisible();
+    expect(await getLocalDb().characterInventory.get(ANVIL)).toMatchObject({ worn: false });
+    fireEvent.click(within(review).getByRole('button', { name: 'Equip' }));
     expect(
       await screen.findByText(
         'Equipped Melee: 1 equipped, 1 moved. Skipped Arrows (quantity 0). Encumbrance now Medium.',
@@ -240,21 +230,25 @@ describe('Inventory loadouts', () => {
     const editor = await screen.findByRole('region', { name: 'Loadout New loadout' });
     const name = within(editor).getByLabelText('Name');
     await waitFor(() => expect(name).toHaveFocus());
-    expect(within(editor).getByRole('checkbox', { name: 'Sword' })).toBeChecked();
-    expect(within(editor).getByRole('checkbox', { name: 'Bow' })).not.toBeChecked();
+    expect(within(editor).getByLabelText('Instruction for Sword')).toHaveValue('equip');
+    expect(within(editor).getByLabelText('Instruction for Bow')).toHaveValue('default');
     expect(within(editor).getByText('On the player')).toBeVisible();
     expect(within(editor).getByText('Stashed')).toBeVisible();
 
     fireEvent.change(name, { target: { value: 'Travel' } });
     fireEvent.blur(name);
-    fireEvent.click(within(editor).getByRole('checkbox', { name: 'Bow' }));
-    fireEvent.click(within(editor).getByRole('checkbox', { name: 'Sword' }));
+    fireEvent.change(within(editor).getByLabelText('Instruction for Bow'), {
+      target: { value: 'equip' },
+    });
+    fireEvent.change(within(editor).getByLabelText('Instruction for Sword'), {
+      target: { value: 'default' },
+    });
     const db = getLocalDb();
     await waitFor(async () => {
       const created = (await db.characterLoadouts.toArray()).find(
         (entry) => entry.name === 'Travel',
       );
-      expect(created?.itemIds).toEqual([BOW]);
+      expect(created?.itemIds).toEqual([{ itemId: BOW, action: 'equip', name: 'Bow' }]);
     });
     fireEvent.click(within(editor).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('region', { name: /^Loadout / })).not.toBeInTheDocument();
@@ -266,9 +260,9 @@ describe('Inventory loadouts', () => {
     await waitFor(() =>
       expect(
         within(screen.getByRole('menu', { name: 'Loadouts' }))
-          .getAllByRole('listitem')
-          .map((item) => item.textContent),
-      ).toEqual(['MeleeEquip', 'TravelEquip', 'ArcheryEquip', 'New loadout']),
+          .getAllByRole('button', { name: /^Reorder / })
+          .map((item) => item.getAttribute('aria-label')),
+      ).toEqual(['Reorder Melee', 'Reorder Travel', 'Reorder Archery']),
     );
     expect(screen.getByRole('button', { name: 'Reorder Travel' })).toHaveFocus();
 
@@ -276,12 +270,109 @@ describe('Inventory loadouts', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Edit Archery' }));
     const archery = await screen.findByRole('region', { name: 'Loadout Archery' });
     fireEvent.click(within(archery).getByRole('button', { name: 'Delete loadout' }));
-    expect(
-      within(archery).getByText('Delete Archery? Its items stay in the inventory.'),
-    ).toBeVisible();
-    fireEvent.click(within(archery).getByRole('button', { name: 'Delete' }));
+    const confirmation = screen.getByRole('dialog', { name: 'Delete Archery?' });
+    expect(within(confirmation).getByText('Its items stay in the inventory.')).toBeVisible();
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete' }));
     await waitFor(async () => expect(await db.characterLoadouts.get(ARCHERY)).toBeUndefined());
     expect(await db.characterInventory.get(BOW)).toBeDefined();
+  });
+
+  it('keeps later manual equipment on restore by default and retires older undo actions', async () => {
+    await seed([row(ANVIL, 'Anvil')]);
+    await renderInventory();
+    function equip(name: string) {
+      const row = within(openMenu()).getByText(name).closest('li') as HTMLElement;
+      fireEvent.click(within(row).getByRole('menuitem', { name: 'Equip' }));
+    }
+    equip('Melee');
+    await screen.findByText(/^Equipped Melee:/);
+    equip('Archery');
+    await screen.findByText(/^Equipped Archery:/);
+    expect(screen.queryByText(/^Equipped Melee:/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Equipped: Anvil' }));
+    await screen.findByRole('button', { name: 'Equipped: Anvil', pressed: true });
+    // The switch notification has its own Restore action; dismiss it first.
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'Restore Melee' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Restore Melee?' });
+    expect(within(dialog).getByLabelText('Keep my later changes')).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore' }));
+    await screen.findByText(/^Restored Melee:/);
+    expect(await getLocalDb().characterInventory.get(ANVIL)).toMatchObject({ equipped: true });
+    expect(await getLocalDb().characterInventory.get(SWORD)).toMatchObject({ equipped: true });
+  });
+
+  it('bulk edits a filtered copy without rewriting the source or hidden items', async () => {
+    await seed();
+    await renderInventory();
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'Edit Melee' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate loadout' }));
+    const editor = within(await screen.findByRole('region', { name: 'Loadout Copy of Melee' }));
+    fireEvent.change(editor.getByLabelText('Filter loadout items'), { target: { value: 'Bow' } });
+    fireEvent.change(editor.getByLabelText('Visible items instruction'), {
+      target: { value: 'carry' },
+    });
+    fireEvent.click(editor.getByRole('button', { name: 'Assign to visible items' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply instructions' }));
+    await waitFor(() => expect(editor.getByLabelText('Instruction for Bow')).toHaveValue('carry'));
+    fireEvent.change(editor.getByLabelText('Filter loadout items'), { target: { value: '' } });
+    expect(editor.getByLabelText('Instruction for Sword')).toHaveValue('equip');
+    expect(editor.getByLabelText('Instruction for Chest')).toHaveValue('default');
+    expect((await getLocalDb().characterLoadouts.get(MELEE))?.itemIds).toEqual([SWORD]);
+  });
+
+  it('retains a later stash destination and independent mode change, and flashes on refusal', async () => {
+    await seed();
+    const db = getLocalDb();
+    const stash = { itemId: SWORD, name: 'Sword', action: 'stash' as const, location: 'Inn' };
+    await db.characterLoadouts.update(MELEE, { itemIds: [stash] });
+    await renderInventory();
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'Edit Melee' }));
+    const editor = within(await screen.findByRole('region', { name: 'Loadout Melee' }));
+    const location = editor.getByLabelText('Stash location for Sword');
+    const mode = editor.getByLabelText('Loadout mode');
+    fireEvent.change(location, { target: { value: 'Camp' } });
+    fireEvent.blur(location);
+    fireEvent.change(mode, { target: { value: 'partial' } });
+    fireEvent.change(location, { target: { value: 'Wagon' } });
+    fireEvent.blur(location);
+    await waitFor(async () =>
+      expect(await db.characterLoadouts.get(MELEE)).toMatchObject({
+        mode: 'partial',
+        itemIds: [{ ...stash, location: 'Wagon' }],
+      }),
+    );
+    expect(location).toHaveValue('Wagon');
+    expect(mode).toHaveValue('partial');
+    await db.characterLoadouts.update(MELEE, { itemIds: [stash] });
+    flashBus.emit({ key: `character_loadout:${MELEE}:itemIds`, reason: 'denied' });
+    await waitFor(() => expect(location).toHaveValue('Inn'));
+    expect(location).toHaveAttribute('data-flashing', 'true');
+    expect(mode).toHaveValue('partial');
+  });
+
+  it('repairs a missing item by name without losing the stash destination and reviews capture', async () => {
+    await seed();
+    const db = getLocalDb();
+    await db.characterLoadouts.update(MELEE, {
+      itemIds: [{ itemId: ANVIL, name: 'Lost blade', action: 'stash', location: 'Camp' }],
+    });
+    await renderInventory();
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'Edit Melee' }));
+    const editor = within(await screen.findByRole('region', { name: 'Loadout Melee' }));
+    fireEvent.change(editor.getByLabelText('Replace Lost blade with'), {
+      target: { value: SWORD },
+    });
+    fireEvent.click(editor.getByRole('button', { name: 'Replace' }));
+    expect(await editor.findByLabelText('Stash location for Sword')).toHaveValue('Camp');
+    fireEvent.click(editor.getByRole('button', { name: 'Update from current' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Update Melee?' }));
+    expect(dialog.getByText('Sword: Stash at Camp → Equip')).toBeVisible();
+    fireEvent.click(dialog.getByRole('button', { name: 'Update loadout' }));
+    await waitFor(() =>
+      expect(editor.getByLabelText('Instruction for Sword')).toHaveValue('equip'),
+    );
+    expect((await db.characterInventory.get(SWORD))?.equipped).toBe(true);
   });
 
   it('rolls a refused rename back in the editor with a flash', async () => {

@@ -17,6 +17,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { projectCampaignRulesForEvaluation } from '../../../shared/domain/campaignRules.ts';
 import {
   type CalculatedCharacterDetail,
+  type CharacterDetailInput,
   buildCharacterDetail,
 } from '../../../shared/domain/characterDetail.ts';
 import {
@@ -24,6 +25,7 @@ import {
   resolveSkillLevelBreakdowns,
 } from '../../../shared/domain/skillCalc.ts';
 import type { CharacterListItem } from '../../../shared/schemas/character.ts';
+import type { InventorySwitchState } from '../../../shared/schemas/loadout.ts';
 import { getLocalDb } from '../../db/dexie.ts';
 import { useExperimentalActiveEffects } from '../../hooks/useExperimentalActiveEffects.ts';
 import { readUserIdFromToken } from '../../lib/tokenStore.ts';
@@ -45,6 +47,10 @@ export type EffectAwareCharacterDetail = CalculatedCharacterDetail & {
   unavailableMechanics?: readonly UnavailableMechanics[];
   raceName?: string;
   skillLevelBreakdowns?: Map<string, SkillLevelBreakdown>;
+  /** Item skill bonuses and armor DX can unlock a skill's attribute benefits. */
+  previewEquipment?: (
+    updates: ReadonlyMap<string, InventorySwitchState>,
+  ) => CalculatedCharacterDetail;
 };
 export type CharacterDetailResult = EffectAwareCharacterDetail | null | undefined;
 
@@ -86,7 +92,7 @@ export function useCharacterDetail(
         : skills,
       options,
     );
-    const detail = buildCharacterDetail({
+    const input: CharacterDetailInput = {
       now: clock,
       linkWarningItems: true,
       character,
@@ -108,9 +114,23 @@ export function useCharacterDetail(
             techLevel: campaign.techLevel ?? null,
           }
         : null,
-    });
+    };
+    const detail = buildCharacterDetail(input);
+    const hasBenefits = detail.skills.some((skill) => skill.procedures?.benefits.length);
     return {
       ...detail,
+      ...(hasBenefits
+        ? {
+            previewEquipment: (updates: ReadonlyMap<string, InventorySwitchState>) =>
+              buildCharacterDetail({
+                ...input,
+                inventory: inventory.map((item) => {
+                  const update = updates.get(item.id);
+                  return update ? { ...item, ...update } : item;
+                }),
+              }),
+          }
+        : {}),
       ...(preview
         ? {
             skillLevelBreakdowns: resolveSkillLevelBreakdowns(

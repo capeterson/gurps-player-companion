@@ -558,10 +558,22 @@ describe('delegated operation behavioral parity', () => {
       })
     ).body;
     const loadoutPath = path(kitCharacter.id, { loadoutId: loadout.id });
+    const instruction = { itemId: kitItem.item.id, action: 'equip', name: `Lantern ${suffix}` };
+    const duplicate = {
+      action: 'update',
+      ...loadoutPath,
+      body: { itemIds: [kitItem.item.id, instruction] },
+    };
+    const refused = await previewRest(member, 'character_loadout', duplicate);
+    const rejected = await callAny(member, 'character_loadout', duplicate);
+    expect(refused.status).toBe(422);
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structured.status).toBe(refused.status);
+    expect(rejected.structured.body).toEqual(refused.body);
     await call(member, 'character_loadout', {
       action: 'update',
       ...loadoutPath,
-      body: { name: `Field kit ${suffix}` },
+      body: { name: `Field kit ${suffix}`, mode: 'partial', itemIds: [instruction] },
     });
     const equipped = await call<{ character: { inventory: Array<{ equipped: boolean }> } }>(
       member,
@@ -571,15 +583,35 @@ describe('delegated operation behavioral parity', () => {
     expect(equipped.body.character.inventory).toEqual([
       expect.objectContaining({ equipped: true, worn: true }),
     ]);
-    await call(member, 'character_loadout', {
-      action: 'restore_last_equipped',
-      ...path(kitCharacter.id),
+    await call(member, 'character_inventory', {
+      action: 'update',
+      ...path(kitCharacter.id, { itemId: kitItem.item.id }),
+      body: { equipped: false },
     });
+    const restored = await call<{ conflicts: string[]; character: { inventory: unknown[] } }>(
+      member,
+      'character_loadout',
+      {
+        action: 'restore_last_equipped',
+        ...path(kitCharacter.id),
+        query: { preserveChanges: 'true' },
+      },
+    );
+    expect(restored.body.conflicts).toEqual([kitItem.item.id]);
+    expect(restored.body.character.inventory).toEqual([
+      expect.objectContaining({ equipped: false, worn: true }),
+    ]);
     const loadouts = await call<{
       loadouts: Array<{ name: string }>;
       lastEquipmentSwitch: { kind: string; activeLoadoutName: string | null } | null;
     }>(member, 'get_character_loadouts', path(kitCharacter.id));
-    expect(loadouts.body.loadouts.map((entry) => entry.name)).toEqual([`Field kit ${suffix}`]);
+    expect(loadouts.body.loadouts).toEqual([
+      expect.objectContaining({
+        name: `Field kit ${suffix}`,
+        mode: 'partial',
+        itemIds: [instruction],
+      }),
+    ]);
     expect(loadouts.body.lastEquipmentSwitch).toMatchObject({
       kind: 'restore',
       activeLoadoutName: null,

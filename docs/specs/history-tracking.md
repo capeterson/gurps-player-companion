@@ -335,7 +335,7 @@ or restoration. See [recycle-bin.md](recycle-bin.md).
 
 `character_loadouts` has revision, tombstone, history and preview-guard
 triggers (migration 0073); summaries read "Created loadout Melee", "Renamed
-loadout Melee to Duel", "Changed items in Melee", "Reordered loadout Melee" and
+loadout Melee to Duel", "Changed items in Melee", "Changed loadout Melee to partial", "Reordered loadout Melee" and
 "Deleted loadout Melee". A switch is one audit batch: the character's
 `last_equipment_switch` update ("Equipped loadout Melee" / "Restored Last
 Equipped") and every item row it changed share the sync op's batch id (REST

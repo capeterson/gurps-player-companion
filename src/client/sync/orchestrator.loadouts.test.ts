@@ -8,9 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OperationEnvelope } from '../../shared/schemas/sync.ts';
 import { type LocalCharacterInventory, getLocalDb, resetLocalDb } from '../db/dexie.ts';
 import {
+  assignLoadoutItems,
   equipLoadout,
   restoreLastEquipped,
-  setLoadoutItem,
 } from '../features/characters/sections/inventory/loadoutMutations.ts';
 import { tokenStore } from '../lib/tokenStore.ts';
 import { type FlashEvent, flashBus } from './flashBus.ts';
@@ -231,8 +231,8 @@ describe('equipment switch outbox path', () => {
       fieldPath: 'name',
       attemptedValue: 'Longsword',
     });
-    await equipLoadout(CHARACTER, archery);
-    await restoreLastEquipped(CHARACTER);
+    const switched = await equipLoadout(CHARACTER, archery);
+    await restoreLastEquipped(CHARACTER, switched.record);
     await enqueueFieldPatch({
       entityClass: 'character_inventory',
       entityId: BOW,
@@ -345,10 +345,24 @@ describe('equipment switch outbox path', () => {
       revision: 9,
     });
   });
+
+  it('retains the useful restore point on a repeated tap and refuses stale toast actions', async () => {
+    login();
+    await seed();
+    const db = getLocalDb();
+    const first = await equipLoadout(CHARACTER, archery);
+    await equipLoadout(CHARACTER, archery);
+    expect(await db.outbox.count()).toBe(1);
+    expect((await db.characters.get(CHARACTER))?.lastEquipmentSwitch).toEqual(first.record);
+    await equipLoadout(CHARACTER, melee);
+    await expect(restoreLastEquipped(CHARACTER, first.record)).rejects.toThrow('switched again');
+    expect(await db.characterInventory.get(SWORD)).toMatchObject({ equipped: true });
+    expect(await db.outbox.count()).toBe(2);
+  });
 });
 
 describe('character_loadout outbox path', () => {
-  it('creates a loadout and serializes rapid checklist toggles', async () => {
+  it('creates a loadout and serializes rapid packing changes', async () => {
     login();
     await seed();
     const db = getLocalDb();
@@ -359,8 +373,15 @@ describe('character_loadout outbox path', () => {
       characterId: CHARACTER,
       attemptedValue: { name: 'Travel', itemIds: [], sortOrder: 2, characterId: CHARACTER },
     });
-    await Promise.all([setLoadoutItem(id, SWORD, true), setLoadoutItem(id, BOW, true)]);
-    expect((await db.characterLoadouts.get(id))?.itemIds.sort()).toEqual([BOW, SWORD].sort());
+    await Promise.all([
+      assignLoadoutItems(id, [SWORD], 'carry'),
+      assignLoadoutItems(id, [BOW], 'stash', 'Camp'),
+    ]);
+    const bow = { itemId: BOW, action: 'stash', location: 'Camp' };
+    expect((await db.characterLoadouts.get(id))?.itemIds).toMatchObject([
+      { itemId: SWORD, action: 'carry' },
+      bow,
+    ]);
     let release: (outcomes: Outcome[]) => void = () => {};
     const sent = stubServer((ops) =>
       sent.length === 1
@@ -372,15 +393,15 @@ describe('character_loadout outbox path', () => {
     const first = drain();
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     // A slow save: a later toggle of the same field queues behind it.
-    await setLoadoutItem(id, SWORD, false);
+    await assignLoadoutItems(id, [SWORD], 'default');
     release(
       sent[0]?.map((op) => ({ clientOpId: op.clientOpId, status: 'applied', newRevision: 40 })) ??
         [],
     );
     await first;
     await drain();
-    expect(sent.at(-1)?.[0]).toMatchObject({ fieldPath: 'itemIds', attemptedValue: [BOW] });
-    expect((await db.characterLoadouts.get(id))?.itemIds).toEqual([BOW]);
+    expect(sent.at(-1)?.[0]).toMatchObject({ fieldPath: 'itemIds', attemptedValue: [bow] });
+    expect((await db.characterLoadouts.get(id))?.itemIds).toMatchObject([bow]);
     expect(await db.outbox.count()).toBe(0);
   });
 

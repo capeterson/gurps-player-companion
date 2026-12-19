@@ -547,6 +547,11 @@ body {
 .fold-body[hidden] {
   display: none;
 }
+/* Later sibling cards paint over earlier ones; an open dropdown (the Combat
+   loadout switcher) must stay above the cards that follow its section. */
+.fold-section:has(.dropdown-open) {
+  z-index: 30;
+}
 .fold-body > .card {
   border: 0;
   box-shadow: none;

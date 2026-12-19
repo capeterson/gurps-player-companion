@@ -14,6 +14,8 @@
  */
 
 import type { CharacterDetail } from '../../../../../shared/schemas/character.ts';
+import { LoadoutsMenu } from '../inventory/LoadoutsMenu.tsx';
+import { useCharacterLoadouts } from '../inventory/useCharacterLoadouts.ts';
 import { ActiveEffectsPanel } from './ActiveEffectsPanel.tsx';
 import { AttacksCard } from './AttacksCard.tsx';
 import { useCombatStatus } from './CombatStatusProvider.tsx';
@@ -29,6 +31,12 @@ export interface CombatTabProps {
   experimentalActiveEffects?: boolean;
 }
 
+function CombatLoadouts({ character, canWrite }: Pick<CombatTabProps, 'character' | 'canWrite'>) {
+  const data = useCharacterLoadouts(character.id);
+  if (!data.loadouts.length && !(canWrite && data.lastSwitch)) return null;
+  return <LoadoutsMenu character={character} canWrite={canWrite} data={data} />;
+}
+
 export function CombatTab({
   character,
   canWrite,
@@ -41,7 +49,11 @@ export function CombatTab({
   return (
     <DualWeaponProvider characterId={character.id} maneuver={character.combat?.maneuver}>
       <div className="space-y-4 pb-4">
-        <AttacksCard character={character} openRoll={openRoll} />
+        <AttacksCard
+          character={character}
+          openRoll={openRoll}
+          loadoutMenu={<CombatLoadouts character={character} canWrite={canWrite} />}
+        />
         <DrSummaryCard
           key={character.id}
           character={character}

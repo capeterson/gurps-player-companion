@@ -1,54 +1,61 @@
 # Equipment loadouts
 
-A loadout is a named set of a character's inventory items. **Equip** puts the
-whole set on the player and equipped in one gesture; the state it replaces is
-kept as **Last Equipped** so the switch can be reversed. GURPS action economy
-(readying, donning) is not automated.
+A loadout is a named set of equipment and packing instructions. **Equip** applies it
+in one gesture and keeps the prior state as **Last Equipped**. GURPS action economy
+(readying, donning) and physical access to a stash are decisions for the table.
 
 ## Behaviour
 
-- **Equip.** Every loadout item that is not on the player (Stashed, at an
-  external location, or nested under a stashed root) moves alone to the root of
-  On the player. Items already carried, including inside a carried container,
-  stay where they are. A container brought in carries its contents; contents are
-  never pulled out of a container the same switch brings in. Loadout items with
-  nothing carried (quantity 0) stay unequipped and are named in the toast. Every
-  other equipped item is unequipped without moving.
-- **Last Equipped.** Restoring returns the items the switch moved to their
-  earlier parent and location and re-equips the previous equipped set (moving
-  any of those that have since left the player back onto it). An item whose
-  recorded container is gone, no longer a container, or would form a cycle keeps
-  its place and is named in the toast. A restore produces its own record, so
-  Restore toggles between the two states.
-- **Active loadout.** The last equipped loadout is remembered. The Loadouts
-  button shows its name, `font-semibold text-primary` while the equipped items
-  exactly match the loadout and `italic text-base-content/60` once they differ.
-  The changed state has a tooltip ("Also equipped: …", "Not equipped: …") whose
-  item names link to their inventory rows. After a restore the button shows the
-  loadout that was active before the switch, or "Loadouts".
-- **Toasts.** Equip: "Equipped Melee: 2 equipped, 1 unequipped, 1 moved." plus
-  skipped items and "Encumbrance now Medium." when the level changes (same
-  player-carried weight and labels as the Inventory header). The Equip toast has
-  a **Restore** action.
-- **Menu.** A dropdown in the Inventory toolbar, beside Add item: one row per
-  loadout in manual order with a drag handle (drag, or ArrowUp/ArrowDown on the
-  focused handle), **Equip** and an edit pencil, then **Restore Last Equipped**
-  (once a switch exists) and **New loadout**. Read-only viewers, including the
-  guest preview, see names and the active state only.
-- **Editor.** Inline below the toolbar: Name (`useDraftField`), an item
-  checklist grouped On the player / Stashed with the inventory tree and a name
-  filter (each check saves immediately), and **Delete loadout** with an inline
-  confirmation. New loadout starts named "New loadout" with the currently
-  equipped items, with its name selected.
+- **Complete** unequips unspecified items in place. **Partial** leaves them alone,
+  so changing weapons doesn't require listing every piece of armor. An explicit
+  **Unchanged** protects an item from a complete loadout's default.
+- **Equip** brings an item onto the player for use. **Carry** brings it onto the
+  player without equipping it. **Stash** takes it off the player and optionally
+  specifies a named stash. Without a name an existing stash suffices. Merely
+  unequipping gear does not remove its weight.
+- Containers travel with their contents. Items already in a suitable container
+  stay put. An explicit exception travels separately: equipping a sword while
+  stashing its pack extracts the sword and leaves the rations inside. Nothing
+  stays equipped off the player, even with **Unchanged**. Exhausted items
+  aren't moved just to equip them.
+- **Switching.** The Inventory toolbar and Combat by Attacks share a switcher.
+  It previews carried weight, encumbrance, Move and Dodge and warns about
+  exhausted, unavailable and missing items. The player reviews exceptions and
+  retrievals from named stashes (including a container's location) before
+  switching. A routine switch takes one action. Inventory and the editor
+  show how close carried weight is to an encumbrance threshold. Calculation
+  blockers take precedence over projections.
+- **Restore** names the previous loadout when known, or says **Restore Last
+  Equipped**. It returns moved items to their earlier containers and locations,
+  restores the previous equipped set, and can toggle back. Invalid, missing or
+  cyclic destinations are reported, never forced. When later manual changes
+  would be overwritten, review them and choose whether to keep them (default).
+  A repeated Equip on an already matching active loadout doesn't erase undo.
+  A success notification summarizes the switch; its Restore action is tied to
+  that switch only and superseded by the next one.
+- **Active loadout.** The switcher names the last applied loadout, emphasized
+  when its instructions match and de-emphasized when changed. Its tooltip
+  identifies differences with links to inventory entries and counts missing
+  references. Unrelated gear does not break a partial match.
+- **Manage in Inventory.** Reorder by drag or ArrowUp/ArrowDown on a handle.
+  **New loadout** captures current equipment in Complete mode. **New partial
+  loadout** starts empty. The pencil opens the inline editor. Changes to the
+  name, mode, instructions and stash locations save individually. Filter the
+  tree by name, configured items or differences, inspect weights, locations and
+  quantities, and assign instructions to visible or selected items together.
+  Duplicate a loadout or review an update from current equipment. Missing
+  entries remain until explicitly removed or replaced. Deleting a loadout
+  leaves its inventory untouched. Read-only viewers cannot switch or edit.
 - Limits: names 1–80 characters (duplicates allowed), 50 loadouts per
-  character, 1000 items per loadout. Deleted items' ids are ignored and dropped
-  by the next checklist edit.
+  character, 1000 instructions per loadout.
 
 ## Data model
 
-- `character_loadouts` (migration 0073; sync class `character_loadout`, Dexie
-  v18 `characterLoadouts`): `name`, `item_ids` (`loadoutItemIds`), `sort_order`
-  (double; a move writes its new neighbours' midpoint, renumbering only when the
+- `character_loadouts` (migrations 0073, 0079; sync class `character_loadout`,
+  Dexie `characterLoadouts`): `name`, `mode` (complete by default), `item_ids`
+  (`loadoutItemIds`: UUIDs for Equip, or `{itemId, action, location?, name?}`;
+  saved names identify missing gear), `sort_order`
+  (double; moves write the midpoint between neighbors, renumbering only when the
   gap is exhausted), with revision, tombstone, history and preview-guard
   triggers.
 - `characters.last_equipment_switch` (`equipmentSwitch`): kind, active and
@@ -75,7 +82,8 @@ containers of this character, no cycles, nothing equipped off the player),
   switch on the server.
 - **REST/MCP.** `GET/POST /characters/{id}/loadouts`,
   `PATCH/DELETE /characters/{id}/loadouts/{loadoutId}`,
-  `POST …/{loadoutId}/equip`, `POST …/restore-last-equipped`; MCP
+  `POST …/{loadoutId}/equip`, `POST …/restore-last-equipped` (optional
+  `preserveChanges=true`); MCP
   `get_character_loadouts` and the `character_loadout` task tool. See
   [mcp-agent-access.md](mcp-agent-access.md#equipment-loadouts).
 

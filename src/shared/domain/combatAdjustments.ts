@@ -4,6 +4,7 @@
  * Reeling is a manual condition; only actual pools trigger numerical halving.
  */
 import type { Posture } from '../constants/combat.ts';
+import type { CharacterDetail } from '../schemas/character.ts';
 import { conditionsInclude, normalizeCondition } from './conditions.ts';
 
 export type DefenseKind = 'dodge' | 'parry' | 'block';
@@ -16,6 +17,21 @@ export interface CombatAdjustmentInput {
   posture: Posture;
   conditions: readonly string[];
   maneuver: string | null;
+}
+
+export function characterCombatAdjustments({
+  combat,
+  derived,
+}: Pick<CharacterDetail, 'combat' | 'derived'>) {
+  return combatAdjustments({
+    hp: combat?.currentHp ?? derived.hp,
+    maxHp: derived.hp,
+    fp: combat?.currentFp ?? derived.fp,
+    maxFp: derived.fp,
+    posture: combat?.posture ?? 'standing',
+    conditions: combat?.conditions ?? [],
+    maneuver: combat?.maneuver ?? null,
+  });
 }
 
 export function combatAdjustments(input: CombatAdjustmentInput) {

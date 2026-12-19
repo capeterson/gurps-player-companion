@@ -9,13 +9,34 @@
  *   - Block = floor(skill/2) + 3 (B375).
  */
 
+import type { CharacterDetail } from '../schemas/character.ts';
 import type { WeaponData } from '../schemas/inventory.ts';
-import type { ArmorFacing } from './armorDr.ts';
+import { type ArmorFacing, resolveArmorDb } from './armorDr.ts';
+import { type AllOutDefenseOption, characterCombatAdjustments } from './combatAdjustments.ts';
 import { type AvailabilityItem, availableEquipment } from './inventoryAvailability.ts';
+import { magicalDefenseBonus } from './inventoryDefenseBonus.ts';
 
 /** Dodge after encumbrance (B17). `encumbrancePenalty` must be <= 0. */
 export function effectiveDodge(dodge: number, encumbrancePenalty: number): number {
   return Math.max(1, dodge + encumbrancePenalty);
+}
+
+/** The same defense score and DB sources for live rolls and equipment previews. */
+export function resolveDodge(
+  character: Pick<CharacterDetail, 'derived' | 'combat' | 'inventory' | 'encumbrance'>,
+  hitLocation: string,
+  facing?: ArmorFacing,
+  option: AllOutDefenseOption = null,
+) {
+  const state = characterCombatAdjustments(character);
+  const shield = pickShield(character.inventory, facing);
+  const shieldDb = shield?.db ?? 0;
+  const armorDbSource = resolveArmorDb(character.inventory, hitLocation, facing);
+  const magicalDb = magicalDefenseBonus(character.inventory);
+  const db = shieldDb + (armorDbSource?.db ?? 0) + magicalDb;
+  const dodgeBeforeDb = effectiveDodge(character.derived.dodge, character.encumbrance.dodgePenalty);
+  const dodge = state.defense('dodge', dodgeBeforeDb, option, db);
+  return { state, shield, shieldDb, armorDbSource, magicalDb, db, dodgeBeforeDb, dodge };
 }
 
 /** Parry score from a weapon skill level and the weapon's parry modifier (B376). */
