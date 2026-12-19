@@ -11,6 +11,7 @@ import {
   type LoadoutInventoryItem,
   type PlannedSwitch,
   equipmentSwitchProblem,
+  isRedundantSwitch,
   nextLoadoutSortOrder,
   planLastEquippedRestore,
   planLoadoutSwitch,
@@ -19,9 +20,11 @@ import {
   type EquipmentSwitch,
   LOADOUTS_PER_CHARACTER,
   type LoadoutCreate,
+  type LoadoutEntry,
   type LoadoutOut,
   type LoadoutUpdate,
   equipmentSwitch,
+  loadoutEntry,
   loadoutOut,
 } from '../../shared/schemas/loadout.ts';
 import type { AuditTx } from '../db/auditContext.ts';
@@ -33,6 +36,8 @@ import {
 } from '../db/schema.ts';
 import { enforceEquippedOnPlayer } from './inventoryContainment.ts';
 import { lockLibraryReferenceScope } from './libraryReferences.ts';
+
+const lastSwitch = equipmentSwitch.nullable().catch(null);
 
 export function loadoutRowOut(row: DbCharacterLoadout): LoadoutOut {
   return loadoutOut.parse({
@@ -53,8 +58,12 @@ export async function listLoadouts(tx: Pick<AuditTx, 'select'>, characterId: str
 }
 
 /** Every existing id must be an inventory item of this character. Unknown ids
- * may be items deleted concurrently; readers ignore them. */
-async function assertLoadoutItemsBelong(tx: AuditTx, characterId: string, itemIds: string[]) {
+ * may be items deleted concurrently; keep their instructions for repair. */
+async function assertLoadoutItemsBelong(
+  tx: AuditTx,
+  characterId: string,
+  itemIds: readonly LoadoutEntry[],
+) {
   if (itemIds.length === 0) return;
   const [foreign] = await tx
     .select({ id: inventoryItems.id })
@@ -63,7 +72,7 @@ async function assertLoadoutItemsBelong(tx: AuditTx, characterId: string, itemId
       and(
         inArray(
           inventoryItems.id,
-          itemIds.map((id) => id.toLowerCase()),
+          itemIds.map((entry) => loadoutEntry(entry).itemId),
         ),
         ne(inventoryItems.characterId, characterId),
       ),
@@ -96,7 +105,8 @@ export async function createLoadout(
       ...(id ? { id } : {}),
       characterId,
       name: body.name,
-      itemIds: body.itemIds.map((itemId) => itemId.toLowerCase()),
+      mode: body.mode,
+      itemIds: body.itemIds,
       sortOrder: body.sortOrder,
     })
     .returning();
@@ -128,7 +138,8 @@ export async function prepareLoadoutUpdate(
   if (body.itemIds) await assertLoadoutItemsBelong(tx, characterId, body.itemIds);
   const updates: Record<string, unknown> = {};
   if (body.name !== undefined) updates.name = body.name;
-  if (body.itemIds !== undefined) updates.itemIds = body.itemIds.map((id) => id.toLowerCase());
+  if (body.mode !== undefined) updates.mode = body.mode;
+  if (body.itemIds !== undefined) updates.itemIds = body.itemIds;
   if (body.sortOrder !== undefined) updates.sortOrder = body.sortOrder;
   return updates;
 }
@@ -192,18 +203,25 @@ export async function applyEquipmentSwitch(
   input: unknown,
 ): Promise<number> {
   const record = equipmentSwitch.parse(input);
-  await lockLibraryReferenceScope(tx, characterId, userId);
-  const current = await readLastEquipmentSwitch(tx, characterId);
+  const { parent } = await lockLibraryReferenceScope(tx, characterId, userId);
+  const current = lastSwitch.parse(parent.lastEquipmentSwitch);
   if (current && isDeepStrictEqual(current, record)) {
     // A retried delivery of a switch that already committed (its timestamp
     // identifies it): acknowledge it rather than refusing it as stale.
-    const [row] = await tx
-      .select({ revision: characters.revision })
-      .from(characters) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
-      .where(eq(characters.id, characterId));
-    return Number(row?.revision ?? 0);
+    return Number(parent.revision);
   }
-  const problem = equipmentSwitchProblem(await readSwitchInventory(tx, characterId), record);
+  return commitSwitch(tx, characterId, await readSwitchInventory(tx, characterId), current, record);
+}
+
+/** Both doors validate and commit against the same locked inventory snapshot. */
+async function commitSwitch(
+  tx: AuditTx,
+  characterId: string,
+  items: readonly LoadoutInventoryItem[],
+  current: EquipmentSwitch | null,
+  record: EquipmentSwitch,
+) {
+  const problem = equipmentSwitchProblem(items, record);
   if (problem) throw new HTTPException(400, { message: `Couldn't switch equipment: ${problem}` });
   if (record.activeLoadoutId !== null) {
     const [loadout] = await tx
@@ -254,6 +272,22 @@ export async function applyEquipmentSwitch(
   return Number(updated.revision);
 }
 
+async function applyPlannedSwitch(
+  tx: AuditTx,
+  characterId: string,
+  items: readonly LoadoutInventoryItem[],
+  current: EquipmentSwitch | null,
+  plan: PlannedSwitch,
+): Promise<PlannedSwitch> {
+  // Do not replace the undo journal with an empty switch when already active.
+  if (current && isRedundantSwitch(plan, current)) return { ...plan, record: current };
+  const parsed = equipmentSwitch.safeParse(plan.record);
+  if (!parsed.success)
+    throw new HTTPException(400, { message: `Couldn't switch equipment: ${parsed.error.message}` });
+  await commitSwitch(tx, characterId, items, current, parsed.data);
+  return plan;
+}
+
 /** REST/MCP: plan and apply a switch under the tree lock. */
 export async function equipLoadout(
   tx: AuditTx,
@@ -261,7 +295,7 @@ export async function equipLoadout(
   characterId: string,
   loadoutId: string,
 ): Promise<PlannedSwitch> {
-  await lockLibraryReferenceScope(tx, characterId, userId);
+  const { parent } = await lockLibraryReferenceScope(tx, characterId, userId);
   const [loadout] = await tx
     .select()
     .from(characterLoadouts)
@@ -269,31 +303,24 @@ export async function equipLoadout(
       and(eq(characterLoadouts.id, loadoutId), eq(characterLoadouts.characterId, characterId)),
     );
   if (!loadout) throw new HTTPException(404, { message: 'loadout not found' });
-  const plan = planLoadoutSwitch(
-    await readSwitchInventory(tx, characterId),
-    loadout,
-    await readLastEquipmentSwitch(tx, characterId),
-    new Date().toISOString(),
-  );
-  await applyEquipmentSwitch(tx, userId, characterId, plan.record);
-  return plan;
+  const current = lastSwitch.parse(parent.lastEquipmentSwitch);
+  const items = await readSwitchInventory(tx, characterId);
+  const plan = planLoadoutSwitch(items, loadout, current, new Date().toISOString());
+  return applyPlannedSwitch(tx, characterId, items, current, plan);
 }
 
 export async function restoreLastEquipped(
   tx: AuditTx,
   userId: string,
   characterId: string,
+  preserveChanges: boolean,
 ): Promise<PlannedSwitch> {
-  await lockLibraryReferenceScope(tx, characterId, userId);
-  const current = await readLastEquipmentSwitch(tx, characterId);
+  const { parent } = await lockLibraryReferenceScope(tx, characterId, userId);
+  const current = lastSwitch.parse(parent.lastEquipmentSwitch);
   if (!current) throw new HTTPException(404, { message: 'No Last Equipped loadout to restore' });
-  const plan = planLastEquippedRestore(
-    await readSwitchInventory(tx, characterId),
-    current,
-    new Date().toISOString(),
-  );
-  await applyEquipmentSwitch(tx, userId, characterId, plan.record);
-  return plan;
+  const items = await readSwitchInventory(tx, characterId);
+  const plan = planLastEquippedRestore(items, current, new Date().toISOString(), preserveChanges);
+  return applyPlannedSwitch(tx, characterId, items, current, plan);
 }
 
 export async function readLastEquipmentSwitch(
@@ -304,6 +331,5 @@ export async function readLastEquipmentSwitch(
     .select({ lastEquipmentSwitch: characters.lastEquipmentSwitch })
     .from(characters) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
     .where(eq(characters.id, characterId));
-  const parsed = equipmentSwitch.nullable().safeParse(row?.lastEquipmentSwitch ?? null);
-  return parsed.success ? parsed.data : null;
+  return lastSwitch.parse(row?.lastEquipmentSwitch);
 }

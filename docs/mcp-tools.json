@@ -69797,12 +69797,59 @@
                         "name": {
                           "type": "string"
                         },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        },
                         "itemIds": {
                           "type": "array",
                           "items": {
-                            "type": "string",
-                            "format": "uuid"
-                          }
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "itemId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "action": {
+                                    "type": "string",
+                                    "enum": [
+                                      "equip",
+                                      "carry",
+                                      "stash",
+                                      "unchanged"
+                                    ]
+                                  },
+                                  "location": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160,
+                                    "description": "Stash destination only."
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160,
+                                    "description": "Label if the item goes missing."
+                                  }
+                                },
+                                "required": [
+                                  "itemId",
+                                  "action"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "maxItems": 1000
                         },
                         "sortOrder": {
                           "type": "number"
@@ -70104,7 +70151,7 @@
     },
     {
       "name": "character_loadout",
-      "description": "create: Create a named set of this character’s inventory items. Omitting `sortOrder` places it last in the menu.\nupdate: Rename, reorder or change the items of an equipment loadout\ndelete: Delete an equipment loadout (its items are unchanged)\nequip: Moves each loadout item that is not on the player to the root of On the player, equips the loadout items and unequips every other item without moving it. The previous state becomes Last Equipped.\nrestore_last_equipped: Reverses the latest loadout switch: re-equips the previous equipped set and returns moved items to their earlier location. The state it replaces becomes the new Last Equipped, so restoring twice toggles.",
+      "description": "create: List inventory IDs to equip or specify equip, carry, stash or unchanged per item. A complete loadout unequips unlisted items; a partial one leaves them alone. Omitting `sortOrder` places it last.\nupdate: Rename, reorder or change the mode or instructions of an equipment loadout\ndelete: Delete an equipment loadout (its items are unchanged)\nequip: Apply the saved equipment and location instructions. Unlisted items are unequipped in place for a complete loadout only. Reapplying an active loadout without changes keeps Last Equipped.\nrestore_last_equipped: Restore the previous equipment and locations. Set preserveChanges=true to keep manual changes made since the switch. The state replaced becomes Last Equipped.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -70136,11 +70183,58 @@
                     "minLength": 1,
                     "maxLength": 80
                   },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "complete",
+                      "partial"
+                    ],
+                    "default": "complete"
+                  },
                   "itemIds": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "format": "uuid"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "itemId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "action": {
+                              "type": "string",
+                              "enum": [
+                                "equip",
+                                "carry",
+                                "stash",
+                                "unchanged"
+                              ]
+                            },
+                            "location": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160,
+                              "description": "Stash destination only."
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160,
+                              "description": "Label if the item goes missing."
+                            }
+                          },
+                          "required": [
+                            "itemId",
+                            "action"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
                     },
                     "maxItems": 1000,
                     "default": []
@@ -70200,11 +70294,57 @@
                     "minLength": 1,
                     "maxLength": 80
                   },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "complete",
+                      "partial"
+                    ]
+                  },
                   "itemIds": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "format": "uuid"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "itemId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "action": {
+                              "type": "string",
+                              "enum": [
+                                "equip",
+                                "carry",
+                                "stash",
+                                "unchanged"
+                              ]
+                            },
+                            "location": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160,
+                              "description": "Stash destination only."
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160,
+                              "description": "Label if the item goes missing."
+                            }
+                          },
+                          "required": [
+                            "itemId",
+                            "action"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
                     },
                     "maxItems": 1000
                   },
@@ -70321,6 +70461,20 @@
                 "required": [
                   "id"
                 ],
+                "additionalProperties": false
+              },
+              "query": {
+                "type": "object",
+                "properties": {
+                  "preserveChanges": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  }
+                },
+                "required": [],
                 "additionalProperties": false
               },
               "idempotencyKey": {

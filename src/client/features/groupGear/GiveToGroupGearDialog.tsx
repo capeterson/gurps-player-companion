@@ -5,6 +5,7 @@ import {
   sharedGearFromInventory,
 } from '../../../shared/domain/sharedGear.ts';
 import type { InventoryItemOut } from '../../../shared/schemas/inventory.ts';
+import { type LoadoutEntry, loadoutEntry } from '../../../shared/schemas/loadout.ts';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
 import { useDialogState } from '../../hooks/useDialogState.ts';
 import { useToasts } from '../../lib/toast.tsx';
@@ -28,7 +29,7 @@ export function GiveToGroupGearDialog({
   characterName: string;
   items: readonly InventoryItemOut[];
   itemId: string;
-  loadouts: readonly { id: string; name: string; itemIds: readonly string[] }[];
+  loadouts: readonly { name: string; itemIds: readonly LoadoutEntry[] }[];
   /** `given`: the item (or part of its stack) left the inventory. */
   onClose: (given: boolean) => void;
 }) {
@@ -79,7 +80,9 @@ export function GiveToGroupGearDialog({
   const equipped = whole ? subtree.filter((item) => item.equipped) : [];
   const movedIds = new Set(subtree.map((item) => item.id));
   const affectedLoadouts = whole
-    ? loadouts.filter((loadout) => loadout.itemIds.some((entry) => movedIds.has(entry)))
+    ? loadouts.filter((loadout) =>
+        loadout.itemIds.some((entry) => movedIds.has(loadoutEntry(entry).itemId)),
+      )
     : [];
 
   async function onSubmit(event: FormEvent) {
@@ -214,8 +217,8 @@ export function GiveToGroupGearDialog({
                 {affectedLoadouts.length > 0 && (
                   <li>
                     {affectedLoadouts.length === 1 ? 'Loadout' : 'Loadouts'}{' '}
-                    {affectedLoadouts.map((loadout) => loadout.name).join(', ')} will no longer
-                    include {contents.length > 0 ? 'these items' : 'it'}.
+                    {affectedLoadouts.map((loadout) => loadout.name).join(', ')} will show missing
+                    {contents.length > 0 ? ' items' : ' gear'}.
                   </li>
                 )}
                 <li>Campaign members can see group gear, including its notes.</li>

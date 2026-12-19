@@ -139,6 +139,14 @@ const LEVEL_TABLE = [
   },
 ];
 
+/** The preceding tier's upper limit is inclusive. None has no lighter tier. */
+export function lighterEncumbrance(level: number, basicLift: number) {
+  const lighter = LEVEL_TABLE[level - 1];
+  return lighter && basicLift > 0
+    ? { label: lighter.label, maxWeightLbs: basicLift * lighter.maxRatio }
+    : null;
+}
+
 export function computeEncumbrance(playerWeightLbs: number, basicLift: number): EncumbranceResult {
   const ratio = basicLift <= 0 ? Number.POSITIVE_INFINITY : playerWeightLbs / basicLift;
   for (const tier of LEVEL_TABLE) {

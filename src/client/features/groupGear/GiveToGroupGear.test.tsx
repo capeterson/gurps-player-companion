@@ -199,7 +199,7 @@ describe('Inventory and group gear', () => {
       id: '0193b3c0-f1f0-7000-8000-00000000e106',
       characterId: CHARACTER,
       name: 'Travel kit',
-      itemIds: [ROPE],
+      itemIds: [{ itemId: ROPE, action: 'carry', name: 'Rope' }],
       sortOrder: 0,
       ...dates,
       revision: 1,
@@ -217,9 +217,9 @@ describe('Inventory and group gear', () => {
       within(within(dialog).getByRole('list', { name: 'Contents of Backpack' })).getByText('Rope'),
     ).toBeVisible();
     expect(within(dialog).getByText('Unequips Backpack.')).toBeVisible();
-    expect(await within(dialog).findByText(/Loadout Travel kit will no longer/)).toHaveTextContent(
-      'Loadout Travel kit will no longer include these items.',
-    );
+    expect(
+      await within(dialog).findByText('Loadout Travel kit will show missing items.'),
+    ).toBeVisible();
     expect(
       within(dialog).getByText('Campaign members can see group gear, including its notes.'),
     ).toBeVisible();

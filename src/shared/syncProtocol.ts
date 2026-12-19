@@ -19,10 +19,12 @@
 export const SYNC_PROTOCOL_HEADER = 'x-gpc-sync-protocol';
 
 /** The protocol this build speaks. */
-export const SYNC_PROTOCOL_VERSION = 4;
+export const SYNC_PROTOCOL_VERSION = 5;
 
-/** The oldest client protocol the server still accepts on `/sync/*`. */
-export const MIN_SUPPORTED_SYNC_PROTOCOL = 2;
+/** Older clients interpret every loadout entry as a UUID. They could silently
+ * discard carry/stash instructions when saving or unequip gear on a partial
+ * switch. Existing queued UUID lists are still valid on the new client. */
+export const MIN_SUPPORTED_SYNC_PROTOCOL = 5;
 
 /** Error code of the HTTP 426 body returned to an outdated client. */
 export const CLIENT_OUTDATED_ERROR = 'client_outdated';

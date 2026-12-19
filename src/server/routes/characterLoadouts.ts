@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { createRoute, z } from '@hono/zod-openapi';
 import { HTTPException } from 'hono/http-exception';
+import type { PlannedSwitch } from '../../shared/domain/loadouts.ts';
 import { characterDetail } from '../../shared/schemas/character.ts';
 import { uuid } from '../../shared/schemas/common.ts';
 import {
@@ -47,8 +48,23 @@ const switchResult = z.object({
   skipped: z.array(z.object({ itemId: uuid, reason: z.enum(['quantity', 'unavailable']) })),
   /** Items Last Equipped could not return to a container that is gone. */
   unrestored: z.array(uuid),
+  missingIds: z.array(uuid),
+  conflicts: z.array(uuid),
+  retrievals: z.array(z.object({ itemId: uuid, location: z.string().max(160) })),
   character: characterDetail,
 });
+
+async function switchResponse(id: string, plan: PlannedSwitch) {
+  return {
+    lastEquipmentSwitch: plan.record,
+    skipped: [...plan.skipped],
+    unrestored: [...plan.unrestored],
+    missingIds: [...plan.missingIds],
+    conflicts: [...plan.conflicts],
+    retrievals: [...plan.retrievals],
+    character: await loadCharacterDetail(id),
+  };
+}
 
 async function loadWritable(id: string, userId: string) {
   const access = await loadCharacterOr403(id, userId);
@@ -98,7 +114,7 @@ router.openapi(
     security: [{ bearerAuth: [] }],
     summary: 'Create an equipment loadout',
     description:
-      'Create a named set of this character’s inventory items. Omitting `sortOrder` places it last in the menu.',
+      'List inventory IDs to equip or specify equip, carry, stash or unchanged per item. A complete loadout unequips unlisted items; a partial one leaves them alone. Omitting `sortOrder` places it last.',
     request: {
       params: z.object({ id: uuid }),
       body: {
@@ -139,7 +155,7 @@ router.openapi(
     path: '/characters/{id}/loadouts/{loadoutId}',
     tags: ['characters'],
     security: [{ bearerAuth: [] }],
-    summary: 'Rename, reorder or change the items of an equipment loadout',
+    summary: 'Rename, reorder or change the mode or instructions of an equipment loadout',
     request: {
       params: loadoutParams,
       body: { required: true, content: { 'application/json': { schema: loadoutUpdate } } },
@@ -200,7 +216,7 @@ router.openapi(
     security: [{ bearerAuth: [] }],
     summary: 'Equip an equipment loadout',
     description:
-      'Moves each loadout item that is not on the player to the root of On the player, equips the loadout items and unequips every other item without moving it. The previous state becomes Last Equipped.',
+      'Apply the saved equipment and location instructions. Unlisted items are unequipped in place for a complete loadout only. Reapplying an active loadout without changes keeps Last Equipped.',
     request: { params: loadoutParams },
     responses: {
       200: {
@@ -221,15 +237,7 @@ router.openapi(
     const plan = await withAudit(user.id, randomUUID(), (tx) =>
       equipLoadout(tx, user.id, id, loadoutId),
     );
-    return c.json(
-      {
-        lastEquipmentSwitch: plan.record,
-        skipped: [...plan.skipped],
-        unrestored: [...plan.unrestored],
-        character: await loadCharacterDetail(id),
-      },
-      200,
-    );
+    return c.json(await switchResponse(id, plan), 200);
   },
 );
 
@@ -241,8 +249,11 @@ router.openapi(
     security: [{ bearerAuth: [] }],
     summary: 'Restore Last Equipped',
     description:
-      'Reverses the latest loadout switch: re-equips the previous equipped set and returns moved items to their earlier location. The state it replaces becomes the new Last Equipped, so restoring twice toggles.',
-    request: { params: z.object({ id: uuid }) },
+      'Restore the previous equipment and locations. Set preserveChanges=true to keep manual changes made since the switch. The state replaced becomes Last Equipped.',
+    request: {
+      params: z.object({ id: uuid }),
+      query: z.object({ preserveChanges: z.enum(['true', 'false']).optional() }),
+    },
     responses: {
       200: {
         description: 'The restore record (now Last Equipped) and the refreshed character',
@@ -257,19 +268,12 @@ router.openapi(
   async (c) => {
     const user = c.get('user');
     const { id } = c.req.valid('param');
+    const { preserveChanges } = c.req.valid('query');
     await loadWritable(id, user.id);
     const plan = await withAudit(user.id, randomUUID(), (tx) =>
-      restoreLastEquipped(tx, user.id, id),
+      restoreLastEquipped(tx, user.id, id, preserveChanges === 'true'),
     );
-    return c.json(
-      {
-        lastEquipmentSwitch: plan.record,
-        skipped: [...plan.skipped],
-        unrestored: [...plan.unrestored],
-        character: await loadCharacterDetail(id),
-      },
-      200,
-    );
+    return c.json(await switchResponse(id, plan), 200);
   },
 );
 

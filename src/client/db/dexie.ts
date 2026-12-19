@@ -5,7 +5,7 @@ import type {
 import type { PricingResolution } from '../../shared/schemas/calculation.ts';
 import type { LocalInventoryPromotionUndo } from '../../shared/schemas/inventory.ts';
 import type { LibraryModifierOut, LibrarySourceOut } from '../../shared/schemas/libraryMetadata.ts';
-import type { EquipmentSwitch } from '../../shared/schemas/loadout.ts';
+import type { EquipmentSwitch, LoadoutEntry, LoadoutMode } from '../../shared/schemas/loadout.ts';
 import type { MediaManifest, MediaTarget } from '../../shared/schemas/media.ts';
 import type { CharacterRace, LibraryRaceOut } from '../../shared/schemas/race.ts';
 import type {
@@ -252,7 +252,9 @@ export interface LocalCharacterLoadout {
   id: string;
   characterId: string;
   name: string;
-  itemIds: string[];
+  /** Absent on older complete loadouts. */
+  mode?: LoadoutMode | undefined;
+  itemIds: LoadoutEntry[];
   sortOrder: number;
   createdAt: string;
   updatedAt: string;

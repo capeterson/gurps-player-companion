@@ -1,22 +1,17 @@
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
-import { type ArmorFacing, resolveArmorDb } from '../../../../../shared/domain/armorDr.ts';
-import {
-  type AllOutDefenseOption,
-  combatAdjustments,
-} from '../../../../../shared/domain/combatAdjustments.ts';
+import type { ArmorFacing } from '../../../../../shared/domain/armorDr.ts';
+import type { AllOutDefenseOption } from '../../../../../shared/domain/combatAdjustments.ts';
 import {
   blockFromSkill,
-  effectiveDodge,
   parryFromSkill,
   parseParryString,
-  pickShield,
+  resolveDodge,
   resolveWeaponSkill,
   skillDisplayName,
   stShortfallPenalty,
 } from '../../../../../shared/domain/defenseCalc.ts';
 import { availableEquipment } from '../../../../../shared/domain/inventoryAvailability.ts';
-import { magicalDefenseBonus } from '../../../../../shared/domain/inventoryDefenseBonus.ts';
 import { weaponModes } from '../../../../../shared/domain/weaponModes.ts';
 import { formatSigned } from '../../../../../shared/format/number.ts';
 import type {
@@ -97,22 +92,10 @@ function DefenseList({
     setDefenseOption(null);
   }, [character.id, character.combat?.maneuver]);
 
-  const state = combatAdjustments({
-    hp: character.combat?.currentHp ?? character.derived.hp,
-    maxHp: character.derived.hp,
-    fp: character.combat?.currentFp ?? character.derived.fp,
-    maxFp: character.derived.fp,
-    posture: character.combat?.posture ?? 'standing',
-    conditions: character.combat?.conditions ?? [],
-    maneuver: character.combat?.maneuver ?? null,
-  });
+  const { state, shield, shieldDb, armorDbSource, magicalDb, db, dodgeBeforeDb, dodge } =
+    resolveDodge(character, hitLocation, facing, defenseOption);
   const equippedItems = availableEquipment(character.inventory);
   const weapons = equippedItems.filter((item) => item.weaponData != null);
-  const shield = pickShield(character.inventory, facing);
-  const shieldDb = shield?.db ?? 0;
-  const armorDbSource = resolveArmorDb(character.inventory, hitLocation, facing);
-  const magicalDb = magicalDefenseBonus(character.inventory);
-  const db = shieldDb + (armorDbSource?.db ?? 0) + magicalDb;
   const dbCaption = (
     <>
       {shield && shieldDb > 0 && (
@@ -141,8 +124,6 @@ function DefenseList({
     </>
   );
 
-  const dodgeBeforeDb = effectiveDodge(character.derived.dodge, character.encumbrance.dodgePenalty);
-  const dodge = state.defense('dodge', dodgeBeforeDb, defenseOption, db);
   const skillCandidates = character.skills.map((skill) => ({
     name: skillDisplayName(skill.name, skill.specialization),
     level: skill.effectiveLevel ?? skill.level,

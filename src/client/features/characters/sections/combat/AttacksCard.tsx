@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { formatDamageDice, parseDerivedDamage } from '../../../../../shared/constants/damage.ts';
 import { convertsDamageAddsToDice } from '../../../../../shared/domain/campaignRules.ts';
-import { combatAdjustments } from '../../../../../shared/domain/combatAdjustments.ts';
+import { characterCombatAdjustments } from '../../../../../shared/domain/combatAdjustments.ts';
 import {
   canTargetVitals,
   parseDamageSpec,
@@ -111,14 +111,15 @@ const ROW =
 export interface AttacksCardProps {
   character: CharacterDetail;
   openRoll: (req: RollRequest) => void;
+  loadoutMenu?: ReactNode;
 }
 
-export function AttacksCard({ character, openRoll }: AttacksCardProps) {
+export function AttacksCard(props: AttacksCardProps) {
   // A route change must not carry the previous character's presentation state.
-  return <AttackTable key={character.id} character={character} openRoll={openRoll} />;
+  return <AttackTable key={props.character.id} {...props} />;
 }
 
-function AttackTable({ character, openRoll }: AttacksCardProps) {
+function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
   const effects = character.effects ?? [];
   const [preferences, setPreferences] = useState(() => readAttackTablePreferences(character.id));
   const [saveFailed, setSaveFailed] = useState(false);
@@ -139,15 +140,7 @@ function AttackTable({ character, openRoll }: AttacksCardProps) {
     });
   }
 
-  const state = combatAdjustments({
-    hp: character.combat?.currentHp ?? character.derived.hp,
-    maxHp: character.derived.hp,
-    fp: character.combat?.currentFp ?? character.derived.fp,
-    maxFp: character.derived.fp,
-    posture: character.combat?.posture ?? 'standing',
-    conditions: character.combat?.conditions ?? [],
-    maneuver: character.combat?.maneuver ?? null,
-  });
+  const state = characterCombatAdjustments(character);
   const weapons = availableEquipment(character.inventory).filter((i) => i.weaponData != null);
   // Consume the shared derived result, which already includes damage effects.
   // Rebuilding from ST here would silently drop those flat adds.
@@ -282,6 +275,13 @@ function AttackTable({ character, openRoll }: AttacksCardProps) {
       ];
     });
   });
+  // A loadout can put away a selected weapon without leaving this tab.
+  const unavailablePick = dual.state.picks.find(
+    (key) => !dualLines.some((line) => line.key === key),
+  );
+  useEffect(() => {
+    if (unavailablePick) dual.pick(unavailablePick);
+  }, [dual.pick, unavailablePick]);
   // All-Out Attack waives the Dual-Weapon -4 (MA83); the foe's -1 to defend remains.
   const dualPenalty = state.maneuver === 'all_out_attack' ? 0 : DUAL_WEAPON_ATTACK_PENALTY;
   const dualLabel = (key: string) => dualLines.find((line) => line.key === key)?.label ?? '';
@@ -293,9 +293,29 @@ function AttackTable({ character, openRoll }: AttacksCardProps) {
         : `${dualLabel(dual.state.picks[0] ?? '')} and ${dualLabel(dual.state.picks[1] ?? '')}: ${dualPenalty ? `${dualPenalty} each` : 'no −4 under All-Out Attack'}; the foe defends at ${DUAL_WEAPON_TARGET_DEFENSE_PENALTY}. Clear one to choose another.`;
   const needsOffHand = dual.state.active && dual.state.picks.length === 2 && !ambidextrous;
 
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-2">
+      {loadoutMenu}
+      {weapons.length > 0 && (
+        <button
+          type="button"
+          className={`chip${dual.state.active ? ' on' : ''}`}
+          aria-pressed={dual.state.active}
+          onClick={dual.toggle}
+        >
+          Dual-Weapon Attack
+        </button>
+      )}
+      {weapons.length > 0 && dual.state.active && (
+        <output className="text-xs text-base-content/70">{dualStatus}</output>
+      )}
+    </div>
+  );
+
   if (weapons.length === 0) {
     return (
       <FoldSection preferenceKey={`${character.id}:AttacksCard`} title="Attacks" icon="combat">
+        {toolbar}
         <p className="text-sm text-base-content/60">No equipped weapons.</p>
       </FoldSection>
     );
@@ -303,6 +323,7 @@ function AttackTable({ character, openRoll }: AttacksCardProps) {
 
   return (
     <FoldSection preferenceKey={`${character.id}:AttacksCard`} title="Attacks" icon="combat">
+      {toolbar}
       {saveFailed && (
         <output className="text-xs text-warning">
           This browser could not save the attack order. It will reset when you leave this page.
@@ -315,19 +336,6 @@ function AttackTable({ character, openRoll }: AttacksCardProps) {
           {mechanicsUnavailableReason(character)}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className={`chip${dual.state.active ? ' on' : ''}`}
-          aria-pressed={dual.state.active}
-          onClick={dual.toggle}
-        >
-          Dual-Weapon Attack
-        </button>
-        {dual.state.active && (
-          <output className="text-xs text-base-content/70">{dualStatus}</output>
-        )}
-      </div>
       {needsOffHand && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span id={`${character.id}-off-hand`}>

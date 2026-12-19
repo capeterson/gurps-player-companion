@@ -38,8 +38,8 @@ See [campaign sharing](campaign-content-sharing.md#group-gear).
   with its previous equipment and loadout state.
 - **Take** moves gear onto the selected character or into Stashed, with new
   inventory ids. Nothing arrives equipped or in a loadout. The previous
-  character's loadouts ignore the departed ids, even if that character later
-  takes the item back. Preserved item mechanics travel with the item. Only
+  character's loadouts show missing references for removal or replacement,
+  even if that character later takes the item back. Preserved item mechanics travel with the item. Only
   eligible library links still available in this campaign are restored.
 - A pool entry has 1–1,000,000 units. Containers with contents and powerstones
   move whole. Up to 500 contained rows travel with their root, preserving their

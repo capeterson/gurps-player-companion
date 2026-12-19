@@ -1,18 +1,20 @@
 /**
- * Equipment loadouts: named sets of inventory items that one Equip gesture
- * moves onto the player and equips, unequipping everything else. The switch
- * record doubles as the Last Equipped loadout; restoring it is a full undo
- * that produces its own record, so Restore toggles between the two states.
+ * Equipment loadouts describe what to equip, carry and stash. A switch
+ * doubles as Last Equipped; restoring it writes another reversible switch.
  *
  * Pure and shared: the PWA applies a planned switch locally and queues it,
  * and the server validates and applies the same record (REST and sync).
  */
-import type {
-  EquipmentSwitch,
-  EquipmentSwitchChange,
-  InventorySwitchState,
+import {
+  type EquipmentSwitch,
+  type EquipmentSwitchChange,
+  type InventorySwitchState,
+  type LoadoutEntry,
+  type LoadoutInstruction,
+  type LoadoutMode,
+  loadoutEntry,
 } from '../schemas/loadout.ts';
-import { equippedOffPlayer, inventoryAvailability } from './inventoryAvailability.ts';
+import { equippedOffPlayer } from './inventoryAvailability.ts';
 
 export interface LoadoutInventoryItem {
   readonly id: string;
@@ -28,7 +30,8 @@ export interface LoadoutInventoryItem {
 export interface LoadoutRef {
   readonly id: string;
   readonly name: string;
-  readonly itemIds: readonly string[];
+  readonly itemIds: readonly LoadoutEntry[];
+  readonly mode?: LoadoutMode | undefined;
 }
 
 export interface SkippedLoadoutItem {
@@ -38,13 +41,16 @@ export interface SkippedLoadoutItem {
 
 export interface PlannedSwitch {
   readonly record: EquipmentSwitch;
-  /** Loadout items that stay unequipped because nothing of them is carried. */
+  /** Existing items without a usable quantity, including through their parents. */
   readonly skipped: readonly SkippedLoadoutItem[];
   /** Items Last Equipped could not return to their recorded container. */
   readonly unrestored: readonly string[];
+  readonly missingIds: string[];
+  /** Items edited after the switch that Last Equipped would otherwise override. */
+  readonly conflicts: string[];
+  readonly retrievals: { itemId: string; location: string }[];
 }
 
-const SWITCH_FIELDS = ['equipped', 'worn', 'parentId', 'externalLocation'] as const;
 const ON_PLAYER_ROOT = { parentId: null, worn: true, externalLocation: null } as const;
 
 const key = (id: string) => id.toLowerCase();
@@ -59,13 +65,38 @@ function stateOf(item: LoadoutInventoryItem): InventorySwitchState {
 }
 
 function sameState(a: InventorySwitchState, b: InventorySwitchState): boolean {
-  return SWITCH_FIELDS.every((field) => a[field] === b[field]);
+  return a.equipped === b.equipped && sameLocation(a, b);
 }
 
 function sameLocation(a: InventorySwitchState, b: InventorySwitchState): boolean {
   return (
-    a.worn === b.worn && a.parentId === b.parentId && a.externalLocation === b.externalLocation
+    a.worn === b.worn &&
+    lower(a.parentId) === lower(b.parentId) &&
+    a.externalLocation === b.externalLocation
   );
+}
+
+function instructions(entries: readonly LoadoutEntry[]) {
+  const result = new Map<string, LoadoutInstruction>();
+  for (const entry of entries) {
+    const instruction = loadoutEntry(entry);
+    result.set(key(instruction.itemId), instruction);
+  }
+  return result;
+}
+
+interface Placement {
+  readonly onPlayer: boolean;
+  readonly location: string | null;
+  /** Positive quantities through the whole path, independent of stash status. */
+  readonly available: boolean;
+}
+
+const UNAVAILABLE: Placement = { onPlayer: false, location: null, available: false };
+
+/** An unnamed stash accepts any label, including an inherited one. */
+function matchesStash(place: Placement, instruction: LoadoutInstruction) {
+  return !place.onPlayer && (!instruction.location || place.location === instruction.location);
 }
 
 /** Working copy of the four switch fields, keyed by lowercase id. */
@@ -94,30 +125,37 @@ class Workspace {
     return [...this.byId.entries()].map(([id, item]) => ({ ...item, id, ...this.get(id) }));
   }
 
-  depth(id: string): number {
-    let depth = 0;
-    const seen = new Set<string>();
-    let current = this.state.get(id)?.parentId ?? null;
-    while (current && !seen.has(current) && this.state.has(current)) {
-      seen.add(current);
-      depth += 1;
-      current = this.get(current).parentId;
+  /** Resolve each path once. Map order puts containers before their contents,
+   * regardless of inventory or instruction order. Broken paths are unavailable. */
+  placements(): Map<string, Placement> {
+    const result = new Map<string, Placement>();
+    const path: string[] = [];
+    const pending = new Set<string>();
+    for (const id of this.state.keys()) {
+      let next: string | null = id;
+      while (next && this.state.has(next) && !result.has(next) && !pending.has(next)) {
+        path.push(next);
+        pending.add(next);
+        next = this.get(next).parentId;
+      }
+      while (path.length) {
+        const itemId = path.pop() as string;
+        pending.delete(itemId);
+        const row = this.get(itemId);
+        const place = row.parentId
+          ? (result.get(row.parentId) ?? UNAVAILABLE)
+          : {
+              onPlayer: row.worn && !row.externalLocation,
+              location: row.externalLocation,
+              available: true,
+            };
+        result.set(
+          itemId,
+          (this.byId.get(itemId)?.quantity ?? 0) > 0 ? place : { ...place, available: false },
+        );
+      }
     }
-    return depth;
-  }
-
-  onPlayer(id: string): boolean {
-    const seen = new Set<string>();
-    let current: string | null = id;
-    while (current) {
-      if (seen.has(current)) return false;
-      seen.add(current);
-      const state = this.state.get(current);
-      if (!state) return false;
-      if (state.parentId === null) return state.worn && !state.externalLocation;
-      current = state.parentId;
-    }
-    return false;
+    return result;
   }
 
   createsCycle(id: string): boolean {
@@ -133,42 +171,80 @@ class Workspace {
     return false;
   }
 
-  carried(): Map<string | undefined, { carried: boolean; equipped: boolean }> {
-    return inventoryAvailability(this.rows());
-  }
-
-  /** Move every target that is off the player to its root, ancestors first so
-   * a container brought in carries its contents. */
-  bringOntoPlayer(targets: readonly string[]) {
-    for (const id of [...targets].sort((a, b) => this.depth(a) - this.depth(b))) {
-      if (!this.onPlayer(id)) this.set(id, ON_PLAYER_ROOT);
-    }
-  }
-
-  /** Equip exactly the carried targets; report targets nothing of which is carried. */
-  equipExactly(targets: ReadonlySet<string>): SkippedLoadoutItem[] {
-    const availability = this.carried();
+  /** Apply instructions against each parent's final destination. Only detach
+   * contents that need a different destination; the rest travel together. */
+  apply(
+    targets: ReadonlyMap<string, LoadoutInstruction>,
+    mode: LoadoutMode,
+    places = this.placements(),
+    undo?: {
+      sources: ReadonlyMap<string, Placement> | null;
+      journal: ReadonlyMap<string, EquipmentSwitchChange>;
+    },
+  ) {
     const skipped: SkippedLoadoutItem[] = [];
-    for (const id of this.state.keys()) {
-      const wanted = targets.has(id);
-      const carried = availability.get(id)?.carried === true;
-      this.set(id, { equipped: wanted && carried });
-      if (wanted && !carried)
-        skipped.push({
-          itemId: id,
-          reason: (this.byId.get(id)?.quantity ?? 0) <= 0 ? 'quantity' : 'unavailable',
-        });
+    const retrievals: PlannedSwitch['retrievals'] = [];
+    for (const [id, original] of places) {
+      const row = this.get(id);
+      const target = targets.get(id);
+      let place = row.parentId ? (places.get(row.parentId) ?? UNAVAILABLE) : original;
+      let equipped = false;
+      if (target?.action === 'unchanged' || (!target && mode === 'partial')) {
+        // Even an untouched child cannot remain equipped in a stashed pack.
+        equipped = row.equipped && place.onPlayer;
+      } else if (target) {
+        if (!original.available) {
+          skipped.push({
+            itemId: id,
+            reason: this.byId.get(id)?.quantity === 0 ? 'quantity' : 'unavailable',
+          });
+        } else if (target.action === 'stash') {
+          if (!matchesStash(place, target)) {
+            const location = target.location ?? original.location;
+            this.set(id, { parentId: null, worn: false, externalLocation: location });
+            place = { onPlayer: false, location, available: true };
+          }
+        } else {
+          if (!place.onPlayer) {
+            this.set(id, ON_PLAYER_ROOT);
+            place = { onPlayer: true, location: null, available: true };
+          }
+          equipped = target.action === 'equip';
+        }
+      }
+      // Warn once for each moved root, not for every item riding inside it.
+      // Reversing a stash this switch assigned isn't a new retrieval.
+      const source = undo ? undo.sources?.get(id) : original;
+      if (source?.location && place.onPlayer) {
+        const before = this.byId.get(id);
+        const after = this.get(id);
+        const previous = undo?.journal.get(id);
+        if (
+          before &&
+          !sameLocation(before, after) &&
+          !(
+            previous &&
+            sameLocation(before, previous.after) &&
+            sameLocation(after, previous.before)
+          )
+        ) {
+          retrievals.push({ itemId: id, location: source.location });
+        }
+      }
+      if (place !== original) places.set(id, place);
+      if (equipped !== row.equipped) this.set(id, { equipped });
     }
-    return skipped;
+    return { skipped, retrievals };
   }
 
   changes(original: readonly LoadoutInventoryItem[]): EquipmentSwitchChange[] {
-    return original.flatMap((item) => {
-      const id = key(item.id);
-      const before = stateOf(item);
-      const after = this.get(id);
-      return sameState(before, after) ? [] : [{ itemId: id, before, after }];
-    });
+    const changes: EquipmentSwitchChange[] = [];
+    for (const item of original) {
+      const itemId = key(item.id);
+      const after = this.get(itemId);
+      if (!sameState(item, after)) changes.push({ itemId, before: stateOf(item), after });
+    }
+    return changes;
   }
 }
 
@@ -176,7 +252,15 @@ function equippedIds(items: readonly LoadoutInventoryItem[]): string[] {
   return items.filter((item) => item.equipped).map((item) => key(item.id));
 }
 
-/** Plan equipping `loadout`: its items end up on the player and equipped. */
+/** A repeated tap must not overwrite the last useful restoration point. */
+export function isRedundantSwitch(plan: PlannedSwitch, current: EquipmentSwitch | null): boolean {
+  return (
+    current !== null &&
+    plan.record.changes.length === 0 &&
+    lower(plan.record.activeLoadoutId) === lower(current.activeLoadoutId)
+  );
+}
+
 export function planLoadoutSwitch(
   items: readonly LoadoutInventoryItem[],
   loadout: LoadoutRef,
@@ -184,9 +268,9 @@ export function planLoadoutSwitch(
   now: string,
 ): PlannedSwitch {
   const work = new Workspace(items);
-  const targets = [...new Set(loadout.itemIds.map(key))].filter((id) => work.byId.has(id));
-  work.bringOntoPlayer(targets);
-  const skipped = work.equipExactly(new Set(targets));
+  const targets = instructions(loadout.itemIds);
+  const { skipped, retrievals } = work.apply(targets, loadout.mode ?? 'complete');
+  const changes = work.changes(items);
   return {
     record: {
       kind: 'loadout',
@@ -196,11 +280,51 @@ export function planLoadoutSwitch(
       previousActiveLoadoutName: current?.activeLoadoutName ?? null,
       switchedAt: now,
       previousEquippedIds: equippedIds(items),
-      changes: work.changes(items),
+      changes,
     },
     skipped,
     unrestored: [],
+    missingIds: [...targets.keys()].filter((id) => !work.byId.has(id)),
+    conflicts: [],
+    retrievals,
   };
+}
+
+/** Apply safe placements first: returning a parent to its old root can unblock
+ * another move. Anything still cyclic keeps its current location. */
+function restoreLocations(
+  work: Workspace,
+  changes: ReadonlyMap<string, EquipmentSwitchChange>,
+  protectedLocations: ReadonlySet<string>,
+  skipped: SkippedLoadoutItem[],
+) {
+  const unrestored: string[] = [];
+  const pending = new Map<string, InventorySwitchState>();
+  for (const [id, { before, after }] of changes) {
+    const item = work.byId.get(id);
+    if (!item || protectedLocations.has(id) || sameLocation(before, after)) continue;
+    if (item.quantity <= 0) {
+      if (!before.equipped) skipped.push({ itemId: id, reason: 'quantity' });
+      continue;
+    }
+    const parentId = lower(before.parentId);
+    if (parentId !== null && !work.byId.get(parentId)?.isContainer) {
+      unrestored.push(id);
+      continue;
+    }
+    pending.set(id, { ...before, parentId, equipped: item.equipped });
+  }
+  while (pending.size) {
+    const size = pending.size;
+    for (const [id, destination] of pending) {
+      const original = work.get(id);
+      work.state.set(id, destination);
+      if (work.createsCycle(id)) work.state.set(id, original);
+      else pending.delete(id);
+    }
+    if (size === pending.size) break;
+  }
+  return unrestored.concat([...pending.keys()]);
 }
 
 /** Plan restoring Last Equipped: the previous equipped set and locations. */
@@ -208,36 +332,47 @@ export function planLastEquippedRestore(
   items: readonly LoadoutInventoryItem[],
   current: EquipmentSwitch,
   now: string,
+  preserveChanges = false,
 ): PlannedSwitch {
   const work = new Workspace(items);
-  const restored: string[] = [];
-  const unrestored: string[] = [];
-  for (const change of current.changes) {
-    const id = key(change.itemId);
-    if (!work.byId.has(id) || sameLocation(change.before, change.after)) continue;
-    const parentId = change.before.parentId === null ? null : key(change.before.parentId);
-    if (parentId !== null && work.byId.get(parentId)?.isContainer !== true) {
-      unrestored.push(id);
-      continue;
+  const targets = instructions(current.previousEquippedIds);
+  const journal = new Map(current.changes.map((change) => [key(change.itemId), change]));
+  const missing = new Set<string>();
+  for (const id of targets.keys()) if (!work.byId.has(id)) missing.add(id);
+  const missingEquipment = missing.size > 0;
+  for (const id of journal.keys()) if (!work.byId.has(id)) missing.add(id);
+
+  // The equipped set also records manual changes to rows the switch didn't touch.
+  const conflicts = new Set<string>();
+  const protectedLocations = new Set<string>();
+  for (const [id, row] of work.state) {
+    const expected = journal.get(id)?.after;
+    const edited = expected ? !sameState(row, expected) : row.equipped !== targets.has(id);
+    if (edited) conflicts.add(id);
+    if (!preserveChanges || !(edited || (missingEquipment && row.equipped))) continue;
+    // Keep the whole path, not just the child's fields: stashing a parent
+    // would implicitly unequip manually equipped contents.
+    targets.set(id, { itemId: id, action: 'unchanged' });
+    let parent: string | null = id;
+    while (parent && !protectedLocations.has(parent)) {
+      protectedLocations.add(parent);
+      parent = work.state.get(parent)?.parentId ?? null;
     }
-    work.set(id, {
-      worn: change.before.worn,
-      parentId,
-      externalLocation: change.before.externalLocation,
-    });
-    restored.push(id);
   }
-  // A later reorganization can make a recorded parent a descendant. Such an
-  // item keeps its current location rather than forming a cycle.
-  for (const id of restored) {
-    if (!work.createsCycle(id)) continue;
-    const original = work.byId.get(id);
-    if (original) work.set(id, stateOf(original));
-    unrestored.push(id);
+  const skipped: SkippedLoadoutItem[] = [];
+  const sources = items.some((item) => item.externalLocation) ? work.placements() : null;
+  const unrestored = restoreLocations(work, journal, protectedLocations, skipped);
+  const places = work.placements();
+  for (const [id, target] of targets) {
+    // An entire container may have been stashed manually, without changing
+    // the recorded fields of a previously equipped child.
+    const place = places.get(id);
+    if (target.action !== 'equip' || !place?.available || place.onPlayer) continue;
+    conflicts.add(id);
+    if (preserveChanges) targets.set(id, { itemId: id, action: 'unchanged' });
   }
-  const targets = current.previousEquippedIds.map(key).filter((id) => work.byId.has(id));
-  work.bringOntoPlayer(targets);
-  const skipped = work.equipExactly(new Set(targets));
+  const applied = work.apply(targets, 'complete', places, { sources, journal });
+  const changes = work.changes(items);
   return {
     record: {
       kind: 'restore',
@@ -247,10 +382,13 @@ export function planLastEquippedRestore(
       previousActiveLoadoutName: current.activeLoadoutName,
       switchedAt: now,
       previousEquippedIds: equippedIds(items),
-      changes: work.changes(items),
+      changes,
     },
-    skipped,
+    skipped: skipped.concat(applied.skipped),
     unrestored,
+    missingIds: [...missing],
+    conflicts: [...conflicts],
+    retrievals: applied.retrievals,
   };
 }
 
@@ -273,8 +411,7 @@ export function equipmentSwitchProblem(
   for (const change of record.changes) {
     const id = key(change.itemId);
     if (!work.byId.has(id)) return stale;
-    if (!sameState(work.get(id), { ...change.before, parentId: lower(change.before.parentId) }))
-      return stale;
+    if (!sameState(work.get(id), change.before)) return stale;
   }
   const before = new Set(equippedIds(items));
   const recorded = new Set(record.previousEquippedIds.map(key));
@@ -305,17 +442,44 @@ export interface LoadoutDelta<T> {
   readonly extraEquipped: T[];
   /** Loadout items that are not equipped. */
   readonly missing: T[];
+  /** Quantity, availability or location does not match. */
+  readonly different: T[];
+  readonly missingIds: string[];
 }
 
-/** How the current equipment differs from a loadout (deleted ids are ignored). */
+/** Compare instructions with actual equipment and inherited locations. */
 export function loadoutDelta<T extends LoadoutInventoryItem>(
   items: readonly T[],
-  loadout: Pick<LoadoutRef, 'itemIds'>,
+  loadout: Pick<LoadoutRef, 'itemIds' | 'mode'>,
 ): LoadoutDelta<T> {
-  const ids = new Set(loadout.itemIds.map(key));
-  const extraEquipped = items.filter((item) => item.equipped && !ids.has(key(item.id)));
-  const missing = items.filter((item) => !item.equipped && ids.has(key(item.id)));
-  return { exact: extraEquipped.length === 0 && missing.length === 0, extraEquipped, missing };
+  const targets = instructions(loadout.itemIds);
+  const places = new Workspace(items).placements();
+  const extraEquipped: T[] = [];
+  const missing: T[] = [];
+  const different: T[] = [];
+  for (const item of items) {
+    const id = key(item.id);
+    const target = targets.get(id);
+    if (!target) {
+      if (loadout.mode !== 'partial' && item.equipped) extraEquipped.push(item);
+      continue;
+    }
+    if (target.action === 'unchanged') continue;
+    const place = places.get(id);
+    if (!place?.available) different.push(item);
+    else if (target.action === 'equip' && !item.equipped) missing.push(item);
+    else if (target.action !== 'equip' && item.equipped) extraEquipped.push(item);
+    else if (target.action === 'stash' ? !matchesStash(place, target) : !place.onPlayer)
+      different.push(item);
+  }
+  const missingIds = [...targets.keys()].filter((id) => !places.has(id));
+  return {
+    exact: extraEquipped.length + missing.length + different.length + missingIds.length === 0,
+    extraEquipped,
+    missing,
+    different,
+    missingIds,
+  };
 }
 
 export interface SortableLoadout {

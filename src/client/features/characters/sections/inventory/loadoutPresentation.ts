@@ -1,23 +1,68 @@
-/** Toast wording for a loadout switch. */
+import type { ManaLevel } from '../../../../../shared/constants/magic.ts';
 import { computeEncumbrance, computeWeights } from '../../../../../shared/domain/encumbrance.ts';
+import { resolveItemEnchantments } from '../../../../../shared/domain/itemEnchantments.ts';
 import {
   type PlannedSwitch,
   equipmentSwitchUpdates,
 } from '../../../../../shared/domain/loadouts.ts';
 import type { InventoryItemOut } from '../../../../../shared/schemas/inventory.ts';
+import type { InventorySwitchState } from '../../../../../shared/schemas/loadout.ts';
+import type { EffectAwareCharacterDetail as CharacterDetail } from '../../useCharacterDetail.ts';
 
-function encumbranceLabel(items: readonly InventoryItemOut[], basicLift: number) {
-  const weights = computeWeights(
-    items.map((item) => ({
-      ...item,
-      weightReductionPercent: item.effectiveWeightReductionPercent ?? item.weightReductionPercent,
-    })),
-  );
-  return computeEncumbrance(weights.playerWeightLbs, basicLift).label;
+/** Project only inputs to weight and defense. Base item stats remain untouched. */
+function projectedInventory(
+  items: readonly InventoryItemOut[],
+  updates: ReadonlyMap<string, InventorySwitchState>,
+  mana: ManaLevel,
+) {
+  return items.map((item) => {
+    const update = updates.get(item.id);
+    const next = update ? { ...item, ...update } : item;
+    // Equipping can activate both Lighten and Deflect. Never apply an enchantment
+    // to its already enchanted stat block.
+    if (update && next.equipped && next.enchantments.length) {
+      const resolved = resolveItemEnchantments(
+        {
+          ...next,
+          armor: next.baseArmor ?? next.armor,
+          weaponData: next.baseWeaponData ?? next.weaponData,
+        },
+        mana,
+      );
+      next.armor = resolved.armor;
+      next.enchantmentBreakdown = resolved.breakdown;
+      next.effectiveWeightReductionPercent = resolved.weightReductionPercent;
+    }
+    const hideawayCapacityLbs = mana === 'none' ? 0 : next.hideawayCapacityLbs;
+    const weightReductionPercent =
+      mana === 'none' ? 0 : (next.effectiveWeightReductionPercent ?? next.weightReductionPercent);
+    if (
+      hideawayCapacityLbs === next.hideawayCapacityLbs &&
+      weightReductionPercent === next.weightReductionPercent
+    )
+      return next;
+    return { ...next, hideawayCapacityLbs, weightReductionPercent };
+  });
 }
 
-function names(ids: readonly string[], items: readonly InventoryItemOut[]): string {
-  return ids.map((id) => items.find((item) => item.id === id)?.name ?? 'An item').join(', ');
+export function projectLoadout(character: CharacterDetail, plan: PlannedSwitch) {
+  if (
+    character.libraryEffectsKnown === false ||
+    character.houseRulesKnown === false ||
+    character.manaLevelKnown === false
+  )
+    return null;
+  if (!plan.record.changes.length) return character;
+  const updates = equipmentSwitchUpdates(plan.record);
+  if (character.previewEquipment) return character.previewEquipment(updates);
+  const inventory = projectedInventory(character.inventory, updates, character.manaLevel);
+  const { playerWeightLbs } = computeWeights(inventory);
+  return {
+    inventory,
+    derived: character.derived,
+    combat: character.combat,
+    encumbrance: computeEncumbrance(playerWeightLbs, character.encumbrance.basicLift),
+  };
 }
 
 /**
@@ -27,40 +72,47 @@ function names(ids: readonly string[], items: readonly InventoryItemOut[]): stri
 export function describeSwitch(
   title: string,
   plan: PlannedSwitch,
-  items: readonly InventoryItemOut[],
-  basicLift: number | undefined,
+  character: CharacterDetail,
 ): string {
   const { changes } = plan.record;
-  const equipped = changes.filter((c) => c.after.equipped && !c.before.equipped).length;
-  const unequipped = changes.filter((c) => !c.after.equipped && c.before.equipped).length;
-  const moved = changes.filter(
-    (c) =>
-      c.after.worn !== c.before.worn ||
-      c.after.parentId !== c.before.parentId ||
-      c.after.externalLocation !== c.before.externalLocation,
-  ).length;
+  const items = character.inventory;
+  let equipped = 0;
+  let unequipped = 0;
+  let moved = 0;
+  let stashed = 0;
+  for (const { before, after } of changes) {
+    if (after.equipped && !before.equipped) equipped++;
+    if (!after.equipped && before.equipped) unequipped++;
+    if (
+      after.worn !== before.worn ||
+      after.parentId !== before.parentId ||
+      after.externalLocation !== before.externalLocation
+    ) {
+      if (after.parentId === null && !after.worn) stashed++;
+      else moved++;
+    }
+  }
   const parts = [
     equipped && `${equipped} equipped`,
     unequipped && `${unequipped} unequipped`,
+    stashed && `${stashed} stashed`,
     moved && `${moved} moved`,
   ].filter(Boolean);
   const sentences = [parts.length ? `${title}: ${parts.join(', ')}.` : `${title}: no changes.`];
   const quantity = plan.skipped.filter((s) => s.reason === 'quantity').map((s) => s.itemId);
   const notCarried = plan.skipped.filter((s) => s.reason === 'unavailable').map((s) => s.itemId);
-  if (quantity.length) sentences.push(`Skipped ${names(quantity, items)} (quantity 0).`);
-  if (notCarried.length) sentences.push(`Skipped ${names(notCarried, items)} (not carried).`);
-  if (plan.unrestored.length === 1)
-    sentences.push(`${names(plan.unrestored, items)} kept its place; its container is gone.`);
-  else if (plan.unrestored.length > 1)
-    sentences.push(
-      `${names(plan.unrestored, items)} kept their places; their containers are gone.`,
-    );
-  if (basicLift !== undefined) {
-    const updates = equipmentSwitchUpdates(plan.record);
-    const after = items.map((item) => ({ ...item, ...updates.get(item.id) }));
-    const before = encumbranceLabel(items, basicLift);
-    const now = encumbranceLabel(after, basicLift);
-    if (now !== before) sentences.push(`Encumbrance now ${now}.`);
-  }
+  const byId =
+    quantity.length || notCarried.length || plan.unrestored.length
+      ? new Map(items.map((item) => [item.id, item.name]))
+      : null;
+  const names = (ids: readonly string[]) => ids.map((id) => byId?.get(id) ?? 'An item').join(', ');
+  if (quantity.length) sentences.push(`Skipped ${names(quantity)} (quantity 0).`);
+  if (notCarried.length) sentences.push(`Skipped ${names(notCarried)} (not carried).`);
+  const missing = plan.missingIds.length;
+  if (missing) sentences.push(`Skipped ${missing} missing ${missing === 1 ? 'item' : 'items'}.`);
+  if (plan.unrestored.length)
+    sentences.push(`Could not return ${names(plan.unrestored)} to the original container.`);
+  const now = projectLoadout(character, plan)?.encumbrance.label;
+  if (now && now !== character.encumbrance.label) sentences.push(`Encumbrance now ${now}.`);
   return sentences.join(' ');
 }

@@ -427,9 +427,12 @@ execution: `/sync/operations` does not persist outcome receipts by `clientOpId`.
 
 An installed PWA can stay offline across several deploys and return with outbox
 operations, and a Dexie layout, written by an older build. `src/shared/syncProtocol.ts`
-defines `SYNC_PROTOCOL_VERSION` (currently 4; 4 added `campaign_shared_item`,
-3 added `character_loadout` and `characters.lastEquipmentSwitch`) and
-`MIN_SUPPORTED_SYNC_PROTOCOL` (2).
+defines `SYNC_PROTOCOL_VERSION` and `MIN_SUPPORTED_SYNC_PROTOCOL` (both 5).
+Version 5 adds packing instructions and partial loadouts. Older clients treat
+each instruction as an equip UUID and could remove packing choices or unequip
+unrelated gear. Stored and queued UUID lists remain valid Complete loadouts,
+so no data rewrite is required. Version 4 added `campaign_shared_item`;
+3 added `character_loadout` and `characters.lastEquipmentSwitch`.
 `lib/api.ts` sends `X-GPC-Sync-Protocol` on every request; a missing header counts
 as protocol 1 because clients before the header spoke it.
 
@@ -1267,13 +1270,15 @@ journal has a shared Zod schema and never enters a sync envelope.
 ### Equipment loadout switches
 
 `character_loadout` (Dexie v18 `characterLoadouts`) is an ordinary character
-child class with per-field patches of `name`, `itemIds` and `sortOrder`.
-Checklist toggles read and write the stored `itemIds` in one Dexie transaction.
+child class with per-field patches of `name`, `mode`, `itemIds` and `sortOrder`.
+Instruction edits merge with stored `itemIds` in one Dexie transaction. One
+bulk assignment is one patch; missing items are retained for explicit repair.
 
 Equip and Restore Last Equipped are **one** `patch` of the character field
 `lastEquipmentSwitch` (`enqueueEquipmentSwitch`). The record lists every changed
 item's `before`/`after` equipped and location fields; the enqueue transaction
-plans it from the stored inventory, applies every `after` locally and adds the
+plans it from the stored inventory, skips redundant reapplication of the
+active loadout, applies every `after` locally and adds the
 op. The op is never coalesced (its coalesce key is unique) and replays strictly
 in order with the character's inventory operations: `readDrainableOps` holds a
 switch behind earlier unsettled inventory ops of that character, and inventory

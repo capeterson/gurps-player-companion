@@ -1064,6 +1064,29 @@ describe('AttacksCard Dual-Weapon Attack', () => {
     expect(screen.getByRole('checkbox', { name: 'Dual-Weapon Attack with Rapier' })).toBeDisabled();
   });
 
+  it('frees a dual attack pick when switching equipment puts that weapon away', () => {
+    const character = dualCharacter([{ name: 'Ambidexterity' }]);
+    const attacks = (current: CharacterDetail) => (
+      <DualWeaponProvider characterId={current.id} maneuver="Attack">
+        <AttacksCard character={current} openRoll={vi.fn()} />
+      </DualWeaponProvider>
+    );
+    const view = render(attacks(character));
+    pickBoth();
+    view.rerender(
+      attacks({
+        ...character,
+        inventory: character.inventory.map((item) =>
+          item.name === 'Broadsword' ? { ...item, equipped: false } : item,
+        ),
+      }),
+    );
+    expect(screen.getByText('Choose one more attack.')).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Dual-Weapon Attack with Rapier' }));
+    expect(rowTarget('Rapier', 'Rapier')).toHaveTextContent('9');
+    expect(rowTarget('Shortsword', 'Shortsword')).toHaveTextContent('8');
+  });
+
   it('asks which attack uses the off hand and applies a further -4 to that row only', () => {
     renderDual(dualCharacter());
     pickBoth();
