@@ -4,7 +4,7 @@ import {
   activeEffectsField,
 } from '../../shared/schemas/activeEffects.ts';
 import { localInventoryPromotionUndo } from '../../shared/schemas/inventory.ts';
-import { equipmentSwitch } from '../../shared/schemas/loadout.ts';
+import { type InventorySwitchState, equipmentSwitch } from '../../shared/schemas/loadout.ts';
 import { characterRace } from '../../shared/schemas/race.ts';
 import { HUMAN_RACE } from '../../shared/schemas/race.ts';
 import { drainOneImage, mediaLookupFailures, warmMediaManifests } from './mediaUploads.ts';
@@ -91,6 +91,7 @@ import { characterIdsToMinimize } from './minimalViewSweep.ts';
 import {
   backoffMs,
   claimDrainableOps,
+  compositionPatch,
   countPending,
   enqueueEntityPatch,
   enqueueFieldPatch,
@@ -99,6 +100,7 @@ import {
   readDrainableOps,
   recoverStaleInFlight,
   setOutboxStatus,
+  switchPlannedOn,
 } from './outbox.ts';
 import { syncStateStore } from './state.ts';
 import {
@@ -1249,10 +1251,15 @@ class SyncOrchestrator {
                         ['pending', 'in_flight', 'transient_retry'].includes(candidate.status),
                     )
                     .first());
-                if (op.entityClass === 'character' && (fieldPath === 'race' || laterRace)) {
+                if (
+                  (op.entityClass === 'character' && (fieldPath === 'race' || laterRace)) ||
+                  compositionPatch(op) ||
+                  (await this.plannedOnBySwitch(op))
+                ) {
                   // These fields form a causal sequence: adoption resolves against the
-                  // campaign at that moment. Moving a retry to the tail (or replacing it
-                  // with a later same-field edit) would cross an intervening context edit.
+                  // campaign at that moment, and a loadout switch was planned on this
+                  // inventory edit. Moving a retry to the tail (or replacing it with a
+                  // later same-field edit) would cross an intervening context edit.
                   await db.outbox.update(op.clientOpId, {
                     baseRevision: newRevision,
                     prevValue: entity[fieldPath],
@@ -1553,63 +1560,200 @@ class SyncOrchestrator {
   }
 
   /**
-   * Undo a rejected loadout switch. Later switches of the same character were
-   * planned on top of it and are withdrawn with it, newest first. Each item
-   * field returns to its pre-switch value unless a newer queued edit owns it;
-   * that edit inherits the restored value as its rollback baseline. The
-   * server row may have moved on (the usual cause of a rejection), so the
-   * affected classes are re-pulled from the start to converge.
+   * Undo a rejected loadout switch, unwinding everything built on it newest
+   * first. Later switches of the same character were planned on top of it and
+   * are withdrawn with it. Later quantity edits of the stacks those switches
+   * split or merged counted units that now move back, and later group gear
+   * gives of the remainders they created give rows that now disappear: both
+   * are withdrawn with their own toast and flash rather than replayed. Each
+   * other item field returns to its pre-switch value unless a newer queued
+   * edit owns it; that edit inherits the restored value as its rollback
+   * baseline. Remainders the switch split off leave with the work queued on
+   * them, and rows it merged into their stack source return. The server row
+   * may have moved on (the usual cause of a rejection), so the affected
+   * classes are re-pulled from the start to converge.
    */
   private async revertEquipmentSwitch(op: OutboxEntry): Promise<void> {
     const db = getLocalDb();
-    const flashed = new Set<string>();
+    const flashes = new Map<string, string>();
+    const notices: RejectionRecord[] = [];
+    const live = ['pending', 'in_flight', 'transient_retry'];
     await db.transaction('rw', ALL_STORE_NAMES, async () => {
       const unsettled = await db.outbox
         .filter(
           (entry) =>
             (entry.entityId === op.entityId || entry.parentId === op.entityId) &&
-            ['pending', 'in_flight', 'transient_retry'].includes(entry.status),
+            live.includes(entry.status),
         )
         .toArray();
-      const withdrawn = unsettled
-        .filter(
-          (entry) =>
-            isEquipmentSwitchOp(entry) &&
-            entry.clientOpId !== op.clientOpId &&
-            entry.enqueuedAt > op.enqueuedAt,
-        )
-        .sort((a, b) => b.enqueuedAt.localeCompare(a.enqueuedAt));
-      const reverted = [...withdrawn, op];
-      const revertedIds = new Set(reverted.map((entry) => entry.clientOpId));
-      for (const entry of reverted) {
-        const record = equipmentSwitch.safeParse(entry.attemptedValue).data;
-        for (const change of record?.changes ?? []) {
+      const switches = unsettled.filter(
+        (entry) =>
+          isEquipmentSwitchOp(entry) &&
+          entry.clientOpId !== op.clientOpId &&
+          entry.enqueuedAt > op.enqueuedAt,
+      );
+      const records = new Map(
+        [...switches, op].map((entry) => [
+          entry.clientOpId,
+          equipmentSwitch.safeParse(entry.attemptedValue).data,
+        ]),
+      );
+      const created = new Set<string>();
+      const sourceByCreated = new Map<string, string>();
+      const firstSwitch = new Map<string, string>();
+      const items = await db.characterInventory.where('characterId').equals(op.entityId).toArray();
+      for (const entry of [...switches, op].sort((a, b) =>
+        a.enqueuedAt.localeCompare(b.enqueuedAt),
+      )) {
+        const touched = new Set<string>();
+        for (const change of records.get(entry.clientOpId)?.changes ?? []) {
+          const id = change.itemId.toLowerCase();
+          if (change.before === null) {
+            created.add(id);
+            if (change.sourceId) sourceByCreated.set(id, change.sourceId.toLowerCase());
+          }
+          if (change.sourceId || change.before?.quantity !== undefined) {
+            touched.add(id);
+            if (change.sourceId) touched.add(change.sourceId.toLowerCase());
+          }
+        }
+        let expanded = true;
+        while (expanded) {
+          expanded = false;
+          for (const item of items) {
+            if (!item.splitFromId) continue;
+            const id = item.id.toLowerCase();
+            const source = item.splitFromId.toLowerCase();
+            if (touched.has(id) && !touched.has(source)) {
+              touched.add(source);
+              expanded = true;
+            }
+            if (touched.has(source) && !touched.has(id)) {
+              touched.add(id);
+              expanded = true;
+            }
+          }
+        }
+        for (const id of touched) if (!firstSwitch.has(id)) firstSwitch.set(id, entry.enqueuedAt);
+      }
+      const quantityEdits = unsettled.filter((entry) => {
+        const first = firstSwitch.get(entry.entityId.toLowerCase());
+        return (
+          entry.entityClass === 'character_inventory' &&
+          first !== undefined &&
+          entry.enqueuedAt > first &&
+          (entry.command === 'delete' ||
+            (entry.command === 'patch' && entry.fieldPath === 'quantity'))
+        );
+      });
+      const gives = (
+        await db.outbox.where('status').anyOf(live).filter(isGroupGearGive).toArray()
+      ).filter(
+        (give) =>
+          give.enqueuedAt > op.enqueuedAt &&
+          give.localGroupGearUndo?.inventory?.some(({ before }) =>
+            created.has(before.id.toLowerCase()),
+          ) === true,
+      );
+      const withdrawnIds = new Set(
+        [...switches, op, ...quantityEdits].map((entry) => entry.clientOpId),
+      );
+      const reason = `${op.humanName ?? 'A loadout switch'} was refused, so this change made after it was undone`;
+      const steps = [...switches, op, ...quantityEdits, ...gives].sort((a, b) =>
+        b.enqueuedAt.localeCompare(a.enqueuedAt),
+      );
+      for (const entry of steps) {
+        if (isGroupGearGive(entry)) {
+          // Returns the given remainder first; the switch step removes it.
+          await this.revertGroupGear(entry);
+          notices.push(await this.withdrawDependent(entry, reason, entry.humanName));
+          for (const key of rollbackFlashKeys(entry)) flashes.set(key, reason);
+          continue;
+        }
+        if (!isEquipmentSwitchOp(entry)) {
+          const item = await db.characterInventory.get(entry.entityId);
+          if (entry.command === 'delete') {
+            if (entry.prevValue) await this.reinsertLocal(entry.entityClass, entry.prevValue);
+            await this.restoreInventoryPromotions(entry);
+          } else if (item && typeof entry.prevValue === 'number') {
+            await db.characterInventory.update(entry.entityId, { quantity: entry.prevValue });
+          }
+          const name =
+            item?.name ?? (entry.prevValue as LocalCharacterInventory | undefined)?.name ?? 'Item';
+          notices.push(
+            await this.withdrawDependent(
+              entry,
+              reason,
+              `${name} ${entry.command === 'delete' ? 'deletion' : 'quantity'}`,
+            ),
+          );
+          for (const key of rollbackFlashKeys(entry)) flashes.set(key, reason);
+          const source = sourceByCreated.get(entry.entityId.toLowerCase());
+          if (source) flashes.set(makeFlashKey('character_inventory', source, 'equipped'), reason);
+          continue;
+        }
+        const removable: string[] = [];
+        for (const change of records.get(entry.clientOpId)?.changes ?? []) {
+          const { before, after } = change;
+          if (before === null) {
+            removable.push(change.itemId);
+            continue;
+          }
           const current = await db.characterInventory.get(change.itemId);
           const newer = unsettled.filter(
             (candidate) =>
-              !revertedIds.has(candidate.clientOpId) &&
+              !withdrawnIds.has(candidate.clientOpId) &&
               candidate.entityClass === 'character_inventory' &&
               candidate.entityId === change.itemId &&
               candidate.enqueuedAt > entry.enqueuedAt,
           );
           const patch: Record<string, unknown> = {};
-          for (const key of Object.keys(change.after) as (keyof typeof change.after)[]) {
+          for (const key of Object.keys(before) as (keyof InventorySwitchState)[]) {
             const owner = newer.find((candidate) => patchKeys(candidate).includes(key));
             if (owner) {
               const queued = await db.outbox.get(owner.clientOpId);
-              if (queued?.fieldPath === key && queued.prevValue === change.after[key])
-                await db.outbox.update(owner.clientOpId, { prevValue: change.before[key] });
+              if (queued?.fieldPath === key && queued.prevValue === after?.[key])
+                await db.outbox.update(owner.clientOpId, { prevValue: before[key] });
               continue;
             }
-            if (current) patch[key] = change.before[key];
+            patch[key] = before[key];
           }
+          const restored = 'Loadout switch reverted; equipment restored';
           if (current && Object.keys(patch).length) {
             await db.characterInventory.update(change.itemId, patch);
-            flashed.add(makeFlashKey('character_inventory', change.itemId, 'equipped'));
+            flashes.set(makeFlashKey('character_inventory', change.itemId, 'equipped'), restored);
+            if ('quantity' in patch && before.quantity !== after?.quantity)
+              flashes.set(makeFlashKey('character_inventory', change.itemId, 'quantity'), restored);
+          } else if (
+            !current &&
+            after === null &&
+            (await this.restoreMergedItem(change.itemId, change.sourceId, before))
+          ) {
+            flashes.set(makeFlashKey('character_inventory', change.itemId, 'equipped'), restored);
           }
         }
+        for (const id of removable) {
+          const queued = await db.outbox.where('entityId').equals(id).toArray();
+          for (const dependent of queued) {
+            if (!live.includes(dependent.status) || withdrawnIds.has(dependent.clientOpId))
+              continue;
+            const item = await db.characterInventory.get(id);
+            notices.push(
+              await this.withdrawDependent(
+                dependent,
+                reason,
+                dependent.humanName ??
+                  `${item?.name ?? 'Item'} ${dependent.fieldPath ?? dependent.command}`,
+              ),
+            );
+            const source = sourceByCreated.get(id.toLowerCase());
+            if (source)
+              flashes.set(makeFlashKey('character_inventory', source, 'equipped'), reason);
+          }
+        }
+        await this.removeCreatedItems(removable);
       }
-      if (withdrawn.length) await db.outbox.bulkDelete(withdrawn.map((entry) => entry.clientOpId));
+      if (switches.length) await db.outbox.bulkDelete(switches.map((entry) => entry.clientOpId));
       await db.characters.update(op.entityId, {
         lastEquipmentSwitch: equipmentSwitch
           .nullable()
@@ -1618,8 +1762,51 @@ class SyncOrchestrator {
       });
       await db.syncCursors.bulkDelete(['character', 'character_inventory']);
     });
-    for (const key of flashed)
-      flashBus.emit({ key, reason: 'Loadout switch reverted; equipment restored' });
+    for (const rec of notices) notifyRejection(rec);
+    for (const [key, reason] of flashes) flashBus.emit({ key, reason });
+  }
+
+  /**
+   * Withdraw a queued operation built on a refused one: a persisted toast
+   * explains why, and the operation is never sent.
+   */
+  private async withdrawDependent(
+    entry: OutboxEntry,
+    reason: string,
+    humanName: string | undefined,
+  ): Promise<RejectionRecord> {
+    const rec = await this.recordRejection(
+      { ...entry, humanName },
+      { clientOpId: entry.clientOpId, status: 'rejected', reason },
+    );
+    await getLocalDb().outbox.delete(entry.clientOpId);
+    return rec;
+  }
+
+  /**
+   * Put back a row a reverted switch merged into its stack source: a copy of
+   * the source in its recorded state, unconfirmed until the re-pull returns the
+   * server's row. A row deleted on the server meanwhile stays deleted.
+   */
+  private async restoreMergedItem(
+    id: string,
+    sourceId: string | undefined,
+    before: InventorySwitchState,
+  ): Promise<boolean> {
+    if (sourceId === undefined) return false;
+    const db = getLocalDb();
+    const source = await db.characterInventory.get(sourceId);
+    if (!source || (await db.tombstones.get(['character_inventory', id]))) return false;
+    await db.characterInventory.put({
+      ...source,
+      ...before,
+      // The schema requires a removed row's quantity.
+      quantity: before.quantity ?? 0,
+      id,
+      splitFromId: sourceId,
+      revision: -1,
+    });
+    return true;
   }
 
   /**
@@ -1640,12 +1827,14 @@ class SyncOrchestrator {
             entry.clientOpId !== op.clientOpId &&
             ['pending', 'in_flight', 'transient_retry'].includes(entry.status),
         );
-        for (const entry of built) if (isGroupGearTake(entry)) await this.removeTakenItems(entry);
+        for (const entry of built)
+          if (isGroupGearTake(entry))
+            await this.removeCreatedItems(entry.localGroupGearUndo?.createdInventoryIds ?? []);
         await db.outbox.bulkDelete(built.map((entry) => entry.clientOpId));
         await db.campaignSharedItems.delete(op.entityId);
         if (isGroupGearGive(op)) await this.restoreGivenItems(op);
       } else {
-        await this.removeTakenItems(op);
+        await this.removeCreatedItems(op.localGroupGearUndo?.createdInventoryIds ?? []);
         await this.restoreTakenEntry(op);
       }
       if (isGroupGearTransfer(op))
@@ -1653,16 +1842,20 @@ class SyncOrchestrator {
     });
   }
 
-  /** Remove the inventory items a take created, and the queued work on them. */
-  private async removeTakenItems(take: OutboxEntry): Promise<void> {
+  /**
+   * Remove the inventory items a refused take or loadout switch created, and
+   * the queued work on them.
+   */
+  private async removeCreatedItems(createdIds: readonly string[]): Promise<void> {
+    if (createdIds.length === 0) return;
     const db = getLocalDb();
     const queued = await db.outbox
       .where('status')
       .anyOf(['pending', 'in_flight', 'transient_retry'])
       .filter((entry) => entry.entityClass === 'character_inventory')
       .toArray();
-    const removed = new Set(take.localGroupGearUndo?.createdInventoryIds ?? []);
-    // Items added to a taken container since leave with it; existing items
+    const removed = new Set(createdIds);
+    // Items added to a removed container since leave with it; existing items
     // moved into it go back where they were.
     let containers = [...removed];
     while (containers.length > 0) {
@@ -1873,6 +2066,17 @@ class SyncOrchestrator {
     const db = getLocalDb();
     await db.transaction('rw', ALL_STORE_NAMES, async () => {
       await this.stampRevision(entityClass, op.entityId, newRevision);
+      if (await this.plannedOnBySwitch(op)) {
+        // A loadout switch was planned on this edit: retry it in its place.
+        await db.outbox.update(op.clientOpId, {
+          baseRevision: newRevision,
+          prevValue: latest,
+          status: 'pending',
+          deliveryUncertain: false,
+          nextEarliestAttemptAt: undefined,
+        });
+        return;
+      }
       await db.outbox.delete(op.clientOpId);
       await appendSyncLog({
         direction: 'push',
@@ -1910,6 +2114,21 @@ class SyncOrchestrator {
       }
     });
     return true;
+  }
+
+  /** An unsettled loadout switch was planned on the result of inventory edit `op`. */
+  private async plannedOnBySwitch(op: OutboxEntry): Promise<boolean> {
+    if (op.entityClass !== 'character_inventory' || !op.parentId) return false;
+    const later = await getLocalDb()
+      .outbox.where('entityId')
+      .equals(op.parentId)
+      .filter(
+        (candidate) =>
+          ['pending', 'in_flight', 'transient_retry'].includes(candidate.status) &&
+          switchPlannedOn(candidate, op),
+      )
+      .first();
+    return later !== undefined;
   }
 
   private async rollbackLocally(op: OutboxEntry, outcome: OperationOutcome): Promise<void> {
@@ -2496,8 +2715,9 @@ class SyncOrchestrator {
           .find((entry) => entry.id === id);
         if (undo) for (const key of Object.keys(undo.after)) delete merged[key];
       }
-      // An unsettled loadout switch owns its items' location and equipped
-      // fields, exactly as a field patch owns its field (S4).
+      // An unsettled loadout switch owns its items' switch fields (location,
+      // equipped and a recorded quantity), exactly as a field patch owns its
+      // field (S4), and keeps rows it merged into their stack source removed.
       if (typeof row.characterId === 'string') {
         const switches = await db.outbox
           .where('entityId')
@@ -2512,7 +2732,9 @@ class SyncOrchestrator {
           const change = equipmentSwitch
             .safeParse(op.attemptedValue)
             .data?.changes.find((entry) => entry.itemId.toLowerCase() === id.toLowerCase());
-          if (change) for (const key of Object.keys(change.after)) delete merged[key];
+          if (!change) continue;
+          if (change.after === null) return;
+          for (const key of Object.keys(change.after)) delete merged[key];
         }
       }
       // An unsettled give keeps the items it moved out removed and owns the

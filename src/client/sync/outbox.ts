@@ -1,6 +1,8 @@
 import { promotedInventoryLocation } from '../../shared/domain/inventoryAvailability.ts';
+import { inventoryStackKey } from '../../shared/domain/inventoryStacks.ts';
 import {
   type PlannedSwitch,
+  applySwitchRows,
   equipmentSwitchProblem,
   isRedundantSwitch,
 } from '../../shared/domain/loadouts.ts';
@@ -179,10 +181,15 @@ async function enqueueFieldPatchInTransaction(input: EnqueueFieldPatchArgs): Pro
     if (JSON.stringify(row[args.fieldPath]) === JSON.stringify(args.attemptedValue)) return;
   }
   const ckey = coalesceKey(args.entityId, args.fieldPath);
-  const now = await afterInventoryBarriers(
-    args.entityClass === 'character_inventory' ? args.characterId : undefined,
-    await nextPatchTime(args.entityId),
-  );
+  const now =
+    args.entityClass === 'character_loadout' &&
+    (args.fieldPath === 'mode' || args.fieldPath === 'includedLoadoutIds') &&
+    args.characterId
+      ? await compositionOrderTime(args.characterId, await nextPatchTime(args.entityId))
+      : await afterInventoryBarriers(
+          args.entityClass === 'character_inventory' ? args.characterId : undefined,
+          await nextPatchTime(args.entityId),
+        );
   // 1. Find any pending/transient_retry op(s) for the same field so we
   //    can coalesce them away -- AND, critically, carry forward the
   //    OLDEST one's prevValue instead of re-reading the local row.
@@ -343,6 +350,31 @@ function raceCampaignOrder(a: OutboxEntry, b: OutboxEntry): boolean {
   );
 }
 
+export function compositionPatch(op: OutboxEntry): boolean {
+  return (
+    op.entityClass === 'character_loadout' &&
+    op.command === 'patch' &&
+    (op.fieldPath === 'mode' || op.fieldPath === 'includedLoadoutIds')
+  );
+}
+
+async function compositionOrderTime(characterId: string, at: string): Promise<string> {
+  const prior = await getLocalDb()
+    .outbox.filter((op) => op.parentId === characterId)
+    .toArray();
+  return new Date(
+    Math.max(
+      Date.parse(at),
+      ...prior
+        .filter(
+          (op) =>
+            compositionPatch(op) && ['pending', 'in_flight', 'transient_retry'].includes(op.status),
+        )
+        .map((op) => Date.parse(op.enqueuedAt) + 1),
+    ),
+  ).toISOString();
+}
+
 async function coalesceSameKeyOps(dupes: readonly OutboxEntry[]): Promise<{
   coalescable: OutboxEntry[];
   carriedPrev: { value: unknown } | undefined;
@@ -363,11 +395,20 @@ async function coalesceSameKeyOps(dupes: readonly OutboxEntry[]): Promise<{
               other.enqueuedAt > d.enqueuedAt &&
               (patchesOverlap(d, other) || raceCampaignOrder(d, other)),
           ) ||
-          // A later give or take was planned on this edit's value; coalescing
-          // would move the edit behind the transfer.
+          // A later give, take or loadout switch was planned on this edit's
+          // value; coalescing would move the edit behind it.
           transfers.some(
             (transfer) => transfer.enqueuedAt > d.enqueuedAt && transferPlannedOn(transfer, d),
-          ),
+          ) ||
+          unsettled.some((other) => switchPlannedOn(other, d)) ||
+          (compositionPatch(d) &&
+            unsettled.some(
+              (other) =>
+                compositionPatch(other) &&
+                other.parentId === d.parentId &&
+                other.entityId !== d.entityId &&
+                other.enqueuedAt > d.enqueuedAt,
+            )),
       )
       .map((d) => d.clientOpId),
   );
@@ -487,6 +528,20 @@ function transferPlannedOn(transfer: OutboxEntry, edit: OutboxEntry): boolean {
 }
 
 /**
+ * A loadout switch was planned on the result of `edit`, an earlier inventory
+ * edit of its character: the edit must stay ahead of it, never coalesced into
+ * or requeued behind it.
+ */
+export function switchPlannedOn(op: OutboxEntry, edit: OutboxEntry): boolean {
+  return (
+    isEquipmentSwitchOp(op) &&
+    edit.entityClass === 'character_inventory' &&
+    edit.parentId === op.entityId &&
+    op.enqueuedAt > edit.enqueuedAt
+  );
+}
+
+/**
  * Resolve the canonical parent id for an outbox row: the character for
  * character children, the campaign for library classes and group gear (S6).
  * For combat the entityId IS the characterId (1:1 keyed), so we fall back
@@ -559,13 +614,16 @@ export function isEquipmentSwitchOp(
   );
 }
 
+/** A stored inventory row with the identity of the stack its units merge into. */
+export type SwitchInventoryItem = LocalCharacterInventory & { readonly stackKey: string | null };
+
 export interface EnqueueEquipmentSwitchArgs {
   readonly characterId: string;
   /** Toast label, e.g. "Equip Melee". */
   readonly humanName: string;
   /** Plans the switch from the stored inventory, inside the enqueue transaction. */
   readonly plan: (
-    items: readonly LocalCharacterInventory[],
+    items: readonly SwitchInventoryItem[],
     current: EquipmentSwitch | null,
   ) => PlannedSwitch;
 }
@@ -573,7 +631,9 @@ export interface EnqueueEquipmentSwitchArgs {
 /**
  * Queue one loadout switch (Equip or Restore Last Equipped). Every changed
  * inventory row and the character's Last Equipped record update locally in
- * one transaction with ONE operation, which the server applies atomically.
+ * one transaction with ONE operation, which the server applies atomically:
+ * remainders split off a stack appear as speculative rows (`revision: -1`)
+ * copied from their source, and rows merged back into their source vanish.
  * Switches are never coalesced: each record's `before` values describe the
  * state the previous switch produced, so they replay strictly in order (and
  * in order with the character's other inventory operations; see
@@ -587,10 +647,11 @@ export async function enqueueEquipmentSwitch(
   return db.transaction('rw', [db.outbox, db.characters, db.characterInventory], async () => {
     const character = await db.characters.get(args.characterId);
     if (!character) throw new Error('This character is not available on this device');
-    const items = await db.characterInventory
+    const rows = await db.characterInventory
       .where('characterId')
       .equals(args.characterId)
       .toArray();
+    const items = rows.map((row) => ({ ...row, stackKey: inventoryStackKey(row) }));
     const planned = args.plan(items, character.lastEquipmentSwitch ?? null);
     // A repeated tap must not replace the last useful undo record.
     if (isRedundantSwitch(planned, character.lastEquipmentSwitch ?? null)) return planned;
@@ -600,8 +661,20 @@ export async function enqueueEquipmentSwitch(
     // Strictly after the character's queued inventory operations and group
     // gear transfers: replay order between them is decided by this timestamp.
     const now = await inventoryOrderTime(args.characterId, args.characterId);
-    for (const change of record.changes)
-      await db.characterInventory.update(change.itemId, { ...change.after, updatedAt: now });
+    const applied = new Map(
+      applySwitchRows(rows, record).map((row) => [row.id.toLowerCase(), row]),
+    );
+    const written: LocalCharacterInventory[] = [];
+    const removed: string[] = [];
+    for (const change of record.changes) {
+      const row = applied.get(change.itemId.toLowerCase());
+      if (!row) removed.push(change.itemId);
+      else if (change.before === null)
+        written.push({ ...row, createdAt: now, updatedAt: now, revision: -1 });
+      else written.push({ ...row, updatedAt: now });
+    }
+    await db.characterInventory.bulkDelete(removed);
+    await db.characterInventory.bulkPut(written);
     await db.characters.update(args.characterId, { lastEquipmentSwitch: record, updatedAt: now });
     const clientOpId = newClientId();
     await db.outbox.add({
@@ -1065,6 +1138,14 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
     const earlierRaceCampaignPatch = unsettled.some(
       (previous) => previous.enqueuedAt < op.enqueuedAt && raceCampaignOrder(previous, op),
     );
+    const compositionHeld =
+      compositionPatch(op) &&
+      unsettled.some(
+        (previous) =>
+          compositionPatch(previous) &&
+          previous.parentId === op.parentId &&
+          previous.enqueuedAt < op.enqueuedAt,
+      );
     // A loadout switch or group gear transfer was planned against the
     // inventory its character's earlier operations produced, and later
     // inventory edits (including edits of taken items) were made on top of
@@ -1102,6 +1183,7 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
         ));
     const dependencyHeld =
       earlierRaceCampaignPatch ||
+      compositionHeld ||
       inventoryOrderHeld ||
       groupGearHeld ||
       Boolean(op.localMediaUploadId && !op.localMediaReady) ||

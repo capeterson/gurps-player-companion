@@ -1207,6 +1207,7 @@ export function InventoryPanel({
             key={editedLoadout.id}
             character={character}
             loadout={editedLoadout}
+            loadouts={loadoutData.loadouts}
             onEdit={editLoadout}
             focusName={editingLoadout?.focusName ?? false}
             onClose={() => setEditingLoadout(null)}

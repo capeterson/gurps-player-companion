@@ -11,7 +11,7 @@ import type { LoadoutEntry } from '../../../../../shared/schemas/loadout.ts';
 import { type LocalCharacterInventory, getLocalDb, resetLocalDb } from '../../../../db/dexie.ts';
 import { type EffectAwareCharacterDetail, useCharacterDetail } from '../../useCharacterDetail.ts';
 import { LoadoutPreview, LoadoutThreshold } from './LoadoutPreview.tsx';
-import { describeSwitch } from './loadoutPresentation.ts';
+import { describeSwitch, withStackKeys } from './loadoutPresentation.ts';
 
 const NOW = '2026-01-01T00:00:00.000Z';
 const dates = { createdAt: NOW, updatedAt: NOW, revision: 1 };
@@ -81,15 +81,30 @@ function sheet(inventory: LocalCharacterInventory[], fields: Partial<CharacterDe
 }
 
 function plan(character: EffectAwareCharacterDetail, itemIds: LoadoutEntry[]) {
+  let created = 0;
   return planLoadoutSwitch(
-    character.inventory,
+    withStackKeys(character.inventory),
     { id: 'combat', name: 'Combat', itemIds },
     null,
     NOW,
+    () => `created-${++created}`,
   );
 }
 
 describe('Loadout preview', () => {
+  it('counts only the carried part of a split stack', () => {
+    const character = sheet([item('coins', 0.25, { quantity: 200 })]);
+    const change = plan(character, [
+      { itemId: 'coins', action: 'carry', quantity: 20, location: 'Bank' },
+    ]);
+    render(<LoadoutPreview character={character} plan={change} />);
+    expect(screen.getByText('50 lb → 5 lb')).toBeVisible();
+    expect(screen.getByText('Medium → None')).toBeVisible();
+    expect(describeSwitch('Equipped Combat', change, character)).toBe(
+      'Equipped Combat: 1 stack split. Encumbrance now None.',
+    );
+  });
+
   it('counts a stashed pack with its contents, extracting a weapon and preserving the current sheet', () => {
     const character = sheet([
       item('pack', 4, { isContainer: true, hideawayCapacityLbs: 3 }),

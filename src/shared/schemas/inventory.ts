@@ -444,6 +444,8 @@ export const inventoryItemOut = z.object({
   effectiveWeightReductionPercent: z.number().min(0).max(100).optional(),
   enchantmentBreakdown: z.array(enchantmentContribution).optional(),
   libraryItemId: uuid.nullable(),
+  /** Read-only: a remainder split off this stack source row by a loadout switch. */
+  splitFromId: uuid.nullable().optional(),
   /** Server-computed convenience field. */
   effectiveWeightLbs: z.number(),
   ...timestamps,

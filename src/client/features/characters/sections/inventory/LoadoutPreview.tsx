@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { resolveDodge } from '../../../../../shared/domain/defenseCalc.ts';
 import { effectiveMove, lighterEncumbrance } from '../../../../../shared/domain/encumbrance.ts';
 import type { PlannedSwitch } from '../../../../../shared/domain/loadouts.ts';
@@ -28,7 +29,7 @@ function scores(
   return { move, dodge, db, unavailable: state.reason('dodge') };
 }
 
-export function LoadoutPreview({
+export const LoadoutPreview = memo(function LoadoutPreview({
   character,
   plan,
   compact = false,
@@ -62,12 +63,12 @@ export function LoadoutPreview({
   if (compact) {
     return (
       <span className="block text-xs font-normal text-base-content/80 tabular-nums [overflow-wrap:anywhere]">
-        <span className="flex flex-wrap gap-x-2">
-          <span>{weight}</span>
+        <span className="flex flex-wrap items-baseline gap-x-2">
+          <span className="font-medium text-base-content">{weight}</span>
           {difference}
           <span>{label}</span>
-          <span>Move {after.move}</span>
-          <span>
+          <span className="whitespace-nowrap">Move {after.move}</span>
+          <span className="whitespace-nowrap">
             Dodge {after.dodge ?? '—'}
             {after.dodge !== null && after.db !== 0 && ' (front)'}
           </span>
@@ -116,4 +117,4 @@ export function LoadoutPreview({
       {after.unavailable && <span className="block text-xs">{after.unavailable}</span>}
     </output>
   );
-}
+});

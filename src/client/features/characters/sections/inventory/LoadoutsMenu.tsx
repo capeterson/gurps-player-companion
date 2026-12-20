@@ -3,15 +3,18 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import {
   type PlannedSwitch,
+  type ResolvedLoadout,
   isRedundantSwitch,
   loadoutDelta,
   planLoadoutSwitch,
+  resolveLoadout,
 } from '../../../../../shared/domain/loadouts.ts';
 import type { InventoryItemOut } from '../../../../../shared/schemas/inventory.ts';
 import type { EquipmentSwitch, LoadoutMode } from '../../../../../shared/schemas/loadout.ts';
@@ -27,6 +30,7 @@ import { InventoryAnchorLink } from '../../InventoryAnchorLink.tsx';
 import type { EffectAwareCharacterDetail } from '../../useCharacterDetail.ts';
 import { LoadoutPreview } from './LoadoutPreview.tsx';
 import { LoadoutWarnings } from './LoadoutWarnings.tsx';
+import { stackTree } from './loadoutEditorRows.ts';
 import {
   SwitchReview,
   createLoadout,
@@ -34,7 +38,7 @@ import {
   moveLoadout,
   restoreLastEquipped,
 } from './loadoutMutations.ts';
-import { describeSwitch } from './loadoutPresentation.ts';
+import { describeSwitch, withStackKeys } from './loadoutPresentation.ts';
 import type { CharacterLoadouts } from './useCharacterLoadouts.ts';
 
 type ActiveState = 'exact' | 'changed';
@@ -44,8 +48,7 @@ const ACTIVE_CLASS: Record<ActiveState, string> = {
   changed: 'italic text-base-content/60',
 };
 
-type SavedLoadout = CharacterLoadouts['loadouts'][number];
-type Request = { loadout: SavedLoadout } | { restore: EquipmentSwitch };
+type Request = { equip: ResolvedLoadout } | { restore: EquipmentSwitch };
 
 /** Inventory manages presets. Combat uses the same switcher without management. */
 export function LoadoutsMenu({
@@ -60,7 +63,7 @@ export function LoadoutsMenu({
   /** `created` opens the editor with the default name selected. */
   onEdit?: (loadoutId: string, created?: boolean) => void;
 }) {
-  const { id: characterId, inventory: items } = character;
+  const { id: characterId, inventory } = character;
   const toastId = `equipment-switch:${characterId}`;
   const [review, setReview] = useState<{
     request: Request;
@@ -83,7 +86,45 @@ export function LoadoutsMenu({
   const buttonFlash = useFlashState(makeFlashKey('character', characterId, 'lastEquipmentSwitch'));
   const { loadouts, lastSwitch } = data;
   const active = loadouts.find((loadout) => loadout.id === lastSwitch?.activeLoadoutId);
-  const delta = useMemo(() => (active ? loadoutDelta(items, active) : null), [items, active]);
+  const showPlans = canWrite && (open || !!review);
+  const needsItems = showPlans || !!active;
+  const items = useMemo(
+    () => (needsItems ? withStackKeys(inventory) : []),
+    [inventory, needsItems],
+  );
+  const stacks = useMemo(() => (showPlans ? stackTree(items) : undefined), [items, showPlans]);
+  const resolutions = useMemo(() => {
+    const entries = showPlans ? loadouts : active ? [active] : [];
+    return new Map(entries.map((loadout) => [loadout.id, resolveLoadout(loadout, loadouts)]));
+  }, [loadouts, active, showPlans]);
+  const loadoutNames = useMemo(
+    () => new Map(loadouts.map((loadout) => [loadout.id, loadout.name])),
+    [loadouts],
+  );
+  const plans = useMemo(() => {
+    const result = new Map<string, PlannedSwitch>();
+    if (!open || !canWrite) return result;
+    for (const [id, resolution] of resolutions) {
+      let nextId = 0;
+      result.set(
+        id,
+        planLoadoutSwitch(
+          items,
+          resolution.loadout,
+          lastSwitch,
+          character.updatedAt,
+          () => `preview-${++nextId}`,
+        ),
+      );
+    }
+    return result;
+  }, [open, canWrite, resolutions, items, lastSwitch, character.updatedAt]);
+  const activeResolved = active ? resolutions.get(active.id)?.loadout : undefined;
+  const delta = useMemo(
+    () => (activeResolved ? loadoutDelta(items, activeResolved) : null),
+    [items, activeResolved],
+  );
+  const reviewResolution = review && 'equip' in review.request ? review.request.equip : undefined;
   const restoreName = lastSwitch?.previousActiveLoadoutName ?? 'Last Equipped';
   const canPreserve =
     !!review?.preserved && (review.plan.conflicts.length > 0 || review.plan.missingIds.length > 0);
@@ -92,7 +133,10 @@ export function LoadoutsMenu({
       ? review.preserved
       : review.plan
     : undefined;
-  const activeState: ActiveState | null = delta ? (delta.exact ? 'exact' : 'changed') : null;
+  // A deleted included loadout means the active loadout no longer matches its plan.
+  const missingIncludes = active ? (resolutions.get(active.id)?.missingIncludeIds.length ?? 0) : 0;
+  const exact = !!delta?.exact && missingIncludes === 0;
+  const activeState: ActiveState | null = delta ? (exact ? 'exact' : 'changed') : null;
 
   useEffect(() => {
     if (!open) return;
@@ -134,10 +178,10 @@ export function LoadoutsMenu({
     setOpen(false);
     setPending(true);
     trigger.current?.focus();
-    const equipping = 'loadout' in request;
+    const equipping = 'equip' in request;
     try {
       const plan = equipping
-        ? await equipLoadout(characterId, request.loadout, reviewed)
+        ? await equipLoadout(characterId, request.equip, reviewed)
         : await restoreLastEquipped(characterId, request.restore, reviewed, keep);
       setReview(null);
       if (isRedundantSwitch(plan, lastSwitch)) {
@@ -145,7 +189,7 @@ export function LoadoutsMenu({
         return;
       }
       const title = equipping
-        ? `Equipped ${request.loadout.name}`
+        ? `Equipped ${request.equip.loadout.name}`
         : `Restored ${request.restore.previousActiveLoadoutName ?? 'Last Equipped'}`;
       toasts.push(describeSwitch(title, plan, character), {
         id: toastId,
@@ -161,7 +205,7 @@ export function LoadoutsMenu({
       } else {
         setReview(null);
         toasts.push(
-          `Couldn't ${equipping ? `equip ${request.loadout.name}` : 'restore equipment'} — ${(error as Error).message}`,
+          `Couldn't ${equipping ? `equip ${request.equip.loadout.name}` : 'restore equipment'} — ${(error as Error).message}`,
           { kind: 'error' },
         );
       }
@@ -228,7 +272,7 @@ export function LoadoutsMenu({
       {label} ▾
     </button>
   );
-  const tooltip = delta && !delta.exact && (
+  const tooltip = delta && !exact && (
     <div className="space-y-1">
       {delta.extraEquipped.length > 0 && (
         <p>
@@ -246,6 +290,13 @@ export function LoadoutsMenu({
         </p>
       )}
       {delta.missingIds.length > 0 && <p>Missing items: {delta.missingIds.length}</p>}
+      {missingIncludes > 0 && (
+        <p>
+          {missingIncludes === 1
+            ? 'An included loadout was deleted'
+            : `${missingIncludes} included loadouts were deleted`}
+        </p>
+      )}
     </div>
   );
 
@@ -273,11 +324,10 @@ export function LoadoutsMenu({
           className="dropdown-content z-30 mt-1 w-96 max-w-[min(calc(100dvw-1rem),var(--viewport-overlay-available-width,calc(100dvw-1rem)))] overflow-y-auto [overflow-wrap:anywhere] rounded-box border border-base-300/60 bg-base-100 p-1 text-sm shadow-lg"
         >
           {loadouts.length === 0 && <p className="px-3 py-2 text-base-content/60">No loadouts</p>}
-          <ul className="flex flex-col">
+          <ul className="flex min-w-0 flex-col divide-y divide-base-200">
             {loadouts.map((loadout, index) => {
-              const plan = canWrite
-                ? planLoadoutSwitch(items, loadout, lastSwitch, character.updatedAt)
-                : null;
+              const resolution = resolutions.get(loadout.id);
+              const plan = plans.get(loadout.id);
               return (
                 <LoadoutRow
                   key={loadout.id}
@@ -292,12 +342,21 @@ export function LoadoutsMenu({
                     plan && (
                       <>
                         <LoadoutPreview character={character} plan={plan} compact />
-                        <LoadoutWarnings character={character} loadout={loadout} plan={plan} />
+                        <LoadoutWarnings
+                          character={character}
+                          loadout={resolution?.loadout}
+                          plan={plan}
+                          includes={resolution && { ...resolution, loadoutNames }}
+                          stacks={stacks}
+                          compact
+                        />
                       </>
                     )
                   }
-                  active={loadout.id === active?.id ? (delta?.exact ? 'Active' : 'Changed') : null}
-                  onEquip={() => void apply({ loadout })}
+                  active={loadout.id === active?.id ? (exact ? 'Active' : 'Changed') : null}
+                  onEquip={() => {
+                    if (resolution) void apply({ equip: resolution });
+                  }}
                   onEdit={
                     onEdit &&
                     (() => {
@@ -354,11 +413,11 @@ export function LoadoutsMenu({
           compact
           pending={pending}
           title={
-            'loadout' in review.request
-              ? `Equip ${review.request.loadout.name}?`
+            'equip' in review.request
+              ? `Equip ${review.request.equip.loadout.name}?`
               : `Restore ${review.request.restore.previousActiveLoadoutName ?? 'Last Equipped'}?`
           }
-          confirmLabel={'loadout' in review.request ? 'Equip' : 'Restore'}
+          confirmLabel={'equip' in review.request ? 'Equip' : 'Restore'}
           onCancel={() => setReview(null)}
           onConfirm={() => void apply(review.request, reviewPlan, preserve && canPreserve)}
         >
@@ -373,7 +432,7 @@ export function LoadoutsMenu({
                       .join(', ')}
                   </p>
                 )}
-                <label className="flex items-center gap-2">
+                <label className="flex items-center gap-2 pointer-coarse:min-h-11">
                   <input
                     className="checkbox checkbox-sm"
                     type="checkbox"
@@ -386,8 +445,10 @@ export function LoadoutsMenu({
             )}
             <LoadoutWarnings
               character={character}
-              loadout={'loadout' in review.request ? review.request.loadout : undefined}
+              loadout={reviewResolution?.loadout}
+              includes={reviewResolution && { ...reviewResolution, loadoutNames }}
               plan={reviewPlan}
+              stacks={stacks}
             />
             <LoadoutPreview character={character} plan={reviewPlan} />
           </div>
@@ -436,9 +497,10 @@ function LoadoutRow({
   onDrop: (event: DragEvent) => void;
 }) {
   const flash = useFlashState(undefined, undefined, `character_loadout:${id}:`);
+  const description = useId();
   return (
     <li
-      className={`field-rollback-flash flex items-center gap-1 rounded-field px-1 py-1.5 ${dragging ? 'opacity-50' : ''}`}
+      className={`field-rollback-flash flex min-w-0 flex-wrap items-center gap-x-1 rounded-field px-1 py-1.5 ${dragging ? 'opacity-50' : ''}`}
       onDragOver={(event) => {
         if (!canWrite) return;
         event.preventDefault();
@@ -462,16 +524,16 @@ function LoadoutRow({
           <AppIcon name="gripVertical" size={14} />
         </button>
       )}
-      <div className="min-w-0 flex-1 px-1">
+      <div id={`${description}-name`} className="min-w-0 flex-1 px-1 [overflow-wrap:anywhere]">
         <span className={nameClass}>{name}</span>
         {canWrite && active && <span className="ml-2 text-xs text-base-content/70">{active}</span>}
-        {preview}
       </div>
       {canWrite && (
         <>
           <button
             type="button"
             role="menuitem"
+            aria-describedby={`${description}-name ${description}`}
             className="btn btn-xs pointer-coarse:min-h-11"
             onClick={onEquip}
           >
@@ -489,6 +551,11 @@ function LoadoutRow({
             </button>
           )}
         </>
+      )}
+      {preview && (
+        <div id={description} className="min-w-0 basis-full px-1 pt-1">
+          {preview}
+        </div>
       )}
     </li>
   );

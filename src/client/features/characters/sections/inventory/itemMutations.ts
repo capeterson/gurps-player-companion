@@ -9,6 +9,7 @@ import {
   inventoryItemUpdate,
   weaponData,
 } from '../../../../../shared/schemas/inventory.ts';
+import { equipmentSwitch } from '../../../../../shared/schemas/loadout.ts';
 import { getLocalDb } from '../../../../db/dexie.ts';
 import { makeFlashKey } from '../../../../sync/flashBus.ts';
 import { enqueueFieldPatches } from '../../../../sync/outbox.ts';
@@ -42,6 +43,26 @@ export async function mutateItem(
       weaponData: displayed.baseWeaponData,
     });
     const patch = inventoryItemUpdate.parse(update(current));
+    if (patch.isContainer === true && !current.isContainer) {
+      const switches = await db.outbox.where('entityId').equals(current.characterId).toArray();
+      if (
+        switches.some(
+          (entry) =>
+            entry.fieldPath === 'lastEquipmentSwitch' &&
+            ['pending', 'in_flight', 'transient_retry'].includes(entry.status) &&
+            equipmentSwitch
+              .safeParse(entry.attemptedValue)
+              .data?.changes.some(
+                (change) =>
+                  change.before === null && change.itemId.toLowerCase() === id.toLowerCase(),
+              ),
+        )
+      ) {
+        throw new Error(
+          'Wait for the equipment switch to sync before making this remainder a container',
+        );
+      }
+    }
     if (patch.equipped === true) {
       const items = await db.characterInventory
         .where('characterId')

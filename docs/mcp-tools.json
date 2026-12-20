@@ -51899,6 +51899,17 @@
                                 }
                               ]
                             },
+                            "splitFromId": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "effectiveWeightLbs": {
                               "type": "number"
                             },
@@ -59132,6 +59143,17 @@
                       }
                     ]
                   },
+                  "splitFromId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "effectiveWeightLbs": {
                     "type": "number"
                   },
@@ -61315,6 +61337,17 @@
                       }
                     },
                     "libraryItemId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "splitFromId": {
                       "anyOf": [
                         {
                           "type": "string",
@@ -69832,13 +69865,19 @@
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 160,
-                                    "description": "Stash destination only."
+                                    "description": "Stash: the destination. Equip/carry with a quantity: where units that leave the player are kept."
                                   },
                                   "name": {
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 160,
                                     "description": "Label if the item goes missing."
+                                  },
+                                  "quantity": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 1000000,
+                                    "description": "Equip/carry only: units of this stack to have on the player; the rest stays behind."
                                   }
                                 },
                                 "required": [
@@ -69850,6 +69889,15 @@
                             ]
                           },
                           "maxItems": 1000
+                        },
+                        "includedLoadoutIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "maxItems": 20,
+                          "default": []
                         },
                         "sortOrder": {
                           "type": "number"
@@ -69957,84 +70005,112 @@
                                   "format": "uuid"
                                 },
                                 "before": {
-                                  "type": "object",
-                                  "properties": {
-                                    "equipped": {
-                                      "type": "boolean"
-                                    },
-                                    "worn": {
-                                      "type": "boolean"
-                                    },
-                                    "parentId": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "format": "uuid"
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "equipped": {
+                                          "type": "boolean"
                                         },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "externalLocation": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "maxLength": 160
+                                        "worn": {
+                                          "type": "boolean"
                                         },
-                                        {
-                                          "type": "null"
+                                        "parentId": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "format": "uuid"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "externalLocation": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "maxLength": 160
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "quantity": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 1000000
                                         }
-                                      ]
+                                      },
+                                      "required": [
+                                        "equipped",
+                                        "worn",
+                                        "parentId",
+                                        "externalLocation"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
                                     }
-                                  },
-                                  "required": [
-                                    "equipped",
-                                    "worn",
-                                    "parentId",
-                                    "externalLocation"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
                                 },
                                 "after": {
-                                  "type": "object",
-                                  "properties": {
-                                    "equipped": {
-                                      "type": "boolean"
-                                    },
-                                    "worn": {
-                                      "type": "boolean"
-                                    },
-                                    "parentId": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "format": "uuid"
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "equipped": {
+                                          "type": "boolean"
                                         },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
-                                    },
-                                    "externalLocation": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string",
-                                          "maxLength": 160
+                                        "worn": {
+                                          "type": "boolean"
                                         },
-                                        {
-                                          "type": "null"
+                                        "parentId": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "format": "uuid"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "externalLocation": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "maxLength": 160
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "quantity": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 1000000
                                         }
-                                      ]
+                                      },
+                                      "required": [
+                                        "equipped",
+                                        "worn",
+                                        "parentId",
+                                        "externalLocation"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
                                     }
-                                  },
-                                  "required": [
-                                    "equipped",
-                                    "worn",
-                                    "parentId",
-                                    "externalLocation"
-                                  ],
-                                  "additionalProperties": false
+                                  ]
+                                },
+                                "sourceId": {
+                                  "type": "string",
+                                  "format": "uuid"
                                 }
                               },
                               "required": [
@@ -70219,13 +70295,19 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 160,
-                              "description": "Stash destination only."
+                              "description": "Stash: the destination. Equip/carry with a quantity: where units that leave the player are kept."
                             },
                             "name": {
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 160,
                               "description": "Label if the item goes missing."
+                            },
+                            "quantity": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000,
+                              "description": "Equip/carry only: units of this stack to have on the player; the rest stays behind."
                             }
                           },
                           "required": [
@@ -70237,6 +70319,15 @@
                       ]
                     },
                     "maxItems": 1000,
+                    "default": []
+                  },
+                  "includedLoadoutIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 20,
                     "default": []
                   },
                   "sortOrder": {
@@ -70329,13 +70420,19 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 160,
-                              "description": "Stash destination only."
+                              "description": "Stash: the destination. Equip/carry with a quantity: where units that leave the player are kept."
                             },
                             "name": {
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 160,
                               "description": "Label if the item goes missing."
+                            },
+                            "quantity": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000,
+                              "description": "Equip/carry only: units of this stack to have on the player; the rest stays behind."
                             }
                           },
                           "required": [
@@ -70347,6 +70444,14 @@
                       ]
                     },
                     "maxItems": 1000
+                  },
+                  "includedLoadoutIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 20
                   },
                   "sortOrder": {
                     "type": "number"

@@ -51,6 +51,12 @@ const switchResult = z.object({
   missingIds: z.array(uuid),
   conflicts: z.array(uuid),
   retrievals: z.array(z.object({ itemId: uuid, location: z.string().max(160) })),
+  /** Quantity instructions asking for more units than the stack holds. */
+  shortfalls: z.array(
+    z.object({ itemId: uuid, wanted: z.number().int(), available: z.number().int() }),
+  ),
+  /** Quantity instructions on stacks that cannot split: handled as the whole stack. */
+  unsplittable: z.array(uuid),
   character: characterDetail,
 });
 
@@ -62,6 +68,8 @@ async function switchResponse(id: string, plan: PlannedSwitch) {
     missingIds: [...plan.missingIds],
     conflicts: [...plan.conflicts],
     retrievals: [...plan.retrievals],
+    shortfalls: [...plan.shortfalls],
+    unsplittable: [...plan.unsplittable],
     character: await loadCharacterDetail(id),
   };
 }

@@ -9223,6 +9223,11 @@
                 "nullable": true,
                 "format": "uuid"
               },
+              "splitFromId": {
+                "type": "string",
+                "nullable": true,
+                "format": "uuid"
+              },
               "effectiveWeightLbs": {
                 "type": "number"
               },
@@ -10603,6 +10608,11 @@
                   }
                 },
                 "libraryItemId": {
+                  "type": "string",
+                  "nullable": true,
+                  "format": "uuid"
+                },
+                "splitFromId": {
                   "type": "string",
                   "nullable": true,
                   "format": "uuid"
@@ -52043,6 +52053,11 @@
                             "nullable": true,
                             "format": "uuid"
                           },
+                          "splitFromId": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "uuid"
+                          },
                           "effectiveWeightLbs": {
                             "type": "number"
                           },
@@ -55841,6 +55856,11 @@
                                 }
                               },
                               "libraryItemId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
+                              "splitFromId": {
                                 "type": "string",
                                 "nullable": true,
                                 "format": "uuid"
@@ -59902,6 +59922,11 @@
                             "nullable": true,
                             "format": "uuid"
                           },
+                          "splitFromId": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "uuid"
+                          },
                           "effectiveWeightLbs": {
                             "type": "number"
                           },
@@ -62631,6 +62656,11 @@
                           }
                         },
                         "libraryItemId": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "uuid"
+                        },
+                        "splitFromId": {
                           "type": "string",
                           "nullable": true,
                           "format": "uuid"
@@ -66033,6 +66063,11 @@
                                 }
                               },
                               "libraryItemId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
+                              "splitFromId": {
                                 "type": "string",
                                 "nullable": true,
                                 "format": "uuid"
@@ -69847,6 +69882,11 @@
                             }
                           },
                           "libraryItemId": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "uuid"
+                          },
+                          "splitFromId": {
                             "type": "string",
                             "nullable": true,
                             "format": "uuid"
@@ -73701,6 +73741,11 @@
                             }
                           },
                           "libraryItemId": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "uuid"
+                          },
+                          "splitFromId": {
                             "type": "string",
                             "nullable": true,
                             "format": "uuid"
@@ -78408,6 +78453,11 @@
                                 }
                               },
                               "libraryItemId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
+                              "splitFromId": {
                                 "type": "string",
                                 "nullable": true,
                                 "format": "uuid"
@@ -83137,6 +83187,11 @@
                                 "nullable": true,
                                 "format": "uuid"
                               },
+                              "splitFromId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
                               "effectiveWeightLbs": {
                                 "type": "number"
                               },
@@ -86937,6 +86992,11 @@
                             }
                           },
                           "libraryItemId": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "uuid"
+                          },
+                          "splitFromId": {
                             "type": "string",
                             "nullable": true,
                             "format": "uuid"
@@ -91278,6 +91338,11 @@
                                 }
                               },
                               "libraryItemId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
+                              "splitFromId": {
                                 "type": "string",
                                 "nullable": true,
                                 "format": "uuid"
@@ -95642,6 +95707,11 @@
                                 "nullable": true,
                                 "format": "uuid"
                               },
+                              "splitFromId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
                               "effectiveWeightLbs": {
                                 "type": "number"
                               },
@@ -99442,6 +99512,11 @@
                             }
                           },
                           "libraryItemId": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "uuid"
+                          },
+                          "splitFromId": {
                             "type": "string",
                             "nullable": true,
                             "format": "uuid"
@@ -103412,6 +103487,11 @@
                                 }
                               },
                               "libraryItemId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
+                              "splitFromId": {
                                 "type": "string",
                                 "nullable": true,
                                 "format": "uuid"
@@ -107405,6 +107485,11 @@
                                 "nullable": true,
                                 "format": "uuid"
                               },
+                              "splitFromId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
                               "effectiveWeightLbs": {
                                 "type": "number"
                               },
@@ -111205,6 +111290,11 @@
                             }
                           },
                           "libraryItemId": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "uuid"
+                          },
+                          "splitFromId": {
                             "type": "string",
                             "nullable": true,
                             "format": "uuid"
@@ -115120,6 +115210,11 @@
                                 }
                               },
                               "libraryItemId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
+                              "splitFromId": {
                                 "type": "string",
                                 "nullable": true,
                                 "format": "uuid"
@@ -119058,6 +119153,11 @@
                                 "nullable": true,
                                 "format": "uuid"
                               },
+                              "splitFromId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
                               "effectiveWeightLbs": {
                                 "type": "number"
                               },
@@ -122858,6 +122958,11 @@
                             }
                           },
                           "libraryItemId": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "uuid"
+                          },
+                          "splitFromId": {
                             "type": "string",
                             "nullable": true,
                             "format": "uuid"
@@ -126792,6 +126897,11 @@
                                 }
                               },
                               "libraryItemId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
+                              "splitFromId": {
                                 "type": "string",
                                 "nullable": true,
                                 "format": "uuid"
@@ -130748,6 +130858,11 @@
                                 "nullable": true,
                                 "format": "uuid"
                               },
+                              "splitFromId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
                               "effectiveWeightLbs": {
                                 "type": "number"
                               },
@@ -134552,6 +134667,11 @@
                             "nullable": true,
                             "format": "uuid"
                           },
+                          "splitFromId": {
+                            "type": "string",
+                            "nullable": true,
+                            "format": "uuid"
+                          },
                           "effectiveWeightLbs": {
                             "type": "number"
                           },
@@ -137154,6 +137274,11 @@
                           }
                         },
                         "libraryItemId": {
+                          "type": "string",
+                          "nullable": true,
+                          "format": "uuid"
+                        },
+                        "splitFromId": {
                           "type": "string",
                           "nullable": true,
                           "format": "uuid"
@@ -140556,6 +140681,11 @@
                                 }
                               },
                               "libraryItemId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
+                              "splitFromId": {
                                 "type": "string",
                                 "nullable": true,
                                 "format": "uuid"
@@ -144481,6 +144611,11 @@
                                 "nullable": true,
                                 "format": "uuid"
                               },
+                              "splitFromId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
                               "effectiveWeightLbs": {
                                 "type": "number"
                               },
@@ -148284,6 +148419,11 @@
                                 }
                               },
                               "libraryItemId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
+                              "splitFromId": {
                                 "type": "string",
                                 "nullable": true,
                                 "format": "uuid"
@@ -152093,6 +152233,11 @@
                                 "nullable": true,
                                 "format": "uuid"
                               },
+                              "splitFromId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
                               "effectiveWeightLbs": {
                                 "type": "number"
                               },
@@ -152570,13 +152715,19 @@
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 160,
-                                      "description": "Stash destination only."
+                                      "description": "Stash: the destination. Equip/carry with a quantity: where units that leave the player are kept."
                                     },
                                     "name": {
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 160,
                                       "description": "Label if the item goes missing."
+                                    },
+                                    "quantity": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 1000000,
+                                      "description": "Equip/carry only: units of this stack to have on the player; the rest stays behind."
                                     }
                                   },
                                   "required": [
@@ -152588,6 +152739,15 @@
                               ]
                             },
                             "maxItems": 1000
+                          },
+                          "includedLoadoutIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "maxItems": 20,
+                            "default": []
                           },
                           "sortOrder": {
                             "type": "number"
@@ -152671,6 +152831,7 @@
                               },
                               "before": {
                                 "type": "object",
+                                "nullable": true,
                                 "properties": {
                                   "equipped": {
                                     "type": "boolean"
@@ -152687,6 +152848,11 @@
                                     "type": "string",
                                     "nullable": true,
                                     "maxLength": 160
+                                  },
+                                  "quantity": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 1000000
                                   }
                                 },
                                 "required": [
@@ -152699,6 +152865,7 @@
                               },
                               "after": {
                                 "type": "object",
+                                "nullable": true,
                                 "properties": {
                                   "equipped": {
                                     "type": "boolean"
@@ -152715,6 +152882,11 @@
                                     "type": "string",
                                     "nullable": true,
                                     "maxLength": 160
+                                  },
+                                  "quantity": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 1000000
                                   }
                                 },
                                 "required": [
@@ -152724,6 +152896,10 @@
                                   "externalLocation"
                                 ],
                                 "additionalProperties": false
+                              },
+                              "sourceId": {
+                                "type": "string",
+                                "format": "uuid"
                               }
                             },
                             "required": [
@@ -152849,13 +153025,19 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 160,
-                              "description": "Stash destination only."
+                              "description": "Stash: the destination. Equip/carry with a quantity: where units that leave the player are kept."
                             },
                             "name": {
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 160,
                               "description": "Label if the item goes missing."
+                            },
+                            "quantity": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000,
+                              "description": "Equip/carry only: units of this stack to have on the player; the rest stays behind."
                             }
                           },
                           "required": [
@@ -152867,6 +153049,15 @@
                       ]
                     },
                     "maxItems": 1000,
+                    "default": []
+                  },
+                  "includedLoadoutIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 20,
                     "default": []
                   },
                   "sortOrder": {
@@ -152934,13 +153125,19 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 160,
-                                "description": "Stash destination only."
+                                "description": "Stash: the destination. Equip/carry with a quantity: where units that leave the player are kept."
                               },
                               "name": {
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 160,
                                 "description": "Label if the item goes missing."
+                              },
+                              "quantity": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 1000000,
+                                "description": "Equip/carry only: units of this stack to have on the player; the rest stays behind."
                               }
                             },
                             "required": [
@@ -152952,6 +153149,15 @@
                         ]
                       },
                       "maxItems": 1000
+                    },
+                    "includedLoadoutIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "maxItems": 20,
+                      "default": []
                     },
                     "sortOrder": {
                       "type": "number"
@@ -153104,13 +153310,19 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 160,
-                              "description": "Stash destination only."
+                              "description": "Stash: the destination. Equip/carry with a quantity: where units that leave the player are kept."
                             },
                             "name": {
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 160,
                               "description": "Label if the item goes missing."
+                            },
+                            "quantity": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000,
+                              "description": "Equip/carry only: units of this stack to have on the player; the rest stays behind."
                             }
                           },
                           "required": [
@@ -153122,6 +153334,14 @@
                       ]
                     },
                     "maxItems": 1000
+                  },
+                  "includedLoadoutIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 20
                   },
                   "sortOrder": {
                     "type": "number"
@@ -153185,13 +153405,19 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 160,
-                                "description": "Stash destination only."
+                                "description": "Stash: the destination. Equip/carry with a quantity: where units that leave the player are kept."
                               },
                               "name": {
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 160,
                                 "description": "Label if the item goes missing."
+                              },
+                              "quantity": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 1000000,
+                                "description": "Equip/carry only: units of this stack to have on the player; the rest stays behind."
                               }
                             },
                             "required": [
@@ -153203,6 +153429,15 @@
                         ]
                       },
                       "maxItems": 1000
+                    },
+                    "includedLoadoutIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "maxItems": 20,
+                      "default": []
                     },
                     "sortOrder": {
                       "type": "number"
@@ -153365,13 +153600,19 @@
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 160,
-                                      "description": "Stash destination only."
+                                      "description": "Stash: the destination. Equip/carry with a quantity: where units that leave the player are kept."
                                     },
                                     "name": {
                                       "type": "string",
                                       "minLength": 1,
                                       "maxLength": 160,
                                       "description": "Label if the item goes missing."
+                                    },
+                                    "quantity": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 1000000,
+                                      "description": "Equip/carry only: units of this stack to have on the player; the rest stays behind."
                                     }
                                   },
                                   "required": [
@@ -153383,6 +153624,15 @@
                               ]
                             },
                             "maxItems": 1000
+                          },
+                          "includedLoadoutIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "maxItems": 20,
+                            "default": []
                           },
                           "sortOrder": {
                             "type": "number"
@@ -153466,6 +153716,7 @@
                               },
                               "before": {
                                 "type": "object",
+                                "nullable": true,
                                 "properties": {
                                   "equipped": {
                                     "type": "boolean"
@@ -153482,6 +153733,11 @@
                                     "type": "string",
                                     "nullable": true,
                                     "maxLength": 160
+                                  },
+                                  "quantity": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 1000000
                                   }
                                 },
                                 "required": [
@@ -153494,6 +153750,7 @@
                               },
                               "after": {
                                 "type": "object",
+                                "nullable": true,
                                 "properties": {
                                   "equipped": {
                                     "type": "boolean"
@@ -153510,6 +153767,11 @@
                                     "type": "string",
                                     "nullable": true,
                                     "maxLength": 160
+                                  },
+                                  "quantity": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 1000000
                                   }
                                 },
                                 "required": [
@@ -153519,6 +153781,10 @@
                                   "externalLocation"
                                 ],
                                 "additionalProperties": false
+                              },
+                              "sourceId": {
+                                "type": "string",
+                                "format": "uuid"
                               }
                             },
                             "required": [
@@ -153668,6 +153934,7 @@
                               },
                               "before": {
                                 "type": "object",
+                                "nullable": true,
                                 "properties": {
                                   "equipped": {
                                     "type": "boolean"
@@ -153684,6 +153951,11 @@
                                     "type": "string",
                                     "nullable": true,
                                     "maxLength": 160
+                                  },
+                                  "quantity": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 1000000
                                   }
                                 },
                                 "required": [
@@ -153696,6 +153968,7 @@
                               },
                               "after": {
                                 "type": "object",
+                                "nullable": true,
                                 "properties": {
                                   "equipped": {
                                     "type": "boolean"
@@ -153712,6 +153985,11 @@
                                     "type": "string",
                                     "nullable": true,
                                     "maxLength": 160
+                                  },
+                                  "quantity": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 1000000
                                   }
                                 },
                                 "required": [
@@ -153721,6 +153999,10 @@
                                   "externalLocation"
                                 ],
                                 "additionalProperties": false
+                              },
+                              "sourceId": {
+                                "type": "string",
+                                "format": "uuid"
                               }
                             },
                             "required": [
@@ -153807,6 +154089,36 @@
                           "itemId",
                           "location"
                         ]
+                      }
+                    },
+                    "shortfalls": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "itemId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "wanted": {
+                            "type": "integer"
+                          },
+                          "available": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "itemId",
+                          "wanted",
+                          "available"
+                        ]
+                      }
+                    },
+                    "unsplittable": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
                       }
                     },
                     "character": {
@@ -157173,6 +157485,11 @@
                                 "nullable": true,
                                 "format": "uuid"
                               },
+                              "splitFromId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
                               "effectiveWeightLbs": {
                                 "type": "number"
                               },
@@ -157545,6 +157862,8 @@
                     "missingIds",
                     "conflicts",
                     "retrievals",
+                    "shortfalls",
+                    "unsplittable",
                     "character"
                   ]
                 }
@@ -157690,6 +158009,7 @@
                               },
                               "before": {
                                 "type": "object",
+                                "nullable": true,
                                 "properties": {
                                   "equipped": {
                                     "type": "boolean"
@@ -157706,6 +158026,11 @@
                                     "type": "string",
                                     "nullable": true,
                                     "maxLength": 160
+                                  },
+                                  "quantity": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 1000000
                                   }
                                 },
                                 "required": [
@@ -157718,6 +158043,7 @@
                               },
                               "after": {
                                 "type": "object",
+                                "nullable": true,
                                 "properties": {
                                   "equipped": {
                                     "type": "boolean"
@@ -157734,6 +158060,11 @@
                                     "type": "string",
                                     "nullable": true,
                                     "maxLength": 160
+                                  },
+                                  "quantity": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 1000000
                                   }
                                 },
                                 "required": [
@@ -157743,6 +158074,10 @@
                                   "externalLocation"
                                 ],
                                 "additionalProperties": false
+                              },
+                              "sourceId": {
+                                "type": "string",
+                                "format": "uuid"
                               }
                             },
                             "required": [
@@ -157829,6 +158164,36 @@
                           "itemId",
                           "location"
                         ]
+                      }
+                    },
+                    "shortfalls": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "itemId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "wanted": {
+                            "type": "integer"
+                          },
+                          "available": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "itemId",
+                          "wanted",
+                          "available"
+                        ]
+                      }
+                    },
+                    "unsplittable": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
                       }
                     },
                     "character": {
@@ -161195,6 +161560,11 @@
                                 "nullable": true,
                                 "format": "uuid"
                               },
+                              "splitFromId": {
+                                "type": "string",
+                                "nullable": true,
+                                "format": "uuid"
+                              },
                               "effectiveWeightLbs": {
                                 "type": "number"
                               },
@@ -161567,6 +161937,8 @@
                     "missingIds",
                     "conflicts",
                     "retrievals",
+                    "shortfalls",
+                    "unsplittable",
                     "character"
                   ]
                 }

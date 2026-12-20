@@ -186,6 +186,7 @@ export interface CharacterDetailInputInventory {
   magicItemData: unknown | null;
   enchantments: unknown | null;
   libraryItemId: string | null;
+  splitFromId?: string | null | undefined;
   pricingResolution?: PricingResolution | null | undefined;
   createdAt: Date | string;
   updatedAt: Date | string;
@@ -492,6 +493,7 @@ export function buildInventoryItemOut(
     magicItemData: (item.magicItemData as InventoryItemOut['magicItemData']) ?? null,
     enchantments: (item.enchantments as InventoryItemOut['enchantments']) ?? [],
     libraryItemId: item.libraryItemId,
+    splitFromId: item.splitFromId ?? null,
     pricingResolution: item.pricingResolution ?? null,
     effectiveWeightLbs: perItemEffective.get(item.id) ?? Number(item.weightLbs) * item.quantity,
     createdAt: toIso(item.createdAt),

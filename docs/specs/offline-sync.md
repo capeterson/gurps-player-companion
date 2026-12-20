@@ -427,12 +427,13 @@ execution: `/sync/operations` does not persist outcome receipts by `clientOpId`.
 
 An installed PWA can stay offline across several deploys and return with outbox
 operations, and a Dexie layout, written by an older build. `src/shared/syncProtocol.ts`
-defines `SYNC_PROTOCOL_VERSION` and `MIN_SUPPORTED_SYNC_PROTOCOL` (both 5).
-Version 5 adds packing instructions and partial loadouts. Older clients treat
-each instruction as an equip UUID and could remove packing choices or unequip
-unrelated gear. Stored and queued UUID lists remain valid Complete loadouts,
-so no data rewrite is required. Version 4 added `campaign_shared_item`;
-3 added `character_loadout` and `characters.lastEquipmentSwitch`.
+defines `SYNC_PROTOCOL_VERSION` and `MIN_SUPPORTED_SYNC_PROTOCOL` (both 6).
+Version 6 adds stack quantities, included loadouts and switches that split or
+recombine inventory rows; an older client could drop those instructions or
+mis-apply such a switch. Version 5 added packing instructions and partial
+loadouts. Stored and queued records of both remain valid, so no data rewrite is
+required. Version 4 added `campaign_shared_item`; 3 added `character_loadout`
+and `characters.lastEquipmentSwitch`.
 `lib/api.ts` sends `X-GPC-Sync-Protocol` on every request; a missing header counts
 as protocol 1 because clients before the header spoke it.
 
@@ -1269,28 +1270,40 @@ journal has a shared Zod schema and never enters a sync envelope.
 
 ### Equipment loadout switches
 
-`character_loadout` (Dexie v18 `characterLoadouts`) is an ordinary character
-child class with per-field patches of `name`, `mode`, `itemIds` and `sortOrder`.
+`character_loadout` (Dexie `characterLoadouts`; v21 fills missing
+`includedLoadoutIds` with `[]` and `mode` with `complete` on cached rows and
+queued operations so first edits have a rollback baseline) is an ordinary character
+child class with per-field patches of `name`, `mode`, `itemIds`,
+`includedLoadoutIds` and `sortOrder`.
 Instruction edits merge with stored `itemIds` in one Dexie transaction. One
 bulk assignment is one patch; missing items are retained for explicit repair.
+Mode and include edits retain their order across loadouts of the same character,
+including retries; removing an inclusion can make a later mode change valid.
 
 Equip and Restore Last Equipped are **one** `patch` of the character field
 `lastEquipmentSwitch` (`enqueueEquipmentSwitch`). The record lists every changed
-item's `before`/`after` equipped and location fields; the enqueue transaction
-plans it from the stored inventory, skips redundant reapplication of the
-active loadout, applies every `after` locally and adds the
+item's `before`/`after` equipped, location and quantity fields, plus rows a
+split creates (copied locally from their source with `revision: -1`) and rows a
+recombination removes. The enqueue transaction plans it from the stored
+inventory, skips redundant reapplication of the active loadout, applies it
+locally and adds the
 op. The op is never coalesced (its coalesce key is unique) and replays strictly
 in order with the character's inventory operations: `readDrainableOps` holds a
 switch behind earlier unsettled inventory ops of that character, and inventory
 ops behind earlier switches, and enqueue timestamps never tie between the two.
 The server validates every `before` against its rows and applies the whole
 switch in one transaction, or refuses it; an identical replay is acknowledged.
-While a switch is unsettled, cursor rows for its items keep the four switched
-fields (S4). A rejection restores every item field that no newer queued edit
-owns (that edit inherits the restored rollback baseline), withdraws later
-switches of the character, restores the previous record, persists one toast,
-flashes the affected rows and the Loadouts button, and clears the `character`
-and `character_inventory` cursors so the server's current rows are pulled again.
+While a switch is unsettled, cursor rows for its items keep the switched fields,
+including quantity, and rows it removed are not re-created (S4). Rejection
+unwinds that switch and later switches of the character newest first. It removes
+rows the switches created and restores rows they merged unless the server or
+their source has since deleted them. Quantity edits and deletions that depend on
+a reverted stack, transfers from a speculative remainder, and other queued
+edits to a removed speculative row are withdrawn with their own notices.
+Other fields retain newer independent edits with the restored rollback baseline.
+Rejection restores the previous switch record, toasts and flashes affected
+controls, and clears the `character` and `character_inventory` cursors to
+reconcile with the server.
 See [equipment-loadouts.md](equipment-loadouts.md).
 
 ### Group gear

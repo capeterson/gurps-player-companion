@@ -620,13 +620,27 @@ The `character_loadout` task tool covers `create`, `update`, `delete`, `equip`
 and `restore_last_equipped`, sharing the REST handlers and `services/loadouts.ts`
 with the sync dispatcher. In `itemIds`, a UUID means equip; an instruction
 specifies `itemId`, `action` (`equip`, `carry`, `stash`, `unchanged`), an
-optional saved item `name` and, only for stash, an optional `location`.
-`mode: "complete"` (default) unequips unlisted items in place; `"partial"`
-leaves them alone. Missing items remain in the list for repair.
+optional saved item `name` and, for stash, an optional `location`. Equip and
+carry accept a `quantity` (1–1,000,000): that many units of the stack go on
+the player and the rest stays behind, at `location` when given (otherwise
+plain Stashed or an existing remainder's place). A switch may split the stack
+into a remainder item (`splitFromId` names its source) and later merge it back.
+`includedLoadoutIds` (max 20) adds other loadouts' instructions, one level
+deep: an own instruction wins, then the first include. Only partial loadouts
+can be included, and a loadout included elsewhere cannot become complete. An
+included loadout cannot include others, a loadout included elsewhere cannot gain includes, and
+a loadout cannot include itself; ids of other characters are refused, unknown
+ids are kept like deleted loadouts. `mode: "complete"` (default) unequips
+unlisted items in place; `"partial"` leaves them alone. Missing items remain
+in the list for repair.
 
 The server applies each switch atomically under the character's inventory
 lock, in one audit batch. Reapplying an already active loadout without
-changes keeps Last Equipped intact. For `restore_last_equipped`, pass
+changes keeps Last Equipped intact. The REST equip and restore responses list
+`shortfalls` (quantity asked beyond the stack) and `unsplittable` (quantity
+ignored on a stack that cannot split); MCP mutations return a compact
+acknowledgement, so agents read the result back with `get_character_loadouts`
+or `get_character`. For `restore_last_equipped`, pass
 `query: { "preserveChanges": "true" }` to keep manual changes made after the
 switch; by default restore returns to the previous equipment. Guests may read
 the list but cannot write. The parity matrix exercises every action with the

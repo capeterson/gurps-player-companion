@@ -215,6 +215,8 @@ export function inventoryInsertValues(
     enchantments: body.enchantments ?? [],
     libraryItemId: body.libraryItemId ?? null,
     pricingResolution: body.pricingResolution ?? null,
+    // Only a loadout switch splits stacks (services/loadouts.ts).
+    splitFromId: null,
   };
 }
 

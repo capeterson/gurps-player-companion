@@ -1,6 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { planLoadoutSwitch } from '../../../../../shared/domain/loadouts.ts';
 import {
+  type ResolvedLoadout,
+  planLoadoutSwitch,
+  resolveLoadout,
+} from '../../../../../shared/domain/loadouts.ts';
+import {
+  LOADOUT_INCLUDE_MAX,
   LOADOUT_ITEM_MAX,
   LOADOUT_NAME_MAX,
   type LoadoutMode,
@@ -26,6 +31,7 @@ import { LoadoutWarnings } from './LoadoutWarnings.tsx';
 import {
   type EditorRow,
   type Entry,
+  type InheritedInstruction,
   type Instruction,
   type InstructionChanges,
   applyCapture,
@@ -33,6 +39,7 @@ import {
   editorRows,
   indexedEntries,
   instructionReview,
+  sameEntry,
 } from './loadoutEditorRows.ts';
 import {
   assignLoadoutItems,
@@ -41,8 +48,10 @@ import {
   duplicateLoadout,
   renameLoadout,
   replaceLoadoutItem,
+  setIncludedLoadouts,
   setLoadoutMode,
 } from './loadoutMutations.ts';
+import { withStackKeys } from './loadoutPresentation.ts';
 
 type Review =
   | { kind: 'delete' }
@@ -108,15 +117,193 @@ function MissingInstruction({
   );
 }
 
+const idList = (raw: string) => raw.split(' ').filter(Boolean);
+
+/** Partial loadouts whose instructions this loadout reuses. Includes resolve one
+ * level, so a loadout that others include cannot include loadouts itself. */
+function IncludedLoadouts({
+  characterId,
+  loadout,
+  loadouts,
+  resolved,
+  itemName,
+  includers,
+  onInspect,
+}: {
+  characterId: string;
+  loadout: LocalCharacterLoadout;
+  loadouts: readonly LocalCharacterLoadout[];
+  resolved: ResolvedLoadout;
+  includers: readonly LocalCharacterLoadout[];
+  onInspect: (itemId: string) => void;
+  itemName: (itemId: string) => { label: string; inInventory: boolean };
+}) {
+  const id = useId();
+  const self = loadout.id.toLowerCase();
+  const draft = useDraftField<string>({
+    name: `${loadout.name}: included loadouts`,
+    serverValue: (loadout.includedLoadoutIds ?? []).join(' '),
+    onSave: (raw) => setIncludedLoadouts(characterId, loadout.id, idList(raw)),
+    enqueueOnCommit: {
+      readCommitted: async () => {
+        const row = await getLocalDb().characterLoadouts.get(loadout.id);
+        if (!row) throw new Error('This loadout no longer exists');
+        return (row.includedLoadoutIds ?? []).join(' ');
+      },
+    },
+    flashKey: makeFlashKey('character_loadout', loadout.id, 'includedLoadoutIds'),
+  });
+  const included = idList(draft.value);
+  const order = new Map(included.map((ref, index) => [ref.toLowerCase(), index + 1]));
+  const byId = new Map(loadouts.map((other) => [other.id.toLowerCase(), other]));
+  const options = loadouts.filter((other) => {
+    const otherId = other.id.toLowerCase();
+    if (otherId === self) return false;
+    return order.has(otherId) || (other.mode === 'partial' && !other.includedLoadoutIds?.length);
+  });
+  const { missingIncludeIds: missing, conflicts, sources } = resolved;
+  if (!options.length && !missing.length && !includers.length) return null;
+  const blocked = includers.length > 0 || included.length >= LOADOUT_INCLUDE_MAX;
+  const conflictingEntries = new Map<string, ReadonlyMap<string, Entry>>();
+  for (const { loadoutIds } of conflicts) {
+    for (const ref of loadoutIds) {
+      if (conflictingEntries.has(ref)) continue;
+      const other = byId.get(ref.toLowerCase());
+      if (other) conflictingEntries.set(ref, indexedEntries(other.itemIds));
+    }
+  }
+
+  function save(ids: readonly string[]) {
+    draft.setValue(ids.join(' '));
+    draft.commit();
+  }
+  return (
+    <fieldset
+      className="field-rollback-flash min-w-0 space-y-2 rounded-lg"
+      data-flashing={draft.inputProps['data-flashing']}
+      data-flash-parity={draft.inputProps['data-flash-parity']}
+    >
+      <legend className="label-eyebrow mb-1">Included loadouts</legend>
+      {blocked && (
+        <p id={`${id}-blocked`} className="text-sm text-muted [overflow-wrap:anywhere]">
+          {includers.length
+            ? `Used by ${includers.map((other) => other.name).join(', ')}. This loadout cannot include others.`
+            : `Remove a loadout to include another (maximum ${LOADOUT_INCLUDE_MAX}).`}
+        </p>
+      )}
+      {options.length > 0 && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          {options.map((other) => {
+            const priority = order.get(other.id.toLowerCase());
+            const checked = priority !== undefined;
+            return (
+              <li key={other.id} className="min-w-0">
+                <label className="flex min-h-8 items-center gap-2 text-sm [overflow-wrap:anywhere] pointer-coarse:min-h-11">
+                  <input
+                    type="checkbox"
+                    className="checkbox checkbox-sm"
+                    aria-label={`Include ${other.name}`}
+                    aria-describedby={blocked ? `${id}-blocked` : undefined}
+                    checked={checked}
+                    disabled={!checked && blocked}
+                    onChange={(event) =>
+                      save(
+                        event.target.checked
+                          ? [...included, other.id]
+                          : included.filter((ref) => ref.toLowerCase() !== other.id.toLowerCase()),
+                      )
+                    }
+                  />
+                  <span>
+                    {checked && included.length > 1 && `${priority}. `}
+                    {other.name}
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {missing.length > 0 && (
+        <ul className="space-y-1">
+          {missing.map((ref) => {
+            const name = ref.toLowerCase() === self ? loadout.name : 'Deleted loadout';
+            return (
+              <li key={ref} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {ref.toLowerCase() === self ? `${name} cannot include itself` : name}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost text-error pointer-coarse:min-h-11"
+                  aria-label={`Remove ${name}`}
+                  onClick={() =>
+                    save(included.filter((other) => other.toLowerCase() !== ref.toLowerCase()))
+                  }
+                >
+                  Remove
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {conflicts.length > 0 && (
+        <div className="text-sm">
+          <p className="font-medium">Different instructions</p>
+          <ul className="list-inside list-disc">
+            {conflicts.map(({ itemId, loadoutIds }) => {
+              const winner = sources.get(itemId);
+              const others = loadoutIds.filter((ref) => ref !== winner);
+              const name = itemName(itemId);
+              const describeSource = (ref: string) => {
+                const other = byId.get(ref.toLowerCase());
+                const entry = conflictingEntries.get(ref)?.get(itemId);
+                return `${other?.name} (${describeInstruction(entry)})`;
+              };
+              return (
+                <li key={itemId} className="[overflow-wrap:anywhere]">
+                  {name.inInventory ? (
+                    <button
+                      type="button"
+                      className="link min-h-6 max-w-full text-left pointer-coarse:min-h-11"
+                      aria-label={`Review instruction for ${name.label}`}
+                      onClick={() => onInspect(itemId)}
+                    >
+                      {name.label}
+                    </button>
+                  ) : (
+                    name.label
+                  )}
+                  : {winner && describeSource(winner)} takes priority over{' '}
+                  {others.map(describeSource).join(', ')}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {draft.error && (
+        <span role="alert" className="text-xs text-error">
+          {draft.error}
+        </span>
+      )}
+    </fieldset>
+  );
+}
+
 export function LoadoutEditor({
   character,
   loadout,
+  loadouts,
   onEdit,
   focusName,
   onClose,
 }: {
   character: CharacterDetail;
   loadout: LocalCharacterLoadout;
+  /** All of the character's loadouts, in menu order. */
+  loadouts: readonly LocalCharacterLoadout[];
   onEdit: (loadoutId: string, created?: boolean) => void;
   focusName?: boolean;
   onClose: () => void;
@@ -125,6 +312,8 @@ export function LoadoutEditor({
   const id = useId();
   const toasts = useToasts();
   const nameRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<HTMLElement>(null);
+  const [focusTarget, setFocusTarget] = useState<HTMLElement | null>(null);
   const [filter, setFilter] = useState('');
   const [configured, setConfigured] = useState(false);
   const [differences, setDifferences] = useState(false);
@@ -170,31 +359,87 @@ export function LoadoutEditor({
   });
 
   useEffect(() => {
-    if (!focusName) return;
+    if (!focusName) {
+      editorRef.current?.focus();
+      return;
+    }
     nameRef.current?.focus();
     nameRef.current?.select();
   }, [focusName]);
 
+  useEffect(() => {
+    focusTarget?.focus();
+    if (focusTarget) setFocusTarget(null);
+  }, [focusTarget]);
+
+  const includers = useMemo(
+    () =>
+      loadouts.filter(
+        (other) => other.id !== loadout.id && other.includedLoadoutIds?.includes(loadout.id),
+      ),
+    [loadout.id, loadouts],
+  );
+  const stacks = useMemo(() => withStackKeys(items), [items]);
   const locations = useMemo(() => stashLocationNames(items), [items]);
   const readInstruction = useMemo(() => instructionReader(loadout.id), [loadout.id]);
-  const { plan, rows, missing, choices } = useMemo(() => {
-    const plan = planLoadoutSwitch(items, loadout, null, new Date().toISOString());
-    const entries = indexedEntries(loadout.itemIds);
-    const rows = editorRows(items, entries, plan);
-    const missing = plan.missingIds.flatMap((key) => entries.get(key.toLowerCase()) ?? []);
-    return { plan, rows, missing, choices: missing.length ? rows.filter((row) => !row.entry) : [] };
-  }, [items, loadout]);
+  const { resolved, plan, rows, captureRows, missing, choices, itemName } = useMemo(() => {
+    const resolved = resolveLoadout(loadout, loadouts);
+    let nextId = 0;
+    const plan = planLoadoutSwitch(
+      stacks,
+      resolved.loadout,
+      null,
+      character.updatedAt,
+      () => `preview-${++nextId}`,
+    );
+    // Resolving without own entries names the include behind every overridden item.
+    const includes = resolveLoadout({ ...loadout, itemIds: [] }, loadouts);
+    const includeEntries = indexedEntries(includes.loadout.itemIds);
+    const names = new Map(loadouts.map((other) => [other.id.toLowerCase(), other.name]));
+    const inherited = new Map<string, InheritedInstruction>();
+    for (const [itemId, source] of includes.sources) {
+      const entry = includeEntries.get(itemId.toLowerCase());
+      if (entry)
+        inherited.set(itemId.toLowerCase(), { entry, from: names.get(source.toLowerCase()) ?? '' });
+    }
+    const own = indexedEntries(loadout.itemIds);
+    const rows = editorRows(stacks, plan, own, inherited);
+    // Remainders are listed with their source, but Update from current must see
+    // every row: an independently equipped remainder is part of the equipment.
+    const captureRows = items.map((item) => ({
+      item,
+      entry: own.get(item.id.toLowerCase()),
+      inherited: inherited.get(item.id.toLowerCase()),
+    }));
+    const missing = plan.missingIds.flatMap((key) => own.get(key.toLowerCase()) ?? []);
+    const effective = indexedEntries(resolved.loadout.itemIds);
+    const itemNames = new Map(items.map((item) => [item.id.toLowerCase(), item.name]));
+    const itemName = (itemId: string) => ({
+      label: itemNames.get(itemId) ?? effective.get(itemId)?.name ?? 'Deleted item',
+      inInventory: itemNames.has(itemId),
+    });
+    return {
+      resolved,
+      plan,
+      rows,
+      captureRows,
+      missing,
+      choices: missing.length ? rows.filter((row) => !row.entry && !row.inherited) : [],
+      itemName,
+    };
+  }, [items, stacks, loadout, loadouts, character.updatedAt]);
 
   const search = filter.trim().toLocaleLowerCase();
   const visible = rows.filter(
-    ({ item, entry, different }) =>
-      (!configured || entry) &&
+    ({ item, entry, inherited, different }) =>
+      (!configured || entry || inherited) &&
       (!differences || different) &&
       (!search || item.name.toLocaleLowerCase().includes(search)),
   );
+  const visibleIds = new Set(visible.map(({ item }) => item.id));
   const sections = [
-    { label: 'On the player', rows: visible.filter((row) => !row.stashed) },
-    { label: 'Stashed', rows: visible.filter((row) => row.stashed) },
+    { label: 'On the player', rows: rows.filter((row) => !row.stashed) },
+    { label: 'Stashed', rows: rows.filter((row) => row.stashed) },
   ];
   const targets = selection.size ? visible.filter(({ item }) => selection.has(item.id)) : visible;
   const location = action === 'stash' ? destination.trim() || undefined : undefined;
@@ -205,10 +450,31 @@ export function LoadoutEditor({
     setNotice('');
   }
 
+  function reveal(target: HTMLElement | null) {
+    if (!target) return;
+    if (target.closest('[hidden]')) {
+      setConfigured(false);
+      setDifferences(false);
+      setFilter('');
+      resetSelection();
+    }
+    setFocusTarget(target);
+  }
+
+  function hasInvalidDraft() {
+    const invalid = editorRef.current?.querySelector<HTMLInputElement>(
+      'li input[aria-invalid="true"]',
+    );
+    if (!invalid) return false;
+    reveal(invalid);
+    return true;
+  }
+
   function startReview(kind: 'capture' | 'assign') {
+    if (hasInvalidDraft()) return;
     const changes =
       kind === 'capture'
-        ? instructionReview(rows)
+        ? instructionReview(captureRows)
         : instructionReview(targets, { action, location });
     if (!changes.size) {
       setNotice(
@@ -262,7 +528,7 @@ export function LoadoutEditor({
     }
     const current =
       review.kind === 'capture'
-        ? instructionReview(rows)
+        ? instructionReview(captureRows)
         : instructionReview(targets, { action, location });
     if (
       current.size !== review.changes.size ||
@@ -271,10 +537,10 @@ export function LoadoutEditor({
         return (
           !previous ||
           previous.name !== change.name ||
-          previous.before?.action !== change.before?.action ||
-          previous.before?.location !== change.before?.location ||
-          previous.after?.action !== change.after?.action ||
-          previous.after?.location !== change.after?.location
+          previous.inherited?.from !== change.inherited?.from ||
+          !sameEntry(previous.inherited?.entry, change.inherited?.entry) ||
+          !sameEntry(previous.before, change.before) ||
+          !sameEntry(previous.after, change.after)
         );
       })
     ) {
@@ -296,12 +562,21 @@ export function LoadoutEditor({
 
   return (
     <section
+      ref={editorRef}
+      tabIndex={-1}
       aria-label={`Loadout ${loadout.name}`}
       className="min-w-0 space-y-4 rounded-xl border border-base-300 bg-base-200/60 p-3 sm:p-5"
     >
       <div className="flex items-start justify-between gap-3">
         <h3 className="font-display text-lg">Loadout</h3>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} disabled={busy}>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm pointer-coarse:min-h-11"
+          onClick={() => {
+            if (!hasInvalidDraft()) onClose();
+          }}
+          disabled={busy}
+        >
           Done
         </button>
       </div>
@@ -347,12 +622,13 @@ export function LoadoutEditor({
             type="button"
             className="btn btn-sm"
             disabled={busy}
-            onClick={() =>
-              run(async () => {
+            onClick={() => {
+              if (hasInvalidDraft()) return;
+              void run(async () => {
                 const copy = await duplicateLoadout(characterId, loadout.id);
                 onEdit(copy, true);
-              })
-            }
+              });
+            }}
           >
             Duplicate loadout
           </button>
@@ -367,15 +643,23 @@ export function LoadoutEditor({
         </div>
       </div>
       <p className="text-sm text-muted">
+        {!!loadout.includedLoadoutIds?.length && 'Default uses included instructions first. '}
         {mode.value === 'complete'
-          ? 'Default unequips items in place.'
-          : 'Default leaves items unchanged.'}{' '}
-        Carry keeps an item on the player without equipping it. Unchanged keeps its current state.
-        Contents follow a moving container unless assigned elsewhere.
+          ? 'Unassigned items are unequipped in place.'
+          : 'Unassigned items stay unchanged.'}
       </p>
       <LoadoutPreview character={character} plan={plan} />
-      <LoadoutWarnings character={character} loadout={loadout} plan={plan} />
+      <LoadoutWarnings character={character} loadout={resolved.loadout} plan={plan} />
       {notice && <output className="text-sm">{notice}</output>}
+      <IncludedLoadouts
+        characterId={characterId}
+        loadout={loadout}
+        loadouts={loadouts}
+        resolved={resolved}
+        itemName={itemName}
+        includers={includers}
+        onInspect={(itemId) => reveal(document.getElementById(`${id}-instruction-${itemId}`))}
+      />
       <fieldset
         className="field-rollback-flash min-w-0 space-y-2 rounded-lg"
         {...itemsFlash.flashProps}
@@ -411,7 +695,7 @@ export function LoadoutEditor({
                 placeholder="Filter item names…"
                 aria-label="Filter loadout items"
               />
-              <label className="flex min-h-8 items-center gap-2">
+              <label className="flex min-h-8 items-center gap-2 pointer-coarse:min-h-11">
                 <input
                   type="checkbox"
                   className="checkbox checkbox-sm"
@@ -423,7 +707,7 @@ export function LoadoutEditor({
                 />{' '}
                 Configured only
               </label>
-              <label className="flex min-h-8 items-center gap-2">
+              <label className="flex min-h-8 items-center gap-2 pointer-coarse:min-h-11">
                 <input
                   type="checkbox"
                   className="checkbox checkbox-sm"
@@ -436,7 +720,7 @@ export function LoadoutEditor({
                 Differences only
               </label>
               <output className="text-xs text-muted">
-                {visible.length} of {items.length} items
+                {visible.length} of {rows.length} items
               </output>
               {(configured || differences || filter) && (
                 <button
@@ -454,7 +738,10 @@ export function LoadoutEditor({
               )}
             </div>
             <div className="flex flex-wrap items-end gap-2">
-              <label htmlFor={`${id}-bulk`} className="flex min-w-0 flex-col gap-1 text-xs">
+              <label
+                htmlFor={`${id}-bulk`}
+                className="flex w-36 max-w-full min-w-0 flex-col gap-1 text-xs"
+              >
                 {selection.size ? `${targets.length} selected` : `${visible.length} visible`}
                 <InstructionSelect
                   id={`${id}-bulk`}
@@ -498,17 +785,22 @@ export function LoadoutEditor({
                 {error}
               </p>
             )}
-            <div className="max-h-[min(24rem,65dvh)] overflow-y-auto rounded-lg border border-base-300 bg-base-100 py-1">
+            <div className="@container max-h-[min(24rem,65dvh)] overflow-y-auto rounded-lg border border-base-300 bg-base-100 py-1">
               {sections.map(
                 (section) =>
                   section.rows.length > 0 && (
-                    <div key={section.label}>
+                    <div
+                      key={section.label}
+                      hidden={!section.rows.some(({ item }) => visibleIds.has(item.id))}
+                    >
                       <h4 className="px-2 pt-1 text-xs font-medium text-muted">{section.label}</h4>
                       <ul className="divide-y divide-base-200">
                         {section.rows.map((row) => (
                           <LoadoutInstruction
                             key={row.item.id}
                             row={row}
+                            hidden={!visibleIds.has(row.item.id)}
+                            instructionId={`${id}-instruction-${row.item.id.toLowerCase()}`}
                             locations={locations}
                             loadoutId={loadout.id}
                             readInstruction={readInstruction}
@@ -569,7 +861,15 @@ export function LoadoutEditor({
           }
         >
           {review.kind === 'delete' ? (
-            'Its items stay in the inventory.'
+            <>
+              <p>Its items stay in the inventory.</p>
+              {includers.length > 0 && (
+                <p>
+                  These loadouts will lose its instructions:{' '}
+                  {includers.map((other) => other.name).join(', ')}.
+                </p>
+              )}
+            </>
           ) : review.kind === 'remove' ? (
             `Remove the ${describeInstruction(review.entry)} instruction from ${loadout.name}.`
           ) : (
@@ -581,12 +881,17 @@ export function LoadoutEditor({
                 Inventory stays as it is.
               </p>
               <ul className="my-2 list-inside list-disc">
-                {[...review.changes].map(([key, change]) => (
-                  <li key={key}>
-                    {change.name}: {describeInstruction(change.before)} →{' '}
-                    {describeInstruction(change.after)}
-                  </li>
-                ))}
+                {[...review.changes].map(([key, change]) => {
+                  const fallback = change.inherited
+                    ? `From ${change.inherited.from}: ${describeInstruction(change.inherited.entry)}`
+                    : 'Default';
+                  return (
+                    <li key={key}>
+                      {change.name}: {change.before ? describeInstruction(change.before) : fallback}{' '}
+                      → {change.after ? describeInstruction(change.after) : fallback}
+                    </li>
+                  );
+                })}
               </ul>
             </>
           )}

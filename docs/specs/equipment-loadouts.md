@@ -18,11 +18,35 @@ in one gesture and keeps the prior state as **Last Equipped**. GURPS action econ
   stashing its pack extracts the sword and leaves the rations inside. Nothing
   stays equipped off the player, even with **Unchanged**. Exhausted items
   aren't moved just to equip them.
+- **Quantities.** Equip and Carry can take a number of units from a stack
+  ("2 healing potions", "20 coins"); the rest stays behind. Units already on the
+  player count first, then units are taken from the item's own place and then
+  from earlier remainders, each staying where it is: units never move between
+  two stashes. Surplus carried units go to the instruction's **Rest kept at**
+  place (plain Stashed when blank), joining a remainder already there. Splitting
+  makes a separate inventory row that records the stack it came from, so later
+  switches and Restore recombine it rather than leaving fragments. Taking the
+  whole stack recombines it. Containers and powerstones can't be split; the
+  whole stack is used and the switcher says so. When a container travels, units
+  in it that weren't asked for stay at its original place. No row ever exceeds
+  1,000,000 units. Asking for more than the stack holds takes what there is and
+  reports the shortfall. Every switch conserves each stack's total, which the
+  server verifies. Restore treats any later change to a stack's rows as a
+  change to keep or overwrite.
+- **Included loadouts.** A loadout can include partial loadouts (for example
+  "Potions" in every adventuring loadout). Its own instructions take precedence;
+  when two included loadouts set the same item, the first listed is used and
+  the editor and switcher name the conflict. Inclusion is one level deep: an
+  included loadout includes nothing, and a loadout that is included can't
+  include others. Deleting an included loadout leaves a removable reference.
+  Editing an included loadout changes every loadout that includes it.
 - **Switching.** The Inventory toolbar and Combat by Attacks share a switcher.
   It previews carried weight, encumbrance, Move and Dodge and warns about
-  exhausted, unavailable and missing items. The player reviews exceptions and
-  retrievals from named stashes (including a container's location) before
-  switching. A routine switch takes one action. Inventory and the editor
+  exhausted, unavailable and missing items. The player reviews exceptions,
+  conflicting or deleted includes, and retrievals from named stashes (including
+  a container's location) before switching. If the instructions or include
+  precedence change during review, open the switcher again. A routine switch
+  takes one action. Inventory and the editor
   show how close carried weight is to an encumbrance threshold. Calculation
   blockers take precedence over projections.
 - **Restore** names the previous loadout when known, or says **Restore Last
@@ -53,28 +77,37 @@ in one gesture and keeps the prior state as **Last Equipped**. GURPS action econ
 
 - `character_loadouts` (migrations 0073, 0079; sync class `character_loadout`,
   Dexie `characterLoadouts`): `name`, `mode` (complete by default), `item_ids`
-  (`loadoutItemIds`: UUIDs for Equip, or `{itemId, action, location?, name?}`;
-  saved names identify missing gear), `sort_order`
+  (`loadoutItemIds`: UUIDs for Equip, or `{itemId, action, location?, name?,
+  quantity?}`; saved names identify missing gear), `included_loadout_ids`
+  (`loadoutIncludes`, migration 0080), `sort_order`
   (double; moves write the midpoint between neighbors, renumbering only when the
   gap is exhausted), with revision, tombstone, history and preview-guard
   triggers.
 - `characters.last_equipment_switch` (`equipmentSwitch`): kind, active and
   previous loadout ids and names, `previousEquippedIds` and each changed item's
-  `before`/`after` equipped, worn, parent and external location. It is Last
+  `before`/`after` equipped, worn, parent, external location and quantity. A
+  split records a created row (`before: null`, `sourceId`) copied from its source;
+  a recombination records a removed row (`after: null`, `sourceId`). It is Last
   Equipped, the remembered active loadout and the switch's undo journal.
+- `inventory_items.split_from_id` (migration 0080): the source row of a
+  remainder created by a switch; read-only, cleared when the source is deleted.
 
 Planning and validation are pure shared code (`src/shared/domain/loadouts.ts`):
-`planLoadoutSwitch`, `planLastEquippedRestore`, `equipmentSwitchProblem`
-(every `before` matches, the recorded equipped set is current, parents are
+`resolveLoadout` (includes), `planLoadoutSwitch`, `planLastEquippedRestore`,
+`applySwitchRows`, `equipmentSwitchProblem` (every `before` matches, the recorded
+equipped set is current, created rows are new and copy a splittable source,
+removed rows belong to their stack, each stack's total is conserved, parents are
 containers of this character, no cycles, nothing equipped off the player),
-`loadoutDelta` and ordering helpers.
+`loadoutDelta` and ordering helpers. `inventoryStackKey`
+(`src/shared/domain/inventoryStacks.ts`) decides which rows can recombine.
 
 ## Writes
 
 - **PWA.** Loadout create/patch/delete use the outbox. A switch is one patch of
-  `lastEquipmentSwitch` planned and applied locally in one Dexie transaction;
-  ordering, the S4 cursor guard and rollback are described in
-  [offline-sync.md](offline-sync.md#equipment-loadout-switches).
+  `lastEquipmentSwitch` planned and applied locally in one Dexie transaction.
+  Its payload grows with affected inventory rows; it does not send a separate
+  operation for each row. Ordering, the S4 cursor guard and rollback are
+  described in [offline-sync.md](offline-sync.md#equipment-loadout-switches).
 - **Server.** `services/loadouts.ts` serves REST (`routes/characterLoadouts.ts`)
   and the sync dispatcher. Writes take the character's inventory lock, reject
   ids of another character's items, and apply a switch atomically or refuse it

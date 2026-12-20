@@ -432,6 +432,85 @@ it('v17 migrates cached and queued source references while holding unknown inten
   expect((await readDrainableOps(50)).map((op) => op.clientOpId)).not.toContain('unknown-source');
 });
 
+it('v21 gives cached and queued loadouts their mode and include defaults', async () => {
+  await resetLocalDb();
+  const legacy = new Dexie(DB_NAME);
+  legacy.version(20).stores({
+    characterLoadouts: 'id, characterId, updatedAt, revision',
+    outbox: 'clientOpId, status, coalesceKey, enqueuedAt, entityId, [status+enqueuedAt]',
+  });
+  await legacy.table('characterLoadouts').bulkPut([
+    { id: 'legacy', characterId: 'char', name: 'Melee', itemIds: [], revision: 1 },
+    {
+      id: 'current',
+      characterId: 'char',
+      name: 'Potions',
+      mode: 'partial',
+      itemIds: [],
+      includedLoadoutIds: ['other'],
+      revision: 1,
+    },
+  ]);
+  const queued = (clientOpId: string, overrides: Record<string, unknown>) => ({
+    clientOpId,
+    entityClass: 'character_loadout',
+    entityId: 'legacy',
+    parentId: 'char',
+    status: 'pending',
+    enqueuedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  });
+  await legacy.table('outbox').bulkPut([
+    queued('mode', { command: 'patch', fieldPath: 'mode', attemptedValue: 'partial' }),
+    queued('rename', {
+      command: 'patch',
+      fieldPath: 'name',
+      attemptedValue: 'Duel',
+      prevValue: 'Melee',
+    }),
+    queued('create', {
+      entityId: 'new',
+      command: 'create',
+      attemptedValue: { name: 'Travel', itemIds: [] },
+    }),
+    queued('delete', {
+      entityId: 'gone',
+      command: 'delete',
+      prevValue: { id: 'gone', name: 'Old', itemIds: [] },
+    }),
+    queued('inventory', {
+      entityClass: 'character_inventory',
+      entityId: 'item',
+      command: 'patch',
+      fieldPath: 'mode',
+    }),
+  ]);
+  legacy.close();
+  const db = getLocalDb();
+  await db.open();
+  expect(await db.characterLoadouts.get('legacy')).toMatchObject({
+    mode: 'complete',
+    includedLoadoutIds: [],
+  });
+  expect(await db.characterLoadouts.get('current')).toMatchObject({
+    mode: 'partial',
+    includedLoadoutIds: ['other'],
+  });
+  expect((await db.outbox.get('mode'))?.prevValue).toBe('complete');
+  expect((await db.outbox.get('rename'))?.prevValue).toBe('Melee');
+  expect((await db.outbox.get('create'))?.attemptedValue).toEqual({
+    name: 'Travel',
+    itemIds: [],
+    mode: 'complete',
+    includedLoadoutIds: [],
+  });
+  expect((await db.outbox.get('delete'))?.prevValue).toMatchObject({
+    mode: 'complete',
+    includedLoadoutIds: [],
+  });
+  expect((await db.outbox.get('inventory'))?.prevValue).toBeUndefined();
+});
+
 it('v13 upgrades cached and queued weapon Range values before offline reads', async () => {
   await resetLocalDb();
   const legacy = new Dexie(DB_NAME);
