@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MANEUVERS } from '../../shared/constants/combat.ts';
 import { locationLabel } from '../../shared/constants/hitLocations.ts';
 import { MANA_LEVEL_LABELS } from '../../shared/constants/magic.ts';
-import { combatAdjustments } from '../../shared/domain/combatAdjustments.ts';
+import { characterCombatAdjustments } from '../../shared/domain/combatAdjustments.ts';
 import { conditionLabel } from '../../shared/domain/conditions.ts';
 import {
   effectiveDodge,
@@ -246,17 +246,7 @@ function Overview({ detail, known }: { detail: CharacterDetail; known: boolean }
   const { derived, combat, points, encumbrance, earnedPoints } = detail;
   const currentHp = combat?.currentHp ?? derived.hp;
   const currentFp = combat?.currentFp ?? derived.fp;
-  const adjustments = known
-    ? combatAdjustments({
-        hp: currentHp,
-        maxHp: derived.hp,
-        fp: currentFp,
-        maxFp: derived.fp,
-        posture: combat?.posture ?? 'standing',
-        conditions: combat?.conditions ?? [],
-        maneuver: combat?.maneuver ?? null,
-      })
-    : null;
+  const adjustments = known ? characterCombatAdjustments(detail) : null;
   const dodge = adjustments?.defense(
     'dodge',
     effectiveDodge(derived.dodge, encumbrance.dodgePenalty),
