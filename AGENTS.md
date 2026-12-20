@@ -121,6 +121,16 @@ before implementing or reviewing UI changes. The design skill records the user's
 layout, copy, navigation and calculation expectations. Extend it with narrow
 lessons from demonstrated regressions or explicit user decisions.
 
+### Public character shares are part of UI completion
+
+Every client UI change MUST consider its impact on the
+[read-only public character sheet](docs/specs/campaign-content-sharing.md#public-character-links),
+including shared data, calculations, and presentation. Before opening a PR,
+update the share view where affected and verify the changed behavior there;
+otherwise record why the share view is unaffected in the PR notes. Preserve
+the no-JavaScript, saveable HTML and complete print views without bringing
+in the PWA, IndexedDB, WebSockets, or background updates.
+
 ### Use the official daisyUI skills for UI work
 
 For any UI work in this app, **strongly prefer installing and using the official
