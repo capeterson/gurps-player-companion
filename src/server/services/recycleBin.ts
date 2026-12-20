@@ -2,8 +2,8 @@ import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { canWriteCharacter, lookupCampaignRole } from '../auth/permissions.ts';
 import { type AuditTx, withAudit } from '../db/auditContext.ts';
-import { getDb } from '../db/client.ts';
-import { campaignMemberships, campaigns, characters } from '../db/schema.ts';
+import { afterDbCommit, getDb } from '../db/client.ts';
+import { campaignMemberships, campaigns, characterShares, characters } from '../db/schema.ts';
 import { isDraining } from '../lifecycle.ts';
 /**
  * Recycle bin: deleting a character or campaign marks it (`deleted_at`) and
@@ -46,7 +46,23 @@ export async function binCharacter(tx: AuditTx, id: string, actorId: string): Pr
     .set({ deletedAt: sql`now()`, deletedBy: actorId })
     .where(and(eq(characters.id, id), isNull(characters.deletedAt)))
     .returning({ id: characters.id });
-  return rows.length > 0;
+  if (rows.length === 0) return false;
+  // Keep revoked credentials on restore. Share creation locks the same parent
+  // row before inserting, so deletion cannot miss a concurrent publication.
+  const { rowCount } = await tx
+    .update(characterShares)
+    .set({ revokedAt: sql`statement_timestamp()` })
+    .where(and(eq(characterShares.characterId, id), isNull(characterShares.revokedAt)));
+  if (rowCount) {
+    afterDbCommit(() =>
+      logTelemetryEvent('character_share.revoked_on_delete', {
+        character_id: id,
+        actor_id: actorId,
+        count: rowCount,
+      }),
+    );
+  }
+  return true;
 }
 
 /**

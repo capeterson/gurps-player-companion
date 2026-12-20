@@ -24,6 +24,11 @@ import { authRouter } from './routes/auth.ts';
 import { campaignLibraryRouter } from './routes/campaignLibrary.ts';
 import { campaignsRouter } from './routes/campaigns.ts';
 import { characterLoadoutsRouter } from './routes/characterLoadouts.ts';
+import {
+  characterSharesRouter,
+  publicCharacterSharesRouter,
+  unavailableCharacterShare,
+} from './routes/characterShares.ts';
 import { characterSubResourcesRouter } from './routes/characterSubResources.ts';
 import { charactersRouter } from './routes/characters.ts';
 import { createEmailWebhookRouter } from './routes/emailWebhook.ts';
@@ -44,6 +49,7 @@ import { mediaAdmission } from './services/media/admission.ts';
 import { mediaConfig } from './services/media/config.ts';
 import { mutationInvalidation } from './services/mutationInvalidation.ts';
 import { GuestWriteForbiddenError, guestGate } from './services/preview/guestAccess.ts';
+import { publicShareCsp } from './services/publicCharacterPage.tsx';
 import { attachStaticHandler } from './static.ts';
 import {
   isUserActivityRequest,
@@ -190,7 +196,16 @@ export function createApp(
   app.use('*', async (c, next) => {
     await next();
     // Apply to final responses too, including static HTML and SPA fallbacks.
-    c.res.headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+    const isPublicShare = c.req.path === '/share' || c.req.path.startsWith('/share/');
+    c.res.headers.set(
+      'Content-Security-Policy',
+      isPublicShare ? publicShareCsp : "frame-ancestors 'none'",
+    );
+    if (isPublicShare) {
+      c.res.headers.set('Cache-Control', 'no-store');
+      c.res.headers.set('Referrer-Policy', 'no-referrer');
+      c.res.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    }
     c.res.headers.set('X-Frame-Options', 'DENY');
   });
   app.use('*', productionHttps(config));
@@ -278,6 +293,8 @@ export function createApp(
 
   app.route('/', createOAuthRouter(config));
   app.route('/', mediaRouter);
+  app.route('/', publicCharacterSharesRouter);
+  app.get('/share/*', unavailableCharacterShare);
 
   // Mount sub-routers under /api/v1
   app.route('/api/v1', healthRouter);
@@ -294,6 +311,7 @@ export function createApp(
   app.route('/api/v1', groupGearRouter);
   app.route('/api/v1', adventureLogRouter);
   app.route('/api/v1', encounterRouter);
+  app.route('/api/v1', characterSharesRouter);
   app.route('/api/v1', charactersRouter);
   app.route('/api/v1', characterSubResourcesRouter);
   app.route('/api/v1', characterLoadoutsRouter);

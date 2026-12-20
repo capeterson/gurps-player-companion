@@ -32,6 +32,7 @@ and media-orphan machinery runs unchanged, exactly as the old hard delete did.
   log notes, encounter combatants) so a restore is lossless. Those links are
   detached by the existing foreign-key `SET NULL` only when the character is
   permanently deleted.
+  Public share links are revoked permanently when the character enters the bin.
 - **Binning a campaign** behaves like a campaign delete did: members lose
   access, and every character in it (including already-binned ones) is detached
   — library-linked mechanics become owned copies, earned points stay — and

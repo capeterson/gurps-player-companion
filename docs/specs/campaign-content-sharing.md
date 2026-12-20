@@ -1,7 +1,7 @@
 # Design Spec: Campaign Content Sharing
 
 Campaigns are how content is shared between players and a GM. This document
-describes the three sharing mechanisms as they exist today:
+describes three mechanisms for sharing within a campaign:
 
 1. **Membership & roles** — who is in a campaign and what they can do.
 2. **The character-sheet share gate** — how much of a player's sheet other
@@ -17,6 +17,9 @@ Dexie for the share gate, campaign names, mana, and house rules, while the
 campaign library is fully local-first and flows through the offline outbox. See
 [offline-sync.md](offline-sync.md) S0.
 
+Owners can also use [public character links](#public-character-links)
+outside a campaign.
+
 Campaign pages share one workspace header and sibling navigation: Overview,
 Adventure log, Library, History, optional Encounters, and the staff-only GM
 dashboard. Library import/export is reached from the Library page, not a separate
@@ -31,6 +34,37 @@ OAuth scope is an additional ceiling; it never replaces current campaign role,
 membership, private-log, hidden-encounter, GM-edit, or character-share checks.
 MCP results pass through the same list/detail/history projections. Membership
 revocation takes effect on the next tool call.
+
+## Public character links
+
+**Share** on a character sheet lets its owner create a public link, copy it,
+and browse or revoke earlier links. Link management needs an online, signed-in
+owner; a campaign role, API key, delegated client, or preview session cannot
+manage links. Each creation issues a new random UUIDv4. Revocation is permanent
+and applies only to the selected link. Binning a character revokes every link;
+restoring the character does not republish it.
+
+The link is the permission: anyone with it can view the shared sheet without
+an account. This is an explicit owner action, separate from the campaign's
+member share gate; it grants no campaign, history, or editing access. The
+public page shows the last saved character state at the time of each request,
+not the state when the link was created or edits still waiting to sync.
+Refresh loads current saved data. Revocation cannot recall a page that was
+already loaded or copied.
+
+`GET /share/{token}` serves the complete standalone, read-only HTML from the
+same server calculation as the signed-in sheet. A small inline script switches
+sections in place and keeps fragment links and browser Back/Forward working.
+Without JavaScript, section links jump through the complete document. **Plain
+HTML** (`?view=html`) omits the script and embeds any available portrait
+thumbnail so the file can be saved and opened offline. Printing includes every
+section and its notes, regardless of the active section.
+
+The page loads no PWA, IndexedDB, or WebSocket and does not fetch updates.
+The service worker does not supply an offline fallback. Invalid, unknown and
+revoked links share a generic 404. Responses are not cached or indexed and do
+not send a referrer. Link management lives at `/api/v1/characters/{id}/shares`
+and is never an outbox operation.
 
 ## Campaign settings
 

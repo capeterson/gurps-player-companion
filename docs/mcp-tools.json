@@ -84,6 +84,12 @@
     {
       "kind": "excluded",
       "method": "GET",
+      "path": "/share/{token}",
+      "reason": "Public HTML sheet accessible only by link"
+    },
+    {
+      "kind": "excluded",
+      "method": "GET",
       "path": "/api/v1/admin/media",
       "reason": "Instance administration"
     },
@@ -1857,6 +1863,24 @@
         "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope",
         "src/server/mcp/parity.integration.test.ts#effects-authoring-parity"
       ]
+    },
+    {
+      "kind": "excluded",
+      "method": "GET",
+      "path": "/api/v1/characters/{id}/shares",
+      "reason": "Owner app-session credential management"
+    },
+    {
+      "kind": "excluded",
+      "method": "POST",
+      "path": "/api/v1/characters/{id}/shares",
+      "reason": "Owner app-session credential management"
+    },
+    {
+      "kind": "excluded",
+      "method": "DELETE",
+      "path": "/api/v1/characters/{id}/shares/{shareId}",
+      "reason": "Owner app-session credential management"
     },
     {
       "kind": "tool",

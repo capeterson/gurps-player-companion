@@ -85,7 +85,7 @@ export function useDeleteCharacter(character: { id: string; name: string }): Del
       >
         <p>
           <strong>{character.name}</strong> moves to the recycle bin and is permanently deleted
-          after 30 days.
+          after 30 days. Any public share links stop working, even if you restore the character.
         </p>
       </ConfirmDialog>
     ),

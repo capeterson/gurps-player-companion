@@ -22,6 +22,7 @@ serves everything:
 - MCP 2025-11-25 Streamable HTTP at `/mcp`,
 - the WebSocket push channel at `/api/v1/sync/ws`,
 - the OpenAPI document at `/api/v1/openapi.json` (non-production only),
+- standalone, server-rendered public character sheets under `/share/*`,
 - and, in production, the built React client + SPA fallback (`static.ts`).
 
 Do **not** split this into separate API/web services (`AGENTS.md` — "One
@@ -65,7 +66,7 @@ Only existing files with Vite's content-hash naming pattern get this policy;
 missing package assets return uncached 404s instead of successful HTML, and SPA
 fallbacks remain `no-store`. The service worker's
 navigation fallback excludes `/api/*`,
-`/admin/*` and `/admin.html`, static asset/screenshot/package URLs, `/mcp`,
+`/admin/*` and `/admin.html`, `/share/*`, static asset/screenshot/package URLs, `/mcp`,
 `/.well-known/*`, and every OAuth path except the player `/oauth/consent` page. This is
 a routing boundary as well as an offline policy: a stale app shell must never
 turn an OAuth authorization request or MCP discovery request into a React route.
@@ -109,6 +110,10 @@ same process. `src/build/devSyncSocket.ts` handles only `/api/v1/sync/ws`
 upgrades on that port. It loads the same `dev-entry.ts` app as HTTP requests,
 so the guest gate, token checks and in-process invalidation bus are shared.
 Vite retains its separate `/vite-hmr` socket. Production uses Bun's native upgrade.
+Vite dispatches `/share/*` to the same Hono handler without injecting its HMR
+client. Shared sheets are uncached, complete HTML documents. The only script
+is inline section navigation authorized by a CSP hash; it does not hydrate,
+fetch, or open storage or sockets. The plain view omits it.
 The production Dockerfile installs the frozen lockfile twice in isolated stages:
 all dependencies for building, and `--production` dependencies for runtime.
 The final image copies only the production dependency tree plus built output

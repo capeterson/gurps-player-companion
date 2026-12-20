@@ -115,8 +115,10 @@ export default defineConfig(async () => {
       devServer({
         adapter: bunAdapter,
         entry: apiEntry,
+        // Server-rendered share documents must not acquire Vite's HMR client.
+        injectClientScript: false,
         exclude: [
-          /^\/(?!api(?:[/?]|$)|media(?:[/?]|$)|mcp(?:[/?]|$)|\.well-known(?:[/?]|$)|oauth\/(?:authorize|token|revoke|register)(?:[/?]|$)).*/,
+          /^\/(?!api(?:[/?]|$)|media(?:[/?]|$)|share(?:[/?]|$)|mcp(?:[/?]|$)|\.well-known(?:[/?]|$)|oauth\/(?:authorize|token|revoke|register)(?:[/?]|$)).*/,
         ],
       }),
       stripPwaFromAdmin(),
@@ -204,6 +206,7 @@ export default defineConfig(async () => {
           // navigations and serve the player shell.
           navigateFallbackDenylist: [
             /^\/media(?:[/?]|$)/,
+            /^\/share(?:[/?]|$)/,
             /^\/api(?:[/?]|$)/,
             /^\/admin(?:[/?]|$|\.html(?:\?|$))/,
             /^\/(?:assets|screenshots)(?:[/?]|$)/,
