@@ -1,9 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { type LocalCharacterInventory, getLocalDb, resetLocalDb } from '../../../../db/dexie.ts';
-import { ToastProvider } from '../../../../lib/toast.tsx';
+import type { OperationOutcome } from '../../../../../shared/schemas/sync.ts';
+import {
+  type LocalCharacterInventory,
+  type OutboxEntry,
+  getLocalDb,
+  resetLocalDb,
+} from '../../../../db/dexie.ts';
+import { ToastProvider, useToasts } from '../../../../lib/toast.tsx';
 import { flashBus } from '../../../../sync/flashBus.ts';
+import { getSyncOrchestrator, setRejectionNotifier } from '../../../../sync/orchestrator.ts';
+import { rejectionToastText } from '../../../../sync/syncLogPresentation.ts';
 import { useCharacterDetail } from '../../useCharacterDetail.ts';
 import { InventoryPanel } from '../InventoryPanel.tsx';
 
@@ -51,6 +60,7 @@ function loadout(id: string, name: string, itemIds: string[], sortOrder: number)
     characterId: CHARACTER,
     name,
     itemIds,
+    includedLoadoutIds: [],
     sortOrder,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -105,11 +115,32 @@ function LiveInventory({ canWrite }: { canWrite: boolean }) {
   return <InventoryPanel character={character} canWrite={canWrite} />;
 }
 
+// Feed server outcomes deterministically without starting timers or the socket.
+function RejectionToasts() {
+  const toasts = useToasts();
+  useEffect(() => {
+    setRejectionNotifier((record) => {
+      toasts.push(rejectionToastText(record), { kind: 'error', persistent: true, id: record.id });
+    });
+    return () => setRejectionNotifier(null);
+  }, [toasts]);
+  return null;
+}
+
+function applyOutcomes(ops: OutboxEntry[], outcomes: OperationOutcome[]) {
+  // Use the same outcome handler as the drain without running background sync.
+  const orchestrator = getSyncOrchestrator() as unknown as {
+    applyOutcomes(ops: OutboxEntry[], outcomes: OperationOutcome[]): Promise<void>;
+  };
+  return orchestrator.applyOutcomes(ops, outcomes);
+}
+
 async function renderInventory(canWrite = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <ToastProvider>
+        <RejectionToasts />
         <LiveInventory canWrite={canWrite} />
       </ToastProvider>
     </QueryClientProvider>,
@@ -373,6 +404,197 @@ describe('Inventory loadouts', () => {
       expect(editor.getByLabelText('Instruction for Sword')).toHaveValue('equip'),
     );
     expect((await db.characterInventory.get(SWORD))?.equipped).toBe(true);
+  });
+
+  it('captures an equipped stack remainder even when grouped under its source', async () => {
+    const SOURCE = '0193b3c0-f1f0-7000-8000-00000000f016';
+    const REMAINDER = '0193b3c0-f1f0-7000-8000-00000000f017';
+    await seed([
+      row(SOURCE, 'Potions', { quantity: 2 }),
+      row(REMAINDER, 'Potions', { quantity: 3, splitFromId: SOURCE, equipped: true }),
+    ]);
+    await renderInventory();
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'Edit Melee' }));
+    const editor = within(await screen.findByRole('region', { name: 'Loadout Melee' }));
+    fireEvent.click(editor.getByRole('button', { name: 'Update from current' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Update Melee?' }));
+    expect(dialog.getByText(/Potions:.* → Equip/)).toBeVisible();
+    fireEvent.click(dialog.getByRole('button', { name: 'Update loadout' }));
+    await waitFor(async () =>
+      expect((await getLocalDb().characterLoadouts.get(MELEE))?.itemIds).toContainEqual({
+        itemId: REMAINDER,
+        action: 'equip',
+        name: 'Potions',
+      }),
+    );
+  });
+
+  it('refuses a reviewed switch when the included loadout conflict changes', async () => {
+    const FIRST = '0193b3c0-f1f0-7000-8000-00000000f023';
+    const SECOND = '0193b3c0-f1f0-7000-8000-00000000f024';
+    const THIRD = '0193b3c0-f1f0-7000-8000-00000000f025';
+    await seed();
+    const db = getLocalDb();
+    const carry = { itemId: SWORD, action: 'carry' as const };
+    await db.characterLoadouts.bulkPut([
+      { ...loadout(MELEE, 'Melee', [], 0), includedLoadoutIds: [FIRST, SECOND, THIRD] },
+      { ...loadout(FIRST, 'First', [SWORD], 2), mode: 'partial' },
+      { ...loadout(SECOND, 'Second', [], 3), mode: 'partial', itemIds: [carry] },
+      { ...loadout(THIRD, 'Third', [], 4), mode: 'partial' },
+    ]);
+    await renderInventory();
+    const menu = within(openMenu());
+    fireEvent.click(
+      within(menu.getByText('Melee').closest('li') as HTMLElement).getByRole('menuitem', {
+        name: 'Equip',
+      }),
+    );
+    const review = within(await screen.findByRole('dialog', { name: 'Equip Melee?' }));
+    expect(review.getByText('Sword: First takes priority over Second')).toBeVisible();
+    // The same directive wins, but an unreviewed include now conflicts as well.
+    await db.characterLoadouts.update(THIRD, { itemIds: [carry] });
+    fireEvent.click(review.getByRole('button', { name: 'Equip' }));
+    expect(
+      await screen.findByText("Couldn't equip Melee — This loadout changed. Review it again."),
+    ).toBeVisible();
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it('takes part of a stack through an included partial loadout and keeps the total', async () => {
+    const COINS = '0193b3c0-f1f0-7000-8000-00000000f016';
+    const PURSE = '0193b3c0-f1f0-7000-8000-00000000f023';
+    await seed([row(COINS, 'Coins', { quantity: 200, weightLbs: 0.02 })]);
+    const db = getLocalDb();
+    await db.characterLoadouts.bulkPut([
+      {
+        ...loadout(PURSE, 'Purse', [], 2),
+        mode: 'partial',
+        itemIds: [{ itemId: COINS, action: 'carry', name: 'Coins' }],
+      },
+      { ...loadout('0193b3c0-f1f0-7000-8000-00000000f024', 'Rope', [], 3), mode: 'partial' },
+    ]);
+    await renderInventory();
+
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'Edit Purse' }));
+    const purse = within(await screen.findByRole('region', { name: 'Loadout Purse' }));
+    const quantity = purse.getByLabelText('Quantity of Coins');
+    fireEvent.change(quantity, { target: { value: '20' } });
+    fireEvent.blur(quantity);
+    const rest = await purse.findByLabelText('Rest of Coins kept at');
+    fireEvent.change(rest, { target: { value: 'Bank' } });
+    fireEvent.blur(rest);
+    await waitFor(async () =>
+      expect((await db.characterLoadouts.get(PURSE))?.itemIds).toEqual([
+        { itemId: COINS, action: 'carry', name: 'Coins', quantity: 20, location: 'Bank' },
+      ]),
+    );
+    fireEvent.click(purse.getByRole('button', { name: 'Done' }));
+
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'Edit Melee' }));
+    const melee = within(await screen.findByRole('region', { name: 'Loadout Melee' }));
+    fireEvent.click(melee.getByRole('checkbox', { name: 'Include Purse' }));
+    await waitFor(async () =>
+      expect((await db.characterLoadouts.get(MELEE))?.includedLoadoutIds).toEqual([PURSE]),
+    );
+    // Purse is now included by Melee, so it can't include the otherwise eligible Rope.
+    fireEvent.click(melee.getByRole('button', { name: 'Done' }));
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'Edit Purse' }));
+    const again = within(await screen.findByRole('region', { name: 'Loadout Purse' }));
+    expect(again.getByRole('checkbox', { name: 'Include Rope' })).toBeDisabled();
+    expect(again.getByText('Used by Melee. This loadout cannot include others.')).toBeVisible();
+    fireEvent.click(again.getByRole('button', { name: 'Done' }));
+
+    fireEvent.click(
+      within(within(openMenu()).getByText('Melee').closest('li') as HTMLElement).getByRole(
+        'menuitem',
+        { name: 'Equip' },
+      ),
+    );
+    expect(await screen.findByText(/^Equipped Melee: 1 stack split\./)).toBeVisible();
+    const coins = (await db.characterInventory.toArray()).filter((item) => item.name === 'Coins');
+    expect(coins).toHaveLength(2);
+    expect(coins.find((item) => item.id === COINS)).toMatchObject({ quantity: 20, worn: true });
+    expect(coins.find((item) => item.id !== COINS)).toMatchObject({
+      quantity: 180,
+      worn: false,
+      externalLocation: 'Bank',
+      splitFromId: COINS,
+    });
+  });
+
+  it('queues quantity edits, keeps an independent rest place and flashes a refused quantity', async () => {
+    const COINS = '0193b3c0-f1f0-7000-8000-00000000f016';
+    await seed([row(COINS, 'Coins', { quantity: 200 })]);
+    const db = getLocalDb();
+    await db.characterLoadouts.put({
+      ...loadout(MELEE, 'Melee', [], 0),
+      itemIds: [{ itemId: COINS, action: 'carry', name: 'Coins', quantity: 10 }],
+    });
+    await renderInventory();
+    fireEvent.click(within(openMenu()).getByRole('menuitem', { name: 'Edit Melee' }));
+    const editor = within(await screen.findByRole('region', { name: 'Loadout Melee' }));
+    const quantity = editor.getByLabelText('Quantity of Coins');
+    // Same field twice in a row, then a different field: the latest of each wins.
+    fireEvent.change(quantity, { target: { value: '20' } });
+    fireEvent.blur(quantity);
+    fireEvent.change(quantity, { target: { value: '30' } });
+    fireEvent.blur(quantity);
+    const rest = editor.getByLabelText('Rest of Coins kept at');
+    fireEvent.change(rest, { target: { value: 'Bank' } });
+    fireEvent.blur(rest);
+    const saved = {
+      itemId: COINS,
+      action: 'carry' as const,
+      name: 'Coins',
+      quantity: 30,
+      location: 'Bank',
+    };
+    await waitFor(async () =>
+      expect((await db.characterLoadouts.get(MELEE))?.itemIds).toEqual([saved]),
+    );
+    expect(quantity).toHaveValue('30');
+
+    // Accept the coalesced edits before the next edit starts.
+    const accepted = await db.outbox.toArray();
+    await applyOutcomes(
+      accepted,
+      accepted.map(({ clientOpId }) => ({
+        clientOpId,
+        status: 'applied',
+        newRevision: 3,
+      })),
+    );
+
+    // Zero is not "all": it stays in the field with a correction, unsaved.
+    fireEvent.change(quantity, { target: { value: '0' } });
+    fireEvent.blur(quantity);
+    expect(await editor.findByText(/whole number from 1/)).toBeVisible();
+    expect((await db.characterLoadouts.get(MELEE))?.itemIds).toEqual([saved]);
+
+    fireEvent.change(quantity, { target: { value: '40' } });
+    fireEvent.blur(quantity);
+    await waitFor(async () =>
+      expect((await db.characterLoadouts.get(MELEE))?.itemIds).toEqual([
+        { ...saved, quantity: 40 },
+      ]),
+    );
+    const rejected = await db.outbox.toArray();
+    await applyOutcomes(
+      rejected,
+      rejected.map(({ clientOpId }) => ({
+        clientOpId,
+        status: 'rejected',
+        reason: 'This loadout can no longer be edited.',
+      })),
+    );
+    expect(
+      await screen.findByText(
+        "Couldn't sync Melee: Coins quantity — This loadout can no longer be edited.",
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(quantity).toHaveValue('30'));
+    expect(quantity).toHaveAttribute('data-flashing', 'true');
+    expect(editor.getByLabelText('Rest of Coins kept at')).toHaveValue('Bank');
   });
 
   it('rolls a refused rename back in the editor with a flash', async () => {

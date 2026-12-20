@@ -15,6 +15,7 @@ import type {
 } from '../../shared/schemas/sharedGear.ts';
 import type { SyncLogPayloadMetadata } from '../../shared/schemas/syncLog.ts';
 import { migrateSourcebookReferences } from './migrateSourcebookReferences.ts';
+import { normalizeLegacyLoadouts } from './normalizeLegacyLoadouts.ts';
 /**
  * Local Dexie database — the source of truth for the UI.
  *
@@ -242,6 +243,8 @@ export interface LocalCharacterInventory {
   enchantments: unknown | null;
   libraryItemId: string | null;
   pricingResolution?: PricingResolution | null | undefined;
+  /** Stack source this remainder was split off by a loadout switch; absent on older rows. */
+  splitFromId?: string | null | undefined;
   createdAt: string;
   updatedAt: string;
   revision: number;
@@ -252,9 +255,11 @@ export interface LocalCharacterLoadout {
   id: string;
   characterId: string;
   name: string;
-  /** Absent on older complete loadouts. */
+  /** Absent on complete loadouts cached before v21; the server may omit it too. */
   mode?: LoadoutMode | undefined;
   itemIds: LoadoutEntry[];
+  /** Partial loadouts whose instructions this one includes (v21 backfills `[]`). */
+  includedLoadoutIds: string[];
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
@@ -721,6 +726,9 @@ class LocalDb extends Dexie {
 
   constructor() {
     super('gurps-pc-local');
+    // v21 backfills loadout fields added after rows were cached, in the store
+    // and in queued intents, so rollback baselines are never undefined.
+    this.version(21).stores({}).upgrade(normalizeLegacyLoadouts);
     // v20 adds group gear; its cursor is absent, so the next pull backfills from 0.
     this.version(20).stores({ campaignSharedItems: 'id, campaignId, revision' });
     this.version(19).stores({

@@ -1,23 +1,43 @@
 import type { ManaLevel } from '../../../../../shared/constants/magic.ts';
 import { computeEncumbrance, computeWeights } from '../../../../../shared/domain/encumbrance.ts';
-import { resolveItemEnchantments } from '../../../../../shared/domain/itemEnchantments.ts';
 import {
-  type PlannedSwitch,
-  equipmentSwitchUpdates,
-} from '../../../../../shared/domain/loadouts.ts';
+  type StackableInventoryItem,
+  inventoryStackKey,
+} from '../../../../../shared/domain/inventoryStacks.ts';
+import { resolveItemEnchantments } from '../../../../../shared/domain/itemEnchantments.ts';
+import { type PlannedSwitch, applySwitchRows } from '../../../../../shared/domain/loadouts.ts';
 import type { InventoryItemOut } from '../../../../../shared/schemas/inventory.ts';
-import type { InventorySwitchState } from '../../../../../shared/schemas/loadout.ts';
+import type { EquipmentSwitch } from '../../../../../shared/schemas/loadout.ts';
 import type { EffectAwareCharacterDetail as CharacterDetail } from '../../useCharacterDetail.ts';
 
+/**
+ * Rows ready for loadout planning. Stack identity uses an item's base stats, as
+ * the server does: an equipped enchanted stack and its stashed remainder match.
+ */
+export function withStackKeys<
+  T extends StackableInventoryItem & { baseArmor?: unknown; baseWeaponData?: unknown },
+>(items: readonly T[]) {
+  return items.map((item) => ({
+    ...item,
+    stackKey: inventoryStackKey({
+      ...item,
+      armor: item.baseArmor ?? item.armor,
+      weaponData: item.baseWeaponData ?? item.weaponData,
+    }),
+  }));
+}
 /** Project only inputs to weight and defense. Base item stats remain untouched. */
 function projectedInventory(
   items: readonly InventoryItemOut[],
-  updates: ReadonlyMap<string, InventorySwitchState>,
+  record: EquipmentSwitch,
   mana: ManaLevel,
 ) {
-  return items.map((item) => {
-    const update = updates.get(item.id);
-    const next = update ? { ...item, ...update } : item;
+  const switched = new Set(
+    record.changes.filter((change) => change.after !== null).map((change) => change.itemId),
+  );
+  return applySwitchRows(items, record).map((item) => {
+    const update = switched.has(item.id.toLowerCase());
+    const next = update ? { ...item } : item;
     // Equipping can activate both Lighten and Deflect. Never apply an enchantment
     // to its already enchanted stat block.
     if (update && next.equipped && next.enchantments.length) {
@@ -53,9 +73,8 @@ export function projectLoadout(character: CharacterDetail, plan: PlannedSwitch) 
   )
     return null;
   if (!plan.record.changes.length) return character;
-  const updates = equipmentSwitchUpdates(plan.record);
-  if (character.previewEquipment) return character.previewEquipment(updates);
-  const inventory = projectedInventory(character.inventory, updates, character.manaLevel);
+  if (character.previewEquipment) return character.previewEquipment(plan.record);
+  const inventory = projectedInventory(character.inventory, plan.record, character.manaLevel);
   const { playerWeightLbs } = computeWeights(inventory);
   return {
     inventory,
@@ -80,16 +99,24 @@ export function describeSwitch(
   let unequipped = 0;
   let moved = 0;
   let stashed = 0;
+  let split = 0;
+  let combined = 0;
+  let adjusted = 0;
   for (const { before, after } of changes) {
-    if (after.equipped && !before.equipped) equipped++;
-    if (!after.equipped && before.equipped) unequipped++;
-    if (
-      after.worn !== before.worn ||
-      after.parentId !== before.parentId ||
-      after.externalLocation !== before.externalLocation
-    ) {
-      if (after.parentId === null && !after.worn) stashed++;
-      else moved++;
+    if (!before) split++;
+    else if (!after) combined++;
+    else {
+      if (after.equipped && !before.equipped) equipped++;
+      if (!after.equipped && before.equipped) unequipped++;
+      if (
+        after.worn !== before.worn ||
+        after.parentId !== before.parentId ||
+        after.externalLocation !== before.externalLocation
+      ) {
+        if (after.parentId === null && !after.worn) stashed++;
+        else moved++;
+      } else if (after.quantity !== before.quantity && after.equipped === before.equipped)
+        adjusted++;
     }
   }
   const parts = [
@@ -97,17 +124,23 @@ export function describeSwitch(
     unequipped && `${unequipped} unequipped`,
     stashed && `${stashed} stashed`,
     moved && `${moved} moved`,
+    split && `${split} ${split === 1 ? 'stack' : 'stacks'} split`,
+    combined && `${combined} ${combined === 1 ? 'stack' : 'stacks'} combined`,
+    // Units moved between existing rows of a stack, with no row created or removed.
+    !split &&
+      !combined &&
+      adjusted &&
+      `${adjusted} ${adjusted === 1 ? 'quantity' : 'quantities'} changed`,
   ].filter(Boolean);
   const sentences = [parts.length ? `${title}: ${parts.join(', ')}.` : `${title}: no changes.`];
   const quantity = plan.skipped.filter((s) => s.reason === 'quantity').map((s) => s.itemId);
   const notCarried = plan.skipped.filter((s) => s.reason === 'unavailable').map((s) => s.itemId);
-  const byId =
-    quantity.length || notCarried.length || plan.unrestored.length
-      ? new Map(items.map((item) => [item.id, item.name]))
-      : null;
-  const names = (ids: readonly string[]) => ids.map((id) => byId?.get(id) ?? 'An item').join(', ');
+  const byId = new Map(items.map((item) => [item.id, item.name]));
+  const names = (ids: readonly string[]) => ids.map((id) => byId.get(id) ?? 'An item').join(', ');
   if (quantity.length) sentences.push(`Skipped ${names(quantity)} (quantity 0).`);
   if (notCarried.length) sentences.push(`Skipped ${names(notCarried)} (not carried).`);
+  for (const { itemId, wanted, available } of plan.shortfalls)
+    sentences.push(`Only ${available} of ${wanted} ${names([itemId])}.`);
   const missing = plan.missingIds.length;
   if (missing) sentences.push(`Skipped ${missing} missing ${missing === 1 ? 'item' : 'items'}.`);
   if (plan.unrestored.length)

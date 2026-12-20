@@ -485,6 +485,7 @@ function summarizeLoadout(
   if (c.field === 'name') return `Renamed loadout ${c.oldValue} to ${c.newValue}`;
   if (c.field === 'mode') return `Changed loadout ${name} to ${c.newValue}`;
   if (c.field === 'itemIds') return `Changed items in ${name}`;
+  if (c.field === 'includedLoadoutIds') return `Changed included loadouts in ${name}`;
   if (c.field === 'sortOrder') return `Reordered loadout ${name}`;
   return describeFieldChanges(`Loadout ${name}`, changes);
 }

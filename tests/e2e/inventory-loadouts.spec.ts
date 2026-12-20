@@ -347,3 +347,86 @@ test('reviews retrieval from a named stash before changing equipment', async ({
     page.getByRole('button', { name: 'Equipped: Longbow', pressed: true }),
   ).toBeVisible();
 });
+
+test('a complete loadout reuses a partial purse that carries 20 of 200 coins, offline', async ({
+  page,
+  context,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const call = await api(page);
+  const { id } = await call('/characters', 'POST', { name: 'Coin counter' });
+  const path = `/characters/${id}`;
+  const add = async (data: object) => (await call(`${path}/inventory`, 'POST', data)).item;
+  // New items default to Stashed; the purse is on the player.
+  const coins = await add({ name: 'Silver coins', quantity: 200, weightLbs: 0.02, worn: true });
+  const potion = await add({
+    name: 'Healing potion',
+    quantity: 5,
+    worn: false,
+    externalLocation: 'Inn',
+  });
+  const purse = await call(`${path}/loadouts`, 'POST', {
+    name: 'Purse',
+    mode: 'partial',
+    itemIds: [
+      { itemId: coins.id, action: 'carry', quantity: 20, location: 'Inn' },
+      { itemId: potion.id, action: 'carry', quantity: 2 },
+    ],
+  });
+  await call(`${path}/loadouts`, 'POST', {
+    name: 'Town',
+    mode: 'complete',
+    itemIds: [],
+    includedLoadoutIds: [purse.id],
+  });
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto(path);
+  await selectCharacterSection(page, 'Inventory');
+
+  // The included purse sets the switch; the potion comes from the Inn stash.
+  await context.setOffline(true);
+  await menuButton(page).click();
+  const town = loadoutRow(page, 'Town');
+  await expect(town.getByText('Retrieve Healing potion from Inn')).toBeVisible();
+  await town.getByRole('menuitem', { name: 'Equip' }).click();
+  const review = page.getByRole('dialog', { name: 'Equip Town?' });
+  await expect(review.getByText('Retrieve Healing potion from Inn')).toBeVisible();
+  await expectInsideViewport(page, review.locator('.modal-box'));
+  await review.getByRole('button', { name: 'Equip', exact: true }).click();
+  await expect(page.getByText(/^Equipped Town:.*2 stacks split/)).toBeVisible();
+
+  const carried = page.getByRole('table', { name: 'Carried inventory' });
+  const stashed = page.getByRole('table', { name: 'Stashed inventory', exact: true });
+  for (const [table, name, quantity] of [
+    [carried, 'Silver coins', '20'],
+    [carried, 'Healing potion', '2'],
+  ] as const) {
+    await expect(table.getByRole('row').filter({ hasText: name })).toContainText(quantity);
+  }
+  // The rest stays at the Inn: 180 coins and 3 potions as separate rows.
+  await expect(stashed.getByRole('row').filter({ hasText: 'Silver coins' })).toContainText('180');
+  await expect(stashed.getByRole('row').filter({ hasText: 'Healing potion' })).toContainText('3');
+  await attachReviewScreenshot(page, testInfo, 'purse-split-375');
+
+  await menuButton(page).click();
+  await page.getByRole('menuitem', { name: 'Restore Last Equipped' }).click();
+  await expect(page.getByText(/^Restored Last Equipped:.*combined/)).toBeVisible();
+  await expect(stashed.getByRole('row').filter({ hasText: 'Silver coins' })).toHaveCount(0);
+  await context.setOffline(false);
+
+  // The server agrees, and no unit was created or lost.
+  await expect
+    .poll(async () => (await call(`${path}/loadouts`, 'GET')).lastEquipmentSwitch?.kind, {
+      timeout: 30_000,
+    })
+    .toBe('restore');
+  const inventory: { id: string; name: string; quantity: number; worn: boolean }[] = (
+    await call(path, 'GET')
+  ).inventory;
+  expect(inventory.filter((item) => item.name === 'Silver coins')).toEqual([
+    expect.objectContaining({ id: coins.id, quantity: 200, worn: true }),
+  ]);
+  expect(inventory.filter((item) => item.name === 'Healing potion')).toEqual([
+    expect.objectContaining({ id: potion.id, quantity: 5, worn: false }),
+  ]);
+});

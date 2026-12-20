@@ -19,12 +19,13 @@
 export const SYNC_PROTOCOL_HEADER = 'x-gpc-sync-protocol';
 
 /** The protocol this build speaks. */
-export const SYNC_PROTOCOL_VERSION = 5;
+export const SYNC_PROTOCOL_VERSION = 6;
 
-/** Older clients interpret every loadout entry as a UUID. They could silently
- * discard carry/stash instructions when saving or unequip gear on a partial
- * switch. Existing queued UUID lists are still valid on the new client. */
-export const MIN_SUPPORTED_SYNC_PROTOCOL = 5;
+/** Older clients don't understand split stacks in a loadout switch, a stack
+ * quantity in an instruction, or included loadouts; they could drop those
+ * instructions when saving or mis-apply a switch that creates or removes rows.
+ * Existing queued UUID lists and switch records remain valid on this client. */
+export const MIN_SUPPORTED_SYNC_PROTOCOL = 6;
 
 /** Error code of the HTTP 426 body returned to an outdated client. */
 export const CLIENT_OUTDATED_ERROR = 'client_outdated';

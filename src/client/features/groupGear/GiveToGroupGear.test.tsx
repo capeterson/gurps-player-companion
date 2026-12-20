@@ -200,6 +200,7 @@ describe('Inventory and group gear', () => {
       characterId: CHARACTER,
       name: 'Travel kit',
       itemIds: [{ itemId: ROPE, action: 'carry', name: 'Rope' }],
+      includedLoadoutIds: [],
       sortOrder: 0,
       ...dates,
       revision: 1,

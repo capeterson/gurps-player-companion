@@ -1193,6 +1193,13 @@ describe('summarizeEvent equipment loadouts', () => {
       'Renamed loadout Melee to Duel',
     );
     expect(loadout('update', melee, { ...melee, item_ids: ['a'] })).toBe('Changed items in Melee');
+    expect(
+      loadout(
+        'update',
+        { ...melee, included_loadout_ids: [] },
+        { ...melee, included_loadout_ids: ['b'] },
+      ),
+    ).toBe('Changed included loadouts in Melee');
     expect(loadout('update', melee, { ...melee, mode: 'partial' })).toBe(
       'Changed loadout Melee to partial',
     );

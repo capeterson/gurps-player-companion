@@ -561,6 +561,13 @@
       "when": 1800034000000,
       "tag": "0079_loadout_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1800035000000,
+      "tag": "0080_loadout_quantities",
+      "breakpoints": true
     }
   ]
 }

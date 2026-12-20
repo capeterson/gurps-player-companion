@@ -519,3 +519,240 @@ describe('equipment loadouts and the share gate', () => {
     );
   });
 });
+
+describe('included loadouts', () => {
+  it('validates includes identically over REST and sync', async () => {
+    const s = await setup('includes');
+    const other = await setup('includes-other');
+    const path = `/characters/${s.characterId}/loadouts`;
+    const potions = await ok<LoadoutOut>(s.token, path, 'POST', {
+      name: 'Potions',
+      mode: 'partial',
+    });
+    const melee = await ok<LoadoutOut>(s.token, path, 'POST', {
+      name: 'Melee',
+      mode: 'partial',
+      includedLoadoutIds: [potions.id],
+    });
+    expect(melee.includedLoadoutIds).toEqual([potions.id]);
+    const foreign = await ok<LoadoutOut>(
+      other.token,
+      `/characters/${other.characterId}/loadouts`,
+      'POST',
+      {
+        name: 'Theirs',
+        mode: 'partial',
+      },
+    );
+    const syncPatch = async (
+      entityId: string,
+      attemptedValue: unknown,
+      fieldPath = 'includedLoadoutIds',
+    ) =>
+      (
+        await sync(s.token, [
+          op({
+            entityClass: 'character_loadout',
+            entityId,
+            parentId: s.characterId,
+            command: 'patch',
+            fieldPath,
+            attemptedValue,
+          }),
+        ])
+      )[0];
+    const cases: [string, string[], string][] = [
+      [potions.id, [potions.id], "can't include itself"],
+      [potions.id, [melee.id], 'includes other loadouts'],
+      [potions.id, [foreign.id], 'must belong to this character'],
+    ];
+    const ranged = await ok<LoadoutOut>(s.token, path, 'POST', { name: 'Ranged' });
+    cases.push([ranged.id, [melee.id], 'includes other loadouts']);
+    cases.push([melee.id, [potions.id, ranged.id], '"Ranged" is a complete loadout']);
+    for (const [target, ids, message] of cases) {
+      const rest = await call<{ message?: string; error?: string }>(
+        s.token,
+        `${path}/${target}`,
+        'PATCH',
+        { includedLoadoutIds: ids },
+      );
+      expect(rest.status).toBe(400);
+      expect((rest.body as { error?: string }).error).toContain(message);
+      const synced = await syncPatch(target, ids);
+      expect(synced).toMatchObject({ status: 'rejected' });
+      expect(synced?.reason).toContain(message);
+    }
+    // Potions is included in Melee, so it cannot gain includes of its own.
+    const nested = await call<{ error?: string }>(s.token, `${path}/${potions.id}`, 'PATCH', {
+      includedLoadoutIds: [ranged.id],
+    });
+    expect(nested.status).toBe(400);
+    expect(nested.body.error).toContain('included in "Melee"');
+    expect((await syncPatch(potions.id, [ranged.id]))?.reason).toContain('included in "Melee"');
+    // Only partial loadouts are included, from either side.
+    const completeCreate = await call(s.token, path, 'POST', {
+      name: 'Duel',
+      includedLoadoutIds: [ranged.id],
+    });
+    expect(completeCreate.status).toBe(400);
+    expect((completeCreate.body as { error?: string }).error).toContain(
+      '"Ranged" is a complete loadout',
+    );
+    const [syncedCreate] = await sync(s.token, [
+      op({
+        entityClass: 'character_loadout',
+        entityId: crypto.randomUUID(),
+        parentId: s.characterId,
+        command: 'create',
+        attemptedValue: { name: 'Duel', includedLoadoutIds: [ranged.id] },
+      }),
+    ]);
+    expect(syncedCreate).toMatchObject({ status: 'rejected' });
+    expect(syncedCreate?.reason).toContain('"Ranged" is a complete loadout');
+    const included = '"Potions" is included in "Melee"; remove it there first';
+    const toComplete = await call(s.token, `${path}/${potions.id}`, 'PATCH', { mode: 'complete' });
+    expect(toComplete.status).toBe(400);
+    expect((toComplete.body as { error?: string }).error).toContain(included);
+    const syncedMode = await syncPatch(potions.id, 'complete', 'mode');
+    expect(syncedMode).toMatchObject({ status: 'rejected' });
+    expect(syncedMode?.reason).toContain(included);
+    const [potionsRow] = await getDb()
+      .select()
+      .from(characterLoadouts)
+      .where(eq(characterLoadouts.id, potions.id));
+    expect(potionsRow?.mode).toBe('partial');
+    // Unknown ids are kept like deleted loadouts.
+    const unknown = crypto.randomUUID();
+    expect((await syncPatch(ranged.id, [potions.id, unknown]))?.status).toBe('applied');
+    const [row] = await getDb()
+      .select()
+      .from(characterLoadouts)
+      .where(eq(characterLoadouts.id, ranged.id));
+    expect(row?.includedLoadoutIds).toEqual([potions.id, unknown]);
+  });
+});
+
+describe('loadout quantities', () => {
+  async function withPotions(label: string) {
+    const s = await setup(label);
+    const potion = (
+      await ok<{ item: Item & { quantity: number } }>(
+        s.token,
+        `/characters/${s.characterId}/inventory`,
+        'POST',
+        { name: 'Potion', quantity: 5, worn: true },
+      )
+    ).item;
+    return { ...s, potion };
+  }
+
+  async function rows(characterId: string) {
+    return getDb().select().from(inventoryItems).where(eq(inventoryItems.characterId, characterId));
+  }
+
+  const onPlayer = { equipped: false, worn: true, parentId: null, externalLocation: null };
+
+  it('splits a stack on equip and merges it back on restore', async () => {
+    const s = await withPotions('qty-rest');
+    const path = `/characters/${s.characterId}/loadouts`;
+    const potions = await ok<LoadoutOut>(s.token, path, 'POST', {
+      name: 'Potions',
+      mode: 'partial',
+      itemIds: [{ itemId: s.potion.id, action: 'carry', quantity: 2, location: 'Inn' }],
+    });
+    const kit = await ok<LoadoutOut>(s.token, path, 'POST', {
+      name: 'Kit',
+      mode: 'partial',
+      includedLoadoutIds: [potions.id],
+    });
+    await ok(s.token, `${path}/${kit.id}/equip`, 'POST');
+    let stack = (await rows(s.characterId)).filter((row) => row.name === 'Potion');
+    expect(stack).toHaveLength(2);
+    const source = stack.find((row) => row.id === s.potion.id);
+    const rest = stack.find((row) => row.id !== s.potion.id);
+    expect(source).toMatchObject({ quantity: 2, worn: true, splitFromId: null });
+    expect(rest).toMatchObject({ quantity: 3, externalLocation: 'Inn', splitFromId: s.potion.id });
+    await ok(s.token, `${path}/restore-last-equipped`, 'POST');
+    stack = (await rows(s.characterId)).filter((row) => row.name === 'Potion');
+    expect(stack).toHaveLength(1);
+    expect(stack[0]).toMatchObject({ id: s.potion.id, quantity: 5, worn: true });
+  });
+
+  function record(s: { sword: Item; shield: Item }, changes: unknown[]) {
+    return {
+      kind: 'loadout',
+      activeLoadoutId: null,
+      activeLoadoutName: null,
+      previousActiveLoadoutId: null,
+      previousActiveLoadoutName: null,
+      switchedAt: new Date().toISOString(),
+      previousEquippedIds: [s.sword.id, s.shield.id],
+      changes,
+    };
+  }
+
+  const switchOp = (characterId: string, attemptedValue: unknown) =>
+    op({
+      entityClass: 'character',
+      entityId: characterId,
+      command: 'patch',
+      fieldPath: 'lastEquipmentSwitch',
+      attemptedValue,
+    });
+
+  it('rejects a synced switch that does not conserve stack quantity', async () => {
+    const s = await withPotions('qty-conserve');
+    const [outcome] = await sync(s.token, [
+      switchOp(
+        s.characterId,
+        record(s, [
+          {
+            itemId: s.potion.id,
+            before: { ...onPlayer, quantity: 5 },
+            after: { ...onPlayer, quantity: 2 },
+          },
+        ]),
+      ),
+    ]);
+    expect(outcome).toMatchObject({ status: 'rejected' });
+    const potion = (await rows(s.characterId)).find((row) => row.id === s.potion.id);
+    expect(potion?.quantity).toBe(5);
+  });
+
+  it('rejects a synced switch whose created id is already in use', async () => {
+    const s = await withPotions('qty-collide');
+    const other = await setup('qty-collide-other');
+    const [outcome] = await sync(s.token, [
+      switchOp(
+        s.characterId,
+        record(s, [
+          {
+            itemId: s.potion.id,
+            before: { ...onPlayer, quantity: 5 },
+            after: { ...onPlayer, quantity: 2 },
+          },
+          {
+            itemId: other.sword.id,
+            before: null,
+            after: {
+              equipped: false,
+              worn: false,
+              parentId: null,
+              externalLocation: 'Inn',
+              quantity: 3,
+            },
+            sourceId: s.potion.id,
+          },
+        ]),
+      ),
+    ]);
+    expect(outcome).toMatchObject({ status: 'rejected' });
+    expect(outcome?.reason).toContain('already in use');
+    const [sword] = await getDb()
+      .select()
+      .from(inventoryItems)
+      .where(eq(inventoryItems.id, other.sword.id));
+    expect(sword).toMatchObject({ characterId: other.characterId, name: 'Sword' });
+    expect((await rows(s.characterId)).find((row) => row.id === s.potion.id)?.quantity).toBe(5);
+  });
+});

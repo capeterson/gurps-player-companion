@@ -20,12 +20,13 @@ import {
   type CharacterDetailInput,
   buildCharacterDetail,
 } from '../../../shared/domain/characterDetail.ts';
+import { applySwitchRows } from '../../../shared/domain/loadouts.ts';
 import {
   type SkillLevelBreakdown,
   resolveSkillLevelBreakdowns,
 } from '../../../shared/domain/skillCalc.ts';
 import type { CharacterListItem } from '../../../shared/schemas/character.ts';
-import type { InventorySwitchState } from '../../../shared/schemas/loadout.ts';
+import type { EquipmentSwitch } from '../../../shared/schemas/loadout.ts';
 import { getLocalDb } from '../../db/dexie.ts';
 import { useExperimentalActiveEffects } from '../../hooks/useExperimentalActiveEffects.ts';
 import { readUserIdFromToken } from '../../lib/tokenStore.ts';
@@ -48,9 +49,7 @@ export type EffectAwareCharacterDetail = CalculatedCharacterDetail & {
   raceName?: string;
   skillLevelBreakdowns?: Map<string, SkillLevelBreakdown>;
   /** Item skill bonuses and armor DX can unlock a skill's attribute benefits. */
-  previewEquipment?: (
-    updates: ReadonlyMap<string, InventorySwitchState>,
-  ) => CalculatedCharacterDetail;
+  previewEquipment?: (record: EquipmentSwitch) => CalculatedCharacterDetail;
 };
 export type CharacterDetailResult = EffectAwareCharacterDetail | null | undefined;
 
@@ -121,14 +120,8 @@ export function useCharacterDetail(
       ...detail,
       ...(hasBenefits
         ? {
-            previewEquipment: (updates: ReadonlyMap<string, InventorySwitchState>) =>
-              buildCharacterDetail({
-                ...input,
-                inventory: inventory.map((item) => {
-                  const update = updates.get(item.id);
-                  return update ? { ...item, ...update } : item;
-                }),
-              }),
+            previewEquipment: (record: EquipmentSwitch) =>
+              buildCharacterDetail({ ...input, inventory: applySwitchRows(inventory, record) }),
           }
         : {}),
       ...(preview

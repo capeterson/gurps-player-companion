@@ -642,7 +642,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   container) moves rows from anywhere in a long list without dragging.
   **Loadouts** (beside Add item and in Combat by Attacks) previews weight,
   encumbrance, Move and Dodge. **Equip**, **Carry**, **Stash** and **Unchanged**
-  instructions switch together. Complete loadouts unequip other items in place;
+  instructions switch together; Equip and Carry can take part of a stack (2
+  potions, 20 coins), splitting it and recombining it later. A loadout can
+  include partial loadouts for shared gear. Complete loadouts unequip other items in place;
   partial ones leave them alone. Containers keep their contents except explicit
   overrides. Missing items and named stash retrievals prompt review. Restore
   toggles back and offers to keep later manual edits. Inventory shows the

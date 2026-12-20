@@ -212,6 +212,8 @@ const localGivenItem = z.object({
   notes: itemNotes,
   externalLocation: inventoryItemCreate.shape.externalLocation.unwrap(),
   parentId: uuid.nullable(),
+  /** A remainder's stack source; restored with the row so it rejoins its stack. */
+  splitFromId: uuid.nullable().optional(),
   worn: z.boolean(),
   equipped: z.boolean(),
   ...timestamps,

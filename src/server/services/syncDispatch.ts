@@ -1150,7 +1150,13 @@ async function dispatchLoadout(
       const { updatedAt: _updatedAt, ...fields } = updates;
       Object.assign(
         updates,
-        await prepareLoadoutUpdate(tx, ctx.userId, characterId, fields as LoadoutUpdate),
+        await prepareLoadoutUpdate(
+          tx,
+          ctx.userId,
+          characterId,
+          op.entityId,
+          fields as LoadoutUpdate,
+        ),
       );
     },
     childWhere: () => childRowWhere(characterLoadouts, characterId, op.entityId),

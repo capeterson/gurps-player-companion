@@ -911,6 +911,9 @@ export const inventoryItems = pgTable(
      * (src/shared/schemas/inventory.ts).  Empty = unenchanted. */
     enchantments: jsonb('enchantments').$type<EnchantmentRef[]>().notNull().default([]),
     libraryItemId: uuid('library_item_id'),
+    /** Remainder split off this stack source row by a loadout switch (0080);
+     * FK `ON DELETE SET NULL` added by migration. */
+    splitFromId: uuid('split_from_id'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     revision: revision(),
@@ -925,7 +928,7 @@ export const inventoryItems = pgTable(
   }),
 );
 
-/** Named equipment loadouts (migrations 0073, 0079). */
+/** Named equipment loadouts (migrations 0073, 0079, 0080). */
 export const characterLoadouts = pgTable(
   'character_loadouts',
   {
@@ -937,6 +940,8 @@ export const characterLoadouts = pgTable(
     mode: text('mode').$type<LoadoutMode>().notNull().default('complete'),
     /** Validated by `loadoutItemIds` (src/shared/schemas/loadout.ts). */
     itemIds: jsonb('item_ids').$type<LoadoutEntry[]>().notNull().default([]),
+    /** Validated by `loadoutIncludes` (src/shared/schemas/loadout.ts). */
+    includedLoadoutIds: jsonb('included_loadout_ids').$type<string[]>().notNull().default([]),
     sortOrder: doublePrecision('sort_order').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
