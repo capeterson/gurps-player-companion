@@ -45,6 +45,7 @@ import {
 } from '../../lib/parsers.ts';
 import { CampaignAssignmentControl } from './CampaignAssignmentControl.tsx';
 import { CharacterRaceControl } from './CharacterRaceControl.tsx';
+import { CharacterShareControl } from './CharacterShareControl.tsx';
 import {
   SHEET_CREATE_DRAFT_KINDS,
   SHEET_ICONS,
@@ -1393,7 +1394,7 @@ export function CharacterSheetPage() {
   // That row is not permission to keep the sheet or a transfer dialog open.
   const accessCheck = useLiveQuery(async () => {
     const row = await getLocalDb().characters.get(id);
-    return { id, revoked: row?.accessRevoked === true };
+    return { id, revoked: row?.accessRevoked === true, saved: row != null && row.revision >= 0 };
   }, [id]);
   useEffect(() => {
     if (location.hash !== '#history' || !character?.id) return;
@@ -1493,7 +1494,7 @@ export function CharacterSheetPage() {
     return <p className="text-muted">Loading…</p>;
   }
 
-  const { canWrite, isMinimal, campaign } = access;
+  const { canWrite, isMinimal, isOwner, campaign } = access;
   const pointTarget =
     campaign?.pointTarget == null ? null : campaign.pointTarget + (character.earnedPoints ?? 0);
 
@@ -1571,7 +1572,18 @@ export function CharacterSheetPage() {
       userId={me.data?.id}
     >
       <div className="space-y-4 sm:space-y-6 sheet-with-navigation sheet-workspace">
-        <IdentityHero character={character} canWrite={canWrite} compact={tab === 'Combat'} />
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <IdentityHero character={character} canWrite={canWrite} compact={tab === 'Combat'} />
+          </div>
+          {isOwner && canWrite && accessCheck.saved && (
+            <CharacterShareControl
+              key={character.id}
+              characterId={character.id}
+              ownerId={character.ownerId}
+            />
+          )}
+        </div>
 
         {tab === 'Overview' && warnings}
         <SheetNavigation

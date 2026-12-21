@@ -7,9 +7,9 @@ import type {
   LibraryModifierCreate,
 } from '../../shared/schemas/libraryMetadata.ts';
 /**
- * Drizzle schema for Postgres 18.  All ids default to uuidv7() (server side)
- * so they're time-ordered.  All syncable rows carry a `revision` column the
- * server bumps on write — clients use it for the sync cursor.
+ * Drizzle schema for Postgres 18. Entity ids default to time-ordered uuidv7();
+ * public share credentials use random UUIDv4 instead. Syncable rows carry a
+ * `revision` column the server bumps on write for the sync cursor.
  */
 
 import { sql } from 'drizzle-orm';
@@ -724,6 +724,22 @@ export const characters = pgTable(
     ownerIdx: index('characters_owner_idx').on(t.ownerId),
     ownerRevisionIdx: index('characters_owner_revision_idx').on(t.ownerId, t.revision),
     campaignIdx: index('characters_campaign_idx').on(t.campaignId),
+  }),
+);
+
+// Bearer credentials: deliberately not revisioned, synced, or in entity history.
+export const characterShares = pgTable(
+  'character_shares',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    characterId: uuid('character_id')
+      .notNull()
+      .references(() => characters.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (t) => ({
+    characterIdx: index('character_shares_character_idx').on(t.characterId),
   }),
 );
 

@@ -106,6 +106,7 @@ export const OPERATION_POLICY: readonly OperationPolicy[] = [
     '/media/{token}/{variant}',
     'Public immutable image delivery; authorized discovery through media and parent reads',
   ),
+  excluded('GET', '/share/{token}', 'Public HTML sheet accessible only by link'),
   excluded('GET', '/api/v1/admin/media', 'Instance administration'),
   excluded('DELETE', '/api/v1/admin/media/{id}', 'Instance administration'),
   excluded('PATCH', '/api/v1/admin/media/users/{id}', 'Instance administration'),
@@ -551,6 +552,13 @@ export const OPERATION_POLICY: readonly OperationPolicy[] = [
   task('DELETE', '/api/v1/characters/{id}', 'character', 'delete', 'gpc:manage'),
   task('POST', '/api/v1/characters/{id}/restore', 'character', 'restore', 'gpc:manage', false),
   tool('GET', '/api/v1/characters/{id}', 'get_character', 'gpc:read'),
+  excluded('GET', '/api/v1/characters/{id}/shares', 'Owner app-session credential management'),
+  excluded('POST', '/api/v1/characters/{id}/shares', 'Owner app-session credential management'),
+  excluded(
+    'DELETE',
+    '/api/v1/characters/{id}/shares/{shareId}',
+    'Owner app-session credential management',
+  ),
   tool(
     'GET',
     '/api/v1/characters/{id}/inventory/{itemId}',

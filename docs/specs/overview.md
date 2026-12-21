@@ -256,6 +256,14 @@ DR by contributing source name and source ID, combining declarations from the sa
 source. Trait contributions link to the owned trait row; the target is revealed
 through search and column filters without automatically opening its editor.
 
+**Share** lets a character owner create and manage independent public links.
+Anyone with a link can open a read-only sheet without an account. The page shows
+saved character data as of that load and does not update until refreshed.
+Section navigation is enhanced when JavaScript is available; **Plain HTML**
+can be saved for offline reading, and both views print the complete sheet.
+Revoking one link leaves the others alone. See
+[campaign-content-sharing.md](campaign-content-sharing.md#public-character-links).
+
 First-time users without characters see a **Create your first character** action;
 the signed-in home (the Characters listing) omits generic onboarding and returning-user filler. Character
 creation trims names, prevents duplicate pending submits, and preserves a new draft typed while an

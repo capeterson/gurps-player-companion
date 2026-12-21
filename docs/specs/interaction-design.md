@@ -82,6 +82,20 @@ and that once synced it can be restored from the recycle bin within 30 days. The
 Recycle bin lives at `/recycle-bin`, reached from **Recycle bin** in the account
 menu and the compact hamburger menu (see [recycle-bin.md](recycle-bin.md)).
 
+## Sharing characters publicly
+
+The character owner's **Share** action opens a dialog with **Create share link**
+and previous links. The dialog explains who can read the sheet before creation.
+Active links can be opened or copied and have a separate **Revoke…** action;
+the confirmation names the link by creation time and explains that opened
+copies remain readable. Revoked links stay in the list without copy or revoke
+controls. Management requires a connection. The public read-only sheet has no
+editing or live update controls.
+Its section links switch the visible section when JavaScript is available,
+preserving deep links and Back/Forward. Without JavaScript, they jump within the
+full page. **Plain HTML** opens a standalone copy for browser Save As; printing
+from either view includes all sections and notes.
+
 ## Identity images and campaign settings
 
 The Overview campaign is a wrapping link beside an **Edit campaign** pencil for

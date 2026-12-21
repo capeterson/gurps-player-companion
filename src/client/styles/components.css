@@ -712,19 +712,19 @@ body:has([aria-modal="true"]:not([hidden]), dialog[open]) .sheet-flower-backdrop
   visibility: hidden;
 }
 
-/* Native dialogs retain their top layer and focus trap, while their grid follows
-   the visible viewport during pinch zoom, panning, and keyboard resizing. */
+/* Native dialogs follow the visual viewport. The CSS bounds also apply before
+   the resize listener has updated its measurements. */
 dialog.modal[data-viewport-bounded="true"] {
   inset: var(--dialog-viewport-top, 0px) auto auto var(--dialog-viewport-left, 0px);
-  width: var(--dialog-viewport-width, 100dvw);
-  height: var(--dialog-viewport-height, 100dvh);
+  width: min(100dvw, var(--dialog-viewport-width, 100dvw));
+  height: min(100dvh, var(--dialog-viewport-height, 100dvh));
 }
 dialog.modal:not([open]) {
   display: none;
 }
 @layer components {
   dialog.modal[data-viewport-bounded="true"] > .modal-box {
-    max-height: calc(var(--dialog-viewport-height, 100dvh) - 2rem);
+    max-height: calc(min(100dvh, var(--dialog-viewport-height, 100dvh)) - 2rem);
     overflow-wrap: anywhere;
   }
 }

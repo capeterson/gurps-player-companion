@@ -337,6 +337,11 @@ The catalog check and emit commands build their metadata with test configuration
 and `ENVIRONMENT=test`, so application maintenance jobs do not start or keep
 these commands alive after generation.
 
+Public character share links are bearer credentials. Their creation, listing,
+and revocation are interactive owner actions, excluded from delegation. The
+public HTML document is a browser destination, not an agent read tool;
+delegated sheet reads still use `get_character` and its normal access checks.
+
 REST and MCP execute the same Hono/OpenAPI handler graph through the in-process
 executor. A private Request object-identity capability supplies the validated
 actor; no external header can forge it, and OAuth bearer tokens are rejected by

@@ -568,6 +568,13 @@
       "when": 1800035000000,
       "tag": "0080_loadout_quantities",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1800036000000,
+      "tag": "0081_character_shares",
+      "breakpoints": true
     }
   ]
 }
