@@ -42,6 +42,11 @@ expectations come from observed regressions and explicit user preferences.
   enough space. Small release labels belong beside the existing save/sync
   action as muted secondary text, using the actual release source.
 
+- The character sheet is a gameplay surface. Character management such as public
+  sharing and deletion belongs in the card's `⋯` menu on the Characters page.
+  On phones, advisories stay a small icon until the player opens them
+  (`WarningsPanel`); calculation blockers remain visible.
+
 ## Context and copy
 
 - Calculation blockers name the affected owned entries and held results. Group

@@ -39,8 +39,29 @@ test('owners can manage independent links to a static signed-out character sheet
   const visitor = await browser.newContext({ viewport: { width: 320, height: 600 } });
   try {
     await page.goto(`/characters/${id}`);
-    const trigger = page.getByRole('button', { name: 'Share', exact: true });
+    await expect(page.getByLabel('character name').first()).toHaveValue(name);
+    await expect(page.getByRole('button', { name: /^Share/ })).toHaveCount(0);
+    await page.goto('/characters');
+    const trigger = page.getByLabel(`Actions for ${name}`);
+    const share = page.getByRole('button', { name: 'Share…' });
+    for (const width of [320, 767, 768, 1280]) {
+      await page.setViewportSize({ width, height: 650 });
+      await trigger.click();
+      for (const item of [share, page.getByRole('button', { name: 'Delete…' })]) {
+        await expect(item).toBeVisible();
+        const box = await item.boundingBox();
+        expect(box?.x).toBeGreaterThanOrEqual(0);
+        expect((box?.x ?? 0) + (box?.width ?? width)).toBeLessThanOrEqual(width);
+      }
+      await captureReviewScreenshot(page, {
+        path: testInfo.outputPath(`card-menu-${width}.png`),
+        animations: 'disabled',
+      });
+      await page.keyboard.press('Escape');
+      await expect(share).toBeHidden();
+    }
     await trigger.click();
+    await share.click();
     const dialog = page.getByRole('dialog', { name: 'Share character' });
     const createLink = dialog.getByRole('button', { name: 'Create share link' });
     const links = dialog.getByRole('link');
@@ -81,6 +102,7 @@ test('owners can manage independent links to a static signed-out character sheet
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
     await trigger.click();
+    await share.click();
     await expect(links).toHaveCount(2);
 
     const publicPage = await visitor.newPage();

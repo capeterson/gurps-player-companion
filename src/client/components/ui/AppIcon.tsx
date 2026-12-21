@@ -21,6 +21,7 @@ import {
   PackageOpen,
   Pencil,
   Settings,
+  Share2,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -28,6 +29,7 @@ import {
   Swords,
   Target,
   Trash2,
+  TriangleAlert,
   UserRound,
   WandSparkles,
   X,
@@ -65,6 +67,8 @@ const ICONS = {
   chevronDown: ChevronDown,
   chevronRight: ChevronRight,
   trash: Trash2,
+  share: Share2,
+  warning: TriangleAlert,
   more: Ellipsis,
 } as const;
 

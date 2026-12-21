@@ -806,7 +806,8 @@ describe('durable character mechanics', () => {
       </QueryClientProvider>,
     );
 
-    await waitFor(() => expect(screen.getByText('Point target exceeded')).toBeInTheDocument());
+    fireEvent.click(await screen.findByRole('button', { name: /^Warnings:/ }));
+    expect(screen.getByText('Point target exceeded')).toBeInTheDocument();
     const warning = screen.getByText(/Resolve overlapping armor layers in Inventory/);
     expect(warning).toBeVisible();
     expect(warning).toHaveTextContent('“Brigandine vest”, “Mail shirt” at Torso, Vitals');

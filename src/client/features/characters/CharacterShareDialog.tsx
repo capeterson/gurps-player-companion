@@ -17,28 +17,7 @@ function formatDate(iso: string) {
   return dateFormat.format(new Date(iso));
 }
 
-export function CharacterShareControl(props: { characterId: string; ownerId: string }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  return (
-    <>
-      <button ref={trigger} type="button" className="btn btn-sm" onClick={() => setOpen(true)}>
-        Share
-      </button>
-      {open && (
-        <CharacterShareDialog
-          {...props}
-          onClose={() => {
-            setOpen(false);
-            requestAnimationFrame(() => trigger.current?.focus());
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-function CharacterShareDialog({
+export function CharacterShareDialog({
   characterId,
   ownerId,
   onClose,

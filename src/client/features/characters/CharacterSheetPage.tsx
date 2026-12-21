@@ -36,6 +36,7 @@ import { getLocalDb } from '../../db/dexie.ts';
 import { useDraftSummaries } from '../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../hooks/useDraftField.ts';
 import { useFieldFlash } from '../../hooks/useFieldFlash.ts';
+import { useMediaQuery } from '../../hooks/useMediaQuery.ts';
 import { api } from '../../lib/api.ts';
 import {
   intParser,
@@ -45,7 +46,6 @@ import {
 } from '../../lib/parsers.ts';
 import { CampaignAssignmentControl } from './CampaignAssignmentControl.tsx';
 import { CharacterRaceControl } from './CharacterRaceControl.tsx';
-import { CharacterShareControl } from './CharacterShareControl.tsx';
 import {
   SHEET_CREATE_DRAFT_KINDS,
   SHEET_ICONS,
@@ -1394,8 +1394,10 @@ export function CharacterSheetPage() {
   // That row is not permission to keep the sheet or a transfer dialog open.
   const accessCheck = useLiveQuery(async () => {
     const row = await getLocalDb().characters.get(id);
-    return { id, revoked: row?.accessRevoked === true, saved: row != null && row.revision >= 0 };
+    return { id, revoked: row?.accessRevoked === true };
   }, [id]);
+  // Matches SheetNavigation: below 768px the sheet uses its phone layout.
+  const phone = !useMediaQuery('(min-width: 768px)');
   useEffect(() => {
     if (location.hash !== '#history' || !character?.id) return;
     const frame = requestAnimationFrame(() => {
@@ -1494,7 +1496,7 @@ export function CharacterSheetPage() {
     return <p className="text-muted">Loading…</p>;
   }
 
-  const { canWrite, isMinimal, isOwner, campaign } = access;
+  const { canWrite, isMinimal, campaign } = access;
   const pointTarget =
     campaign?.pointTarget == null ? null : campaign.pointTarget + (character.earnedPoints ?? 0);
 
@@ -1557,12 +1559,23 @@ export function CharacterSheetPage() {
     });
   }
 
-  const warnings =
-    character.libraryEffectsKnown === false ? (
+  const calculationsHeld = character.libraryEffectsKnown === false;
+  const warnings = calculationsHeld ? (
+    <div className="w-full min-w-0">
       <MechanicsUnavailable character={character} linkTraits />
-    ) : (
-      <WarningsPanel character={character} canWrite={canWrite} tab={tab} />
-    );
+    </div>
+  ) : (
+    <WarningsPanel
+      // SheetNavigation is a sibling keyed by the bare character id.
+      key={`warnings-${character.id}`}
+      character={character}
+      canWrite={canWrite}
+      tab={tab}
+      phone={phone}
+    />
+  );
+  // On phones advisories collapse to an icon beside the section heading.
+  const warningsAboveHeading = tab === 'Overview' && (calculationsHeld || !phone);
 
   return (
     <CombatStatusProvider
@@ -1572,20 +1585,9 @@ export function CharacterSheetPage() {
       userId={me.data?.id}
     >
       <div className="space-y-4 sm:space-y-6 sheet-with-navigation sheet-workspace">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <IdentityHero character={character} canWrite={canWrite} compact={tab === 'Combat'} />
-          </div>
-          {isOwner && canWrite && accessCheck.saved && (
-            <CharacterShareControl
-              key={character.id}
-              characterId={character.id}
-              ownerId={character.ownerId}
-            />
-          )}
-        </div>
+        <IdentityHero character={character} canWrite={canWrite} compact={tab === 'Combat'} />
 
-        {tab === 'Overview' && warnings}
+        {warningsAboveHeading && warnings}
         <SheetNavigation
           key={character.id}
           tabs={visibleTabs}
@@ -1596,15 +1598,17 @@ export function CharacterSheetPage() {
         />
 
         <div className="space-y-3 sm:space-y-4">
-          <h2
-            ref={sectionHeading}
-            tabIndex={-1}
-            className="sheet-section-heading font-display text-xl flex items-center gap-3 rounded-field focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            <AppIcon name={SHEET_ICONS[tab]} className="text-primary" />
-            {tab}
-          </h2>
-          {tab !== 'Overview' && warnings}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-3 sm:gap-y-4">
+            <h2
+              ref={sectionHeading}
+              tabIndex={-1}
+              className="sheet-section-heading font-display text-xl flex flex-1 items-center gap-3 rounded-field focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <AppIcon name={SHEET_ICONS[tab]} className="text-primary" />
+              {tab}
+            </h2>
+            {!warningsAboveHeading && warnings}
+          </div>
           {tab === 'Combat' && character.libraryEffectsKnown !== false && (
             <CombatTab
               character={character}

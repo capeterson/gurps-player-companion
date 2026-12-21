@@ -257,10 +257,39 @@ test('Combat names illegal armor in the warning and incoming damage dialog acros
 
     await page.goto(`/characters/${characterId}`);
     await page.setViewportSize({ width: 375, height: 812 });
-    const warningsToggle = page.getByRole('button', { name: /Warnings/ });
-    if ((await warningsToggle.getAttribute('aria-expanded')) !== 'true')
-      await warningsToggle.click();
+    const warningsToggle = page.getByRole('button', { name: /^Warnings/ });
     const warnings = page.getByRole('region', { name: 'Character warnings' });
+    const heading = page.locator('.sheet-section-heading');
+    // Phones: one icon beside the heading, never the section until it is opened.
+    for (const width of [320, 375, 767]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect(warningsToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(warnings).toHaveCount(0);
+      const icon = await warningsToggle.boundingBox();
+      const title = await heading.boundingBox();
+      if (!icon || !title) throw new Error('Warnings icon or section heading is not rendered');
+      expect(icon.width).toBeLessThanOrEqual(72);
+      expect(icon.height).toBeLessThanOrEqual(44);
+      expect(icon.x).toBeGreaterThanOrEqual(title.x + title.width);
+      expect(icon.x + icon.width).toBeLessThanOrEqual(width);
+      expect(Math.abs(icon.y + icon.height / 2 - (title.y + title.height / 2))).toBeLessThan(2);
+      await attachReviewScreenshot(page, testInfo, `warnings-icon-${width}`, {
+        animations: 'disabled',
+      });
+    }
+    for (const width of [768, 1280]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect(warningsToggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(warnings).toBeVisible();
+    }
+    await page.setViewportSize({ width: 375, height: 812 });
+    await warningsToggle.click();
+    await expect(warningsToggle).toBeFocused();
+    await expect(warnings).toBeVisible();
+    await warningsToggle.click();
+    await expect(warnings).toHaveCount(0);
+    await expect(warningsToggle).toBeFocused();
+    await warningsToggle.click();
     const sheetWarning = warnings.getByRole('status').filter({ hasText: 'Armor DR' });
     const unspent = warnings.getByRole('status').filter({ hasText: 'Unspent points' });
     await expect(unspent).toContainText('150 pts unspent.');
@@ -287,8 +316,30 @@ test('Combat names illegal armor in the warning and incoming damage dialog acros
     await warnings.getByRole('button', { name: 'Restore' }).click();
     await expect(unspent).toContainText('150 pts unspent.');
 
+    await page.setViewportSize({ width: 320, height: 812 });
+    await unspent.getByRole('button', { name: 'Dismiss' }).click();
+    await warnings.getByText('1 dismissed').click();
+    const permanent = warnings.getByRole('button', { name: 'Permanently dismiss' });
+    const permanentBox = await permanent.boundingBox();
+    if (!permanentBox) throw new Error('Permanently dismiss is not rendered');
+    expect(permanentBox.x).toBeGreaterThanOrEqual(0);
+    expect(permanentBox.x + permanentBox.width).toBeLessThanOrEqual(320);
+    await attachReviewScreenshot(page, testInfo, 'warnings-dismissed-320', {
+      animations: 'disabled',
+    });
+    await permanent.click();
+    await expect(page.getByText('Permanently dismissed “Unspent points”')).toBeVisible();
+    await expect(warnings.getByText('1 dismissed')).toHaveCount(0);
+    await expect(warningsToggle).toBeFocused();
+    await page.reload();
+    await expect(warningsToggle).toHaveAccessibleName(/^Warnings: \d+ active$/);
+    await warningsToggle.click();
+    await expect(sheetWarning).toBeVisible();
+    await expect(warnings).not.toContainText('Unspent points');
+    await expect(warnings).not.toContainText('dismissed');
+    await page.setViewportSize({ width: 375, height: 812 });
+
     await selectCharacterSection(page, 'Combat');
-    await expect(warningsToggle).toHaveCount(0);
     await expect(warnings).not.toContainText('unspent');
     const vest = sheetWarning.getByRole('link', { name: longArmorName, exact: true });
     const mail = sheetWarning.getByRole('link', { name: 'Mail shirt', exact: true });
@@ -302,6 +353,7 @@ test('Combat names illegal armor in the warning and incoming damage dialog acros
     );
     for (const width of [320, 375, 767, 768, 769, 1279, 1280, 1281]) {
       await page.setViewportSize({ width, height: 812 });
+      await expect(warningsToggle).toHaveCount(width < 768 ? 1 : 0);
       await expect(vest).toBeVisible();
       await expect(mail).toBeVisible();
       await expect(sheetWarning.getByRole('button', { name: 'Dismiss' })).toBeVisible();

@@ -11,7 +11,10 @@ import { CharactersPage } from './CharactersPage.tsx';
 import { useCharactersList } from './useCharacterDetail.ts';
 
 vi.mock('./useCharacterDetail.ts', () => ({ useCharactersList: vi.fn() }));
-vi.mock('../../lib/api.ts', () => ({ api: vi.fn() }));
+vi.mock('../../lib/api.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/api.ts')>()),
+  api: vi.fn(),
+}));
 vi.mock('../../sync/outbox.ts', () => ({
   enqueueCreate: vi.fn(),
   enqueueDelete: vi.fn(),
@@ -133,6 +136,7 @@ describe('CharactersPage deletion', () => {
     ht: 10,
     updatedAt: '2026-11-01T00:00:00.000Z',
     revision: 1,
+    saved: true,
   });
 
   beforeEach(() => {
@@ -169,6 +173,32 @@ describe('CharactersPage deletion', () => {
     renderPage();
     expect(screen.getByLabelText('Actions for Aldric Thorne')).toBeInTheDocument();
     expect(screen.queryByLabelText('Actions for Mira the Quick')).not.toBeInTheDocument();
+  });
+
+  it('opens share links from the actions menu and returns focus to it', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    vi.mocked(api).mockResolvedValue([]);
+    const trigger = screen.getByLabelText('Actions for Aldric Thorne');
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: 'Share…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Share character' });
+    expect(await within(dialog).findByText('No share links yet.')).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith('/characters/mine/shares', expect.anything());
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Share character' })).not.toBeInTheDocument();
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it('withholds Share until a new character has synced', async () => {
+    vi.mocked(useCharactersList).mockReturnValue([
+      { ...row('mine', 'Aldric Thorne', 'user-1'), revision: 0, saved: false },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByLabelText('Actions for Aldric Thorne'));
+    expect(screen.queryByRole('button', { name: 'Share…' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete…' })).toBeInTheDocument();
   });
 
   it('confirms, queues the delete and offers Undo', async () => {
