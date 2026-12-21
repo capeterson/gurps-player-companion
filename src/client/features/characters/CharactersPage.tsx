@@ -136,9 +136,7 @@ export function CharactersPage() {
           <li key={c.id} className="min-w-0">
             <CharacterCard
               character={c}
-              menu={
-                guest ? undefined : <CharacterCardMenu character={{ id: c.id, name: c.name }} />
-              }
+              menu={guest ? undefined : <CharacterCardMenu character={c} />}
             />
           </li>
         ))}

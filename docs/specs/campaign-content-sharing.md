@@ -37,7 +37,8 @@ revocation takes effect on the next tool call.
 
 ## Public character links
 
-**Share** on a character sheet lets its owner create a public link, copy it,
+**Share…** in the `⋯` menu of a character's card on the Characters page lets its
+owner create a public link, copy it,
 and browse or revoke earlier links. Link management needs an online, signed-in
 owner; a campaign role, API key, delegated client, or preview session cannot
 manage links. Each creation issues a new random UUIDv4. Revocation is permanent

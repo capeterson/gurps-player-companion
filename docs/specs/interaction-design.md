@@ -84,7 +84,9 @@ menu and the compact hamburger menu (see [recycle-bin.md](recycle-bin.md)).
 
 ## Sharing characters publicly
 
-The character owner's **Share** action opens a dialog with **Create share link**
+Owners reach **Share…** from the `⋯` menu on their card on the Characters page,
+once the character has synced; the sheet, used for play, has no share control.
+It opens a dialog with **Create share link**
 and previous links. The dialog explains who can read the sheet before creation.
 Active links can be opened or copied and have a separate **Revoke…** action;
 the confirmation names the link by creation time and explains that opened
@@ -273,6 +275,18 @@ show only active advisories that affect the current task: encumbrance and
 armor in Inventory and Combat, and armor DX penalties in Skills. Attribute
 labels and named armor pieces link to the affected entries. Keep calculation
 blockers visible even when the related advisory is dismissed.
+
+Below 768px advisories are one icon with their count at the right of the section
+heading, muted when only dismissed entries remain. Selecting it expands the
+**Warnings** section under the heading; selecting the section's heading returns it
+to the icon. Focus follows the swap, and a rejected dismissal flashes the icon.
+Each sheet visit starts with the icon. Calculation blockers never collapse.
+
+Dismissed entries offer **Restore** and **Permanently dismiss**. The latter removes
+the entry from the dismissed list and keeps that warning hidden for this user and
+character on this device, even if it is restored elsewhere. A toast offers **Undo**.
+The codes live in `localStorage` (`gpc:permanently-dismissed-warnings:<user>:<character>`)
+and survive sign-out; the synced `dismissedWarnings` list is unchanged.
 
 ## Named protection sources
 

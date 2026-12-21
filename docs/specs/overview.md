@@ -256,7 +256,8 @@ DR by contributing source name and source ID, combining declarations from the sa
 source. Trait contributions link to the owned trait row; the target is revealed
 through search and column filters without automatically opening its editor.
 
-**Share** lets a character owner create and manage independent public links.
+**Share…** in a character card's `⋯` menu on the Characters page lets its owner
+create and manage independent public links.
 Anyone with a link can open a read-only sheet without an account. The page shows
 saved character data as of that load and does not update until refreshed.
 Section navigation is enhanced when JavaScript is available; **Plain HTML**
@@ -1058,7 +1059,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     roller. Checks and damage use the device's cryptographically secure Web
     Crypto generator, including offline. Rejection sampling gives each die
     face equal probability. Rolls remain local, not server-certified.
-- **Warnings**: derived rule-violation banners the user can dismiss.
+- **Warnings**: derived rule-violation banners the user can dismiss, restore, or
+  permanently dismiss on this device. On phones they collapse to an icon beside the
+  section heading.
   Overview groups active and dismissed warnings. Combat and Inventory show
   relevant encumbrance and armor warnings; Skills shows the armor DX penalty.
   Armor-layer warnings link the conflicting pieces and name affected body
@@ -1659,7 +1662,10 @@ src/
                  (editable campaign characters via canEditCharacter), groupGearTree
                  (bundle rollups and nested search), per-campaign device-local sort;
                  page features/campaigns/CampaignGroupGearPage.tsx
-    features/characters/WarningsPanel.tsx  Overview warning list and tab-specific notices
+    features/characters/WarningsPanel.tsx  Overview warning list, tab-specific notices and phone icon
+    features/characters/permanentlyDismissedWarnings.ts  Per-user, device-local permanent dismissals
+    features/characters/CharacterCardMenu.tsx, CharacterShareDialog.tsx  Owner's card menu (Share, Delete)
+                 and public link management
     features/characters/CampaignAssignmentControl.tsx  Overview campaign link,
                  pencil warning, dropdown and final local-first confirmation
     features/settings/AppearanceSection.tsx  Settings theme pickers

@@ -190,11 +190,13 @@ export function useCharacterDetail(
 export type CharacterHomeListItem = CharacterListItem & {
   /** Resolved from the synced local campaign mirror for offline navigation. */
   campaignName: string | null;
+  /** False until the server has accepted a character created on this device. */
+  saved: boolean;
 };
 
 export type CharacterHomeListResult = CharacterHomeListItem[] | undefined;
 
-export type CharacterRosterListItem = CharacterHomeListItem & { minimal: boolean };
+export type CharacterRosterListItem = Omit<CharacterHomeListItem, 'saved'> & { minimal: boolean };
 
 export function useCharactersList(): CharacterHomeListResult {
   return useLiveQuery(async () => {
@@ -234,6 +236,7 @@ export function useCharactersList(): CharacterHomeListResult {
         ht: r.ht,
         updatedAt: r.updatedAt,
         revision: Math.max(0, r.revision),
+        saved: r.revision >= 0,
       }));
   }, []);
 }
