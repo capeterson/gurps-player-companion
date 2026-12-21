@@ -101,33 +101,31 @@ test('owners can manage independent links to a static signed-out character sheet
     await expect(publicPage.getByText('Travel-stained cloak')).toBeVisible();
     await expect(publicPage.getByRole('textbox')).toHaveCount(0);
     await expect(publicPage.getByRole('button', { name: 'Share' })).toHaveCount(0);
-    const attributes = publicPage.getByRole('region', { name: 'Attributes', exact: true });
-    const secondary = publicPage.getByRole('region', { name: 'Secondary attributes', exact: true });
+    const attributes = publicPage.getByRole('heading', { name: 'Attributes', exact: true });
+    const combat = publicPage.getByRole('heading', { name: 'Combat', exact: true });
     const sections = publicPage.getByRole('navigation', { name: 'Character sheet sections' });
     const skills = publicPage.getByRole('heading', { name: 'Skills', exact: true });
-    const skillEntry = publicPage.getByText('Navigation', { exact: true });
+    const skillEntry = publicPage.getByRole('rowheader', { name: /^Navigation/ });
     const skillNotes = publicPage.getByText('Plot a route using the winter constellations.');
     await expect(sections.getByRole('link', { name: 'Overview' })).toHaveAttribute(
       'aria-current',
       'location',
     );
     await expect(skillEntry).toBeHidden();
-    for (const width of [320, 799, 800, 801, 1280]) {
+    for (const width of [320, 575, 576, 577, 800, 1280]) {
       await publicPage.setViewportSize({ width, height: 650 });
       expect(
         await publicPage.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
-      const firstCard = await attributes.boundingBox();
-      const secondCard = await secondary.boundingBox();
-      expect(firstCard).not.toBeNull();
-      expect(secondCard).not.toBeNull();
-      if (!firstCard || !secondCard) throw new Error('Attribute cards are not rendered');
-      if (width >= 800) {
-        expect(secondCard.x).toBeGreaterThanOrEqual(firstCard.x + firstCard.width);
-        expect(secondCard.y).toBeCloseTo(firstCard.y, 0);
+      const left = await attributes.boundingBox();
+      const right = await combat.boundingBox();
+      if (!left || !right) throw new Error('Overview blocks are not rendered');
+      if (width >= 1280) {
+        expect(right.x).toBeGreaterThan(left.x + 100);
+        expect(right.y).toBeCloseTo(left.y, 0);
       } else {
-        expect(secondCard.y).toBeGreaterThanOrEqual(firstCard.y + firstCard.height);
-        expect(secondCard.x).toBeCloseTo(firstCard.x, 0);
+        expect(right.y).toBeGreaterThan(left.y);
+        expect(right.x).toBeCloseTo(left.x, 0);
       }
     }
     await captureReviewScreenshot(publicPage, {
@@ -143,6 +141,7 @@ test('owners can manage independent links to a static signed-out character sheet
     await expect(skillsLink).toHaveAttribute('aria-current', 'location');
     await expect(skills).toBeFocused();
     await expect(skillEntry).toBeVisible();
+    await expect(skillNotes).toBeVisible();
     await expect(attributes).toBeHidden();
     await publicPage.goBack();
     await expect(publicPage).toHaveURL(first);
@@ -150,7 +149,7 @@ test('owners can manage independent links to a static signed-out character sheet
     await publicPage.goForward();
     await expect(publicPage).toHaveURL(`${first}#skills`);
     await expect(skillEntry).toBeVisible();
-    await expect(skillNotes).toBeHidden();
+    await expect(skillNotes).toBeVisible();
     await captureReviewScreenshot(publicPage, {
       path: testInfo.outputPath('public-mobile-dark.png'),
       fullPage: true,
@@ -166,7 +165,8 @@ test('owners can manage independent links to a static signed-out character sheet
     }
     await publicPage.emulateMedia({ media: 'screen' });
     await expect(attributes).toBeHidden();
-    await expect(skillNotes).toBeHidden();
+    await expect(skillNotes).toBeVisible();
+    await expect(publicPage.locator('details')).toHaveCount(0);
 
     const noScript = await browser.newContext({ javaScriptEnabled: false });
     try {
@@ -180,7 +180,7 @@ test('owners can manage independent links to a static signed-out character sheet
       await expect(
         fallback.getByRole('heading', { name: 'Attributes', exact: true }),
       ).toBeVisible();
-      await expect(fallback.getByText('Navigation', { exact: true })).toBeVisible();
+      await expect(fallback.getByRole('rowheader', { name: /^Navigation/ })).toBeVisible();
 
       const [portableResponse] = await Promise.all([
         fallback.waitForNavigation(),
@@ -195,12 +195,11 @@ test('owners can manage independent links to a static signed-out character sheet
       await noScript.setOffline(true);
       await fallback.goto(pathToFileURL(savedPath).href);
       await expect(fallback.getByRole('heading', { name })).toBeVisible();
-      const savedSkill = fallback.getByText('Navigation', { exact: true });
+      const savedSkill = fallback.getByRole('rowheader', { name: /^Navigation/ });
       const savedNotes = fallback.getByText('Plot a route using the winter constellations.');
-      await savedSkill.click();
+      await expect(savedSkill).toBeVisible();
       await expect(savedNotes).toBeVisible();
-      await savedSkill.click();
-      await expect(savedNotes).toBeHidden();
+      await expect(fallback.locator('details')).toHaveCount(0);
       await fallback.emulateMedia({ media: 'print' });
       await expect(savedNotes).toBeVisible();
       if (reviewArtifactsEnabled) {

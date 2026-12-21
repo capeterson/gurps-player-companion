@@ -128,6 +128,91 @@ describe('public character links', () => {
     }
   });
 
+  it('renders Markdown safely and lays containers out as a nested inventory table', async () => {
+    const owner = await createTestActor('share-markdown');
+    const token = owner.accessToken;
+    const created = await api(token, 'POST', '/characters', {
+      name: 'Marked Up',
+      appearance:
+        '**Weathered** and tall.\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1)) ![portrait](https://tracker.example/p.png)',
+    });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const path = `/characters/${id}`;
+    const add = async (sub: string, body: Record<string, unknown>) => {
+      const response = await api(token, 'POST', `${path}/${sub}`, body);
+      expect(response.status).toBe(201);
+      const result = (await response.json()) as { id?: string; item?: { id: string } };
+      return { id: result.item?.id ?? result.id ?? '' };
+    };
+    await add('skills', {
+      name: 'Navigation',
+      attribute: 'IQ',
+      difficulty: 'A',
+      points: 2,
+      notes: '- read the *stars*\n- keep a **log**\n\n| a | b |\n|---|---|\n| 1 | 2 |',
+    });
+    const pack = await add('inventory', {
+      name: 'Backpack',
+      worn: true,
+      isContainer: true,
+      weightLbs: 2,
+      cost: 50,
+    });
+    const pouch = await add('inventory', {
+      name: 'Pouch',
+      isContainer: true,
+      parentId: pack.id,
+      weightLbs: 0.5,
+      cost: 5,
+      notes: 'Waxed **leather**.',
+    });
+    await add('inventory', {
+      name: 'Rations',
+      parentId: pouch.id,
+      quantity: 7,
+      weightLbs: 0.5,
+      cost: 2,
+    });
+    await add('inventory', { name: 'Dagger', equipped: true, weightLbs: 1, cost: 30 });
+    await add('inventory', { name: 'Tent', worn: false, externalLocation: 'Cellar', weightLbs: 5 });
+    const share = await publish(token, `${path}/shares`);
+
+    for (const suffix of ['', '?view=html']) {
+      const page = await readPublic(`/share/${share.id}${suffix}`, 200);
+      expect(page).toContain('<strong>Weathered</strong>');
+      expect(page).toContain('<em>stars</em>');
+      expect(page).toMatch(/<ul>\s*<li>read the <em>stars<\/em><\/li>/);
+      expect(page).toContain('<div class="prose-table"><table>');
+      expect(page).toContain('Waxed <strong>leather</strong>.');
+      // Raw HTML stays inert text; unsafe links and remote images never reach the page.
+      expect(page).not.toMatch(/<script>alert/i);
+      expect(page).toContain('alert(1)');
+      expect(page).not.toMatch(/href="javascript:/i);
+      expect(page).not.toContain('tracker.example');
+      expect(page).not.toMatch(/<img[^>]*tracker/i);
+      expect(page).toContain('<a>bad</a>');
+      expect(page).not.toMatch(/<details\b|<summary\b/i);
+
+      expect(page).toContain('<caption>On person');
+      expect(page).toContain('Stashed — Cellar');
+      const order = ['Backpack', 'Pouch', 'Rations', 'Dagger'].map((name) =>
+        page.indexOf(`>${name}`),
+      );
+      expect(order.every((position) => position > 0)).toBe(true);
+      // Containers precede their contents; Dagger sorts after the Backpack tree.
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(page).toContain('Contents: 2 entries');
+      expect(page).toContain('Contents: 1 entry');
+      expect(page).toContain(', inside Pouch');
+      expect(page).toContain('Equipped');
+      expect(page).toMatch(/<th scope="row" id="inv0-\d+" style="--depth:2">/);
+    }
+    const plain = await readPublic(`/share/${share.id}?view=html`, 200);
+    expect(plain).not.toMatch(/<script\b/i);
+    expect(await readPublic(`/share/${share.id}`, 200)).toMatch(/<script>/);
+  });
+
   it('requires an interactive owner and leaves the campaign share gate unchanged', async () => {
     const owner = await createTestActor('share-player');
     const gm = await createTestActor('share-gm');
