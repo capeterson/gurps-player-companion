@@ -4,7 +4,8 @@
  * MCP, so all three accept and refuse exactly the same writing.
  */
 import type { LibrarySectionKey } from '../../schemas/campaignLibrary.ts';
-import type { RuleNote, RuleRead } from '../ruleText.ts';
+import { canonicalLibraryKey } from '../libraryIdentity.ts';
+import type { RuleFix, RuleNote, RuleRead } from '../ruleText.ts';
 
 export interface EntrySource {
   readonly id: string;
@@ -16,15 +17,43 @@ export interface EntrySource {
 export interface EntryContext {
   readonly names: Readonly<Record<LibrarySectionKey, readonly string[]>>;
   readonly sources: readonly EntrySource[];
+  /**
+   * The stored entries of a category, for lines that need more than a name.
+   * Pass only rows the reader may see.
+   */
+  readonly entries: (section: LibrarySectionKey) => readonly EntryFields[];
 }
 
 /** An entry's create/update body, or a stored row, keyed by schema field. */
 export type EntryFields = Readonly<Record<string, unknown>>;
 
+/**
+ * The entries with this name. Several may share it, one per edition: ask which
+ * is meant, never take the first.
+ */
+export function entriesNamed(
+  context: EntryContext,
+  section: LibrarySectionKey,
+  name: string,
+): readonly EntryFields[] {
+  const wanted = canonicalLibraryKey(name);
+  return context
+    .entries(section)
+    .filter((entry) => canonicalLibraryKey(String(entry.name)) === wanted);
+}
+
 export interface EntryExample {
   readonly text: string;
   /** What the example says, in a short sentence for someone new to the wording. */
   readonly means: string;
+}
+
+/** A contradiction with another line, narrowed to the words that cause it. */
+export interface Misfit {
+  readonly message: string;
+  readonly start?: number;
+  readonly end?: number;
+  readonly fixes?: readonly RuleFix[];
 }
 
 /**
@@ -35,7 +64,8 @@ export interface EntryExample {
  * - `read` understands or refuses the text. `stored` is the rule this line was
  *   printed from and supplies whatever the text does not show.
  * - `fields` turns every rule of this kind back into schema fields; an empty
- *   list clears them. It is called only when the rules changed.
+ *   list clears them. It is called only when the rules changed, or when a field
+ *   named in `follows` did.
  */
 export interface EntryLineOf<T> {
   readonly id: string;
@@ -47,6 +77,11 @@ export interface EntryLineOf<T> {
   readonly required?: string;
   /** Several lines of this kind may be written, such as one per attack. */
   readonly repeats?: boolean;
+  /**
+   * The text may run over several rows, joined with "\n". A document indents
+   * every row after the first.
+   */
+  readonly block?: boolean;
   /** Categories whose names are offered while typing. */
   readonly suggests?: readonly LibrarySectionKey[];
   readonly examples: readonly EntryExample[];
@@ -54,6 +89,15 @@ export interface EntryLineOf<T> {
   readonly write: (rule: T, context: EntryContext) => string | null;
   readonly read: (text: string, context: EntryContext, stored: T | undefined) => RuleRead<T>;
   readonly fields: (rules: readonly T[], entry: EntryFields) => EntryFields;
+  /** Fields of earlier lines this rule builds on, as a variant builds on its race. */
+  readonly follows?: readonly string[];
+  /** Fields a new entry needs when this line is not written and the schema has no default. */
+  readonly absent?: (entry: EntryFields) => EntryFields;
+  /**
+   * Why this rule contradicts the finished entry's other lines, or null when it
+   * fits. Anything an untouched stored entry can contain fits.
+   */
+  readonly check?: (rule: T, entry: EntryFields, text: string) => string | Misfit | null;
   /** Finds the stored rule a rewritten line continues, such as the attack of the same name. */
   readonly continues?: (text: string, rules: readonly T[]) => T | undefined;
 }

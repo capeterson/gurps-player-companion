@@ -1,6 +1,6 @@
 /** Lines every category shares, and small helpers for writing new ones. */
 import { type RuleFix, type RuleRead, similarNames } from '../ruleText.ts';
-import { type EntryContext, type EntryLine, entryLine } from './contract.ts';
+import { type EntryContext, type EntryLine, type EntrySource, entryLine } from './contract.ts';
 
 export const understood = <T>(value: T): RuleRead<T> => ({ ok: true, value, links: [] });
 /** Refuses a whole line, or the part of it from `start` to `end`. */
@@ -28,14 +28,28 @@ interface Citation {
   /** The readable citation copied to sheets: built from book and page, or older free text. */
   readonly source: string | null;
 }
+/** "B", or "B (Fourth Edition Revised)" where several books here share the abbreviation. */
+export function bookLabel(book: EntrySource, context: EntryContext): string | null {
+  const alike = context.sources.filter(
+    (item) => item.abbreviation.toLowerCase() === book.abbreviation.toLowerCase(),
+  );
+  if (alike.length === 1) return book.abbreviation;
+  const edition = book.edition?.trim();
+  const distinct =
+    edition &&
+    !/[()]/.test(edition) &&
+    alike.filter((item) => item.edition?.trim().toLowerCase() === edition.toLowerCase()).length ===
+      1;
+  return distinct ? `${book.abbreviation} (${edition})` : null;
+}
 function citationText({ sourceId, locator, source }: Citation, context: EntryContext) {
   if (!sourceId) return locator ? null : source;
   const book = context.sources.find((item) => item.id === sourceId);
-  if (!book) return null;
-  if (!locator) return book.abbreviation;
-  return /^\d/.test(locator) && !/\d$/.test(book.abbreviation)
-    ? `${book.abbreviation}${locator}`
-    : `${book.abbreviation} ${locator}`;
+  const label = book ? bookLabel(book, context) : null;
+  if (!label || !locator) return label;
+  return /^\d/.test(locator) && !/[\d)]$/.test(label)
+    ? `${label}${locator}`
+    : `${label} ${locator}`;
 }
 export const citationLine: EntryLine = entryLine<Citation>({
   id: 'source',
@@ -57,22 +71,48 @@ export const citationLine: EntryLine = entryLine<Citation>({
   read: (text, context, stored) => {
     const typed = text.trim();
     if (stored && citationText(stored, context) === typed) return understood(stored);
-    const books = [...context.sources].sort(
-      (a, b) => b.abbreviation.length - a.abbreviation.length,
-    );
-    for (const book of books) {
+    const matches = context.sources.flatMap((book) => {
       const rest = typed.slice(book.abbreviation.length);
-      if (
-        typed.toLowerCase().startsWith(book.abbreviation.toLowerCase()) &&
-        /^(?:$|[\s:,\d]|[-–]\s*\d|pp?\.?\s*\d)/i.test(rest)
-      ) {
-        const locator =
-          rest.replace(/^[\s:,]*(?:[-–]\s*(?=\d)|pp?\.\s*|pp?\s*(?=\d))?/i, '').trim() || null;
-        const citation = { sourceId: book.id, locator, source: null };
-        // Sheets show at most 40 characters of a citation; a longer one is the book alone.
-        const built = citationText(citation, context) ?? '';
-        return understood({ ...citation, source: built.length > 40 ? book.abbreviation : built });
-      }
+      return typed.toLowerCase().startsWith(book.abbreviation.toLowerCase()) &&
+        /^(?:$|[\s:,\d(]|[-–]\s*\d|pp?\.?\s*\d)/i.test(rest)
+        ? [{ book, rest }]
+        : [];
+    });
+    const longest = Math.max(...matches.map(({ book }) => book.abbreviation.length));
+    const named = matches.filter(({ book }) => book.abbreviation.length === longest);
+    const edition = /^\s*\(([^()]+)\)/.exec(named[0]?.rest ?? '');
+    const chosen = edition
+      ? named.filter(
+          ({ book }) => book.edition?.trim().toLowerCase() === edition[1]?.trim().toLowerCase(),
+        )
+      : named;
+    const only = chosen.length === 1 ? chosen[0] : undefined;
+    if (only) {
+      const locator =
+        only.rest
+          .slice(edition?.[0].length ?? 0)
+          .replace(/^[\s:,]*(?:[-–]\s*(?=\d)|pp?\.\s*|pp?\s*(?=\d))?/i, '')
+          .trim() || null;
+      const citation = { sourceId: only.book.id, locator, source: null };
+      // Sheets show at most 40 characters of a citation; a longer one is the book alone.
+      const built = `${only.book.abbreviation}${/^\d/.test(locator ?? '') ? '' : ' '}${locator ?? ''}`;
+      return understood({
+        ...citation,
+        source: (built.length > 40 ? only.book.abbreviation : built).trim(),
+      });
+    }
+    if (named.length) {
+      const length = longest + (edition?.[0].length ?? 0);
+      return refused(
+        text,
+        `Several books here are abbreviated ${typed.slice(0, longest)}. Say which edition.`,
+        named.flatMap(({ book }) => {
+          const label = bookLabel(book, context);
+          return label ? [{ label: book.edition ?? book.name, text: `${label} ` }] : [];
+        }),
+        text.indexOf(typed),
+        text.indexOf(typed) + length,
+      );
     }
     const word = /^[^\s\d]+/.exec(typed)?.[0] ?? typed;
     const abbreviations = context.sources.map((source) => source.abbreviation);
