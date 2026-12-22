@@ -42,7 +42,7 @@ function telling(book: EntrySource, alike: readonly EntrySource[]): string | nul
   return null;
 }
 /** "B", or "B (Fourth Edition Revised)" where several books here share the abbreviation. */
-function bookLabel(book: EntrySource, context: EntryContext): string | null {
+export function bookLabel(book: EntrySource, context: EntryContext): string | null {
   const alike = context.sources.filter(
     (item) => item.abbreviation.toLowerCase() === book.abbreviation.toLowerCase(),
   );

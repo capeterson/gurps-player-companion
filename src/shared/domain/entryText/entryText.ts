@@ -21,7 +21,7 @@ export const proseField = (section: LibrarySectionKey) =>
 
 export interface PrintedEntry {
   readonly text: EntryText;
-  /** Lines holding a rule no text can carry. They are kept as stored and edited as YAML. */
+  /** Lines with a rule no text can carry. That rule is kept as stored and edited as YAML. */
   readonly unwritable: readonly string[];
 }
 
@@ -40,9 +40,9 @@ export function writeEntry(
     }
     const rules = line.rules(entry, context);
     const texts = rules.map((rule) => line.write(rule, context));
-    if (texts.some((text) => text === null)) unwritable.push(line.id);
-    else if (texts.length)
-      lines[line.id] = texts.map((text, from) => ({ text: text as string, from }));
+    if (texts.includes(null)) unwritable.push(line.id);
+    const written = texts.flatMap((text, from) => (text === null ? [] : [{ text, from }]));
+    if (written.length) lines[line.id] = written;
   }
   return {
     text: {
@@ -92,7 +92,11 @@ export function readEntry(
       stored && line.follows?.some((field) => !sameRule(stored[field], body[field])),
     );
     // A rule no line can carry stays as stored until a line is written in its place.
-    if (!given.length && before.some((rule) => line.write(rule, context) === null)) {
+    if (
+      !given.length &&
+      !line.repeats &&
+      before.some((rule) => line.write(rule, context) === null)
+    ) {
       if (followed) Object.assign(body, line.fields(before, body));
       continue;
     }
@@ -115,10 +119,16 @@ export function readEntry(
       else problems.push({ ...read.problem, line: line.id, label: line.label, index });
     });
     readings.set(line, rules);
-    if (rules.length === given.length && (!stored || followed || !sameRule(rules, before)))
+    const all = [...rules];
+    // Beside other lines of its kind, a rule no line can carry keeps its place.
+    if (line.repeats)
+      before.forEach((rule, index) => {
+        if (line.write(rule, context) === null) all.splice(Math.min(index, all.length), 0, rule);
+      });
+    if (rules.length === given.length && (!stored || followed || !sameRule(all, before)))
       Object.assign(
         body,
-        rules.length || stored ? line.fields(rules, body) : (line.absent?.(body) ?? {}),
+        all.length || stored ? line.fields(all, body) : (line.absent?.(body) ?? {}),
       );
   }
   if (!problems.length)
