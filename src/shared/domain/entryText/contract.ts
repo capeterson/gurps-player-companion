@@ -1,0 +1,84 @@
+/**
+ * A library entry as the lines a book prints. One registry of lines per
+ * category serves the library editor, the guide's examples and agents over
+ * MCP, so all three accept and refuse exactly the same writing.
+ */
+import type { LibrarySectionKey } from '../../schemas/campaignLibrary.ts';
+import type { RuleNote, RuleRead } from '../ruleText.ts';
+
+export interface EntrySource {
+  readonly id: string;
+  readonly name: string;
+  readonly abbreviation: string;
+  readonly edition?: string | null | undefined;
+}
+/** What a line may refer to. Names come from the campaign library being written in. */
+export interface EntryContext {
+  readonly names: Readonly<Record<LibrarySectionKey, readonly string[]>>;
+  readonly sources: readonly EntrySource[];
+}
+
+/** An entry's create/update body, or a stored row, keyed by schema field. */
+export type EntryFields = Readonly<Record<string, unknown>>;
+
+export interface EntryExample {
+  readonly text: string;
+  /** What the example says, in a short sentence for someone new to the wording. */
+  readonly means: string;
+}
+
+/**
+ * One kind of line. `T` is the stored rule behind a single printed line.
+ *
+ * - `rules` finds the stored rules; no rules means the line is not written.
+ * - `write` prints one rule, or returns null when no line can carry it exactly.
+ * - `read` understands or refuses the text. `stored` is the rule this line was
+ *   printed from and supplies whatever the text does not show.
+ * - `fields` turns every rule of this kind back into schema fields; an empty
+ *   list clears them. It is called only when the rules changed.
+ */
+export interface EntryLineOf<T> {
+  readonly id: string;
+  /** Printed before the text, and the label agents write: "Defaults". */
+  readonly label: string;
+  /** Schema fields this line owns. Every field of a category has exactly one owner. */
+  readonly owns: readonly string[];
+  /** Always present, with this text in a new entry: the entry is meaningless without it. */
+  readonly required?: string;
+  /** Several lines of this kind may be written, such as one per attack. */
+  readonly repeats?: boolean;
+  /** Categories whose names are offered while typing. */
+  readonly suggests?: readonly LibrarySectionKey[];
+  readonly examples: readonly EntryExample[];
+  readonly rules: (entry: EntryFields, context: EntryContext) => readonly T[];
+  readonly write: (rule: T, context: EntryContext) => string | null;
+  readonly read: (text: string, context: EntryContext, stored: T | undefined) => RuleRead<T>;
+  readonly fields: (rules: readonly T[], entry: EntryFields) => EntryFields;
+  /** Finds the stored rule a rewritten line continues, such as the attack of the same name. */
+  readonly continues?: (text: string, rules: readonly T[]) => T | undefined;
+}
+/** A line whose rule type is private to it. Build one with `entryLine`. */
+export type EntryLine = EntryLineOf<unknown>;
+export const entryLine = <T>(line: EntryLineOf<T>): EntryLine => line as unknown as EntryLine;
+
+export interface WrittenLine {
+  readonly text: string;
+  /** Index of the stored rule this line was printed from; absent for a new line. */
+  readonly from?: number | undefined;
+}
+/** Everything a person or agent writes for one entry. */
+export interface EntryText {
+  readonly name: string;
+  readonly description: string;
+  /** Line id to its written lines. A missing or empty list is an unwritten line. */
+  readonly lines: Readonly<Record<string, readonly WrittenLine[]>>;
+}
+export interface EntryProblem extends RuleNote {
+  /** `name`, `description`, or a line id. */
+  readonly line: string;
+  readonly label: string;
+  readonly index: number;
+}
+export type EntryRead =
+  | { readonly ok: true; readonly body: Record<string, unknown> }
+  | { readonly ok: false; readonly problems: readonly EntryProblem[] };

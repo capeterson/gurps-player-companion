@@ -336,4 +336,5 @@ export const skillDefault = z
   ])
   .openapi('SkillDefault');
 export const skillDefaults = z.array(skillDefault).max(20).nullable().openapi('SkillDefaults');
+export type SkillDefault = z.infer<typeof skillDefault>;
 export type SkillDefaults = z.infer<typeof skillDefaults>;
