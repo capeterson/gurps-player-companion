@@ -14,7 +14,6 @@ import { clearAllSkillTablePreferences } from '../features/characters/sections/s
 import { clearAllSpellTablePreferences } from '../features/characters/sections/spellTablePreferences.ts';
 import { clearAllTraitTablePreferences } from '../features/characters/sections/traitTablePreferences.ts';
 import { groupGearTablePreferences } from '../features/groupGear/groupGearPreferences.ts';
-import { clearAllLibraryTablePreferences } from '../features/library/libraryTablePreferences.ts';
 import { clearActiveUser } from '../sync/activeUser.ts';
 import { api } from './api.ts';
 import { connectionStore } from './connectionState.ts';
@@ -40,7 +39,6 @@ export function clearLocalUserPreferences(): void {
   clearAllSkillTablePreferences();
   clearAllSpellTablePreferences();
   clearAllTraitTablePreferences();
-  clearAllLibraryTablePreferences();
   groupGearTablePreferences.clearAll();
   clearAllTableFilters();
 }

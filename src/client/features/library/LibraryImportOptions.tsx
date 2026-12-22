@@ -1,9 +1,8 @@
-import type { ReactNode } from 'react';
 import { canonicalLibraryKey } from '../../../shared/domain/libraryIdentity.ts';
 
 export type LibraryImportMode = 'merge' | 'replace';
 
-/** Entire-scope or per-sourcebook choice shared by export, file import and packages. */
+/** Entire-scope or per-sourcebook choice shared by export and import. */
 export function SourcebookSelection({
   sources,
   selected,
@@ -64,10 +63,7 @@ export function SourcebookSelection({
   );
 }
 
-/**
- * The one import configuration (mode, sourcebook scope, campaign settings)
- * used by both a YAML file and a library package before the shared review.
- */
+/** What a YAML import may touch: mode, sourcebook scope and campaign settings. */
 export function LibraryImportOptions({
   mode,
   onModeChange,
@@ -78,7 +74,6 @@ export function LibraryImportOptions({
   scopeLocked = false,
   applySettings,
   onApplySettingsChange,
-  children,
 }: {
   mode: LibraryImportMode;
   onModeChange: (mode: LibraryImportMode) => void;
@@ -89,8 +84,6 @@ export function LibraryImportOptions({
   scopeLocked?: boolean;
   applySettings: boolean;
   onApplySettingsChange: (apply: boolean) => void;
-  /** Editable campaign settings, shown while they are applied. */
-  children?: ReactNode;
 }) {
   return (
     <div className="grid min-w-0 gap-4">
@@ -117,18 +110,15 @@ export function LibraryImportOptions({
           Entries outside the selected sourcebooks and campaign settings stay unchanged.
         </p>
       ) : (
-        <>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="checkbox checkbox-sm"
-              checked={applySettings}
-              onChange={(event) => onApplySettingsChange(event.target.checked)}
-            />
-            Apply campaign settings
-          </label>
-          {applySettings && children}
-        </>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="checkbox checkbox-sm"
+            checked={applySettings}
+            onChange={(event) => onApplySettingsChange(event.target.checked)}
+          />
+          Apply campaign settings
+        </label>
       )}
     </div>
   );

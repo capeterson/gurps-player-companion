@@ -1,6 +1,6 @@
 /**
- * /campaigns/:id/library — per-campaign library wrapper around the
- * existing optimized LibraryPage inside the shared campaign workspace.
+ * /campaigns/:id/library — the campaign's library inside the shared campaign
+ * workspace.
  */
 
 import { Link, useParams } from 'react-router-dom';
@@ -19,7 +19,7 @@ export function CampaignLibraryPage() {
   return (
     <div className="mx-auto max-w-[96rem] space-y-6">
       <CampaignWorkspaceHeader campaignId={id} workspace={workspace} />
-      <div className="mx-auto flex max-w-5xl justify-end">
+      <div className="flex justify-end">
         <Link className="btn btn-sm" to={`/campaigns/${id}/library-transfer`}>
           Import &amp; export
         </Link>

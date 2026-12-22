@@ -7,30 +7,45 @@ export interface RuleSuggestion {
   readonly detail?: string | undefined;
 }
 
-/** The words being typed at the caret: everything since the last separator. */
-export function typedFragment(text: string, caret: number): { start: number; text: string } {
-  const before = text.slice(0, caret);
-  const boundary = /^[\s\S]*(?:[,(:]\s*|\b(?:or|and|in|skill|trait)\s+)/i.exec(before);
-  const start = boundary ? boundary[0].length : before.length - before.trimStart().length;
-  return { start, text: before.slice(start) };
-}
+const SUGGESTED_AT_ONCE = 6;
+/** Names run to a handful of words; looking further back would only cost time. */
+const LONGEST_NAME_WORDS = 6;
+/** Words that join rules together. On their own they are never the start of a name. */
+const JOINING_WORDS = /^(?:or|and|in|to|of|the|with|at|on|for)\s*$/;
 
-export function matchingSuggestions(
-  fragment: string,
+/**
+ * The name being typed at the caret and the names it may become. The longest
+ * run of words that begins a name wins, so any wording may stand before it.
+ */
+export function suggestNames(
+  text: string,
+  caret: number,
   suggestions: readonly RuleSuggestion[],
-  limit = 6,
-): RuleSuggestion[] {
-  const wanted = fragment.trim().toLowerCase();
-  if (!wanted) return [];
-  const starts: RuleSuggestion[] = [];
-  const inside: RuleSuggestion[] = [];
-  for (const suggestion of suggestions) {
-    const name = suggestion.name.toLowerCase();
-    if (name === wanted) return [];
-    if (name.startsWith(wanted)) starts.push(suggestion);
-    else if (name.includes(` ${wanted}`)) inside.push(suggestion);
+): { start: number; options: readonly RuleSuggestion[] } {
+  const none = { start: caret, options: [] };
+  if (!suggestions.length) return none;
+  const before = text.slice(0, caret);
+  const clause = before.slice(
+    Math.max(...[...',;:("\n'].map((mark) => before.lastIndexOf(mark))) + 1,
+  );
+  const starts = [...clause.matchAll(/(?<![\p{L}\p{N}'’])[\p{L}\p{N}]/gu)]
+    .slice(-LONGEST_NAME_WORDS)
+    .map((word) => caret - clause.length + word.index);
+  for (const start of starts) {
+    const wanted = before.slice(start).toLowerCase();
+    if (wanted.length < 2 || JOINING_WORDS.test(wanted)) continue;
+    const first: RuleSuggestion[] = [];
+    const inside: RuleSuggestion[] = [];
+    for (const suggestion of suggestions) {
+      const name = suggestion.name.toLowerCase();
+      if (name === wanted) return none;
+      if (name.startsWith(wanted)) first.push(suggestion);
+      else if (name.includes(` ${wanted}`)) inside.push(suggestion);
+    }
+    if (first.length || inside.length)
+      return { start, options: [...first, ...inside].slice(0, SUGGESTED_AT_ONCE) };
   }
-  return [...starts, ...inside].slice(0, limit);
+  return none;
 }
 
 type Mark = { start: number; end: number; className: string };
@@ -48,6 +63,11 @@ export function RuleLine({
   read,
   suggestions,
   onChange,
+  onFocus,
+  onBlur,
+  onEnter,
+  fieldKey,
+  rows = false,
   autoFocus = false,
 }: {
   label: string;
@@ -55,6 +75,14 @@ export function RuleLine({
   read: RuleRead<unknown>;
   suggestions: readonly RuleSuggestion[];
   onChange: (text: string) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  /** Enter ends a line of one row. */
+  onEnter?: () => void;
+  /** Lets the page find this field again, as `data-entry-field`. */
+  fieldKey?: string;
+  /** The text may run over several rows. */
+  rows?: boolean;
   autoFocus?: boolean;
 }) {
   const id = useId();
@@ -67,13 +95,15 @@ export function RuleLine({
   const [anchor, setAnchor] = useState({ left: 0, top: 0 });
 
   useLayoutEffect(() => {
-    if (autoFocus) field.current?.focus();
+    const input = field.current;
+    if (!autoFocus || !input) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
   }, [autoFocus]);
 
-  const fragment = typedFragment(text, caret);
-  const options = useMemo(
-    () => (focused && !dismissed ? matchingSuggestions(fragment.text, suggestions) : []),
-    [focused, dismissed, fragment.text, suggestions],
+  const { start: nameStart, options } = useMemo(
+    () => suggestNames(text, caret, focused && !dismissed ? suggestions : []),
+    [focused, dismissed, text, caret, suggestions],
   );
   const open = options.length > 0;
   const current = Math.min(active, options.length - 1);
@@ -84,7 +114,7 @@ export function RuleLine({
     const mark = caretMark.current;
     if (open && mark)
       setAnchor({ left: mark.offsetLeft, top: mark.offsetTop + mark.offsetHeight + 4 });
-  }, [open, fragment.start, text]);
+  }, [open, nameStart, text]);
 
   // A line still being typed is unfinished, not wrong.
   const typingAt = (note: RuleNote) =>
@@ -113,7 +143,7 @@ export function RuleLine({
     }
     setDismissed(true);
   }
-  const pick = (option: RuleSuggestion) => replace(fragment.start, caret, option.name);
+  const pick = (option: RuleSuggestion) => replace(nameStart, caret, option.name);
   const applyFix = (note: RuleNote, fix: RuleFix) => replace(note.start, note.end, fix.text);
 
   const pieces = [];
@@ -139,6 +169,7 @@ export function RuleLine({
     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 rounded-field px-2 py-0.5 focus-within:bg-primary/10 sm:flex-nowrap">
       <label htmlFor={id} className="shrink-0 font-semibold leading-relaxed">
         {label}
+        <span aria-hidden="true">:</span>
       </label>
       <div className="relative min-w-0 flex-1 basis-60">
         <div className="grid min-w-0">
@@ -148,14 +179,15 @@ export function RuleLine({
           </div>
           {open && (
             <div aria-hidden="true" className={`${shared} invisible`}>
-              {text.slice(0, fragment.start)}
+              {text.slice(0, nameStart)}
               <span ref={caretMark}>{'\u200b'}</span>
-              {text.slice(fragment.start)}
+              {text.slice(nameStart)}
             </div>
           )}
           <textarea
             ref={field}
             id={id}
+            data-entry-field={fieldKey}
             rows={1}
             value={text}
             spellCheck={false}
@@ -170,19 +202,29 @@ export function RuleLine({
             aria-invalid={!read.ok && notes.length > 0}
             aria-describedby={notes.length ? `${id}-notes` : undefined}
             onChange={(event) => {
-              onChange(event.target.value.replace(/\s*\n\s*/g, ' '));
+              onChange(rows ? event.target.value : event.target.value.replace(/\s*\n\s*/g, ' '));
               setCaret(event.target.selectionStart);
               setDismissed(false);
               setActive(0);
             }}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            onFocus={() => {
+              setFocused(true);
+              onFocus?.();
+            }}
+            onBlur={() => {
+              setFocused(false);
+              onBlur?.();
+            }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
-              if (event.key === 'Enter') event.preventDefault();
               const option = options[current];
-              if (!open || !option) return;
+              if (!open || !option) {
+                if (event.key !== 'Enter' || rows) return;
+                event.preventDefault();
+                onEnter?.();
+                return;
+              }
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
                 const step = event.key === 'ArrowDown' ? 1 : -1;

@@ -783,7 +783,11 @@ export async function enqueueDelete(args: EnqueueDeleteArgs): Promise<void> {
   });
 }
 
-/** Delete one gesture's entities atomically and retain one history batch id. */
+/**
+ * Delete one gesture's entities atomically and retain one history batch id.
+ * They replay in the given order even within one millisecond: a rule must be
+ * gone before the entry it refers to.
+ */
 export async function enqueueDeletes(args: readonly EnqueueDeleteArgs[]): Promise<void> {
   assertWritableSession();
   if (args.length === 0) return;
@@ -791,18 +795,28 @@ export async function enqueueDeletes(args: readonly EnqueueDeleteArgs[]): Promis
   const batchId = args.length > 1 ? newBatchId() : undefined;
   const stores = args.flatMap((entry) => storesForOp(entry.entityClass).map((store) => store.name));
   await db.transaction('rw', [db.outbox, ...stores], async () => {
+    let previous = 0;
     for (const entry of args)
-      await enqueueDeleteInTransaction({ ...entry, batchId: entry.batchId ?? batchId });
+      previous = await enqueueDeleteInTransaction(
+        { ...entry, batchId: entry.batchId ?? batchId },
+        previous + 1,
+      );
   });
 }
 
-async function enqueueDeleteInTransaction(args: EnqueueDeleteArgs): Promise<void> {
+/** Returns the enqueue time, which is at least `earliest` (epoch milliseconds). */
+async function enqueueDeleteInTransaction(args: EnqueueDeleteArgs, earliest = 0): Promise<number> {
   const db = getLocalDb();
   const now = await afterInventoryBarriers(
     args.entityClass === 'character_inventory' ? args.characterId : undefined,
-    args.entityClass === 'campaign_shared_item'
-      ? await nextPatchTime(args.entityId)
-      : new Date().toISOString(),
+    new Date(
+      Math.max(
+        earliest,
+        args.entityClass === 'campaign_shared_item'
+          ? Date.parse(await nextPatchTime(args.entityId))
+          : Date.now(),
+      ),
+    ).toISOString(),
   );
   const prevValue =
     args.prevValue === undefined
@@ -849,6 +863,7 @@ async function enqueueDeleteInTransaction(args: EnqueueDeleteArgs): Promise<void
   }
   await applyLocalDelete(args.entityClass, args.entityId);
   await db.outbox.add(op);
+  return Date.parse(now);
 }
 
 async function readLocalEntity(entityClass: EntityClass, entityId: string): Promise<unknown> {

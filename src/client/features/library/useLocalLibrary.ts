@@ -4,41 +4,32 @@
  * outbox. Nothing here talks to `/campaigns/{id}/library` directly.
  */
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
+import { ENTRY_SCHEMAS } from '../../../shared/domain/entryText/sections.ts';
 import {
   type LibraryGraph,
   type LibraryGraphEntry,
   validateLibraryGraph,
 } from '../../../shared/domain/libraryGraph.ts';
-import { libraryEntryKey } from '../../../shared/domain/libraryIdentity.ts';
+import { canonicalLibraryKey, libraryEntryKey } from '../../../shared/domain/libraryIdentity.ts';
+import { followLibraryIdentity } from '../../../shared/domain/libraryReferences.ts';
 import { validateLibrarySkillSpecializationDefault } from '../../../shared/domain/librarySkillSpecializations.ts';
 import { validateRaceDefinition } from '../../../shared/domain/race.ts';
+import { activeEffectDefinitionUpdate } from '../../../shared/schemas/activeEffects.ts';
 import {
-  activeEffectDefinitionCreate,
-  activeEffectDefinitionUpdate,
-} from '../../../shared/schemas/activeEffects.ts';
-import {
-  libraryEnchantmentCreate,
+  LIBRARY_SECTIONS,
+  type LibrarySectionKey,
   libraryEnchantmentUpdate,
-  libraryItemCreate,
   libraryItemUpdate,
-  libraryLanguageCreate,
   libraryLanguageUpdate,
-  librarySkillCreate,
   librarySkillUpdate,
-  librarySpellCreate,
   librarySpellUpdate,
-  libraryStyleCreate,
   libraryStyleUpdate,
-  libraryTechniqueCreate,
   libraryTechniqueUpdate,
-  libraryTraitCreate,
   libraryTraitUpdate,
 } from '../../../shared/schemas/campaignLibrary.ts';
 import {
-  libraryModifierCreate,
   libraryModifierUpdate,
-  librarySourceCreate,
   librarySourceUpdate,
 } from '../../../shared/schemas/libraryMetadata.ts';
 import { libraryRaceCreate, libraryRaceUpdate } from '../../../shared/schemas/race.ts';
@@ -56,16 +47,19 @@ import {
   type LocalLibraryStyle,
   type LocalLibraryTechnique,
   type LocalLibraryTrait,
+  type OutboxEntry,
   getLocalDb,
 } from '../../db/dexie.ts';
 import { syncEntityTable } from '../../db/syncEntityStore.ts';
 import { draftValuesEqual } from '../../drafts/draftValues.ts';
 import {
   enqueueCreate,
-  enqueueDelete,
+  enqueueDeletes,
   enqueueEntityPatch,
+  newBatchId,
   newClientId,
 } from '../../sync/outbox.ts';
+import { sectionInfo } from './librarySections.ts';
 
 export type LocalLibrary = {
   races: LocalLibraryRace[];
@@ -91,8 +85,6 @@ export function normalizeLibraryItemRow(row: LocalLibraryItem): LocalLibraryItem
     hideawayCapacityLbs: Number(row.hideawayCapacityLbs),
   };
 }
-
-export type LibrarySectionKey = keyof LocalLibrary;
 
 type Row = { id: string; name: string; updatedAt?: string; revision?: number };
 
@@ -170,33 +162,47 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
       db.campaignLibraryModifiers.where('campaignId').equals(campaignId).toArray(),
       db.outbox.where('status').anyOf(['pending', 'in_flight', 'transient_retry']).toArray(),
     ]);
+    const queued = pending.filter(
+      (op) => op.parentId === campaignId && op.entityClass.startsWith('campaign_library_'),
+    );
+    const followed = followQueuedMoves(
+      {
+        races,
+        sources,
+        modifiers,
+        traits,
+        skills,
+        spells,
+        items: items.map(normalizeLibraryItemRow),
+        languages,
+        techniques,
+        styles,
+        enchantments,
+        activeEffects: effects,
+      } as unknown as LibraryGraph,
+      queued,
+    ) as unknown as LocalLibrary;
     // A locally edited rule is not the server revision it was based on. Resolve
     // against its exact definition until the queued write receives a revision.
-    const speculative = new Set(
-      pending
-        .filter(
-          (op) => op.parentId === campaignId && op.entityClass.startsWith('campaign_library_'),
-        )
-        .map((op) => op.entityId),
-    );
+    const speculative = new Set(queued.map((op) => op.entityId));
     const pricingRows = <T extends { id: string; revision: number }>(rows: T[]) =>
       rows.map((row) => (speculative.has(row.id) ? { ...row, revision: -1 } : row));
     const { keep, commit } = reuse();
     const library: LocalLibrary = {
-      races: keep(pricingRows(races)).sort(byName),
-      traits: keep(pricingRows(traits)).sort(
+      races: keep(pricingRows(followed.races)).sort(byName),
+      traits: keep(pricingRows(followed.traits)).sort(
         (a, b) => a.kind.localeCompare(b.kind) || byName(a, b),
       ),
-      skills: keep(skills).sort(byName),
-      spells: keep(spells).sort(byName),
-      items: keep(pricingRows(items.map(normalizeLibraryItemRow))).sort(byName),
-      languages: keep(languages).sort(byName),
-      techniques: keep(techniques).sort(byName),
-      styles: keep(styles).sort(byName),
-      enchantments: keep(enchantments).sort(byName),
-      activeEffects: keep(effects).sort(byName),
-      sources: keep(sources).sort(byName),
-      modifiers: keep(pricingRows(modifiers)).sort(byName),
+      skills: keep(followed.skills).sort(byName),
+      spells: keep(followed.spells).sort(byName),
+      items: keep(pricingRows(followed.items)).sort(byName),
+      languages: keep(followed.languages).sort(byName),
+      techniques: keep(followed.techniques).sort(byName),
+      styles: keep(followed.styles).sort(byName),
+      enchantments: keep(followed.enchantments).sort(byName),
+      activeEffects: keep(followed.activeEffects).sort(byName),
+      sources: keep(followed.sources).sort(byName),
+      modifiers: keep(pricingRows(followed.modifiers)).sort(byName),
     };
     commit();
     return library;
@@ -220,291 +226,252 @@ export function emptyLibrary(): LocalLibrary {
   };
 }
 
-/** Sections the in-app editor writes, with the shared schemas the server applies too. */
-export const EDITABLE_LIBRARY_CLASSES = {
-  races: {
-    entityClass: 'campaign_library_race',
-    noun: 'race',
-    create: libraryRaceCreate,
-    update: libraryRaceUpdate,
-  },
-  sources: {
-    entityClass: 'campaign_library_source',
-    noun: 'source',
-    create: librarySourceCreate,
-    update: librarySourceUpdate,
-  },
-  modifiers: {
-    entityClass: 'campaign_library_modifier',
-    noun: 'modifier',
-    create: libraryModifierCreate,
-    update: libraryModifierUpdate,
-  },
-  traits: {
-    entityClass: 'campaign_library_trait',
-    noun: 'trait',
-    create: libraryTraitCreate,
-    update: libraryTraitUpdate,
-  },
-  skills: {
-    entityClass: 'campaign_library_skill',
-    noun: 'skill',
-    create: librarySkillCreate,
-    update: librarySkillUpdate,
-  },
-  spells: {
-    entityClass: 'campaign_library_spell',
-    noun: 'spell',
-    create: librarySpellCreate,
-    update: librarySpellUpdate,
-  },
-  items: {
-    entityClass: 'campaign_library_item',
-    noun: 'item',
-    create: libraryItemCreate,
-    update: libraryItemUpdate,
-  },
-  languages: {
-    entityClass: 'campaign_library_language',
-    noun: 'language',
-    create: libraryLanguageCreate,
-    update: libraryLanguageUpdate,
-  },
-  techniques: {
-    entityClass: 'campaign_library_technique',
-    noun: 'technique',
-    create: libraryTechniqueCreate,
-    update: libraryTechniqueUpdate,
-  },
-  styles: {
-    entityClass: 'campaign_library_style',
-    noun: 'style',
-    create: libraryStyleCreate,
-    update: libraryStyleUpdate,
-  },
-  enchantments: {
-    entityClass: 'campaign_library_enchantment',
-    noun: 'enchantment',
-    create: libraryEnchantmentCreate,
-    update: libraryEnchantmentUpdate,
-  },
+/** How each category is stored and patched; creation uses the shared entry schemas. */
+export const LIBRARY_CLASSES = {
+  races: { entityClass: 'campaign_library_race', update: libraryRaceUpdate },
+  sources: { entityClass: 'campaign_library_source', update: librarySourceUpdate },
+  modifiers: { entityClass: 'campaign_library_modifier', update: libraryModifierUpdate },
+  traits: { entityClass: 'campaign_library_trait', update: libraryTraitUpdate },
+  skills: { entityClass: 'campaign_library_skill', update: librarySkillUpdate },
+  spells: { entityClass: 'campaign_library_spell', update: librarySpellUpdate },
+  items: { entityClass: 'campaign_library_item', update: libraryItemUpdate },
+  languages: { entityClass: 'campaign_library_language', update: libraryLanguageUpdate },
+  techniques: { entityClass: 'campaign_library_technique', update: libraryTechniqueUpdate },
+  styles: { entityClass: 'campaign_library_style', update: libraryStyleUpdate },
+  enchantments: { entityClass: 'campaign_library_enchantment', update: libraryEnchantmentUpdate },
   activeEffects: {
     entityClass: 'campaign_library_active_effect',
-    noun: 'active effect',
-    create: activeEffectDefinitionCreate,
     update: activeEffectDefinitionUpdate,
   },
-} as const satisfies Partial<
-  Record<
-    LibrarySectionKey,
-    {
-      entityClass: LibraryEntityClass;
-      noun: string;
-      create: { parse(value: unknown): unknown };
-      update: { parse(value: unknown): unknown };
-    }
-  >
+} as const satisfies Record<
+  LibrarySectionKey,
+  { entityClass: LibraryEntityClass; update: { parse(value: unknown): unknown } }
 >;
 
-export type EditableLibrarySection = keyof typeof EDITABLE_LIBRARY_CLASSES;
-
-/** The natural key the server's unique index enforces: kind + name for traits, name otherwise. */
-function naturalKey(section: EditableLibrarySection, body: Record<string, unknown>): string {
-  const name = String(body.name ?? '')
-    .trim()
-    .toLowerCase();
-  return libraryEntryKey({
-    ...body,
-    name,
-    ...(section === 'traits' ? { kind: String(body.kind) } : {}),
-  });
-}
-
-function firstIssue(error: unknown): string {
-  if (error && typeof error === 'object' && 'issues' in error) {
-    const issue = (error as { issues: { path: (string | number)[]; message: string }[] }).issues[0];
-    if (issue)
-      return issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message;
+/**
+ * Rules that name an entry follow it when its key or source changes. The server
+ * rewrites those rules in the transaction that moves the entry, and the cursor
+ * brings them here; until then the same rewrite is applied to what is read, so
+ * prices keep resolving while the move waits in the outbox.
+ */
+function followQueuedMoves(graph: LibraryGraph, queued: readonly OutboxEntry[]): LibraryGraph {
+  let result = graph;
+  for (const op of queued) {
+    if (op.command !== 'patch' || op.fieldPath !== undefined || !op.prevValue) continue;
+    const section = SECTION_BY_CLASS.get(op.entityClass);
+    const now = section && (result[section] ?? []).find((row) => row.id === op.entityId);
+    if (!now || section === 'sources') continue;
+    const before = { ...now, ...(op.prevValue as Partial<LibraryGraphEntry>) };
+    if (libraryEntryKey(before) === libraryEntryKey(now)) continue;
+    result = graphWith(result, section, before, now);
   }
-  return error instanceof Error ? error.message : 'Save failed';
+  return result;
+}
+const SECTION_BY_CLASS = new Map<string, LibrarySectionKey>(
+  LIBRARY_SECTIONS.map((section) => [LIBRARY_CLASSES[section].entityClass, section]),
+);
+
+/** The entry has the same name, source and kind as another one, so it needs a different one. */
+export class LibraryEntryClash extends Error {
+  constructor(
+    readonly section: LibrarySectionKey,
+    readonly entry: { readonly name: string; readonly source?: string | null | undefined },
+  ) {
+    super(
+      `Another ${sectionInfo(section).noun} here is already called ${entry.name}${entry.source ? ` in ${entry.source}` : ''}.`,
+    );
+  }
 }
 
 /**
- * Run every check the server would that the client can decide on its own,
- * so an invalid draft stays open in its form instead of being queued and
- * visibly rolled back later (AGENTS.md S13).
+ * The library as it will be once `after` replaces `before`. The server follows
+ * a changed key or source through every rule that names the entry; so does this.
+ */
+export function graphWith(
+  graph: LibraryGraph,
+  section: LibrarySectionKey,
+  before: LibraryGraphEntry | undefined,
+  after: LibraryGraphEntry,
+): LibraryGraph {
+  const next: Record<string, readonly LibraryGraphEntry[]> = {
+    ...graph,
+    [section]: [...(graph[section] ?? []).filter((row) => row.id !== after.id), after],
+  };
+  for (const { section: referring, entry } of before
+    ? followLibraryIdentity(graph, section, before, after)
+    : [])
+    next[referring] = (next[referring] ?? []).map((row) => (row.id === entry.id ? entry : row));
+  return next;
+}
+
+/** An entry that shares the natural key the server keeps unique, or undefined. */
+export const clashingEntry = (
+  graph: LibraryGraph,
+  section: LibrarySectionKey,
+  entry: LibraryGraphEntry,
+) =>
+  section === 'sources'
+    ? undefined
+    : (graph[section] ?? []).find(
+        (row) => row.id !== entry.id && libraryEntryKey(row) === libraryEntryKey(entry),
+      );
+
+/**
+ * Every check the server makes that this device can make too, so an invalid
+ * entry stays open in its editor instead of being queued and visibly rolled
+ * back later (AGENTS.md S13).
  */
 async function validateEntry(
-  section: EditableLibrarySection,
+  section: LibrarySectionKey,
   campaignId: string,
-  body: Record<string, unknown>,
-  existingId: string | null,
+  entry: Record<string, unknown> & { id: string },
+  before: LibraryGraphEntry | undefined,
 ): Promise<void> {
   if (section === 'races')
     validateRaceDefinition(
-      Object.fromEntries(Object.keys(libraryRaceCreate.shape).map((key) => [key, body[key]])),
+      Object.fromEntries(Object.keys(libraryRaceCreate.shape).map((key) => [key, entry[key]])),
     );
-  if (section === 'skills') {
+  if (section === 'skills')
     validateLibrarySkillSpecializationDefault(
-      String(body.name ?? ''),
-      body.specializationPolicy as never,
-      body.defaultSpecialization as string | null | undefined,
+      String(entry.name ?? ''),
+      entry.specializationPolicy as never,
+      entry.defaultSpecialization as string | null | undefined,
     );
-  }
   const graph = await readLocalLibraryGraph(campaignId);
-  validateLibraryGraph({
-    ...graph,
-    [section]: [
-      ...(graph[section] ?? []).filter((row) => row.id !== existingId),
-      {
-        ...body,
-        id: existingId ?? newClientId(),
-        name: String(body.name ?? ''),
-      } as LibraryGraphEntry,
-    ],
-  });
-  if (section === 'sources') return;
-  const entityClass = EDITABLE_LIBRARY_CLASSES[section].entityClass;
-  const table = syncEntityTable(entityClass);
-  if (!table) return;
-  const key = naturalKey(section, body);
-  const siblings = (await table.where('campaignId').equals(campaignId).toArray()) as Array<
-    Record<string, unknown> & { id: string }
-  >;
-  if (siblings.some((row) => row.id !== existingId && naturalKey(section, row) === key)) {
-    throw new Error(`A ${EDITABLE_LIBRARY_CLASSES[section].noun} with that name already exists`);
-  }
+  const after = entry as unknown as LibraryGraphEntry;
+  const clash = clashingEntry(graph, section, after);
+  if (clash) throw new LibraryEntryClash(section, clash as { name: string });
+  validateLibraryGraph(graphWith(graph, section, before, after));
 }
 
-export interface LibraryMutationState {
-  readonly isPending: boolean;
-  readonly error: Error | null;
-}
+const inHistory = (section: LibrarySectionKey, name: unknown) =>
+  `library ${sectionInfo(section).noun} "${String(name)}"`;
 
 /**
- * Local-first CRUD for one editable library section. Each call validates,
- * then writes Dexie and the outbox in one transaction; the form closes as
- * soon as the edit is durable. Later server rejections roll back with a
- * persisted toast and a row flash (S5).
+ * Local-first writes for library entries. Each call validates, then writes
+ * Dexie and the outbox in one transaction. Later server rejections roll back
+ * with a persisted toast and a row flash (S5).
  */
-export function useLibraryEntryMutations<Body extends Record<string, unknown>>(
-  campaignId: string | null,
-  section: EditableLibrarySection,
-) {
-  const config = EDITABLE_LIBRARY_CLASSES[section];
-  const [addOpen, setAddOpen] = useState(false);
-  const [editId, setEditId] = useState<string | null>(null);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [createState, setCreateState] = useState<LibraryMutationState>(idle);
-  const [updateState, setUpdateState] = useState<LibraryMutationState>(idle);
-  const [removeState, setRemoveState] = useState<LibraryMutationState>(idle);
-
-  async function run(
-    setState: (state: LibraryMutationState) => void,
-    work: () => Promise<void>,
-  ): Promise<boolean> {
-    setState({ isPending: true, error: null });
-    try {
-      await work();
-      setState(idle);
-      return true;
-    } catch (error) {
-      setState({ isPending: false, error: new Error(firstIssue(error)) });
-      return false;
-    }
-  }
-
-  const createAsync = async (raw: Body): Promise<void> => {
-    if (!campaignId) throw new Error('No campaign selected');
-    const body = config.create.parse(raw) as Record<string, unknown>;
-    await validateEntry(section, campaignId, body, null);
-    await enqueueCreate({
-      entityClass: config.entityClass,
-      entityId: newClientId(),
-      campaignId,
-      attemptedValue: body,
-      humanName: `library ${config.noun} "${String(body.name)}"`,
-    });
-  };
-
-  const updateAsync = async (id: string, raw: Body): Promise<void> => {
-    if (!campaignId) throw new Error('No campaign selected');
-    const body = config.update.parse(raw) as Record<string, unknown>;
-    const table = syncEntityTable(config.entityClass);
-    const current = (await table?.get(id)) as Record<string, unknown> | undefined;
-    if (!current) throw new Error(`This ${config.noun} no longer exists`);
-    const merged = { ...current, ...body };
-    await validateEntry(section, campaignId, merged, id);
-    await enqueueEntityPatch({
-      entityClass: config.entityClass,
-      entityId: id,
-      campaignId,
-      attemptedValue: body,
-      humanName: `library ${config.noun} "${String(merged.name)}"`,
-    });
-  };
-
-  const removeAsync = async (id: string): Promise<void> => {
-    if (!campaignId) throw new Error('No campaign selected');
-    const current = (await syncEntityTable(config.entityClass)?.get(id)) as
-      | Record<string, unknown>
-      | undefined;
-    const graph = await readLocalLibraryGraph(campaignId);
-    validateLibraryGraph({
-      ...graph,
-      [section]: (graph[section] ?? []).filter((row) => row.id !== id),
-    });
-    await enqueueDelete({
-      entityClass: config.entityClass,
-      entityId: id,
-      campaignId,
-      humanName: `library ${config.noun} "${String(current?.name ?? '')}"`,
-    });
-  };
-
-  return {
-    addOpen,
-    setAddOpen,
-    editId,
-    setEditId,
-    deleteId,
-    setDeleteId,
-    createAsync,
-    updateAsync,
-    removeAsync,
-    create: {
-      ...createState,
-      mutate: (body: Body) =>
-        void run(setCreateState, () => createAsync(body)).then((ok) => ok && setAddOpen(false)),
-    },
-    update: {
-      ...updateState,
-      mutate: ({ id, body }: { id: string; body: Body }) =>
-        void run(setUpdateState, () => updateAsync(id, body)).then(
-          (ok) => ok && setEditId((current) => (current === id ? null : current)),
-        ),
-    },
-    remove: {
-      ...removeState,
-      mutate: (id: string) =>
-        void run(setRemoveState, () => removeAsync(id)).then(
-          (ok) => ok && setDeleteId((current) => (current === id ? null : current)),
-        ),
-    },
-  };
+export async function createLibraryEntry(
+  campaignId: string,
+  section: LibrarySectionKey,
+  raw: Record<string, unknown>,
+): Promise<string> {
+  const body = ENTRY_SCHEMAS[section].parse(raw) as Record<string, unknown>;
+  const id = newClientId();
+  await validateEntry(section, campaignId, { ...body, id }, undefined);
+  await enqueueCreate({
+    entityClass: LIBRARY_CLASSES[section].entityClass,
+    entityId: id,
+    campaignId,
+    attemptedValue: body,
+    humanName: inHistory(section, body.name),
+  });
+  return id;
 }
 
-const idle: LibraryMutationState = { isPending: false, error: null };
+export async function updateLibraryEntry(
+  campaignId: string,
+  section: LibrarySectionKey,
+  id: string,
+  raw: Record<string, unknown>,
+): Promise<void> {
+  const { entityClass, update } = LIBRARY_CLASSES[section];
+  const body = update.parse(raw) as Record<string, unknown>;
+  const current = (await syncEntityTable(entityClass)?.get(id)) as LibraryGraphEntry | undefined;
+  if (!current) throw new Error(`This ${sectionInfo(section).noun} no longer exists.`);
+  const merged = { ...current, ...body, id };
+  await validateEntry(section, campaignId, merged, current);
+  await enqueueEntityPatch({
+    entityClass,
+    entityId: id,
+    campaignId,
+    attemptedValue: body,
+    humanName: inHistory(section, merged.name),
+  });
+}
 
-export async function readLocalLibraryGraph(campaignId: string): Promise<LibraryGraph> {
+/** One gesture over several entries of a category: all of them are queued, or none. */
+export async function patchLibraryEntries(
+  campaignId: string,
+  section: LibrarySectionKey,
+  patches: readonly { readonly id: string; readonly name: string; readonly body: object }[],
+): Promise<void> {
+  const { entityClass, update } = LIBRARY_CLASSES[section];
+  const batchId = patches.length > 1 ? newBatchId() : undefined;
   const db = getLocalDb();
-  return Object.fromEntries(
-    await Promise.all(
+  const table = syncEntityTable(entityClass);
+  if (!table) return;
+  await db.transaction('rw', [db.outbox, table], async () => {
+    for (const { id, name, body } of patches)
+      await enqueueEntityPatch({
+        entityClass,
+        entityId: id,
+        campaignId,
+        attemptedValue: update.parse(body) as Record<string, unknown>,
+        humanName: inHistory(section, name),
+        batchId,
+      });
+  });
+}
+
+/** The entries whose rules name `entry`. */
+export const referringEntries = (
+  graph: LibraryGraph,
+  section: LibrarySectionKey,
+  entry: LibraryGraphEntry,
+) =>
+  followLibraryIdentity(graph, section, entry, {
+    ...entry,
+    key: `${canonicalLibraryKey(entry.key || entry.name)} (removed)`,
+  });
+
+/** Deletes the entries together. A rule goes before what it refers to, as the server requires. */
+export async function deleteLibraryEntries(
+  campaignId: string,
+  section: LibrarySectionKey,
+  entries: readonly { readonly id: string; readonly name: string }[],
+): Promise<void> {
+  const graph = await readLocalLibraryGraph(campaignId);
+  const doomed = new Set(entries.map((entry) => entry.id));
+  validateLibraryGraph({
+    ...graph,
+    [section]: (graph[section] ?? []).filter((row) => !doomed.has(row.id ?? '')),
+  });
+  const ordered: (typeof entries)[number][] = [];
+  const place = (id: string | undefined) => {
+    const entry = entries.find((item) => item.id === id);
+    if (!entry || !doomed.delete(entry.id)) return;
+    const row = graph[section]?.find((item) => item.id === id);
+    for (const { entry: referring } of row ? referringEntries(graph, section, row) : [])
+      place(referring.id);
+    ordered.push(entry);
+  };
+  for (const entry of entries) place(entry.id);
+  await enqueueDeletes(
+    ordered.map(({ id, name }) => ({
+      entityClass: LIBRARY_CLASSES[section].entityClass,
+      entityId: id,
+      campaignId,
+      humanName: inHistory(section, name),
+    })),
+  );
+}
+
+async function readLocalLibraryGraph(campaignId: string): Promise<LibraryGraph> {
+  const db = getLocalDb();
+  const [stores, queued] = await Promise.all([
+    Promise.all(
       LIBRARY_STORE_NAMES.map(async (name) => {
         const suffix = name.replace('campaignLibrary', '');
         const key = suffix[0]?.toLowerCase() + suffix.slice(1);
         return [key, await db.table(name).where('campaignId').equals(campaignId).toArray()];
       }),
     ),
-  ) as LibraryGraph;
+    db.outbox.where('status').anyOf(['pending', 'in_flight', 'transient_retry']).toArray(),
+  ]);
+  return followQueuedMoves(
+    Object.fromEntries(stores) as LibraryGraph,
+    queued.filter((op) => op.parentId === campaignId),
+  );
 }
