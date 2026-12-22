@@ -64,9 +64,10 @@ export const citationLine: EntryLine = entryLine<Citation>({
       const rest = typed.slice(book.abbreviation.length);
       if (
         typed.toLowerCase().startsWith(book.abbreviation.toLowerCase()) &&
-        /^(?:$|[\s:,\d]|pp?\.?\s*\d)/i.test(rest)
+        /^(?:$|[\s:,\d]|[-–]\s*\d|pp?\.?\s*\d)/i.test(rest)
       ) {
-        const locator = rest.replace(/^[\s:,]*(?:pp?\.\s*|pp?\s*(?=\d))?/i, '').trim() || null;
+        const locator =
+          rest.replace(/^[\s:,]*(?:[-–]\s*(?=\d)|pp?\.\s*|pp?\s*(?=\d))?/i, '').trim() || null;
         const citation = { sourceId: book.id, locator, source: null };
         // Sheets show at most 40 characters of a citation; a longer one is the book alone.
         const built = citationText(citation, context) ?? '';

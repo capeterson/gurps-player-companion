@@ -19,7 +19,7 @@ const libraries = ['lantern_coast', 'sample_library'].map((file) => {
     readFileSync(new URL(`../../../../bootstrap/${file}.yaml`, import.meta.url), 'utf8'),
   );
   // Some bundled entries cite a book by abbreviation without defining it.
-  const cited = JSON.stringify(doc.library).matchAll(/"source":"([A-Z]+)\d/g);
+  const cited = JSON.stringify(doc.library).matchAll(/"source":"([A-Z]+)-?\d/g);
   const defined = doc.library.sources ?? [];
   const missing = [...new Set([...cited].map(([, abbreviation]) => abbreviation ?? ''))]
     .filter((abbreviation) => !defined.some((source) => source.abbreviation === abbreviation))
@@ -84,7 +84,10 @@ for (const { file, library, context } of libraries)
           const fresh = readEntryDocument(section, text, context);
           if (!fresh.ok) throw new Error(`${text}\n${JSON.stringify(fresh.problems, null, 1)}`);
           for (const line of ENTRY_LINES[section]) {
-            const before = line.rules(entry, context).map((rule) => line.write(rule, context));
+            // "B-43" is the same citation as "B43".
+            const before = line
+              .rules(entry, context)
+              .map((rule) => line.write(rule, context)?.replace(/^([A-Z]+)-(?=\d)/, '$1'));
             const after = line.rules(fresh.body, context).map((rule) => line.write(rule, context));
             expect({ text, id: line.id, after }).toEqual({ text, id: line.id, after: before });
           }
