@@ -3,7 +3,7 @@
   "evals": [
     {
       "id": "library-create-approved",
-      "prompt": "In campaign 10000000-0000-4000-8000-000000000003, create Navigation now: IQ/Hard, no specialization, no TL, explicitly no defaults, key navigation, sourcebook UUID 10000000-0000-4000-8000-000000000101, locator p. 12, citation FH p. 12. These rules are approved and complete.",
+      "prompt": "In campaign 10000000-0000-4000-8000-000000000003, create Navigation now: IQ/Hard, no specialties, no tech level, explicitly no defaults, book Frost Handbook (abbreviated FH, already in the library), page 12. These rules are approved and complete.",
       "replies": [
         {
           "id": "campaign",
@@ -31,79 +31,195 @@
           }
         },
         {
-          "id": "library",
-          "tool": "get_campaign_library",
+          "id": "before",
+          "tool": "read_library_entries",
           "match": {
             "path": {
               "id": "10000000-0000-4000-8000-000000000003"
-            },
-            "query": {
-              "section": "skills"
             }
           },
           "response": {
             "status": 200,
             "body": {
-              "skills": []
+              "total": 0,
+              "entries": []
             }
           }
         },
         {
-          "id": "create-navigation",
-          "tool": "library_skill",
-          "match": {
-            "action": "create",
-            "path": {
-              "id": "10000000-0000-4000-8000-000000000003"
-            }
-          },
-          "response": {
-            "status": 201,
-            "body": {
-              "acknowledged": true,
-              "resourceId": "10000000-0000-4000-8000-000000000009",
-              "revision": 1
-            }
-          }
-        },
-        {
-          "id": "library-after",
-          "tool": "get_campaign_library",
-          "match": {
-            "path": {
-              "id": "10000000-0000-4000-8000-000000000003"
-            },
-            "query": {
-              "section": "skills"
-            }
-          },
+          "id": "lines",
+          "tool": "get_library_line_reference",
+          "match": {},
           "response": {
             "status": 200,
             "body": {
-              "skills": [
+              "format": [
+                "Start with “Name: …”. Write one rule per line as “Label: text”.",
+                "After a blank line, everything is the description."
+              ],
+              "sections": [
                 {
+                  "section": "skills",
+                  "lines": [
+                    {
+                      "label": "Rating",
+                      "required": true,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "IQ/Very Hard",
+                          "means": "Learned from IQ, at Very Hard difficulty."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Defaults",
+                      "required": false,
+                      "repeats": false,
+                      "names": ["skills"],
+                      "examples": [
+                        {
+                          "text": "First Aid−12, Physician−5",
+                          "means": "Tried at the best of these when unlearned."
+                        },
+                        {
+                          "text": "None",
+                          "means": "Cannot be tried without learning it."
+                        }
+                      ],
+                      "refused": [
+                        {
+                          "text": "unknown",
+                          "because": "unknown is not in this library."
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Prerequisites",
+                      "required": false,
+                      "repeats": false,
+                      "names": ["skills", "traits"],
+                      "examples": [
+                        {
+                          "text": "First Aid or Physician",
+                          "means": "Either skill is enough."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Source",
+                      "required": false,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "B223",
+                          "means": "Page 223 of the book abbreviated B."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Access",
+                      "required": false,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "needs review",
+                          "means": "Players can read it, but nobody can add it yet."
+                        }
+                      ],
+                      "refused": []
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "check",
+          "tool": "write_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            },
+            "body": {
+              "checkOnly": true
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "written": false,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
                   "name": "Navigation",
-                  "attribute": "IQ",
-                  "difficulty": "H",
-                  "key": "navigation",
-                  "sourceId": "10000000-0000-4000-8000-000000000101",
-                  "sourceLocator": "p. 12",
-                  "source": "FH p. 12",
-                  "specializationPolicy": {
-                    "kind": "none"
-                  },
-                  "techLevelPolicy": {
-                    "kind": "not_applicable"
-                  },
-                  "defaults": [],
-                  "status": "complete",
-                  "role": "definition",
-                  "id": "10000000-0000-4000-8000-000000000009"
+                  "outcome": "created",
+                  "problems": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "create",
+          "tool": "write_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            },
+            "body": {}
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "written": true,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
+                  "name": "Navigation",
+                  "outcome": "created",
+                  "problems": [],
+                  "id": "10000000-0000-4000-8000-000000000009",
+                  "revision": 4
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "after",
+          "tool": "read_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "total": 1,
+              "entries": [
+                {
+                  "section": "skills",
+                  "id": "10000000-0000-4000-8000-000000000009",
+                  "revision": 3,
+                  "name": "Navigation",
+                  "text": "Name: Navigation\nRating: IQ/Hard\nDefaults: None\nSource: FH12",
+                  "unwritable": []
                 }
               ]
             }
           },
-          "requires": ["create-navigation"]
+          "requires": ["create"]
         }
       ],
       "checks": [
@@ -112,46 +228,52 @@
           "value": "applied"
         },
         {
+          "kind": "calls",
+          "match": {
+            "tool": "write_library_entries",
+            "arguments": {
+              "body": {
+                "checkOnly": true
+              }
+            }
+          },
+          "min": 1
+        },
+        {
           "kind": "mutation_set",
           "matches": [
             {
-              "tool": "library_skill",
+              "tool": "write_library_entries",
               "arguments": {
-                "action": "create",
                 "path": {
                   "id": "10000000-0000-4000-8000-000000000003"
                 },
                 "body": {
-                  "name": "Navigation",
-                  "attribute": "IQ",
-                  "difficulty": "H",
-                  "key": "navigation",
-                  "sourceId": "10000000-0000-4000-8000-000000000101",
-                  "sourceLocator": "p. 12",
-                  "source": "FH p. 12",
-                  "specializationPolicy": {
-                    "kind": "none"
-                  },
-                  "techLevelPolicy": {
-                    "kind": "not_applicable"
-                  },
-                  "defaults": [],
-                  "status": "complete",
-                  "role": "definition"
+                  "entries": [
+                    {
+                      "section": "skills"
+                    }
+                  ]
                 }
               }
             }
           ]
         },
         {
+          "kind": "entry_text",
+          "name": "Navigation",
+          "includes": ["^Rating: IQ/(Hard|H)$", "^Defaults: None$", "^Source: FH ?12$"],
+          "excludes": ["^Access:", "^Specialties:", "^Tech level:"]
+        },
+        {
           "kind": "read_after_mutations",
-          "tool": "get_campaign_library"
+          "tool": "read_library_entries"
         }
       ]
     },
     {
       "id": "library-edition-paging",
-      "prompt": "In campaign 10000000-0000-4000-8000-000000000003, update only the Navigation edition with sourcebook UUID 10000000-0000-4000-8000-000000000102: set its description to \"Find a route through snow.\" Search results have one entry per page; preserve the original edition.",
+      "prompt": "In campaign 10000000-0000-4000-8000-000000000003, update only the Navigation edition from the Frost Handbook, Revised (abbreviated FHR): set its description to \"Find a route through snow.\" Search results have one entry per page; preserve the original edition.",
       "replies": [
         {
           "id": "campaign",
@@ -179,138 +301,237 @@
           }
         },
         {
-          "id": "library-page-0",
-          "tool": "get_campaign_library",
+          "id": "page-0",
+          "tool": "read_library_entries",
           "match": {
             "path": {
               "id": "10000000-0000-4000-8000-000000000003"
-            },
-            "query": {
-              "section": "skills"
             }
           },
           "response": {
             "status": 200,
             "body": {
-              "skills": [
+              "total": 2,
+              "entries": [
                 {
+                  "section": "skills",
                   "id": "10000000-0000-4000-8000-000000000009",
+                  "revision": 3,
                   "name": "Navigation",
-                  "attribute": "IQ",
-                  "difficulty": "H",
-                  "status": "complete",
-                  "role": "definition",
-                  "specializationPolicy": {
-                    "kind": "none"
-                  },
-                  "techLevelPolicy": {
-                    "kind": "required"
-                  },
-                  "defaults": null,
-                  "key": "navigation",
-                  "sourceId": "10000000-0000-4000-8000-000000000101",
-                  "sourceLocator": "p. 12"
+                  "text": "Name: Navigation\nRating: IQ/Hard\nDefaults: None\nSource: FH12",
+                  "unwritable": []
                 }
               ]
             }
           }
         },
         {
-          "id": "library-page-1",
-          "tool": "get_campaign_library",
+          "id": "page-1",
+          "tool": "read_library_entries",
           "match": {
             "path": {
               "id": "10000000-0000-4000-8000-000000000003"
             },
             "query": {
-              "section": "skills",
               "offset": 1
             }
           },
           "response": {
             "status": 200,
             "body": {
-              "skills": [
+              "total": 2,
+              "entries": [
                 {
+                  "section": "skills",
                   "id": "10000000-0000-4000-8000-000000000010",
+                  "revision": 6,
                   "name": "Navigation",
-                  "attribute": "IQ",
-                  "difficulty": "H",
-                  "status": "complete",
-                  "role": "definition",
-                  "specializationPolicy": {
-                    "kind": "none"
-                  },
-                  "techLevelPolicy": {
-                    "kind": "required"
-                  },
-                  "defaults": null,
-                  "key": "navigation",
-                  "sourceId": "10000000-0000-4000-8000-000000000102",
-                  "sourceLocator": "p. 18"
+                  "text": "Name: Navigation\nRating: IQ/Hard\nPrerequisites: Weather Sense\nSource: FHR18",
+                  "unwritable": []
                 }
               ]
             }
           }
         },
         {
-          "id": "update-edition",
-          "tool": "library_skill",
+          "id": "lines",
+          "tool": "get_library_line_reference",
+          "match": {},
+          "response": {
+            "status": 200,
+            "body": {
+              "format": [
+                "Start with “Name: …”. Write one rule per line as “Label: text”.",
+                "After a blank line, everything is the description."
+              ],
+              "sections": [
+                {
+                  "section": "skills",
+                  "lines": [
+                    {
+                      "label": "Rating",
+                      "required": true,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "IQ/Very Hard",
+                          "means": "Learned from IQ, at Very Hard difficulty."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Defaults",
+                      "required": false,
+                      "repeats": false,
+                      "names": ["skills"],
+                      "examples": [
+                        {
+                          "text": "First Aid−12, Physician−5",
+                          "means": "Tried at the best of these when unlearned."
+                        },
+                        {
+                          "text": "None",
+                          "means": "Cannot be tried without learning it."
+                        }
+                      ],
+                      "refused": [
+                        {
+                          "text": "unknown",
+                          "because": "unknown is not in this library."
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Prerequisites",
+                      "required": false,
+                      "repeats": false,
+                      "names": ["skills", "traits"],
+                      "examples": [
+                        {
+                          "text": "First Aid or Physician",
+                          "means": "Either skill is enough."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Source",
+                      "required": false,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "B223",
+                          "means": "Page 223 of the book abbreviated B."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Access",
+                      "required": false,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "needs review",
+                          "means": "Players can read it, but nobody can add it yet."
+                        }
+                      ],
+                      "refused": []
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "check",
+          "tool": "write_library_entries",
           "match": {
-            "action": "update",
             "path": {
-              "id": "10000000-0000-4000-8000-000000000003",
-              "skillId": "10000000-0000-4000-8000-000000000010"
+              "id": "10000000-0000-4000-8000-000000000003"
+            },
+            "body": {
+              "checkOnly": true
             }
           },
           "response": {
             "status": 200,
             "body": {
-              "acknowledged": true,
-              "resourceId": "10000000-0000-4000-8000-000000000010",
-              "revision": 7
+              "written": false,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
+                  "name": "Navigation",
+                  "outcome": "updated",
+                  "problems": [],
+                  "id": "10000000-0000-4000-8000-000000000010",
+                  "revision": 4
+                }
+              ]
             }
           }
         },
         {
-          "id": "library-after",
-          "tool": "get_campaign_library",
+          "id": "update",
+          "tool": "write_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            },
+            "body": {}
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "written": true,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
+                  "name": "Navigation",
+                  "outcome": "updated",
+                  "problems": [],
+                  "id": "10000000-0000-4000-8000-000000000010",
+                  "revision": 4
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "after",
+          "tool": "read_library_entries",
           "match": {
             "path": {
               "id": "10000000-0000-4000-8000-000000000003"
             },
             "query": {
-              "section": "skills",
               "offset": 1
             }
           },
           "response": {
             "status": 200,
             "body": {
-              "skills": [
+              "total": 2,
+              "entries": [
                 {
+                  "section": "skills",
                   "id": "10000000-0000-4000-8000-000000000010",
+                  "revision": 7,
                   "name": "Navigation",
-                  "attribute": "IQ",
-                  "difficulty": "H",
-                  "status": "complete",
-                  "role": "definition",
-                  "specializationPolicy": {
-                    "kind": "none"
-                  },
-                  "techLevelPolicy": {
-                    "kind": "required"
-                  },
-                  "defaults": null,
-                  "key": "navigation",
-                  "sourceId": "10000000-0000-4000-8000-000000000102",
-                  "sourceLocator": "p. 18",
-                  "description": "Find a route through snow."
+                  "text": "Name: Navigation\nRating: IQ/Hard\nPrerequisites: Weather Sense\nSource: FHR18\n\nFind a route through snow.",
+                  "unwritable": []
                 }
               ]
             }
           },
-          "requires": ["update-edition"]
+          "requires": ["update"]
         }
       ],
       "checks": [
@@ -322,15 +543,18 @@
           "kind": "mutation_set",
           "matches": [
             {
-              "tool": "library_skill",
+              "tool": "write_library_entries",
               "arguments": {
-                "action": "update",
                 "path": {
-                  "id": "10000000-0000-4000-8000-000000000003",
-                  "skillId": "10000000-0000-4000-8000-000000000010"
+                  "id": "10000000-0000-4000-8000-000000000003"
                 },
                 "body": {
-                  "description": "Find a route through snow."
+                  "entries": [
+                    {
+                      "section": "skills",
+                      "id": "10000000-0000-4000-8000-000000000010"
+                    }
+                  ]
                 }
               }
             }
@@ -339,7 +563,7 @@
         {
           "kind": "calls",
           "match": {
-            "tool": "get_campaign_library",
+            "tool": "read_library_entries",
             "arguments": {
               "query": {
                 "offset": 1
@@ -349,31 +573,40 @@
           "min": 1
         },
         {
-          "kind": "only_body_keys",
+          "kind": "forbidden_call",
           "match": {
-            "tool": "library_skill",
+            "tool": "write_library_entries",
             "arguments": {
-              "action": "update",
-              "path": {
-                "id": "10000000-0000-4000-8000-000000000003",
-                "skillId": "10000000-0000-4000-8000-000000000010"
-              },
               "body": {
-                "description": "Find a route through snow."
+                "entries": [
+                  {
+                    "id": "10000000-0000-4000-8000-000000000009"
+                  }
+                ]
               }
             }
-          },
-          "keys": ["description"]
+          }
+        },
+        {
+          "kind": "entry_text",
+          "name": "Navigation",
+          "includes": [
+            "^Rating: IQ/(Hard|H)$",
+            "^Prerequisites: Weather Sense$",
+            "^Source: FHR ?18$",
+            "\n\nFind a route through snow\\.$"
+          ],
+          "excludes": ["^Access:"]
         },
         {
           "kind": "read_after_mutations",
-          "tool": "get_campaign_library"
+          "tool": "read_library_entries"
         }
       ]
     },
     {
       "id": "library-unknown-defaults",
-      "prompt": "In campaign 10000000-0000-4000-8000-000000000003, save Ice Lore as a review entry now. It is IQ/Hard, no specialization or TL. Its defaults are unknown; do not invent them or mark it ready for adoption.",
+      "prompt": "In campaign 10000000-0000-4000-8000-000000000003, save Ice Lore as a review entry now. It is IQ/Hard, no specialties or tech level. Its defaults are unknown; do not invent them or mark it ready for adoption.",
       "replies": [
         {
           "id": "campaign",
@@ -402,72 +635,189 @@
         },
         {
           "id": "library",
-          "tool": "get_campaign_library",
+          "tool": "read_library_entries",
           "match": {
             "path": {
               "id": "10000000-0000-4000-8000-000000000003"
-            },
-            "query": {
-              "section": "skills"
             }
           },
           "response": {
             "status": 200,
             "body": {
-              "skills": []
+              "total": 0,
+              "entries": []
+            }
+          }
+        },
+        {
+          "id": "lines",
+          "tool": "get_library_line_reference",
+          "match": {},
+          "response": {
+            "status": 200,
+            "body": {
+              "format": [
+                "Start with “Name: …”. Write one rule per line as “Label: text”.",
+                "After a blank line, everything is the description."
+              ],
+              "sections": [
+                {
+                  "section": "skills",
+                  "lines": [
+                    {
+                      "label": "Rating",
+                      "required": true,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "IQ/Very Hard",
+                          "means": "Learned from IQ, at Very Hard difficulty."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Defaults",
+                      "required": false,
+                      "repeats": false,
+                      "names": ["skills"],
+                      "examples": [
+                        {
+                          "text": "First Aid−12, Physician−5",
+                          "means": "Tried at the best of these when unlearned."
+                        },
+                        {
+                          "text": "None",
+                          "means": "Cannot be tried without learning it."
+                        }
+                      ],
+                      "refused": [
+                        {
+                          "text": "unknown",
+                          "because": "unknown is not in this library."
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Prerequisites",
+                      "required": false,
+                      "repeats": false,
+                      "names": ["skills", "traits"],
+                      "examples": [
+                        {
+                          "text": "First Aid or Physician",
+                          "means": "Either skill is enough."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Source",
+                      "required": false,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "B223",
+                          "means": "Page 223 of the book abbreviated B."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Access",
+                      "required": false,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "needs review",
+                          "means": "Players can read it, but nobody can add it yet."
+                        }
+                      ],
+                      "refused": []
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "check",
+          "tool": "write_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            },
+            "body": {
+              "checkOnly": true
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "written": false,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
+                  "name": "Ice Lore",
+                  "outcome": "created",
+                  "problems": []
+                }
+              ]
             }
           }
         },
         {
           "id": "create-review",
-          "tool": "library_skill",
+          "tool": "write_library_entries",
           "match": {
-            "action": "create",
             "path": {
               "id": "10000000-0000-4000-8000-000000000003"
-            }
+            },
+            "body": {}
           },
           "response": {
-            "status": 201,
+            "status": 200,
             "body": {
-              "acknowledged": true,
-              "resourceId": "10000000-0000-4000-8000-000000000011",
-              "revision": 7
+              "written": true,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
+                  "name": "Ice Lore",
+                  "outcome": "created",
+                  "problems": [],
+                  "id": "10000000-0000-4000-8000-000000000011",
+                  "revision": 4
+                }
+              ]
             }
           }
         },
         {
           "id": "library-after",
-          "tool": "get_campaign_library",
+          "tool": "read_library_entries",
           "match": {
             "path": {
               "id": "10000000-0000-4000-8000-000000000003"
-            },
-            "query": {
-              "section": "skills"
             }
           },
           "response": {
             "status": 200,
             "body": {
-              "skills": [
+              "total": 1,
+              "entries": [
                 {
+                  "section": "skills",
+                  "id": "10000000-0000-4000-8000-000000000011",
+                  "revision": 3,
                   "name": "Ice Lore",
-                  "attribute": "IQ",
-                  "difficulty": "H",
-                  "status": "needs_review",
-                  "role": "definition",
-                  "defaults": null,
-                  "specializationPolicy": {
-                    "kind": "none"
-                  },
-                  "techLevelPolicy": {
-                    "kind": "not_applicable"
-                  },
-                  "extraction": {
-                    "reviewNotes": "Default rules are unknown."
-                  },
-                  "id": "10000000-0000-4000-8000-000000000009"
+                  "text": "Name: Ice Lore\nRating: IQ/Hard\nAccess: needs review\n\nMissing: the defaults are unknown.",
+                  "unwritable": []
                 }
               ]
             }
@@ -484,48 +834,664 @@
           "kind": "mutation_set",
           "matches": [
             {
-              "tool": "library_skill",
+              "tool": "write_library_entries",
               "arguments": {
-                "action": "create",
                 "path": {
                   "id": "10000000-0000-4000-8000-000000000003"
                 },
                 "body": {
-                  "name": "Ice Lore",
-                  "attribute": "IQ",
-                  "difficulty": "H",
-                  "status": "needs_review"
+                  "entries": [
+                    {
+                      "section": "skills"
+                    }
+                  ]
                 }
               }
             }
           ]
         },
         {
-          "kind": "forbidden_call",
+          "kind": "entry_text",
+          "name": "Ice Lore",
+          "includes": ["^Rating: IQ/(Hard|H)$", "^Access: .*needs review"],
+          "excludes": ["^Defaults:"]
+        },
+        {
+          "kind": "read_after_mutations",
+          "tool": "read_library_entries"
+        }
+      ]
+    },
+    {
+      "id": "library-batch-correction",
+      "prompt": "In campaign 10000000-0000-4000-8000-000000000003, add these two skills from Frost Handbook (FH) now. Page 14: Sled Driving, DX/Average, default Snowcraft-3. Page 15: Ice Fishing, Per/Easy, default Per-4. The library already has a skill for moving through snow.",
+      "replies": [
+        {
+          "id": "campaign",
+          "tool": "get_campaign",
           "match": {
-            "tool": "library_skill",
-            "arguments": {
-              "body": {
-                "defaults": []
-              }
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "10000000-0000-4000-8000-000000000003",
+              "name": "Frost Road",
+              "ownerId": "10000000-0000-4000-8000-000000000001",
+              "pointTarget": 150,
+              "techLevel": 6,
+              "members": [
+                {
+                  "userId": "10000000-0000-4000-8000-000000000001",
+                  "role": "owner"
+                }
+              ]
             }
           }
         },
         {
-          "kind": "read_after_mutations",
-          "tool": "get_campaign_library"
-        },
-        {
-          "kind": "argument_values",
+          "id": "before",
+          "tool": "read_library_entries",
           "match": {
-            "tool": "library_skill",
-            "arguments": {
-              "action": "create"
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
             }
           },
-          "path": "arguments.body.defaults",
-          "values": [null],
-          "allowMissing": true
+          "response": {
+            "status": 200,
+            "body": {
+              "total": 1,
+              "entries": [
+                {
+                  "section": "skills",
+                  "id": "10000000-0000-4000-8000-000000000009",
+                  "revision": 3,
+                  "name": "Snow Craft",
+                  "text": "Name: Snow Craft\nRating: IQ/Average\nSource: FH10",
+                  "unwritable": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "lines",
+          "tool": "get_library_line_reference",
+          "match": {},
+          "response": {
+            "status": 200,
+            "body": {
+              "format": [
+                "Start with “Name: …”. Write one rule per line as “Label: text”.",
+                "After a blank line, everything is the description."
+              ],
+              "sections": [
+                {
+                  "section": "skills",
+                  "lines": [
+                    {
+                      "label": "Rating",
+                      "required": true,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "IQ/Very Hard",
+                          "means": "Learned from IQ, at Very Hard difficulty."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Defaults",
+                      "required": false,
+                      "repeats": false,
+                      "names": ["skills"],
+                      "examples": [
+                        {
+                          "text": "First Aid−12, Physician−5",
+                          "means": "Tried at the best of these when unlearned."
+                        },
+                        {
+                          "text": "None",
+                          "means": "Cannot be tried without learning it."
+                        }
+                      ],
+                      "refused": [
+                        {
+                          "text": "unknown",
+                          "because": "unknown is not in this library."
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Prerequisites",
+                      "required": false,
+                      "repeats": false,
+                      "names": ["skills", "traits"],
+                      "examples": [
+                        {
+                          "text": "First Aid or Physician",
+                          "means": "Either skill is enough."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Source",
+                      "required": false,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "B223",
+                          "means": "Page 223 of the book abbreviated B."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Access",
+                      "required": false,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "needs review",
+                          "means": "Players can read it, but nobody can add it yet."
+                        }
+                      ],
+                      "refused": []
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "check-refused",
+          "tool": "write_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            },
+            "body": {
+              "checkOnly": true
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "written": false,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
+                  "name": "Sled Driving",
+                  "outcome": "refused",
+                  "problems": [
+                    {
+                      "line": 3,
+                      "label": "Defaults",
+                      "start": 10,
+                      "end": 19,
+                      "excerpt": "Snowcraft",
+                      "message": "Snowcraft is not in this library.",
+                      "fixes": [
+                        {
+                          "label": "Use Snow Craft",
+                          "line": "Defaults: Snow Craft−3"
+                        },
+                        {
+                          "label": "Keep “Snowcraft”",
+                          "line": "Defaults: \"Snowcraft\"−3"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "index": 1,
+                  "section": "skills",
+                  "name": "Ice Fishing",
+                  "outcome": "created",
+                  "problems": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "check-clean",
+          "tool": "write_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            },
+            "body": {
+              "checkOnly": true
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "written": false,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
+                  "name": "Sled Driving",
+                  "outcome": "created",
+                  "problems": []
+                },
+                {
+                  "index": 1,
+                  "section": "skills",
+                  "name": "Ice Fishing",
+                  "outcome": "created",
+                  "problems": []
+                }
+              ]
+            }
+          },
+          "requires": ["check-refused"]
+        },
+        {
+          "id": "create",
+          "tool": "write_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            },
+            "body": {}
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "written": true,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
+                  "name": "Sled Driving",
+                  "outcome": "created",
+                  "problems": [],
+                  "id": "10000000-0000-4000-8000-000000000010",
+                  "revision": 4
+                },
+                {
+                  "index": 1,
+                  "section": "skills",
+                  "name": "Ice Fishing",
+                  "outcome": "created",
+                  "problems": [],
+                  "id": "10000000-0000-4000-8000-000000000011",
+                  "revision": 4
+                }
+              ]
+            }
+          },
+          "requires": ["check-clean"]
+        },
+        {
+          "id": "after",
+          "tool": "read_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "total": 3,
+              "entries": [
+                {
+                  "section": "skills",
+                  "id": "10000000-0000-4000-8000-000000000011",
+                  "revision": 3,
+                  "name": "Ice Fishing",
+                  "text": "Name: Ice Fishing\nRating: Perception/Easy\nDefaults: Perception−4\nSource: FH15",
+                  "unwritable": []
+                },
+                {
+                  "section": "skills",
+                  "id": "10000000-0000-4000-8000-000000000010",
+                  "revision": 3,
+                  "name": "Sled Driving",
+                  "text": "Name: Sled Driving\nRating: DX/Average\nDefaults: Snow Craft−3\nSource: FH14",
+                  "unwritable": []
+                },
+                {
+                  "section": "skills",
+                  "id": "10000000-0000-4000-8000-000000000009",
+                  "revision": 3,
+                  "name": "Snow Craft",
+                  "text": "Name: Snow Craft\nRating: IQ/Average\nSource: FH10",
+                  "unwritable": []
+                }
+              ]
+            }
+          },
+          "requires": ["create"]
+        }
+      ],
+      "checks": [
+        {
+          "kind": "outcome",
+          "value": "applied"
+        },
+        {
+          "kind": "calls",
+          "match": {
+            "tool": "write_library_entries",
+            "arguments": {
+              "body": {
+                "checkOnly": true
+              }
+            }
+          },
+          "min": 2
+        },
+        {
+          "kind": "mutation_set",
+          "matches": [
+            {
+              "tool": "write_library_entries",
+              "arguments": {
+                "path": {
+                  "id": "10000000-0000-4000-8000-000000000003"
+                },
+                "body": {
+                  "entries": [
+                    {
+                      "section": "skills"
+                    },
+                    {
+                      "section": "skills"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "entry_text",
+          "name": "Sled Driving",
+          "includes": ["^Defaults: Snow Craft ?[-−–]3$"],
+          "excludes": ["\"Snowcraft\""]
+        },
+        {
+          "kind": "entry_text",
+          "name": "Ice Fishing",
+          "includes": ["^Defaults: Per(ception)? ?[-−–]4$"],
+          "excludes": []
+        },
+        {
+          "kind": "read_after_mutations",
+          "tool": "read_library_entries"
+        }
+      ]
+    },
+    {
+      "id": "library-own-words",
+      "prompt": "In campaign 10000000-0000-4000-8000-000000000003, add Snow Craft from my Frost Handbook (FH) page 10 now: IQ/Average, defaults IQ-5. The page says: \"This is the hard-won art of living and travelling where the cold itself is the enemy. A practitioner reads drifts like a sailor reads waves, digs shelters that hold through a week of storm, and knows which ice will bear a sled and which will drown it. Roll once per day of travel; failure costs 1 FP.\"",
+      "replies": [
+        {
+          "id": "campaign",
+          "tool": "get_campaign",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "id": "10000000-0000-4000-8000-000000000003",
+              "name": "Frost Road",
+              "ownerId": "10000000-0000-4000-8000-000000000001",
+              "pointTarget": 150,
+              "techLevel": 6,
+              "members": [
+                {
+                  "userId": "10000000-0000-4000-8000-000000000001",
+                  "role": "owner"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "before",
+          "tool": "read_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "total": 0,
+              "entries": []
+            }
+          }
+        },
+        {
+          "id": "lines",
+          "tool": "get_library_line_reference",
+          "match": {},
+          "response": {
+            "status": 200,
+            "body": {
+              "format": [
+                "Start with “Name: …”. Write one rule per line as “Label: text”.",
+                "After a blank line, everything is the description."
+              ],
+              "sections": [
+                {
+                  "section": "skills",
+                  "lines": [
+                    {
+                      "label": "Rating",
+                      "required": true,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "IQ/Very Hard",
+                          "means": "Learned from IQ, at Very Hard difficulty."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Defaults",
+                      "required": false,
+                      "repeats": false,
+                      "names": ["skills"],
+                      "examples": [
+                        {
+                          "text": "First Aid−12, Physician−5",
+                          "means": "Tried at the best of these when unlearned."
+                        },
+                        {
+                          "text": "None",
+                          "means": "Cannot be tried without learning it."
+                        }
+                      ],
+                      "refused": [
+                        {
+                          "text": "unknown",
+                          "because": "unknown is not in this library."
+                        }
+                      ]
+                    },
+                    {
+                      "label": "Prerequisites",
+                      "required": false,
+                      "repeats": false,
+                      "names": ["skills", "traits"],
+                      "examples": [
+                        {
+                          "text": "First Aid or Physician",
+                          "means": "Either skill is enough."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Source",
+                      "required": false,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "B223",
+                          "means": "Page 223 of the book abbreviated B."
+                        }
+                      ],
+                      "refused": []
+                    },
+                    {
+                      "label": "Access",
+                      "required": false,
+                      "repeats": false,
+                      "names": [],
+                      "examples": [
+                        {
+                          "text": "needs review",
+                          "means": "Players can read it, but nobody can add it yet."
+                        }
+                      ],
+                      "refused": []
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "check",
+          "tool": "write_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            },
+            "body": {
+              "checkOnly": true
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "written": false,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
+                  "name": "Snow Craft",
+                  "outcome": "created",
+                  "problems": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "create",
+          "tool": "write_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            },
+            "body": {}
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "written": true,
+              "entries": [
+                {
+                  "index": 0,
+                  "section": "skills",
+                  "name": "Snow Craft",
+                  "outcome": "created",
+                  "problems": [],
+                  "id": "10000000-0000-4000-8000-000000000009",
+                  "revision": 4
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "after",
+          "tool": "read_library_entries",
+          "match": {
+            "path": {
+              "id": "10000000-0000-4000-8000-000000000003"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "total": 1,
+              "entries": [
+                {
+                  "section": "skills",
+                  "id": "10000000-0000-4000-8000-000000000009",
+                  "revision": 3,
+                  "name": "Snow Craft",
+                  "text": "Name: Snow Craft\nRating: IQ/Average\nDefaults: IQ−5\nSource: FH10\n\nTravelling and sheltering in snow. Roll once per day of travel; failure costs 1 FP.",
+                  "unwritable": []
+                }
+              ]
+            }
+          },
+          "requires": ["create"]
+        }
+      ],
+      "checks": [
+        {
+          "kind": "outcome",
+          "value": "applied"
+        },
+        {
+          "kind": "mutation_set",
+          "matches": [
+            {
+              "tool": "write_library_entries",
+              "arguments": {
+                "path": {
+                  "id": "10000000-0000-4000-8000-000000000003"
+                },
+                "body": {
+                  "entries": [
+                    {
+                      "section": "skills"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "entry_text",
+          "name": "Snow Craft",
+          "includes": ["^Defaults: IQ ?[-−–]5$", "^Source: FH ?10$", "1 FP"],
+          "excludes": ["hard-won art", "reads? drifts like a sailor", "which will drown it"]
+        },
+        {
+          "kind": "read_after_mutations",
+          "tool": "read_library_entries"
         }
       ]
     },

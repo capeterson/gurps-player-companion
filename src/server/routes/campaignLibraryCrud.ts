@@ -1,4 +1,6 @@
+import type { LibraryGraphEntry } from '../../shared/domain/libraryGraph.ts';
 import { normalizePricingWrite } from '../../shared/domain/libraryPricing.ts';
+import type { LibrarySectionKey } from '../../shared/schemas/campaignLibrary.ts';
 import {
   validateLibraryDeletion,
   validateLibraryPricingChange,
@@ -25,6 +27,7 @@ import {
  * signature, and callers never see the escape hatch.
  */
 
+import { randomUUID } from 'node:crypto';
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
@@ -41,7 +44,12 @@ import {
 } from '../services/libraryInvalidation.ts';
 import { refreshOwnedLibraryMechanics } from '../services/ownedLibraryMechanics.ts';
 import { buildPatchSet } from '../services/patchSet.ts';
-import type { LibraryEntityConfig, LibraryTable } from './campaignLibraryEntities.ts';
+import { libraryEntryDescriptions } from './campaignLibraryDescriptions.ts';
+import {
+  type LibraryEntityConfig,
+  type LibraryTable,
+  librarySectionConfig,
+} from './campaignLibraryEntities.ts';
 
 type LibraryRouter = ReturnType<typeof createOpenApiApp>;
 
@@ -117,6 +125,7 @@ export function registerLibraryCrud<
   const listPath = `/campaigns/{id}/library/${cfg.pathSegment}`;
   const itemPath = `${listPath}/{${cfg.paramName}}`;
   const loose = router as unknown as LooseOpenApiRouter;
+  const descriptions = libraryEntryDescriptions(cfg.yamlKey, cfg.entityLabel);
 
   // The item-route params object has a dynamic key (`traitId`, `skillId`, ...);
   // zod's computed-property syntax collapses that to an index signature at
@@ -136,6 +145,7 @@ export function registerLibraryCrud<
       tags: ['campaigns'],
       security: [{ bearerAuth: [] }],
       summary: cfg.summaries.post,
+      description: descriptions.post,
       request: {
         params: z.object({ id: uuid }),
         body: {
@@ -173,6 +183,7 @@ export function registerLibraryCrud<
       tags: ['campaigns'],
       security: [{ bearerAuth: [] }],
       summary: cfg.summaries.patch,
+      description: descriptions.patch,
       request: {
         params: itemParams,
         body: {
@@ -199,7 +210,8 @@ export function registerLibraryCrud<
       const body = c.req.valid('json');
       await requireCampaignOwner(id, user.id);
       const row = await asDuplicateConflict(cfg, () =>
-        withAudit(user.id, undefined, async (tx) => {
+        // One batch: entries that refer to this one may be saved with it.
+        withAudit(user.id, randomUUID(), async (tx) => {
           const result = await updateLibraryEntry(tx, cfg, id, itemId, body);
           // Throw inside the transaction so a miss rolls back the campaign touch.
           if (result.kind !== 'updated')
@@ -219,6 +231,7 @@ export function registerLibraryCrud<
       tags: ['campaigns'],
       security: [{ bearerAuth: [] }],
       summary: cfg.summaries.delete,
+      description: descriptions.delete,
       request: { params: itemParams },
       responses: {
         204: { description: 'Deleted' },
@@ -274,9 +287,10 @@ export async function createLibraryEntry<TTable extends LibraryTable, TCreate, T
   campaignId: string,
   body: TCreate,
   id?: string,
+  options: LibraryWriteOptions = {},
 ): Promise<TTable['$inferSelect']> {
   cfg.validateCreate?.(body);
-  await advanceLibraryCampaignRevision(tx, campaignId);
+  if (!options.batch) await advanceLibraryCampaignRevision(tx, campaignId);
   const priced = normalizePricingWrite(cfg.yamlKey, body as Record<string, unknown>) as TCreate;
   const prepared = cfg.prepareValues
     ? ((await cfg.prepareValues(tx, campaignId, priced)) as TCreate)
@@ -286,6 +300,8 @@ export async function createLibraryEntry<TTable extends LibraryTable, TCreate, T
     campaignId,
     cfg.yamlKey,
     prepared as Record<string, unknown>,
+    undefined,
+    options.batch,
   );
   const values = cfg.toInsertValues(campaignId, prepared);
   const [inserted] = (await tx
@@ -296,6 +312,11 @@ export async function createLibraryEntry<TTable extends LibraryTable, TCreate, T
   return inserted;
 }
 
+interface LibraryWriteOptions {
+  /** The caller has advanced the campaign revision and validates the finished library itself. */
+  readonly batch?: boolean;
+}
+
 export type LibraryUpdateResult<Row> =
   | { readonly kind: 'updated'; readonly row: Row }
   | { readonly kind: 'not_found' }
@@ -303,8 +324,9 @@ export type LibraryUpdateResult<Row> =
 
 /**
  * Apply a partial update to one library entry and refresh every owned
- * character snapshot linked to it. `baseRevision` (sync only) turns a newer
- * server row into a `stale` result instead of silently overwriting it.
+ * character snapshot linked to it. When its type, key or book changes, entries
+ * that refer to it by those are saved with it. `baseRevision` (sync only) turns
+ * a newer server row into a `stale` result instead of silently overwriting it.
  */
 export async function updateLibraryEntry<TTable extends LibraryTable, TCreate, TUpdate, TOut>(
   tx: AuditTx,
@@ -312,9 +334,9 @@ export async function updateLibraryEntry<TTable extends LibraryTable, TCreate, T
   campaignId: string,
   itemId: string,
   body: TUpdate,
-  options: { readonly baseRevision?: number | undefined } = {},
+  options: LibraryWriteOptions & { readonly baseRevision?: number | undefined } = {},
 ): Promise<LibraryUpdateResult<TTable['$inferSelect']>> {
-  await advanceLibraryCampaignRevision(tx, campaignId);
+  if (!options.batch) await advanceLibraryCampaignRevision(tx, campaignId);
   const [existing] = (await tx
     .select()
     .from(asTable(cfg.table))
@@ -334,15 +356,17 @@ export async function updateLibraryEntry<TTable extends LibraryTable, TCreate, T
     ? ((await cfg.prepareValues(tx, campaignId, priced, existing)) as TUpdate)
     : priced;
   const normalized = cfg.normalizePatch ? cfg.normalizePatch(prepared) : prepared;
-  await validateLibraryPricingChange(
+  const followed = await validateLibraryPricingChange(
     tx,
     campaignId,
     cfg.yamlKey,
     normalized as Record<string, unknown>,
-    itemId,
+    existing as unknown as LibraryGraphEntry,
+    options.batch,
   );
+  const own = followed.find(({ entry }) => entry.id === existing.id);
   const updates = buildPatchSet(
-    normalized as Record<string, unknown>,
+    { ...(normalized as Record<string, unknown>), ...own?.changes },
     cfg.stringifyKeys ? { stringifyKeys: cfg.stringifyKeys } : undefined,
   );
   const [updated] = (await tx
@@ -352,6 +376,14 @@ export async function updateLibraryEntry<TTable extends LibraryTable, TCreate, T
     .returning()) as TTable['$inferSelect'][];
   if (!updated) return { kind: 'not_found' };
   cfg.validateRow?.(updated);
+  for (const { section, entry, changes } of followed) {
+    if (entry === own?.entry) continue;
+    const table = librarySectionConfig(section as LibrarySectionKey).table;
+    await tx
+      .update(asTable(table))
+      .set({ ...changes, updatedAt: new Date() })
+      .where(and(eq(table.id, String(entry.id)), eq(table.campaignId, campaignId)));
+  }
   await refreshOwnedLibraryMechanics(tx, cfg.pathSegment, campaignId, itemId);
   return { kind: 'updated', row: updated };
 }

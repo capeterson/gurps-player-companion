@@ -1,14 +1,15 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import {
-  CallToolRequestSchema,
-  ErrorCode,
-  ListResourcesRequestSchema,
-  ListToolsRequestSchema,
-  McpError,
-  ReadResourceRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+  McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
+  WebStandardStreamableHTTPServerTransport,
+  createMcpHandler as createProtocolHandler,
+  isLegacyRequest,
+} from '@modelcontextprotocol/server';
+import type { ListToolsResult } from '@modelcontextprotocol/server';
+import type { SkillCatalog } from '@modelcontextprotocol/server/ext/skills';
+import { z } from 'zod';
 import type { AppConfig } from '../config.ts';
 import {
   OAuthError,
@@ -26,6 +27,7 @@ import {
 } from './catalog.ts';
 import { type OperationInput, executeOperation } from './executor.ts';
 import type { IncludedOperation } from './operationManifest.ts';
+import { SKILL_URI_PREFIX, loadWorkflowSkills } from './skills.ts';
 import {
   CHARACTER_UI_URI,
   characterUiMetadata,
@@ -150,11 +152,34 @@ export function describeMcpTool(entry: RuntimeTool, uiEnabled = true) {
   };
 }
 
+const toolCallEnvelope = z.object({
+  method: z.literal('tools/call'),
+  params: z.looseObject({
+    name: z.string(),
+    arguments: z.record(z.string(), z.unknown()).optional(),
+  }),
+});
+const resourceReadEnvelope = z.object({
+  method: z.literal('resources/read'),
+  params: z.looseObject({ uri: z.string() }),
+});
+
+const INSTRUCTIONS = [
+  'Tools cover the Sunbolt player API; task tools have explicit typed actions. Mutations return a compact acknowledgement; use a read action or tool for refreshed state.',
+  'To add or import campaign library content (skills, traits, spells, equipment, races, books), use write_library_entries, which takes the lines a GURPS book prints and can check a batch before writing it. Follow the skill at skill://gpc-library-authoring/SKILL.md, and call get_library_line_reference for the lines each kind of entry has. Other Sunbolt workflows have skills too; skills/list names them.',
+  'Image uploads combine metadata and bytes in one call: reuse clientUploadId and identical content after a lost response, then attach resourceId through a character/campaign update. Non-media mutations accept idempotencyKey; reuse it after a lost response.',
+].join('\n\n');
+
 type Dependencies = {
   resolvePrincipal: typeof resolveOAuthAccessToken;
   execute: typeof executeOperation;
   readUi?: typeof readCharacterUi;
+  loadSkills?: typeof loadWorkflowSkills;
 };
+interface SessionExtra {
+  readonly principal: OAuthPrincipal;
+  readonly skills: SkillCatalog;
+}
 
 export interface MutationAcknowledgement {
   acknowledged: true;
@@ -250,6 +275,160 @@ export function createMcpHandler(
   const tools = buildToolCatalog(openApiDocument, app.openAPIRegistry.definitions);
   const byName = new Map(tools.map((entry) => [entry.policy.tool, entry]));
 
+  const buildServer = (principal: OAuthPrincipal, skills: SkillCatalog): McpServer => {
+    const mcp = new McpServer(
+      {
+        name: 'sunbolt',
+        title: 'Sunbolt',
+        version: '0.1.0',
+        // Same-origin icons let MCP clients show the Sunbolt mark beside the connector.
+        icons: [192, 256, 512].map((size) => ({
+          src: new URL(`/icon-${size}.png`, resource).href,
+          mimeType: 'image/png',
+          sizes: [`${size}x${size}`],
+        })),
+      },
+      {
+        capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+        extensions: [skills],
+        instructions: INSTRUCTIONS,
+      },
+    );
+    const { server } = mcp;
+    // Tools are described and dispatched from the operation catalog, not registered one by one.
+    server.setRequestHandler(
+      'tools/list',
+      async () =>
+        ({
+          tools: toolsForScopes(tools, principal.scopes).map((tool) =>
+            describeMcpTool(tool, principal.experimentalMcpUi),
+          ),
+        }) as unknown as ListToolsResult,
+    );
+    // Skills are announced by skills/list; this list keeps to the character card.
+    server.use('resources/list', async () => ({
+      resources:
+        principal.experimentalMcpUi && principal.scopes.includes('gpc:read')
+          ? [characterUiResource]
+          : [],
+    }));
+    server.use('resources/read', async (request, context, next) => {
+      const uri = String(request.params?.uri);
+      if (uri.startsWith(SKILL_URI_PREFIX)) return next(request, context);
+      if (!principal.experimentalMcpUi || uri !== CHARACTER_UI_URI)
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown UI resource');
+      try {
+        return await (dependencies.readUi ?? readCharacterUi)();
+      } catch {
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
+          'Character UI bundle unavailable; build the MCP UI assets',
+        );
+      }
+    });
+    server.setRequestHandler('tools/call', async (toolCall) => {
+      const tool = byName.get(toolCall.params.name);
+      if (!tool) {
+        logTelemetryEvent('mcp.tool.failed', { reason: 'unknown_tool' }, 'WARN');
+        return toolError('unknown_tool', 'Unknown tool');
+      }
+      const input = (toolCall.params.arguments ?? {}) as OperationInput;
+      if (!tool.validateInput(input)) {
+        logTelemetryEvent(
+          'mcp.tool.failed',
+          { reason: 'invalid_input', tool: tool.policy.tool },
+          'WARN',
+        );
+        return toolError(
+          'validation_error',
+          `Invalid tool input: ${JSON.stringify(tool.validateInput.errors)}`,
+          422,
+        );
+      }
+      const runtime = operationForInput(tool, input);
+      if (!runtime) return toolError('validation_error', 'Unknown tool action', 422);
+      if (!principal.scopes.includes(runtime.policy.scope))
+        return toolError('insufficient_scope', 'Additional consent required', 403);
+      try {
+        // The executor owns the database deadline and transaction settlement.
+        // Do not race it against a timer that leaves an unseen mutation running.
+        const response = await dependencies.execute(
+          app,
+          {
+            user: principal.user,
+            oauthClientDbId: principal.clientDbId,
+            oauthClientId: principal.clientId,
+            oauthGrantId: principal.grantId,
+            scopes: principal.scopes,
+          },
+          runtime.policy,
+          input,
+        );
+        const contentType = response.headers.get('content-type') ?? '';
+        const text = await response.text();
+        const body: unknown =
+          text.length === 0 ? null : contentType.includes('json') ? JSON.parse(text) : text;
+        const violation = await runtime.validateResponse(response.status, contentType, body);
+        if (violation) {
+          logTelemetryEvent(
+            'mcp.tool.failed',
+            { reason: 'response_contract', tool: tool.policy.tool },
+            'ERROR',
+          );
+          return toolError(
+            'response_contract_error',
+            'The operation returned an invalid response',
+            500,
+          );
+        }
+        if (!response.ok)
+          logTelemetryEvent(
+            'mcp.tool.failed',
+            { reason: 'operation_response', tool: tool.policy.tool, status: response.status },
+            response.status >= 500 ? 'ERROR' : 'WARN',
+          );
+        if (response.ok) logUserActivity(principal.user.id, 'mcp');
+        const acknowledged = response.ok && runtime.policy.resultMode === 'compact-mutation-ack';
+        const resultBody = acknowledged
+          ? mutationAcknowledgement(body, input, runtime.policy)
+          : body;
+        const resultContentType = acknowledged ? 'application/json' : contentType || null;
+        const resultText = response.ok
+          ? `HTTP ${response.status}; result is available in structuredContent.`
+          : text || `HTTP ${response.status}`;
+        return {
+          content: [{ type: 'text', text: resultText }],
+          structuredContent: {
+            status: response.status,
+            contentType: resultContentType,
+            body: resultBody,
+          },
+          ...(response.ok ? {} : { isError: true }),
+        };
+      } catch {
+        logTelemetryEvent(
+          'mcp.tool.failed',
+          { reason: 'operation_exception', tool: tool.policy.tool },
+          'ERROR',
+        );
+        return toolError(
+          'operation_failed',
+          'The operation could not be completed. Reuse the same idempotency key to check a mutation outcome; otherwise refresh the affected data before trying again.',
+          500,
+        );
+      }
+    });
+    return mcp;
+  };
+  // Clients on 2026-07-28 send no handshake; the SDK answers their discovery and envelope rules.
+  const modern = createProtocolHandler(
+    ({ authInfo }) => {
+      const { principal, skills } = authInfo?.extra as unknown as SessionExtra;
+      return buildServer(principal, skills);
+    },
+    { legacy: 'reject', maxSubscriptions: 0 },
+  );
+
   const handle = async (request: Request, routeParsedBody?: unknown): Promise<Response> => {
     const origin = request.headers.get('origin');
     if (origin && origin !== new URL(resource).origin && !config.corsOrigins.includes(origin)) {
@@ -322,7 +501,7 @@ export function createMcpHandler(
 
     // OAuth challenges belong on HTTP responses, before SDK tool dispatch. Only
     // inspect a valid tools/call envelope; the SDK diagnoses malformed envelopes.
-    const call = CallToolRequestSchema.safeParse(parsedBody);
+    const call = toolCallEnvelope.safeParse(parsedBody);
     if (call.success) {
       const entry = byName.get(call.data.params.name);
       const operation = entry && operationForInput(entry, call.data.params.arguments ?? {});
@@ -333,8 +512,11 @@ export function createMcpHandler(
       }
     }
 
+    // Skills are published instructions, not player data: any approved client may read them.
+    const reading = resourceReadEnvelope.safeParse(parsedBody);
     if (
-      ReadResourceRequestSchema.safeParse(parsedBody).success &&
+      reading.success &&
+      !reading.data.params.uri.startsWith(SKILL_URI_PREFIX) &&
       !principal.scopes.includes('gpc:read')
     ) {
       return json({ error: 'insufficient_scope' }, 403, {
@@ -342,146 +524,11 @@ export function createMcpHandler(
       });
     }
 
-    const server = new Server(
-      {
-        name: 'sunbolt',
-        title: 'Sunbolt',
-        version: '0.1.0',
-        // Same-origin icons let MCP clients show the Sunbolt mark beside the connector.
-        icons: [192, 256, 512].map((size) => ({
-          src: new URL(`/icon-${size}.png`, resource).href,
-          mimeType: 'image/png',
-          sizes: [`${size}x${size}`],
-        })),
-      },
-      {
-        capabilities: { tools: {}, resources: {} },
-        instructions:
-          'Tools cover the Sunbolt player API; task tools have explicit typed actions. Mutations return a compact acknowledgement; use a read action or tool for refreshed state. Image uploads combine metadata and bytes in one call: reuse clientUploadId and identical content after a lost response, then attach resourceId through a character/campaign update. Non-media mutations accept idempotencyKey; reuse it after a lost response.',
-      },
-    );
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: toolsForScopes(tools, principal.scopes).map((tool) =>
-        describeMcpTool(tool, principal.experimentalMcpUi),
-      ),
-    }));
-    server.setRequestHandler(ListResourcesRequestSchema, async () => ({
-      resources:
-        principal.experimentalMcpUi && principal.scopes.includes('gpc:read')
-          ? [characterUiResource]
-          : [],
-    }));
-    server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
-      if (!principal.experimentalMcpUi || params.uri !== CHARACTER_UI_URI)
-        throw new McpError(ErrorCode.InvalidParams, 'Unknown UI resource');
-      try {
-        return await (dependencies.readUi ?? readCharacterUi)();
-      } catch {
-        throw new McpError(
-          ErrorCode.InternalError,
-          'Character UI bundle unavailable; build the MCP UI assets',
-        );
-      }
-    });
-    server.setRequestHandler(CallToolRequestSchema, async (toolCall) => {
-      const tool = byName.get(toolCall.params.name);
-      if (!tool) {
-        logTelemetryEvent('mcp.tool.failed', { reason: 'unknown_tool' }, 'WARN');
-        return toolError('unknown_tool', 'Unknown tool');
-      }
-      const input = (toolCall.params.arguments ?? {}) as OperationInput;
-      if (!tool.validateInput(input)) {
-        logTelemetryEvent(
-          'mcp.tool.failed',
-          { reason: 'invalid_input', tool: tool.policy.tool },
-          'WARN',
-        );
-        return toolError(
-          'validation_error',
-          `Invalid tool input: ${JSON.stringify(tool.validateInput.errors)}`,
-          422,
-        );
-      }
-      const runtime = operationForInput(tool, input);
-      if (!runtime) return toolError('validation_error', 'Unknown tool action', 422);
-      if (!principal.scopes.includes(runtime.policy.scope))
-        return toolError('insufficient_scope', 'Additional consent required', 403);
-      try {
-        // The executor owns the database deadline and transaction settlement.
-        // Do not race it against a timer that leaves an unseen mutation running.
-        const response = await dependencies.execute(
-          app,
-          {
-            user: principal.user,
-            oauthClientDbId: principal.clientDbId,
-            oauthClientId: principal.clientId,
-            oauthGrantId: principal.grantId,
-            scopes: principal.scopes,
-          },
-          runtime.policy,
-          input,
-        );
-        const contentType = response.headers.get('content-type') ?? '';
-        const text = await response.text();
-        const body: unknown =
-          text.length === 0 ? null : contentType.includes('json') ? JSON.parse(text) : text;
-        const violation = await runtime.validateResponse(response.status, contentType, body);
-        if (violation) {
-          logTelemetryEvent(
-            'mcp.tool.failed',
-            { reason: 'response_contract', tool: tool.policy.tool },
-            'ERROR',
-          );
-          return toolError(
-            'response_contract_error',
-            'The operation returned an invalid response',
-            500,
-          );
-        }
-        if (!response.ok)
-          logTelemetryEvent(
-            'mcp.tool.failed',
-            { reason: 'operation_response', tool: tool.policy.tool, status: response.status },
-            response.status >= 500 ? 'ERROR' : 'WARN',
-          );
-        if (response.ok) logUserActivity(principal.user.id, 'mcp');
-        const mutationBody =
-          response.ok && runtime.policy.method !== 'GET'
-            ? mutationAcknowledgement(body, input, runtime.policy)
-            : body;
-        const resultContentType =
-          response.ok && runtime.policy.method !== 'GET' ? 'application/json' : contentType || null;
-        const resultText = response.ok
-          ? `HTTP ${response.status}; result is available in structuredContent.`
-          : text || `HTTP ${response.status}`;
-        return {
-          content: [{ type: 'text', text: resultText }],
-          structuredContent: {
-            status: response.status,
-            contentType: resultContentType,
-            body: mutationBody,
-          },
-          ...(response.ok ? {} : { isError: true }),
-        };
-      } catch {
-        logTelemetryEvent(
-          'mcp.tool.failed',
-          { reason: 'operation_exception', tool: tool.policy.tool },
-          'ERROR',
-        );
-        return toolError(
-          'operation_failed',
-          'The operation could not be completed. Reuse the same idempotency key to check a mutation outcome; otherwise refresh the affected data before trying again.',
-          500,
-        );
-      }
-    });
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      enableJsonResponse: true,
-    });
+    let server: McpServer | undefined;
     try {
-      await server.connect(transport);
-      const response = await transport.handleRequest(request, {
+      const skills = await (dependencies.loadSkills ?? loadWorkflowSkills)();
+      const extra: SessionExtra = { principal, skills };
+      const options = {
         parsedBody,
         authInfo: {
           token,
@@ -489,9 +536,18 @@ export function createMcpHandler(
           scopes: principal.scopes,
           expiresAt: Math.floor(principal.expiresAt.getTime() / 1000),
           resource: new URL(principal.resource),
-          extra: { userId: principal.user.id, grantId: principal.grantId },
+          extra: { ...extra },
         },
-      });
+      };
+      let response: Response;
+      if (await isLegacyRequest(request, parsedBody)) {
+        server = buildServer(principal, skills);
+        const transport = new WebStandardStreamableHTTPServerTransport({
+          enableJsonResponse: true,
+        });
+        await server.connect(transport);
+        response = await transport.handleRequest(request, options);
+      } else response = await modern.fetch(request, options);
       const headers = new Headers(response.headers);
       headers.set('cache-control', 'no-store');
       headers.set('access-control-expose-headers', 'WWW-Authenticate, MCP-Protocol-Version');
@@ -502,7 +558,7 @@ export function createMcpHandler(
         500,
       );
     } finally {
-      await server.close();
+      await server?.close();
     }
   };
   return async (request, parsedBody) => {

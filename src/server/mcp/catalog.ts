@@ -217,7 +217,7 @@ function outputSchema(
   definitions: Record<string, JsonSchema>,
   policy: IncludedOperation,
 ): JsonSchema {
-  if (policy.method !== 'GET') {
+  if (policy.resultMode === 'compact-mutation-ack') {
     return {
       type: 'object',
       properties: {

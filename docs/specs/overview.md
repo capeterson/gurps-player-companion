@@ -109,7 +109,7 @@ then resumes the complete consent request after login.
 Authorization discovery supports ChatGPT-style Client ID Metadata Documents and
 Claude-compatible Dynamic Client Registration, so supported public clients need
 no per-client server configuration or shared secret.
-The 57 tools use server-local names such as `list_characters` and `character_skill`,
+The 60 tools use server-local names such as `list_characters` and `character_skill`,
 without an application prefix. Related writes share entity tools with explicit
 actions; reads remain separate. Clients refresh tool discovery after the rename.
 Every player-domain raw API operation has an exact tool/action mapping; typed
@@ -121,6 +121,11 @@ acknowledgement rather than echoing complete character/campaign resources; error
 retain their actionable body and agents re-read when refreshed state is needed.
 Successful result payloads are emitted only as structured content, with concise
 status text instead of a duplicate JSON copy.
+Agents import library content with `write_library_entries`: up to 100 entries as the
+lines a book prints, checked first, with problems located by line, and saved all or
+nothing. `read_library_entries` returns the same text and `get_library_line_reference`
+the accepted wording. The server also publishes its workflow skills, including the
+library authoring guide, to clients that support skills over MCP.
 Settings → **Experimental Features** includes an account-wide **MCP UI** toggle,
 off by default. Its runtime gate hides UI metadata/resources when disabled;
 ordinary tools keep working, and clients refresh tool discovery after changes.
@@ -1527,6 +1532,9 @@ src/
                  health, encounters, preview — the guest-session entry). campaignLibrary.ts is now a thin factory wiring:
                  campaignLibraryEntities.ts (per-entity-kind config: schemas,
                  DTO/insert/update mappers, natural key) and
+                 campaignLibraryText.ts (entries as printed lines, for agents),
+                 campaignLibraryLines.ts (line reference),
+                 campaignLibraryDescriptions.ts (agent-facing descriptions),
                  campaignLibraryCrud.ts (generic POST/PATCH/DELETE route
                  registration + YAML upsert-by-key loop) consumed once per
                  entity kind.
@@ -1536,7 +1544,8 @@ src/
     oauth/       client configuration sync, PKCE authorization/grants,
                  opaque token rotation/revocation, discovery + consent routes
     mcp/         exact operation manifest/catalog, SDK transport, checked
-                 snapshot, same-process shared-handler executor, and MCP Apps resource discovery
+                 snapshot, same-process shared-handler executor, workflow skills (skills.ts),
+                 and MCP Apps resource discovery
     services/preview/  Read-only guest preview: guestAccess (the guest route
                  allow-list gate mounted before every router) and provision
                  (builds the preview campaign under system accounts)

@@ -295,7 +295,7 @@ async function call<T = unknown>(
   ).toBe(
     operation.method === 'GET' ? (rest.contentType?.split(';', 1)[0] ?? null) : 'application/json',
   );
-  if (operation.method === 'GET') {
+  if (operation.resultMode !== 'compact-mutation-ack') {
     expect(normalizeParity(result.structured.body), `${name} REST body parity`).toEqual(
       normalizeParity(rest.body),
     );
@@ -830,6 +830,22 @@ describe('delegated operation behavioral parity', () => {
       body: { points: 15 },
     });
     await call(raceOwner, 'library_race', { action: 'delete', ...racePath });
+    await call(raceOwner, 'get_library_line_reference', { query: { sections: 'skills' } });
+    const texts = {
+      ...path(raceCampaign.id),
+      body: { entries: [{ section: 'skills', text: `Name: Lore ${suffix}\nRating: IQ/Hard` }] },
+    };
+    const report = await call<{ written: boolean; entries: { outcome: string }[] }>(
+      raceOwner,
+      'write_library_entries',
+      texts,
+    );
+    expect(report.body).toMatchObject({ written: true, entries: [{ outcome: 'created' }] });
+    const readBack = await call<{ total: number }>(raceOwner, 'read_library_entries', {
+      ...path(raceCampaign.id),
+      query: { section: 'skills', limit: 1 },
+    });
+    expect(readBack.body.total).toBe(1);
     await call(raceOwner, 'campaign', { action: 'delete', ...path(raceCampaign.id) });
     const exported = await call<string>(owner, 'export_campaign_library', path(campaignId));
     expect(typeof exported.body).toBe('string');

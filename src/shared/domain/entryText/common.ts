@@ -28,19 +28,27 @@ interface Citation {
   /** The readable citation copied to sheets: built from book and page, or older free text. */
   readonly source: string | null;
 }
+/** The words that tell a book from others with its abbreviation: its edition, else its title. */
+function telling(book: EntrySource, alike: readonly EntrySource[]): string | null {
+  const same = (a: string, b: string | null | undefined) =>
+    a.trim().toLowerCase() === b?.trim().toLowerCase();
+  for (const words of [book.edition, book.name])
+    if (
+      words?.trim() &&
+      !/[()]/.test(words) &&
+      alike.filter((item) => same(words, item.edition) || same(words, item.name)).length === 1
+    )
+      return words.trim();
+  return null;
+}
 /** "B", or "B (Fourth Edition Revised)" where several books here share the abbreviation. */
-export function bookLabel(book: EntrySource, context: EntryContext): string | null {
+function bookLabel(book: EntrySource, context: EntryContext): string | null {
   const alike = context.sources.filter(
     (item) => item.abbreviation.toLowerCase() === book.abbreviation.toLowerCase(),
   );
   if (alike.length === 1) return book.abbreviation;
-  const edition = book.edition?.trim();
-  const distinct =
-    edition &&
-    !/[()]/.test(edition) &&
-    alike.filter((item) => item.edition?.trim().toLowerCase() === edition.toLowerCase()).length ===
-      1;
-  return distinct ? `${book.abbreviation} (${edition})` : null;
+  const words = telling(book, alike);
+  return words ? `${book.abbreviation} (${words})` : null;
 }
 function citationText({ sourceId, locator, source }: Citation, context: EntryContext) {
   if (!sourceId) return locator ? null : source;
@@ -81,9 +89,10 @@ export const citationLine: EntryLine = entryLine<Citation>({
     const longest = Math.max(...matches.map(({ book }) => book.abbreviation.length));
     const named = matches.filter(({ book }) => book.abbreviation.length === longest);
     const edition = /^\s*\(([^()]+)\)/.exec(named[0]?.rest ?? '');
-    const chosen = edition
-      ? named.filter(
-          ({ book }) => book.edition?.trim().toLowerCase() === edition[1]?.trim().toLowerCase(),
+    const words = edition?.[1]?.trim().toLowerCase();
+    const chosen = words
+      ? named.filter(({ book }) =>
+          [book.edition, book.name].some((item) => item?.trim().toLowerCase() === words),
         )
       : named;
     const only = chosen.length === 1 ? chosen[0] : undefined;
@@ -108,7 +117,7 @@ export const citationLine: EntryLine = entryLine<Citation>({
         `Several books here are abbreviated ${typed.slice(0, longest)}. Say which edition.`,
         named.flatMap(({ book }) => {
           const label = bookLabel(book, context);
-          return label ? [{ label: book.edition ?? book.name, text: `${label} ` }] : [];
+          return label ? [{ label: book.edition || book.name, text: `${label} ` }] : [];
         }),
         text.indexOf(typed),
         text.indexOf(typed) + length,

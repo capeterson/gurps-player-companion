@@ -14,7 +14,8 @@ export interface IncludedOperation {
   openWorld: boolean;
   handler: 'shared-openapi-handler';
   schemaSource: 'openapi-zod-registry';
-  resultMode: 'canonical-read' | 'compact-mutation-ack';
+  /** `canonical-result` is a mutation whose whole response the caller needs. */
+  resultMode: 'canonical-read' | 'compact-mutation-ack' | 'canonical-result';
   parityTests: readonly [
     'src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential',
     'src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope',
@@ -267,6 +268,13 @@ export const OPERATION_POLICY: readonly OperationPolicy[] = [
     'gpc:manage',
   ),
   tool('GET', '/api/v1/campaigns/{id}/library', 'get_campaign_library', 'gpc:read'),
+  tool('GET', '/api/v1/library/entry-lines', 'get_library_line_reference', 'gpc:read'),
+  tool('GET', '/api/v1/campaigns/{id}/library/entries', 'read_library_entries', 'gpc:read'),
+  {
+    // Each entry has its own outcome or problems, so an acknowledgement would not do.
+    ...tool('POST', '/api/v1/campaigns/{id}/library/entries', 'write_library_entries', 'gpc:write'),
+    resultMode: 'canonical-result',
+  },
   tool(
     'GET',
     '/api/v1/campaigns/{id}/library/skills/{skillId}',

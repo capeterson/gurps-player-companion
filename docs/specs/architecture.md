@@ -19,7 +19,7 @@ serves everything:
 - the HTTP JSON API under `/api/v1/*`,
 - OAuth metadata, authorization, token, and revocation under `/.well-known/*`
   and `/oauth/*`,
-- MCP 2025-11-25 Streamable HTTP at `/mcp`,
+- MCP Streamable HTTP (2026-07-28 and 2025-11-25) at `/mcp`,
 - the WebSocket push channel at `/api/v1/sync/ws`,
 - the OpenAPI document at `/api/v1/openapi.json` (non-production only),
 - standalone, server-rendered public character sheets under `/share/*`,
@@ -156,12 +156,14 @@ not verify OS packaging. See [the package audit](../pwa-package-audit.md).
 
 [MCP agent access](mcp-agent-access.md) defines the `/mcp` Streamable HTTP
 adapter and OAuth authorization server in this same Bun process. The SDK's
-web-standard stateless transport negotiates MCP 2025-11-25. An in-process
+web-standard stateless transport serves MCP 2026-07-28 and 2025-11-25, and the
+repository's workflow skills through the Skills extension. An in-process
 executor sends a Request through the same OpenAPI handler graph; a private
 object-identity capability supplies the trusted OAuth actor, so no token is
 forwarded and external requests cannot inject one. App JWTs/API keys remain
 distinct from audience-bound, scoped, revocable OAuth credentials.
-Read results retain the canonical REST shape. Successful mutations are validated
+Read results retain the canonical REST shape, as does the per-entry report of
+`write_library_entries`. Other successful mutations are validated
 against that full shape and then projected to the MCP-wide compact acknowledgement
 (`acknowledged`, optional resource id/revision), preventing full character and
 campaign schemas/results from being repeated across write tools. Error bodies are

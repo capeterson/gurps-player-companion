@@ -275,7 +275,13 @@ export function createApp(
       cors({
         origin: config.corsOrigins,
         allowMethods: ['POST', 'OPTIONS'],
-        allowHeaders: ['Authorization', 'Content-Type', 'MCP-Protocol-Version'],
+        allowHeaders: [
+          'Authorization',
+          'Content-Type',
+          'MCP-Protocol-Version',
+          'Mcp-Method',
+          'Mcp-Name',
+        ],
         exposeHeaders: ['WWW-Authenticate', 'MCP-Protocol-Version', 'X-Request-ID'],
       }),
     );
@@ -371,7 +377,7 @@ export function createApp(
       method: 'post',
       path: '/mcp',
       tags: ['mcp'],
-      summary: 'MCP 2025-11-25 Streamable HTTP transport',
+      summary: 'MCP Streamable HTTP transport (revisions 2026-07-28 and 2025-11-25)',
       request: {
         body: { required: true, content: { 'application/json': { schema: z.unknown() } } },
       },

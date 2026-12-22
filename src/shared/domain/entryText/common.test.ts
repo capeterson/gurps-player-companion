@@ -44,3 +44,16 @@ it('never picks between books that share an abbreviation', () => {
 it('refuses a book that is not defined', () => {
   for (const text of ['X12', 'Magic 12', 'Basic Set p. 3']) expect(read(text).ok).toBe(false);
 });
+it('tells a book without an edition by its title', () => {
+  const books = {
+    ...context,
+    sources: [source('old', 'B', 'Fourth Edition'), source('plain', 'B')],
+  };
+  const refused = citationLine.read('B12', books, undefined);
+  expect(!refused.ok && refused.problem.fixes.map((fix) => fix.text)).toEqual([
+    'B (Fourth Edition) ',
+    'B (B) ',
+  ]);
+  const found = citationLine.read('B (B) 12', books, undefined);
+  expect(found.ok && found.value).toMatchObject({ sourceId: 'plain', locator: '12' });
+});

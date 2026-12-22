@@ -11,9 +11,17 @@ Hono process, on the app's origin and port. The same process hosts the OAuth
 authorization server. Neither requires another application, container, database,
 or public origin. MCP is a transport adapter over Sunbolt operations.
 
-The protocol baseline is MCP **2025-11-25** with the SDK pinned to `1.30.0`.
-Initialization tests pin negotiated versions. Upgrading
-the baseline requires updating the transport/auth tests and this document.
+The endpoint serves MCP **2026-07-28** and **2025-11-25** with the official
+`@modelcontextprotocol/server` SDK pinned to `2.6.0`. Clients on the newer revision
+send no handshake: each request names its revision, and `server/discover` reports the
+server's capabilities. Older clients open with `initialize`. Both reach the same
+server object after the same origin, token, rate, content-type, body-size and scope
+checks, so tools, resources and errors are identical. The SDK applies the newer
+revision's own rules: [discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover),
+[versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+and [standard headers](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#standard-request-headers).
+Change subscriptions are not offered. Tests pin both revisions; changing either
+requires updating the transport/auth tests and this document.
 Streamable HTTP supports hosting an endpoint in an existing server; OAuth's
 resource-server and authorization-server roles may be co-located. See the
 [MCP transport specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
@@ -21,10 +29,30 @@ and [authorization specification](https://modelcontextprotocol.io/specification/
 
 The transport uses the SDK's Bun-compatible Web Request/Response adapter and is
 mounted before SPA fallback. Each request gets a fresh stateless transport with
-no durable MCP session ID. It supports initialization, version negotiation,
-`tools/list`, and `tools/call`, including the baseline's content negotiation.
+no durable MCP session ID. It supports initialization or discovery, version
+negotiation, `tools/list`, `tools/call`, resource reads and the Skills extension.
 Unsupported GET streams and DELETE sessions return protocol 405 responses. The
 server has no legacy HTTP+SSE endpoint or stdio sidecar.
+
+### Workflow skills
+
+The repository's `skills/gpc-*` folders are served read-only through the official
+[Skills extension](https://modelcontextprotocol.io/seps/2640-skills-extension)
+(`io.modelcontextprotocol/skills`). Clients that support it load the instructions from
+the server; `skills/list`, `skills/get`, `resources/directory/read` and
+`resources/read` of `skill://<name>/<file>` answer for them, with the SHA-256 digest
+and size of every file. Claude loads server skills only over revision 2026-07-28.
+
+- Any approved client may read them, whatever its scopes and whatever the **MCP UI**
+  toggle says: they hold no player data.
+- `src/server/mcp/skills.ts` reads the folders once and serves them from memory. A
+  requested URI is looked up among the published files and is never turned into a
+  path; anything else is refused with `-32602`.
+- `evals/` and `agents/` serve this repository and are not published.
+- Files are published as written. A skill that breaks the format fails loading, and
+  the production image copies `skills/` beside `dist/`.
+- `resources/list` does not repeat them. Server instructions name the library
+  authoring skill for clients without the extension, which can still read its URI.
 
 ### Embedded details (MCP UI / MCP Apps)
 
@@ -43,7 +71,7 @@ and delegated clients cannot change the user's opt-in. The settings toggle uses
 flash on save failure. This account preference is online-only, like theme and
 notification preferences, and does not enter the character/library outbox.
 
-When disabled, `tools/list` omits `_meta.ui`, `resources/list` returns no UI
+When disabled, `tools/list` omits `_meta.ui`, `resources/list` returns no
 resources, and `resources/read` rejects even a previously discovered UI URI.
 The canonical tools and structured responses remain available. The generic
 resources capability is stable across initialization so clients can discover
@@ -186,7 +214,7 @@ tools. The current covered surface is:
 | Current user (`GET /auth/me`) | Safe current-user identity with no credentials. |
 | Characters | List/detail/create/update/delete, warning dismissal, all trait/skill/spell/language/technique/inventory/loadout writes, loadout equip and Last Equipped restore, combat updates, condition-group activation/deactivation. Include every writable field, optional/null/default behavior, and computed detail field. |
 | Campaigns | List/detail/create/update/delete, member and role changes, ownership transfer; use existing role checks. |
-| Campaign library | Read and CRUD for every library type, plus YAML import/export with sourcebook selection and existing options. Restricted entries are owner-only. Reads support section/name/limit/offset narrowing; preserve YAML export as a typed text payload. |
+| Campaign library | Read and CRUD for every library type, reading and writing entries as printed lines with their line reference, plus YAML import/export with sourcebook selection and existing options. Restricted entries are owner-only. Reads support section/name/limit/offset narrowing; preserve YAML export as a typed text payload. |
 | Group gear | List, add, give from a character, edit, take into a character and remove; any campaign role while the campaign has group gear on, plus character write access for gives and takes. Over-takes are refused with the remaining count. |
 | Invitations and notifications | All list, invite/cancel/accept/reject, mark-read/read-all, and deletion operations. |
 | Adventure log | All reads/writes, privacy, session/location fields, optional points gained and recipient subsets, concrete XP award snapshots, character cap adjustments on create/edit/delete, and identical owner/own-character authorization. |
@@ -202,6 +230,42 @@ Device-only roll history and solo encounter scratchpads are not raw API
 capabilities and cannot be read remotely. A future convenience tool requiring a
 new domain operation must introduce that operation to the raw API too, with
 shared handlers and tests, instead of creating an MCP-only feature.
+
+### Library entries as text
+
+Most library content is expected to come from agents, so three tools use the same
+printed lines as the library editor (`src/shared/domain/entryText/`):
+
+| Tool | Operation | Use |
+|---|---|---|
+| `get_library_line_reference` | `GET /library/entry-lines` | Each kind's lines with labels, examples and refused wording. Built from `ENTRY_LINES` on request; the reasons for refusals come from the reader itself. |
+| `read_library_entries` | `GET /campaigns/{id}/library/entries` | Entries as text with id and revision, filtered by `section`, `sourceId` and `search`, 200 a page. `unwritable` names lines whose stored rule no text can say. Same visibility as the library read. |
+| `write_library_entries` | `POST /campaigns/{id}/library/entries` | Checks or writes up to 100 entries of any kind, owner only. |
+
+`write_library_entries` follows these rules:
+
+- **One transaction, one history batch.** All entries are saved or none. `checkOnly`
+  runs the same work and rolls it back, so a check predicts the write exactly.
+- **References.** Names resolve against the library and the rest of the batch, in any
+  order. PostgreSQL allots new ids before reading, so entries can cite a book or
+  attach an enchantment from the same batch. Every entry is finally read with the
+  whole batch known, so a name that became ambiguous is refused.
+- **Identity.** An entry whose identity exists is refused with its `existingId`,
+  unless `id` names it. With `id` the text replaces the whole entry, and `revision`
+  refuses a stale edit. An entry that is stored exactly as sent is `unchanged`.
+- **Problems** carry the line and range in the submitted text, the words concerned, a
+  message and corrected lines. All wording problems come at once. Rules that span
+  entries are validated once, on the finished library, and are reported one at a time.
+- **Same services.** Rows go through `createLibraryEntry` and `updateLibraryEntry`,
+  the functions REST and sync use, so they share validation, natural keys, owned-copy
+  refresh and history. Only the graph check moves to the end of the batch.
+- A refused write answers 422 with the per-entry report; a check answers 200. The
+  tool returns that report instead of the compact acknowledgement
+  (`resultMode: canonical-result` in the manifest).
+
+Every library tool's description says what it is for, when to prefer the text tools,
+how entries are identified, what is not automated, and how to retry. They live in
+`src/server/routes/campaignLibraryDescriptions.ts` as the routes' OpenAPI descriptions.
 
 Create an explicit, checked-in operation-to-tool manifest keyed by HTTP method
 and normalized path (or stable unique operationId once assigned). Each entry
@@ -221,7 +285,7 @@ fields, refinements, nullable values, unions, bounds, pagination, filters, and
 import formats. A bare `{ nullable: true }` alternative inside an OpenAPI union
 represents the null branch; the JSON Schema converter emits `{ type: 'null' }`
 there so valid ranged-weapon values do not match two `oneOf` branches.
-Successful mutation tools deliberately advertise and return one
+Except for `write_library_entries`, successful mutation tools deliberately advertise and return one
 small acknowledgement shape (`acknowledged`, plus `resourceId` from the result
 or canonical target path and `revision` when the result exposes it for that
 resource) instead of repeating the REST resource schema. The complete REST response is still
@@ -325,7 +389,7 @@ clear result for partial/bulk failures consistent with the underlying operation.
 ## Operation execution and parity evidence
 
 `src/server/mcp/operationManifest.ts` is the exact mapping for every OpenAPI
-method/path. It exposes 57 player-domain tools covering 123 exact operations and gives each excluded
+method/path. It exposes 60 player-domain tools covering 126 exact operations and gives each excluded
 operation its own reason. Agents can list the recycle bin (`list_recycle_bin`) and
 restore characters and campaigns; permanent deletion from the bin
 (`DELETE /api/v1/recycle-bin/characters/{id}` and `/campaigns/{id}`) is excluded and
@@ -364,7 +428,7 @@ case-insensitive `search`, `limit`, and `offset`; adventure-log reads apply the
 same controls to visible entry title/body/location text; invitations and
 notifications accept `limit` and `offset`. History feeds retain their existing
 revision-cursor pagination.
-Campaign-library reads additionally accept a `section`; unselected sections are
+The structured campaign-library read additionally accepts a `section`; unselected sections are
 returned as empty arrays, while `search`, `limit`, and `offset` narrow the chosen
 section. Agents should list/search first and request broad character or library
 detail only when required.
@@ -452,7 +516,8 @@ Reusable workflow instructions are checked in under `skills/gpc-*/`; see
 [agent-skills.md](../agent-skills.md) for packaging and behavioral evals. They use
 the connected tool schemas and preserve explicit user authorization, server
 authority, private projections, idempotent retries, and acknowledgement read-back.
-They do not add tools or broaden OAuth scopes. Client-specific plugin registrations
+They do not add tools or broaden OAuth scopes. Connected clients can load them from
+the server ([Workflow skills](#workflow-skills)). Client-specific plugin registrations
 and private registered-app mappings remain local artifacts, excluded from source
 control and Docker build contexts. Configure
 clients with the target instance's `/mcp` URL: `https://gurps.abundant.zip/mcp`
@@ -495,7 +560,9 @@ The implementation is released only with evidence for these gates:
    consent denial, insufficient scope, refresh replay and immediate revocation.
 3. Mount the MCP transport and cover every included operation. Validate production
    and development paths, proxy headers, non-HTML discovery/error responses,
-   process restart, initialization and tool discovery with a real MCP client.
+   process restart, initialization, discovery and tools with a real MCP client. An
+   integration test imports library content through the official client on both
+   revisions: skill, located mistake, correction, write and read-back.
 4. Run Postgres integration parity tests, an end-to-end browser authorization →
    agent read/write → player history/cursor observation → revoke flow, and a
    concurrent offline-browser edit case with missed WS delivery. Run the normal
@@ -508,7 +575,7 @@ The implementation is released only with evidence for these gates:
    Publish a completed operation coverage report. Update overview, architecture,
    sync, sharing, history and JSON specs to describe the implemented state.
 
-The checked-in evidence includes the generated 51-tool catalog, per-operation
+The checked-in evidence includes the generated tool catalog, per-operation
 successful REST/MCP differential and scope-denial fixtures, OAuth boundary and
 transport tests, transaction/idempotency regressions, client consent/Settings
 tests, and the Playwright browser authorization acceptance flow.

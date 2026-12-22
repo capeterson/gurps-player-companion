@@ -49,6 +49,7 @@ import {
   type LibraryLanguageCreate,
   type LibraryLanguageOut,
   type LibraryLanguageUpdate,
+  type LibrarySectionKey,
   type LibrarySkillCreate,
   type LibrarySkillOut,
   type LibrarySkillUpdate,
@@ -1107,6 +1108,14 @@ export type AnyLibraryEntityConfig = LibraryEntityConfig<LibraryTable, any, any,
 
 export function libraryEntityConfig(entityClass: LibraryEntityClass): AnyLibraryEntityConfig {
   return LIBRARY_ENTITY_CONFIGS[entityClass] as unknown as AnyLibraryEntityConfig;
+}
+
+const CONFIGS_BY_SECTION = Object.fromEntries(
+  Object.values(LIBRARY_ENTITY_CONFIGS).map((cfg) => [cfg.yamlKey, cfg]),
+) as unknown as Readonly<Record<LibrarySectionKey, AnyLibraryEntityConfig>>;
+
+export function librarySectionConfig(section: LibrarySectionKey): AnyLibraryEntityConfig {
+  return CONFIGS_BY_SECTION[section];
 }
 
 /** The cursor/stale-base projection of a library row: its REST shape plus `revision`. */

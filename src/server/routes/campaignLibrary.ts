@@ -86,6 +86,12 @@ import {
 import { buildPatchSet } from '../services/patchSet.ts';
 import { registerLibraryCrud, selectLibrarySection, upsertByKey } from './campaignLibraryCrud.ts';
 import {
+  LIBRARY_EXPORT_DESCRIPTION,
+  LIBRARY_IMPORT_DESCRIPTION,
+  LIBRARY_READ_DESCRIPTION,
+  LIBRARY_SKILL_DESCRIPTION,
+} from './campaignLibraryDescriptions.ts';
+import {
   activeEffectEntity,
   enchantmentEntity,
   itemEntity,
@@ -97,6 +103,7 @@ import {
   techniqueEntity,
   traitEntity,
 } from './campaignLibraryEntities.ts';
+import { campaignLibraryTextRouter } from './campaignLibraryText.ts';
 
 const router = createOpenApiApp();
 router.use('/campaigns/*', requireActiveUser);
@@ -146,6 +153,7 @@ router.openapi(
     tags: ['campaigns'],
     security: [{ bearerAuth: [] }],
     summary: 'Get/filter the campaign library (member or owner)',
+    description: LIBRARY_READ_DESCRIPTION,
     request: { params: z.object({ id: uuid }), query: libraryReadQuery },
     responses: {
       200: {
@@ -258,6 +266,7 @@ router.openapi(
     tags: ['campaigns'],
     security: [{ bearerAuth: [] }],
     summary: 'Get one campaign-library skill definition, without the rest of the library',
+    description: LIBRARY_SKILL_DESCRIPTION,
     request: { params: z.object({ id: uuid, skillId: uuid }) },
     responses: {
       200: {
@@ -321,6 +330,7 @@ router.openapi(
     tags: ['campaigns'],
     security: [{ bearerAuth: [] }],
     summary: 'Export the library as YAML (member or owner)',
+    description: LIBRARY_EXPORT_DESCRIPTION,
     request: {
       params: z.object({ id: uuid }),
       query: z.object({
@@ -506,6 +516,7 @@ router.openapi(
     tags: ['campaigns'],
     security: [{ bearerAuth: [] }],
     summary: 'Import a library YAML document (owner only)',
+    description: LIBRARY_IMPORT_DESCRIPTION,
     request: {
       params: z.object({ id: uuid }),
       body: { required: true, content: { 'application/json': { schema: libraryImportRequest } } },
@@ -829,5 +840,7 @@ router.openapi(
     return c.json(outcome, 200);
   },
 );
+
+router.route('/', campaignLibraryTextRouter);
 
 export const campaignLibraryRouter = router;

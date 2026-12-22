@@ -590,7 +590,9 @@ describe('MCP canonical schema conversion', () => {
   test('does not advertise full REST success definitions on mutation tools', () => {
     const snapshot = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
     const tools = buildToolCatalog(snapshot);
-    const mutations = tools.filter((tool) => tool.policy.method !== 'GET');
+    const mutations = tools.filter(
+      (tool) => tool.policy.method !== 'GET' && tool.policy.tool !== 'write_library_entries',
+    );
     expect(mutations.length).toBe(36);
     for (const tool of mutations) {
       const output = JSON.stringify(tool.outputSchema);

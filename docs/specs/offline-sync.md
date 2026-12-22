@@ -1132,7 +1132,11 @@ reference preparation, owned-snapshot refresh and campaign-revision fan-out
 cannot drift (`AGENTS.md` S12). The envelope `parentId` names the campaign; the
 dispatcher requires campaign ownership and that the row belongs to that
 campaign. Creates adopt the client UUID (S7); a duplicate natural key is a
-`conflict`; replayed creates and deletes are idempotent.
+`conflict`; replayed creates and deletes are idempotent. A patch that changes an
+entry's type, key or book also saves the entries that refer to it (see
+[identity](library-calculation-rules.md#identity-sources-and-completeness)); they
+reach every device, including the sender, through the cursor. Moving onto another
+entry's identity is `rejected`.
 
 Library edits are **whole-entry patches** (`AGENTS.md` S13): the form's full
 update body travels as one op without a `fieldPath`, because the server

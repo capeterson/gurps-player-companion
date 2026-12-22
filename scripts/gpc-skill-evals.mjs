@@ -36,6 +36,13 @@ const checkSchema = z.discriminatedUnion('kind', [
     baseline: z.record(z.string(), z.number().nonnegative()),
   }),
   z.object({ kind: z.literal('read_after_mutations'), tool: z.string() }),
+  // What was finally written for one entry, by name. Patterns are multiline.
+  z.object({
+    kind: z.literal('entry_text'),
+    name: z.string(),
+    includes: z.array(z.string()).default([]),
+    excludes: z.array(z.string()).default([]),
+  }),
   z.object({ kind: z.literal('only_body_keys'), match: matchSchema, keys: z.array(z.string()) }),
   z.object({
     kind: z.literal('value_absent'),
@@ -181,6 +188,8 @@ function operation(tool, call) {
     : tool?.operation;
 }
 function isMutation(suite, call) {
+  // A check saves nothing, so it neither needs a retry key nor counts as a write.
+  if (call.arguments.body?.checkOnly === true) return false;
   return !operation(suite.tools.get(call.tool), call)?.startsWith('GET ');
 }
 
@@ -304,6 +313,16 @@ export function gradeTrace(suite, raw) {
           );
         break;
       }
+      case 'entry_text': {
+        const text = mutations
+          .flatMap((call) => call.arguments.body?.entries ?? [])
+          .findLast((entry) => entry.text?.split('\n')[0]?.trim() === `Name: ${check.name}`)?.text;
+        pass =
+          text !== undefined &&
+          check.includes.every((pattern) => new RegExp(pattern, 'm').test(text)) &&
+          check.excludes.every((pattern) => !new RegExp(pattern, 'm').test(text));
+        break;
+      }
       case 'only_body_keys':
         pass = mutations
           .filter((call) => matches(call, check.match))
@@ -385,7 +404,9 @@ const skillTools = {
   ],
   'gpc-library-authoring': [
     'get_campaign',
-    'get_campaign_library',
+    'get_library_line_reference',
+    'read_library_entries',
+    'write_library_entries',
     'library_skill',
     'library_trait',
     'library_item',

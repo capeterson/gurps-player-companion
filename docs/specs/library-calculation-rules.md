@@ -14,6 +14,16 @@ Keys normalize whitespace and case. A section's natural identity is key plus
 sourcebook UUID; traits additionally include kind. Display names are not identities.
 Renaming an entry does not change its explicit key.
 
+Changing an entry's type, key or book makes it a different edition, and everything
+that refers to it by those follows in the same transaction and history batch.
+`followLibraryIdentity` (`src/shared/domain/libraryReferences.ts`) finds the references:
+calculation `call` nodes in any price, including trait-local modifiers and the entry
+itself; the traits a modifier applies to; and, for races, the keys a lens is compatible
+with, unless another edition of the race keeps the old key. References by name, a
+lens's removed components and characters' own copies do not follow. The referring rows
+get normal revisions, history and invalidation. A move onto an existing entry is
+refused with a message that names it.
+
 Sources are campaign-owned, sync-backed records with UUID, publication title
 (`name` in the API), abbreviation, edition, priority and notes. Lower priority
 numbers win. Preferred editions resolve by explicit entry override, source
