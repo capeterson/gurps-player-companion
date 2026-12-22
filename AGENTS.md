@@ -58,6 +58,7 @@ requirement — not optional documentation.**
   - `active-effects-skill-procedures.md` — active effect instances and declarative skill procedures.
   - `races.md` — campaign racial templates, owned character race purchases, variants, forms, and lenses.
   - `library-calculation-rules.md` — source editions, bounded declarative pricing, completeness, purchase snapshots and weapon modes.
+  - `library-entry-text.md` — library entries as printed lines: the registry shared by the editor, the guide and agents.
   - `notifications.md` — event recipients, inbox/email preferences, desktop opt-in and durable delivery.
   - `equipment-loadouts.md` — named equipment loadouts and the atomic
     Equip/Restore Last Equipped switch.
@@ -165,6 +166,16 @@ assurances about sync, account persistence, or internal plumbing. Optional
 explanations of these mechanisms require explicit user approval; default to
 omitting them. Include technical details only when they explain a meaningful
 decision or an actionable error/offline state.
+
+### Library entries are lines, not forms
+
+Library entries are edited as the lines a book prints
+([library-entry-text.md](docs/specs/library-entry-text.md)). A new library schema
+field is incomplete until one line in `src/shared/domain/entryText/` owns it, with
+examples. No control anywhere may ask about the state of a field ("not specified",
+"none", "set value", "use default"): an unwritten line means the rule is absent. Text
+is understood or refused, never guessed. (Broken once: the form editor asked for the
+state of every optional rule, and its Cost field could disagree with the price charged.)
 
 ### 1. Never silently discard user edits — queue them client-side
 

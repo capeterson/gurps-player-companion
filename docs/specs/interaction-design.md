@@ -268,7 +268,7 @@ inventory and DR effect summaries. Missing linked-rule notices list the affected
 owned traits and skills (including skill specializations) on sheets, GM cards,
 encounter quick actions and calculation previews. Campaign house-rule failures
 are identified separately. Modifier-group conflicts name the group and selected
-modifiers; staged package blockers list the invalid entries by category.
+modifiers.
 
 Overview owns the full warning list, including dismissal history. Elsewhere,
 show only active advisories that affect the current task: encumbrance and
@@ -337,9 +337,9 @@ effects keep their content height. Conditional effects owns its fold and
 is absent unless the campaign active-effects experiment is enabled and condition
 groups are declared. The controls omit explanatory source captions.
 Campaign settings has the owner-only **Enable active effects** experiment, off by
-default. Disabled campaigns hide character activation/conditional tools and experimental
-guide sections. Owners retain archived library definition authoring and conditional
-declarations; these declarations do not apply while activation is disabled.
+default. Disabled campaigns hide character activation/conditional tools, and members
+do not see the library's Active Effects. Owners can still write effects and conditional
+bonuses there; they do not apply while activation is disabled.
 Rollback feedback flashes that panel even while its content is folded.
 
 Identity's Description defaults to sanitized markdown with navigable links.
@@ -551,7 +551,7 @@ technique, language, spell, item). A creation form owns one slot, `creationKey:
 
 **Closing and resuming.** Closing a form only hides it; the draft stays on this
 device and the toggle or row pencil reads as resuming it (**Resume {noun} draft**,
-**Resume draft: {label}**). Reloading, navigating away, switching characters (each
+**Resume draft: {label}**; the library's add button reads **Resume draft**). Reloading, navigating away, switching characters (each
 character has its own creation draft) and returning all resume it. Pending
 keystrokes are flushed on a short delay and on page hide or unmount. In log and
 library editors, **Close** waits for pending changes to reach device storage;
@@ -567,9 +567,9 @@ the status reads “Unsaved changes — not stored on this device”, and a disc
 device cannot store keeps the form and draft open with an error toast.
 
 **Raw text and limits.** Drafts keep what was typed, not a parsed value: a numeric
-field holds its raw text (a partial value such as `1e` survives close and reload),
-and a library entry's raw YAML is kept with the draft (never saved) so unreadable
-or half-typed YAML survives. Validation errors are not stored. Range and format
+field holds its raw text (a partial value such as `1e` survives close and reload).
+A library draft holds the text of each line, understood or not, and unreadable or
+half-typed YAML. Validation errors are not stored. Range and format
 limits (for example skill points 0–1000, trait levels) are enforced when saving,
 never by clamping the draft, and a blank is never read as 0.
 
@@ -738,41 +738,16 @@ below 640px and 48px from 640px up. Compact Combat retains its 24px name size.
 Long editable names scroll within the input; read-only identity headings wrap
 long unspaced names within the content width.
 
-Library source selection and search share a wrapping toolbar. The search input
-and **Clear search** button stay together, taking a separate row when needed.
-Library technique default-penalty and level-cap help wraps within each field on
-narrow screens.
-Sourcebook selection labels wrap long unspaced titles beside fixed-size
-checkboxes within the import/export card.
-Entry metadata keeps the **Sourcebook** picker and compact **Page** input on
-one row at every width. The picker takes the available space; Page is 4rem wide
-below 640px and 5rem from 640px up. The normal editor does not expose definition keys.
-Library group labels and row summaries wrap long unspaced categories. Citations
-sit beside the type/points summary under each name at every width, visible while
-collapsed, and wrap within the name cell on narrow screens.
-The Sources list has no category heading or group folding; its sourcebook rows
-appear directly below the column heading. A numeric **Entries** column remains
-visible at every width and uses the shared heading interactions for sorting and
-filtering the linked-entry totals.
-Fold chevrons and counts retain their width; description excerpts stay truncated.
-Collapsed library rows show Markdown descriptions as plain text: list, heading and
-quote markers, strong emphasis, code ticks and link targets are removed, while other
-punctuation is kept as written.
+Library names, headings and row summaries wrap long unspaced text; fold chevrons,
+counts, values and pencils keep their width. Sourcebook selection labels wrap long
+unspaced titles beside fixed-size checkboxes within the import/export card.
 Help and About prose wraps long external links inside its content column.
 In-page editors keep the focused field or caret clear of the app header,
 sheet navigation and software keyboard during typing, focus changes, rotation
 and viewport resizing. Dialogs and popovers retain their own positioning.
-Below 640px or on a coarse pointer, focusing a library text field lets the
-toolbar scroll away with the page. It stays unpinned while moving between
-entry controls and can pin again after closing the editor or leaving the
-content. This preserves the draft and keeps the field in the working area.
 Long rich-text and raw Markdown editors use the editing caret rather than the
 whole editor's bounds, preserving the selection and draft while resizing, moving
 the selection, and typing, including horizontal panning during pinch zoom.
-Form actions reserve the same toolbar offset when scrolled or focused.
-When the toolbar would occupy more than half the visible area below the app
-header, it scrolls with the document and field offsets reserve only the header.
-Pinning returns when the viewport has enough room.
 
 Audit-history summaries and actor names wrap without truncation. On phone
 widths, the actor uses an indented second line so the timestamp and summary keep
@@ -1200,7 +1175,7 @@ The embedded shell receives authorized server snapshots through the MCP Apps
 bridge rather than reading the PWA mirror; its refresh repeats the same read tool.
 Focused item/container and campaign-library skill results use one compact card
 without sheet navigation. Container contents reuse nested read-only inventory
-rows, and `LibrarySkillDetails` is shared with the campaign library's disclosures.
+rows, and a skill uses `LibrarySkillDetails`.
 Its section controls wrap at narrow widths. It does not render a sheet dock or
 app header, and all inherited overlays remain bounded to the iframe viewport.
 In the embedded character view, an inventory link from item spells or a powerstone
@@ -1238,6 +1213,8 @@ are inspected alongside bounding-box and overlap assertions.
 | Visible rollback feedback for closed disclosures | `src/client/hooks/useFlashGroup.ts`, `useFlashState.ts` |
 | Creation and confirmed deletion | `src/client/features/characters/sections/useAddEntityForm.ts`, `useConfirmedEntityDelete.tsx` |
 | Library and governing-skill selection | `src/client/components/ui/LibraryAutocomplete.tsx`, `SkillReferenceCombobox.tsx` |
+| Campaign library workspace | `src/client/features/library/LibraryPage.tsx`, `LibraryList.tsx`, `EntryView.tsx`, `EntryEditor.tsx`, `BulkReview.tsx` |
+| Lines of a library entry | `src/client/features/library/RuleLine.tsx`, `WriteRule.tsx`, `src/shared/domain/entryText/` |
 | Anchored overlay containment | `src/client/hooks/useViewportBoundedOverlay.ts` |
 | Shared theme and fold presentation | `src/client/styles/theme.css` |
 
@@ -1265,34 +1242,91 @@ enable a discarded or replaced session's preference.
 
 ## Racial templates
 
-Race uses one control in Overview Identity and a centered bounded preview/Apply dialog. Variants, compatible lenses and alternate forms compose a single purchase; Human is the baseline. Race-only skill projections are read-only. The library authoring form uses visual component rows and shared metadata controls. See [races.md](races.md).
+Race uses one control in Overview Identity and a centered bounded preview/Apply dialog. Variants, compatible lenses and alternate forms compose a single purchase; Human is the baseline. Race-only skill projections are read-only. See [races.md](races.md).
 
-## Complete library authoring drafts
+## Campaign library workspace
 
-Every category uses one complete schema-backed entry draft, grouped by purpose.
-Typed nested controls cover all supported unions, recursive prerequisites,
-procedures, calculation expressions, records and exact string lists. Optional
-rules distinguish **Not specified**, **None**, and **Set value**, including
-specialization inheritance versus an explicit empty default list. Switching a
-rule branch retains its previous draft; array rows keep stable editing identities
-while reordered. Numeric drafts retain incomplete text until corrected.
+`LibraryPage` shows categories, a list and one entry. From 1024px all three sit side
+by side: the search bar stays under the app header, and the categories and list
+scroll on their own. Below 1024px the categories are a row that scrolls sideways and
+the entry is a screen of its own, with a button named after the category that leads
+back to the same place in the list. Exactly one of these layouts shows at a time.
+`?section=`, `?q=`, `?open=` and `?edit=` make every state linkable.
 
-The subtle **Raw YAML** disclosure edits the same whole-entry draft. Sourcebook
-references use portable labels in source view and named pickers in normal forms.
-Malformed YAML stays visible and blocks saving until repaired or explicitly
-replaced with the last readable draft. Readable but invalid shapes remain editable
-and receive actionable validation on Save. Manual Save validates the complete
-entry before the existing local-first whole-entry outbox mutation.
+**List.** A row shows the name, the one fact that tells entries of its category apart
+and, for most categories, a price or size. Its name opens the entry to read; the pencil
+edits. Entries that share a name also show their citation. Headings and their order come from
+`librarySections.ts`; they fold per device, start open, and show every match while
+searching. Search matches every word in the open category and offers links to matches
+in the others, such as “More in Skills (3)”. When filters hide an entry that was just
+saved, the list says so and offers **Show it**.
 
-A staged package or imported file is reviewed against the library as it was when
-review began. Review lists the named entries and campaign settings that will be
-added, replaced or removed. If the library changes in the package's scope before
-confirmation (here or on another device), the import is refused with a message
-naming the changes, the preview is closed, a cursor pull fetches the newer rows,
-and a staged package offers the differences to rebase or replace deliberately.
-Excluded categories are left exactly as they are.
+**Reading.** An entry shows its lines as a book prints them, with named skills and
+traits as links, then its description. Only the owner sees the Edition line, notes
+kept from an import and, when access is limited, the player-access sentence.
 
-Armor and weapons retain their visual editors; their detail toggle opens complete
-typed fields. Nested controls do not add a second raw YAML utility. The package
-editor stages coordinated edits across categories and uses the existing online
-import preview and confirmation, preserving a failed package for correction.
+### Entry lines
+
+The editor is the entry: a name, one line per rule and a description, with no form
+behind it. The wording, its limits and the rules that stay YAML are in
+[library-entry-text.md](library-entry-text.md).
+
+- **No control asks about the state of a field.** An unwritten line means the entry
+  has no such rule. Emptying an optional line removes it once focus leaves. Required
+  lines, such as an item's Cost, are always there.
+- **Write a rule** at the end of the lines lists the kinds that can still be written,
+  each with an example. `Defaults: IQ−5` may be typed or pasted there whole. Enter in
+  a one-row line moves there.
+- Names are suggested at the caret while typing. Arrow keys choose, Enter or Tab
+  accepts, Escape dismisses.
+- Wording that is not understood gets a wavy underline, a sentence saying what to
+  write, and buttons for likely corrections. The end of a line still being typed is
+  not marked.
+- The **Covers** line opens the body figure while it has focus. Text and figure change
+  each other; while the text is unfinished the figure keeps the last coverage it
+  understood.
+- Examples for the current line sit beside the entry when it is wide enough;
+  otherwise a link above the actions opens them.
+- A sentence at the end says what players can do, such as “Players can see this and
+  add it.” The buttons beside it change it: **Hide from players** or **Show to
+  players**, **Hold for review** or **Allow adding it**, and **Keep for reference
+  only** in a menu.
+- **Edit as YAML**, in the entry's menu, shows the whole entry in place of the lines,
+  naming books by portable labels. A rule no line can say shows a summary with the
+  same action. **Edit as lines** returns; unreadable YAML stays until it is repaired
+  or dropped with **Drop the YAML changes**.
+
+**Saving.** **Save changes** and **Add {noun}** stay available. If something is wrong,
+the caret moves to the first problem and a list above the buttons links to each one. A
+save goes to the outbox as a whole-entry patch ([offline-sync.md](offline-sync.md#campaign-library)).
+If the author keeps typing during a save, the newer text stays as a draft of the saved
+entry. **Add and start another** keeps the book and the category's main grouping line,
+such as an item's Category. **Duplicate** and **Add another edition** start a new
+entry from a copy, which becomes a draft with the first change to it.
+
+**Drafts.** Each kind of line is one draft field, so an edit from another device
+conflicts only where both changed the same kind of line. **Close**, another entry,
+another category and the back button all store the draft first. A category holds one
+unfinished new entry; starting a different one asks before discarding it. A draft from
+the older form editor opens as lines, or as YAML if it was incomplete.
+
+On touch screens an existing entry opens without focusing a field, so the keyboard
+does not cover it. A new entry starts in its name.
+
+### Changing several entries
+
+**Select {plural}** turns rows into checkboxes, with Shift for a range and **Select all
+shown**. **Change source**, **Player access** and **Delete** each open a review in place of the
+entry. It names every entry with its value before and after, lists the entries whose
+rules will be updated because they name a moved one, and says which selected entries
+stay as they are and why: already set, a same-named entry in that book, or a rule that
+still refers to it. The change is one gesture: every entry is queued, or none. For
+sourcebooks only **Delete** is offered.
+
+### Importing a file
+
+A chosen YAML file is reviewed against the library as it was when review began. The
+confirmation names the entries and campaign settings that will be added, replaced or
+removed. If the library changes in the file's scope before confirmation, here or on
+another device, the import is refused with a message naming the changes, the preview
+closes, and a cursor pull fetches the newer rows for a new review.

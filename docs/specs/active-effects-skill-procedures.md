@@ -7,10 +7,9 @@ adds a non-null boolean defaulting to false for every existing campaign; new
 campaigns also default false. Missing cached flags, unresolved campaigns, and
 campaignless characters are disabled.
 
-While disabled, Overview's Conditional effects, Combat's Active Effects, character
-pickers and the experimental help section are hidden. Owners can still maintain
-archived definitions in Library → Active Effects and author conditional library
-mechanics. Shared server/player/GM calculations ignore
+While disabled, Overview's Conditional effects, Combat's Active Effects and character
+pickers are hidden, and members do not see Library → Active Effects. Owners can still
+write definitions there and conditional library mechanics. Shared server/player/GM calculations ignore
 active instances and condition-gated declarations (including their capabilities),
 regardless of stored state. Automatic expiry and solo-turn instance advancement
 stop. Manual `tempEffects`, permanent mechanics, skill procedures, and the
@@ -37,18 +36,26 @@ duration; advancing the optional turn tracker also advances round effects when
 the active-effects experiment is enabled. Source inventory links are optional; applying an effect
 does not consume the item. A deleted source item remains a historical reference and
 does not prevent subsequent instance edits.
-The definition editor exposes numeric mechanics, capability kinds and labels,
-typed parameters (including ranges and notes), condition groups/labels, duration,
-and stacking choices as structured controls. A subtle Raw YAML disclosure edits
-the same full draft. Library conditions remain authorable while the experiment is
-off; authoring a declaration does not activate it on a character.
+A definition is written as lines ([library-entry-text.md](library-entry-text.md)),
+and a character's own effect uses the same lines in the Combat panel:
 
-The shared effect editor accepts an existing library weapon or an exact library
-item name without a resolved definition, retaining that name for later matching.
-Attack-mode key and attack-mode name have separate optional fields, so imported
-selectors containing either or both retain their meaning when edited. Portable
-definitions cannot bind a character inventory row; character-owned effect editing
-retains its activation gate and exact inventory selector.
+| Line | Example | Unwritten |
+|---|---|---|
+| Lasts | `6 rounds`, `10 minutes`, `until ended` | Until ended. |
+| Gives | `+2 to ST`, `+1 to Dodge when facing the undead` | No numbers change. |
+| Grants | `sense: Dark Vision`, `resistance: …`, `ability: …` | Nothing extra. |
+| With other | `Beacon Ward effects, bonuses add up` | Of effects with this name, only the highest counts. |
+
+A situation after `when` becomes a condition group; keys and codes are generated from
+the wording and stored ones are kept. Library conditions can be written while the
+experiment is off; that does not activate them on a character.
+
+A **Gives** line names a weapon by skill (`using the Broadsword skill`), by library item
+(`with the item Broadsword`) or by weapon name (`with any weapon named "Moonblade"`), with
+an optional attack name. A name the library lacks is kept in quotes for later matching.
+Wording that could mean the skill or the item is refused with both choices. Library
+definitions cannot bind a character inventory row; the effect rows of a character's
+own trait can.
 
 ## Persistence and ownership
 
@@ -123,16 +130,29 @@ expired effect. Manual temporary stat adjustments retain their existing behavior
 `benefits` arrays. It is validated at REST/YAML writes and included in the owned
 `libraryMechanics.skillRules` snapshot, so edits, deletion/detachment, transfer,
 MCP and offline calculation share the existing skill-library lifecycle. Missing
-arrays remain compatible. The library skill form exposes validated structured
-controls for nested predicates, every modifier value kind, destinations and
-stacking limits, action roll bases/time/costs/contests/outcomes, and benefit
-thresholds/effects alongside descriptive prose. A subtle Raw YAML disclosure
-shares the complete draft with those controls. Legacy flat situational modifiers migrate
-to opt-in task rules, retaining labels and source text.
-Their generated procedure mirrors stay attached to the draft but are edited
-through the original choice once, rather than appearing as duplicate controls.
-When a skill declares a TL policy, its fixed TL is edited within that policy;
-the legacy TL field is only offered when no policy is specified.
+arrays remain compatible.
+
+A library skill writes each rule as a line:
+
+- **When** — a contextual modifier: `the beacon lens is cracked: −2 to the roll`.
+  Conditions are joined with `, and when`; an amount may be a choice (`−1 to −5`), a
+  calculation or a small table. The line can also name a limit or a group in which
+  only the highest or lowest counts.
+- **Action** — `Bandage a wound: takes 1 minute; costs 2 bandages; roll the skill at
+  −2; success: The bleeding stops.` Time, costs, roll, contest and outcomes are
+  separated by semicolons. Outcome wording that could be another rule goes in quotes.
+- **Benefit** — `Practiced herbalist: at attribute+2 or better; gives +1 to
+  Naturalist`, or by level, points or specialty.
+
+`situationalModifiers` is the older flat list. Each entry is mirrored in
+`procedures.modifiers` with an id `legacy-N` and prints once, as a **When** line.
+Editing or deleting that line changes both. If the new wording says more than the
+older list can hold, the rule leaves the list and becomes an ordinary procedure
+modifier with its description kept as source text. A REST or sync write that sends only
+`situationalModifiers` rebuilds the mirrors.
+
+**Tech level** writes the TL policy and the older `techLevel` field together: `8` is a
+fixed TL and `chosen when learned` a required one.
 
 `schemas/skillProcedures.ts` and `domain/skillProcedures.ts` define and evaluate:
 

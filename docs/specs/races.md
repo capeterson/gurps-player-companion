@@ -26,28 +26,38 @@ variant, or form keys and implicit conflicting replacements are rejected. Lenses
 cannot themselves declare complete variants or forms. This separates the Fantasy
 sourcebook's full templates from its additive undead lenses and alternate forms.
 
-New and duplicated components, variants and forms receive unused bounded keys;
-the editor considers the loaded campaign race and lens graph, including removal
-references. Renaming or reordering a row retains its key, and duplicating a
-profile retains its nested component keys. A deliberate reference-key repair
-identifies matching loaded lens removals and potentially conflicting additions
-or race profiles. Other references may be unavailable or change concurrently;
-existing owned selections and snapshots retain their historical keys.
+Races are written as lines ([library-entry-text.md](library-entry-text.md)): Type,
+Points, Attributes, Traits, Skills, Feature and Gives, plus Compatible races and
+Removes for a lens. A trait or skill with an explanation or bonuses has a line of its
+own. New components, variants and forms receive unused bounded keys made from their
+names. A component edited in place keeps its key; written without its stored line, as
+in a text import, a renamed one is new. Compatible races and Removes name races and
+components in words and store their keys; a key no race here uses prints in quotes.
 
-The editor provides ordinary form controls for tags, components, attributes,
-features, effects, complete variants/forms, and lens rules, alongside the shared
-metadata editor. Exact tag values are edited as list entries rather than split on
-commas. Component removals and compatible bases retain stable references.
-Conditional declarations and library weapon references are available throughout
-the base profile, racial traits, variants and forms. Owners can author archived
-conditions even when active effects are disabled; the character calculation gate
-still ignores those declarations until the campaign enables the experiment.
-A subtle Raw YAML disclosure edits the same complete draft, preserving optional,
-nullable, and imported values during ordinary field edits.
 A definition may retain descriptive rules for physiology, social assumptions,
 transformation conditions, or other capabilities outside the existing calculator.
-Library race citations appear beside the collapsed row's type/points summary,
-matching the other library categories, without repeating in the expanded body.
+
+### Variants and forms as differences
+
+A variant or form is stored as a complete profile and written as what differs from its
+race:
+
+```
+Variant: Fogward Shoalborn, 20 points
+  As Shoalborn, without Perception +1, but Shoal Breath 2 [4]. Adds Fog Ear 3 [6].
+  Fog Ear: +3 to Hearing rolls.
+```
+
+`without` names what the race has and the variant lacks, `but` lists parts the variant
+has its own version of, and `Adds` lists parts only the variant has. Traits and skills are
+compared as whole components, including explanations and bonuses.
+
+Differences are taken before an edit to the race, so every part a variant shares with
+its race follows that edit and its own parts stay (`followBase` in
+`entryText/races/profile.ts`). Its points never follow. This applies when the race is
+saved from its lines, in the app or by an agent; YAML and REST store the profiles they
+are given. Characters who own the race are unchanged.
+
 Printed racial package cost is authoritative; the application does not reconstruct
 it by summing components or automatically reprice limitations or Size Modifier.
 
