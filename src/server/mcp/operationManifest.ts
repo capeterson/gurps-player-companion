@@ -16,6 +16,8 @@ export interface IncludedOperation {
   schemaSource: 'openapi-zod-registry';
   /** `canonical-result` is a mutation whose whole response the caller needs. */
   resultMode: 'canonical-read' | 'compact-mutation-ack' | 'canonical-result';
+  /** Body flag that makes a request save nothing, so its answer must never be replayed. */
+  dryRunFlag?: string;
   parityTests: readonly [
     'src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential',
     'src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope',
@@ -274,6 +276,7 @@ export const OPERATION_POLICY: readonly OperationPolicy[] = [
     // Each entry has its own outcome or problems, so an acknowledgement would not do.
     ...tool('POST', '/api/v1/campaigns/{id}/library/entries', 'write_library_entries', 'gpc:write'),
     resultMode: 'canonical-result',
+    dryRunFlag: 'checkOnly',
   },
   tool(
     'GET',

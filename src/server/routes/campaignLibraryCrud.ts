@@ -2,6 +2,7 @@ import type { LibraryGraphEntry } from '../../shared/domain/libraryGraph.ts';
 import { normalizePricingWrite } from '../../shared/domain/libraryPricing.ts';
 import type { LibrarySectionKey } from '../../shared/schemas/campaignLibrary.ts';
 import {
+  type LibraryBatch,
   validateLibraryDeletion,
   validateLibraryPricingChange,
 } from '../services/libraryPricing.ts';
@@ -309,12 +310,13 @@ export async function createLibraryEntry<TTable extends LibraryTable, TCreate, T
     .values(id ? { ...values, id } : values)
     .returning()) as TTable['$inferSelect'][];
   if (!inserted) throw new HTTPException(500, { message: 'insert failed' });
+  options.batch?.save(cfg.yamlKey, inserted as unknown as LibraryGraphEntry);
   return inserted;
 }
 
 interface LibraryWriteOptions {
   /** The caller has advanced the campaign revision and validates the finished library itself. */
-  readonly batch?: boolean;
+  readonly batch?: LibraryBatch;
 }
 
 export type LibraryUpdateResult<Row> =
@@ -376,13 +378,16 @@ export async function updateLibraryEntry<TTable extends LibraryTable, TCreate, T
     .returning()) as TTable['$inferSelect'][];
   if (!updated) return { kind: 'not_found' };
   cfg.validateRow?.(updated);
+  options.batch?.save(cfg.yamlKey, updated as unknown as LibraryGraphEntry);
   for (const { section, entry, changes } of followed) {
     if (entry === own?.entry) continue;
     const table = librarySectionConfig(section as LibrarySectionKey).table;
-    await tx
+    const [saved] = (await tx
       .update(asTable(table))
       .set({ ...changes, updatedAt: new Date() })
-      .where(and(eq(table.id, String(entry.id)), eq(table.campaignId, campaignId)));
+      .where(and(eq(table.id, String(entry.id)), eq(table.campaignId, campaignId)))
+      .returning()) as LibraryGraphEntry[];
+    if (saved) options.batch?.save(section, saved);
   }
   await refreshOwnedLibraryMechanics(tx, cfg.pathSegment, campaignId, itemId);
   return { kind: 'updated', row: updated };

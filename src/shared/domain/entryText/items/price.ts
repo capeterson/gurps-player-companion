@@ -81,7 +81,7 @@ const costLine = exactLine<number | null>({
   rules: (entry) => [amountIn(entry, 'cost')],
   forms: (cost) => (cost === null ? [] : [`$${amountText(cost)}`]),
   read: (text) => {
-    const typed = text.trim().replace(/\s*\.$/, '');
+    const typed = text.trim().replace(/(?:\s+each)?\s*\.?$/i, '');
     if (/^free$/i.test(typed)) return understood(0);
     const found = COST.exec(typed);
     if (!found) return refused(text, 'Write one price in dollars, such as “$285” or “$1,250.50”.');
@@ -95,6 +95,11 @@ const costLine = exactLine<number | null>({
 
 const POUNDS = '(?:lbs?|pounds?|#)\\.?';
 const WEIGHT = new RegExp(`^(?=[\\d.])(${AMOUNT})\\s*(?:${POUNDS})?$`, 'i');
+/** "2.6/0.6": a weapon and a load of its ammunition. */
+const WITH_AMMO = new RegExp(
+  `^(?=[\\d.])(${AMOUNT})\\s*/\\s*(?=[\\d.])${AMOUNT}\\s*(?:${POUNDS})?$`,
+  'i',
+);
 const OUNCES = new RegExp(`^(?=[\\d.])(${AMOUNT})\\s*(?:oz|ounces?)\\.?$`, 'i');
 const weightLine = exactLine<number | null>({
   id: 'weight',
@@ -116,6 +121,15 @@ const weightLine = exactLine<number | null>({
       return weight <= 1_000_000
         ? understood(weight)
         : refused(text, 'The highest weight is 1,000,000 lb.');
+    }
+    const loaded = WITH_AMMO.exec(typed);
+    if (loaded) {
+      const alone = `${amountText(amountOf(loaded[1] ?? ''))} lb`;
+      return refused(
+        text,
+        'Write the weight of the weapon alone. Its ammunition is an item of its own.',
+        [{ label: `Use ${alone}`, text: alone }],
+      );
     }
     const ounces = OUNCES.exec(typed);
     const pounds = ounces ? `${amountText(amountOf(ounces[1] ?? '') / 16)} lb` : '';

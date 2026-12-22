@@ -515,7 +515,7 @@ it('points at the row of a block that is wrong, and refuses stray indented rows'
     'Salt-Squnt, or its features',
   );
   const [found] = problems(text, shoalborn);
-  const row = text.split('\n')[(found?.documentLine ?? 0) - 1]?.trim() ?? '';
+  const row = text.split('\n')[(found?.documentLine ?? 0) - 1] ?? '';
   expect(row.slice(found?.start, found?.end)).toBe('Salt-Squnt');
   expect(found?.fixes[0]?.text).toBe('Salt-Squint');
   const stray = 'Name: Test\nType: Race\nPoints: 0\n  and a half';

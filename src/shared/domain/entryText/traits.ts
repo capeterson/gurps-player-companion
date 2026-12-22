@@ -77,6 +77,24 @@ const costLine = entryLine<TraitCostLine | null>({
           calculation: legacyTraitCalculation(cost.basePoints, cost.pointsPerLevel, cost.maxLevel),
         }
       : {},
+  check: (cost, entry, _text, stored) => {
+    if (!cost || (stored && stored.kind === entry.kind && sameRule(costOf(stored), cost)))
+      return null;
+    const { basePoints, pointsPerLevel } = cost;
+    const signs = [basePoints, pointsPerLevel ?? 0].filter(Boolean).map(Math.sign);
+    const wrong = entry.kind === 'disadvantage' || entry.kind === 'quirk' ? 1 : -1;
+    if (!signs.length || signs.some((sign) => sign !== wrong)) return null;
+    if (wrong < 0 && entry.kind !== 'perk') return null;
+    const text = writeTraitCost({
+      ...cost,
+      basePoints: 0 - basePoints,
+      pointsPerLevel: pointsPerLevel === null ? null : 0 - pointsPerLevel,
+    });
+    return {
+      message: `A ${entry.kind} ${wrong > 0 ? 'gives points back, so its cost has a minus sign' : 'costs points, so its cost has no minus sign'}.`,
+      fixes: [{ label: `Use ${text}`, text }],
+    };
+  },
 });
 
 export const traitLines: readonly EntryLine[] = [

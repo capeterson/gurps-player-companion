@@ -1,11 +1,14 @@
 /** Library entries read and written as printed lines. Needs the test database. */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { Client } from 'pg';
 import { LIBRARY_SECTIONS } from '../../shared/schemas/campaignLibrary.ts';
 import type { LibraryTextEntryResult } from '../../shared/schemas/libraryEntryText.ts';
 import { SYNC_PROTOCOL_HEADER, SYNC_PROTOCOL_VERSION } from '../../shared/syncProtocol.ts';
 import { createApp } from '../app.ts';
-import { closeDb } from '../db/client.ts';
+import { closeDb, getDb } from '../db/client.ts';
+import { mutationIdempotency } from '../db/schema.ts';
 import { configureIntegrationTestEnvironment, integrationTestConfig } from '../testConfig.ts';
 import { createTestActor } from '../testFixtures.ts';
 import { COMMON_MISTAKES, libraryLineReferenceFor } from './campaignLibraryLines.ts';
@@ -175,6 +178,76 @@ describe('writing library entries as text', () => {
     expect(problem?.fixes[0]?.line).toBe('  Gives +1 to Juggling.');
   });
 
+  it('marks the words themselves on a continued row, whatever its indent', async () => {
+    const at = await campaign();
+    const race = (rows: string) => ({
+      section: 'races',
+      text: `Name: Tidefolk\nType: Race\nPoints: 10 points\nTraits: Night Vision 3 [3]\n${rows}`,
+    });
+    const juggling = { section: 'skills', text: 'Name: Juggling\nRating: DX/Easy' };
+    for (const indent of ['  ', '      ', '\t', '\t  ']) {
+      const row = `${indent}Gives +1 to Jugling.`;
+      const entry = race(`Traits: Keen Balance [15]\n${row}`);
+      const { body } = await at.write([entry, juggling], true);
+      const [problem] = body.entries[0]?.problems ?? [];
+      expect(problem).toMatchObject({ line: 6, excerpt: 'Jugling' });
+      expect(row.slice(problem?.start, problem?.end)).toBe('Jugling');
+      expect(problem?.fixes[0]?.line).toBe(`${indent}Gives +1 to Juggling.`);
+    }
+    const variant = race('Variant: Deep Kin, 20 points\n  As Tidefolk. Adds Fnis.');
+    const [problem] = (await at.write([variant], true)).body.entries[0]?.problems ?? [];
+    expect(problem?.line).toBe(6);
+    expect('  As Tidefolk. Adds Fnis.'.slice(problem?.start, problem?.end)).toBe(
+      String(problem?.excerpt),
+    );
+    expect(problem?.excerpt).toContain('Fnis');
+  });
+
+  it('refuses a second name and uses the first everywhere', async () => {
+    const at = await campaign();
+    const twice = {
+      section: 'sources',
+      text: 'Name: Harbor Tales\nName: Coastal Tales\nAbbreviation: HBT',
+    };
+    const refused = await at.write([twice, knots, seamanship]);
+    expect(refused.status).toBe(422);
+    expect(refused.body.entries.map(({ outcome }) => outcome)).toEqual([
+      'refused',
+      'created',
+      'created',
+    ]);
+    expect(refused.body.entries[0]).toMatchObject({
+      name: 'Harbor Tales',
+      problems: [{ line: 2 }],
+    });
+    expect((await at.read('section=sources&search=tales')).total).toBe(0);
+  });
+
+  it('refuses hostile text quickly, at its line', async () => {
+    const at = await campaign();
+    const spaces = ' '.repeat(39_000);
+    const texts = [
+      `Name: A\n${`a${spaces}`}b`,
+      `Name: B\nRating:${spaces}x`,
+      `Name: ${'n'.repeat(39_000)}\nRating: DX/Easy`,
+      `Name: D\nRating: DX/Easy\nDefaults: ${'z'.repeat(39_000)}`,
+    ];
+    const entries = Array.from({ length: 90 }, (_, index) => ({
+      section: 'skills',
+      text: String(texts[index % texts.length]),
+    }));
+    // Just short enough to be read, on a line whose parts are separated by spaces.
+    const casts = `Name: E\nCategory: gear\nCost: $1\nWeight: 1 lb\nCasts: a${' '.repeat(20_000)}b`;
+    entries.push(...Array.from({ length: 10 }, () => ({ section: 'items', text: casts })));
+    const started = performance.now();
+    const { body } = await at.write(entries, true);
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(body.entries.slice(0, 4).map(({ problems }) => problems[0]?.line)).toEqual([2, 2, 1, 3]);
+    expect(body.entries.every(({ outcome }) => outcome === 'refused')).toBe(true);
+    // A report quotes what is wrong without echoing the whole submission.
+    expect(JSON.stringify(body).length).toBeLessThan(200_000);
+  });
+
   it('reports only the book when entries cite a book that was refused', async () => {
     const at = await campaign();
     const { body } = await at.write(
@@ -295,6 +368,107 @@ describe('writing library entries as text', () => {
     const modifier = (await at.read('section=modifiers')).entries[0];
     expect(modifier?.text).toContain('Applies to: Deck Legs');
     expect(modifier?.revision).toBeGreaterThan(Number(written.body.entries[1]?.revision));
+  });
+
+  it('returns the revision each entry ends with, even when a later one rewrites it', async () => {
+    const at = await campaign();
+    const atSea = {
+      section: 'modifiers',
+      text: 'Name: At Sea\nType: Limitation\nCost: −10%\nApplies to: Deck Legs\nSource: HBT14',
+    };
+    const first = await at.write([book, legs, seamanship, knots, atSea]);
+    const [, trait, , , modifier] = first.body.entries;
+    const text = atSea.text.replace('−10%', '−15%');
+    const both = await at.write([
+      { section: 'sources', text: 'Name: Second Voyage\nAbbreviation: SV' },
+      { ...atSea, text, id: String(modifier?.id) },
+      { ...legs, text: legs.text.replace('HBT13', 'SV1'), id: String(trait?.id) },
+    ]);
+    expect(both.status, JSON.stringify(both.body)).toBe(200);
+    const stored = (await at.read('section=modifiers')).entries[0];
+    expect(both.body.entries[1]?.revision).toBe(Number(stored?.revision));
+    const next = await at.write([
+      { ...atSea, id: String(modifier?.id), revision: Number(both.body.entries[1]?.revision) },
+    ]);
+    expect(next.status, JSON.stringify(next.body)).toBe(200);
+
+    // Its text is the same, but the trait it names is moving back.
+    const back = await at.write([
+      { ...atSea, id: String(modifier?.id) },
+      { ...legs, id: String(trait?.id) },
+    ]);
+    expect(back.body.entries[0]?.revision).toBe(
+      Number((await at.read('section=modifiers')).entries[0]?.revision),
+    );
+  });
+
+  it('never replays a check, and still replays a write', async () => {
+    const at = await campaign();
+    const keyed = (checkOnly: boolean) =>
+      app.request(`/api/v1${at.base}/entries`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${owner.accessToken}`,
+          'content-type': 'application/json',
+          'idempotency-key': `text-${at.id}-${checkOnly}`,
+        },
+        body: JSON.stringify({
+          entries: [{ section: 'skills', text: 'Name: Solo\nRating: DX/Easy' }],
+          checkOnly,
+        }),
+      });
+    const outcome = async (response: Response) =>
+      ((await response.json()) as Report).entries[0]?.outcome;
+    expect(await outcome(await keyed(true))).toBe('created');
+    expect(
+      await getDb()
+        .select({ id: mutationIdempotency.id })
+        .from(mutationIdempotency)
+        .where(eq(mutationIdempotency.idempotencyKey, `text-${at.id}-true`)),
+    ).toEqual([]);
+    expect(await outcome(await keyed(false))).toBe('created');
+    const again = await keyed(true);
+    expect(again.headers.get('idempotency-replayed')).toBeNull();
+    expect(await outcome(again)).toBe('unchanged');
+    const replay = await keyed(false);
+    expect(replay.headers.get('idempotency-replayed')).toBe('true');
+    expect(await outcome(replay)).toBe('created');
+  });
+
+  it('moves a hundred skills to another book without rereading the library for each', async () => {
+    const at = await campaign();
+    const sail = { section: 'sources', text: 'Name: Second Voyage\nAbbreviation: SV' };
+    const lore = (index: number, source: string) => ({
+      section: 'skills',
+      text: `Name: Lore ${index}\nRating: IQ/Hard\nSource: ${source}${index + 1}`,
+    });
+    const numbers = Array.from({ length: 100 }, (_, index) => index);
+    await at.write([book, sail]);
+    const saved = await at.write(numbers.map((index) => lore(index, 'HBT')));
+    expect(saved.status, JSON.stringify(saved.body).slice(0, 300)).toBe(200);
+
+    const query = Client.prototype.query;
+    const statements: string[] = [];
+    Client.prototype.query = function (this: Client, ...args: unknown[]) {
+      const [first] = args as [string | { text?: string }];
+      statements.push(typeof first === 'string' ? first : (first?.text ?? ''));
+      return (query as (...all: unknown[]) => unknown).apply(this, args);
+    } as typeof query;
+    try {
+      const moved = await at.write(
+        numbers.map((index) => ({
+          ...lore(index, 'SV'),
+          id: String(saved.body.entries[index]?.id),
+        })),
+      );
+      expect(moved.body.entries.every(({ outcome }) => outcome === 'updated')).toBe(true);
+    } finally {
+      Client.prototype.query = query;
+    }
+    const wholeSections = statements.filter((text) =>
+      /from "campaign_library_\w+" where "campaign_library_\w+"\."campaign_id" = \$1$/.test(text),
+    );
+    expect(wholeSections.length).toBe(LIBRARY_SECTIONS.length);
   });
 
   it('is for the owner; members read what they may see', async () => {

@@ -1246,11 +1246,14 @@ Race uses one control in Overview Identity and a centered bounded preview/Apply 
 
 ## Campaign library workspace
 
-`LibraryPage` shows categories, a list and one entry. From 1024px all three sit side
+The Library destination keeps the campaign breadcrumb and navigation, with **Import &
+export** and **Library guide** in the Library menu. The list uses the available space
+until an entry opens. From 1024px the categories, list and open entry sit side
 by side: the search bar stays under the app header, and the categories and list
 scroll on their own. Below 1024px the categories are a row that scrolls sideways and
 the entry is a screen of its own, with a button named after the category that leads
-back to the same place in the list. Exactly one of these layouts shows at a time.
+back to the same place in the list; the campaign header gives way to it until the
+entry closes. Exactly one of these layouts shows at a time.
 `?section=`, `?q=`, `?open=` and `?edit=` make every state linkable.
 
 **List.** A row shows the name, the one fact that tells entries of its category apart
@@ -1258,7 +1261,8 @@ and, for most categories, a price or size. Its name opens the entry to read; the
 edits. Entries that share a name also show their citation. Headings and their order come from
 `librarySections.ts`; they fold per device, start open, and show every match while
 searching. Search matches every word in the open category and offers links to matches
-in the others, such as “More in Skills (3)”. When filters hide an entry that was just
+in the others under **Matches in N other categories**. Bulk actions span the workspace
+above the selected rows. When filters hide an entry that was just
 saved, the list says so and offers **Show it**.
 
 **Reading.** An entry shows its lines as a book prints them, with named skills and
@@ -1275,10 +1279,14 @@ behind it. The wording, its limits and the rules that stay YAML are in
   has no such rule. Emptying an optional line removes it once focus leaves. Required
   lines, such as an item's Cost, are always there.
 - **Write a rule** at the end of the lines lists the kinds that can still be written,
-  each with an example. `Defaults: IQ−5` may be typed or pasted there whole. Enter in
+  each with an example. A labelled rule can be typed or pasted there whole, including
+  the continuation rows of a variant or form. Enter in
   a one-row line moves there.
-- Names are suggested at the caret while typing. Arrow keys choose, Enter or Tab
-  accepts, Escape dismisses.
+- Names are suggested at the caret, or in a strip above the keyboard on a narrow
+  screen. Arrow keys choose, Enter or Tab accepts, Escape dismisses. Text not yet
+  assigned to a rule stays in the draft and blocks Save until resolved.
+- When a race changes, each affected variant and form shows what it will inherit
+  before Save. **Keep** writes the previous value into its own line.
 - Wording that is not understood gets a wavy underline, a sentence saying what to
   write, and buttons for likely corrections. The end of a line still being typed is
   not marked.
@@ -1286,11 +1294,10 @@ behind it. The wording, its limits and the rules that stay YAML are in
   each other; while the text is unfinished the figure keeps the last coverage it
   understood.
 - Examples for the current line sit beside the entry when it is wide enough;
-  otherwise a link above the actions opens them.
+  otherwise they appear below the rules or open from **Examples** on the keyboard strip.
 - A sentence at the end says what players can do, such as “Players can see this and
   add it.” The buttons beside it change it: **Hide from players** or **Show to
-  players**, **Hold for review** or **Allow adding it**, and **Keep for reference
-  only** in a menu.
+  players**, **Hold for review** or **Allow adding it**, and **Keep as reference**.
 - **Edit as YAML**, in the entry's menu, shows the whole entry in place of the lines,
   naming books by portable labels. A rule no line can say shows a summary with the
   same action. **Edit as lines** returns; unreadable YAML stays until it is repaired

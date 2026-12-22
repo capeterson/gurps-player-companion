@@ -52,6 +52,10 @@ Variant: Fogward Shoalborn, 20 points
 has its own version of, and `Adds` lists parts only the variant has. Traits and skills are
 compared as whole components, including explanations and bonuses.
 
+Before Save, the editor shows the changes each variant or form inherits. **Keep**
+writes the old value as an exception in that option’s line. It survives closing the
+draft and reopening it. Neither choice rewrites existing character purchases.
+
 Differences are taken before an edit to the race, so every part a variant shares with
 its race follows that edit and its own parts stay (`followBase` in
 `entryText/races/profile.ts`). Its points never follow. This applies when the race is

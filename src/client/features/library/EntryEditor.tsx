@@ -22,10 +22,17 @@ import type {
   EntryProblem,
   WrittenLine,
 } from '../../../shared/domain/entryText/contract.ts';
-import { readEntry } from '../../../shared/domain/entryText/entryText.ts';
+import { readEntry, unreadable, writeEntry } from '../../../shared/domain/entryText/entryText.ts';
+import {
+  type VariantChange,
+  changeText,
+  keepVariantValue,
+  variantChanges,
+} from '../../../shared/domain/entryText/races.ts';
 import { ENTRY_LINES } from '../../../shared/domain/entryText/sections.ts';
 import type { RuleRead } from '../../../shared/domain/ruleText.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
+import type { RaceOption } from '../../../shared/schemas/race.ts';
 import { RichTextEditor } from '../../components/markdown/RichTextEditor.tsx';
 import {
   DraftConflictReview,
@@ -38,6 +45,9 @@ import { useWorkingDraft } from '../../drafts/useWorkingDraft.ts';
 import { AccessSentence } from './AccessSentence.tsx';
 import { ActionMenu, type MenuAction } from './ActionMenu.tsx';
 import { CoverageFigure } from './CoverageFigure.tsx';
+import { type EntryBack, EntryBar } from './EntryBar.tsx';
+import { KeyboardStrip } from './KeyboardStrip.tsx';
+import { type PlacedLine, PrintedEntry, type PrintedItem } from './PrintedEntry.tsx';
 import { RuleLine, type RuleSuggestion } from './RuleLine.tsx';
 import { WriteRule } from './WriteRule.tsx';
 import { newEditorId } from './editorId.ts';
@@ -45,6 +55,7 @@ import { entryKeys, entrySchema } from './editorSchema.ts';
 import {
   DESCRIPTION,
   NAME,
+  NEW_RULE,
   YAML,
   draftFieldLabels,
   dropYaml,
@@ -89,6 +100,7 @@ export interface SavedEntry {
 }
 
 const NO_SUGGESTIONS: readonly RuleSuggestion[] = [];
+const PUBLICATION: readonly string[] = ['source', 'edition'];
 /** An emptied line goes away once the click that left it has landed. */
 const TIDY_DELAY_MS = 200;
 const UNREAD: RuleRead<unknown> = { ok: true, value: null, links: [] };
@@ -105,6 +117,7 @@ export function EntryEditor({
   onSaved,
   onClose,
   leave,
+  back,
 }: {
   section: LibrarySectionKey;
   /** The saved entry, or null for a new one. */
@@ -122,6 +135,8 @@ export function EntryEditor({
   onClose: () => void;
   /** Lets the page finish storing the draft before it shows something else. */
   leave?: RefObject<((then: () => void) => void) | null>;
+  /** Set where the entry has the screen to itself: one header holds Back and Save. */
+  back?: EntryBack | undefined;
 }) {
   const { noun } = sectionInfo(section);
   const context = useEntryContext(library);
@@ -137,6 +152,8 @@ export function EntryEditor({
   const working = useWorkingDraft<DraftValues>({
     scope,
     latest,
+    // Start the storage transaction before navigation can tear down the page.
+    persistDelayMs: 0,
     label: typeof entry?.name === 'string' && entry.name ? entry.name : `new ${noun}`,
   });
   const [unstored, setUnstored] = useState<DraftValues>({});
@@ -160,13 +177,14 @@ export function EntryEditor({
 
   const [attempted, setAttempted] = useState<'save' | 'yaml' | null>(null);
   const [failure, setFailure] = useState<EntryProblem | string | null>(null);
-  /** The YAML shown before anything in it was changed. */
-  const [openedYaml, setOpenedYaml] = useState<string | null>(null);
+  /** YAML is on screen but nothing in it has been changed. */
+  const [yamlOpen, setYamlOpen] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const [toFocus, setToFocus] = useState<string | null>(
     start?.focus && start.focus !== 'name' ? `${start.focus}.0` : null,
   );
   const [examplesOpen, setExamplesOpen] = useState(false);
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null);
   const [saving, setSaving] = useState(false);
 
   const put = useCallback(
@@ -212,11 +230,48 @@ export function EntryEditor({
       new Map(ENTRY_LINES[section].map((line) => [line.id, base ? line.rules(base, context) : []])),
     [section, base, context],
   );
-  const unwritable = useMemo(
-    () => (base === entry ? printed.unwritable : printedDraft(section, base, context).unwritable),
-    [base, entry, printed, section, context],
+  /** The stored rules of each kind that no text can carry, by their place among the rules. */
+  const unprinted = useMemo(
+    () =>
+      new Map(
+        ENTRY_LINES[section].map((line) => [
+          line.id,
+          (rules.get(line.id) ?? []).flatMap((rule, index) =>
+            line.write(rule, context) === null ? [index] : [],
+          ),
+        ]),
+      ),
+    [section, rules, context],
   );
+  /** What each kind of line shows: its drafts, and the rules without text in their place. */
+  function itemsOf(id: string): readonly PrintedItem[] {
+    const drafts = values ? linesOf(values, id) : [];
+    const line = ENTRY_LINES[section].find((item) => item.id === id);
+    // A line written in place of such a rule replaces it, unless there may be several.
+    const holes = drafts.length && !line?.repeats ? [] : (unprinted.get(id) ?? []);
+    const items: PrintedItem[] = [];
+    let next = 0;
+    drafts.forEach((draft, index) => {
+      for (
+        ;
+        draft.from !== undefined && (holes[next] ?? Number.POSITIVE_INFINITY) < draft.from;
+        next++
+      )
+        items.push({ text: null, index: holes[next] as number });
+      items.push({ text: draft.text, index });
+    });
+    for (; next < holes.length; next++) items.push({ text: null, index: holes[next] as number });
+    return items;
+  }
 
+  // Untouched YAML is printed from the entry as it stands, so a change that
+  // syncs in while it is open is shown and saved, not overwritten.
+  const openedYaml = useMemo(() => {
+    if (!yamlOpen || !values || isYamlDraft(values)) return null;
+    const text = entryText(section, values);
+    const read = readEntry(section, { ...text, name: text.name.trim() || 'New' }, context, base);
+    return read.ok ? entryYaml(section, { ...base, ...read.body, name: text.name }, context) : null;
+  }, [yamlOpen, values, section, context, base]);
   const asYaml = openedYaml !== null || (values !== undefined && isYamlDraft(values));
   const yamlText = values && isYamlDraft(values) ? String(values[YAML]) : (openedYaml ?? '');
   const problems = useMemo((): readonly EntryProblem[] => {
@@ -276,7 +331,7 @@ export function EntryEditor({
     }
     const name = field('name');
     name?.focus({ preventScroll: true });
-    if (start && name instanceof HTMLInputElement) name.select();
+    if (start && name instanceof HTMLTextAreaElement) name.select();
   }, [ready]);
 
   // --------------------------------------------------------------------- lines
@@ -286,7 +341,10 @@ export function EntryEditor({
     const drafts = values ? linesOf(values, line.id) : [];
     const hadRule = !line.repeats && rules.get(line.id)?.length;
     // A line written again keeps the details its rule had.
-    write(line.id, [...drafts, hadRule ? { text, from: 0 } : { text }]);
+    change({
+      [lineField(line.id)]: [...drafts, hadRule ? { text, from: 0 } : { text }],
+      [NEW_RULE]: '',
+    });
     setToFocus(`${line.id}.${drafts.length}`);
   }
   const tidy = useCallback(() => {
@@ -311,10 +369,66 @@ export function EntryEditor({
     if (Object.keys(patch).length) put(patch);
   }, [section, put]);
 
+  function writeAt(id: string, index: number, text: string) {
+    write(
+      id,
+      linesOf(now.current ?? {}, id).map((item, at) => (at === index ? { ...item, text } : item)),
+    );
+  }
+  const focusField = (key: string) => field(key)?.focus();
+
+  // ---------------------------------------------- what variants take from their race
+
+  /** The race as these lines say it, while they can all be read. */
+  const race = useMemo(() => {
+    if (section !== 'races' || !values || asYaml) return null;
+    const text = entryText(section, values);
+    const read = readEntry(section, { ...text, name: text.name.trim() || 'New' }, context, base);
+    return read.ok ? read.body : null;
+  }, [section, values, asYaml, context, base]);
+  // A line that is half typed says nothing yet, so the last answer stands.
+  const lastChanges = useRef<readonly VariantChange[]>([]);
+  if (race && entry) lastChanges.current = variantChanges(entry, race);
+  /** Changes that reach the variant or form stored at `index` of its list. */
+  function flowing(list: string, index: number): readonly VariantChange[] {
+    if (list !== 'variants' && list !== 'forms') return [];
+    const key = (base?.[list] as readonly RaceOption[] | undefined)?.[index]?.key;
+    return lastChanges.current.filter((item) => item.list === list && item.option === key);
+  }
+  /** Writes the old value into the variant's own line, where it stays through close and reload. */
+  function keep(kept: VariantChange) {
+    if (!race || !values) return;
+    const next = keepVariantValue(race, kept);
+    const at = (options: unknown) =>
+      (options as readonly RaceOption[] | undefined)?.findIndex(({ key }) => key === kept.option);
+    const { text } = writeEntry(section, next, context);
+    const printedLine = text.lines[kept.list]?.find((line) => line.from === at(next[kept.list]));
+    const drafts = linesOf(values, kept.list);
+    const index = drafts.findIndex((draft) => draft.from === at(base?.[kept.list]));
+    if (printedLine && index >= 0) writeAt(kept.list, index, printedLine.text);
+    // A variant no text can carry keeps it in the entry underneath the lines.
+    else change({ ...printedDraft(section, next, context).values, [NAME]: nameOf(values) });
+  }
+
   // ------------------------------------------------------------ YAML and lines
 
+  const pendingRule = String(values?.[NEW_RULE] ?? '');
+  function finishRuleFirst() {
+    if (!pendingRule.trim()) return false;
+    setFailure({
+      line: 'write',
+      label: 'Write a rule',
+      index: 0,
+      start: 0,
+      end: pendingRule.length,
+      message: 'Choose a rule for this text or clear it before continuing.',
+      fixes: [],
+    });
+    focusField('write');
+    return true;
+  }
   function openYaml() {
-    if (!values) return;
+    if (!values || finishRuleFirst()) return;
     const text = entryText(section, values);
     const read = readEntry(section, { ...text, name: text.name.trim() || 'New' }, context, base);
     if (!read.ok) {
@@ -324,7 +438,7 @@ export function EntryEditor({
       return;
     }
     setAttempted(null);
-    setOpenedYaml(entryYaml(section, { ...base, ...read.body, name: text.name }, context));
+    setYamlOpen(true);
   }
   function openLines() {
     if (values && isYamlDraft(values)) {
@@ -342,7 +456,7 @@ export function EntryEditor({
       });
     }
     setAttempted(null);
-    setOpenedYaml(null);
+    setYamlOpen(false);
   }
 
   // ---------------------------------------------------------- saving and closing
@@ -350,6 +464,7 @@ export function EntryEditor({
   const busy = useRef(false);
   async function submit(another: boolean) {
     if (busy.current || !values || (scope && !working.loaded)) return;
+    if (!asYaml && finishRuleFirst()) return;
     if (working.conflicts.length) {
       root.current?.querySelector<HTMLElement>('[aria-label="Changed elsewhere"] button')?.focus();
       return;
@@ -389,6 +504,8 @@ export function EntryEditor({
     const typedAsYaml = isYamlDraft(values);
     busy.current = true;
     setSaving(true);
+    // The draft is about to read as lines; keep the YAML on screen meanwhile.
+    if (asYaml) setYamlOpen(true);
     put(saved);
     typedWhileSaving.current = {};
     let id = '';
@@ -400,7 +517,7 @@ export function EntryEditor({
       else id = await onSave(body);
       const newer = typedWhileSaving.current;
       setAttempted(null);
-      setOpenedYaml(null);
+      setYamlOpen(false);
       if (Object.keys(newer).length && entry) {
         // The newer text stays open as a draft of the entry just saved.
         if (typedAsYaml) put(editYaml(String(newer[YAML] ?? saved[YAML]), saved));
@@ -455,7 +572,7 @@ export function EntryEditor({
     onDiscarded: () => {
       setAttempted(null);
       setFailure(null);
-      setOpenedYaml(null);
+      setYamlOpen(false);
       setUntouched(false);
       // An abandoned new entry has nothing left to show.
       if (!entry) onClose();
@@ -466,18 +583,14 @@ export function EntryEditor({
     // Reading the stored draft takes a moment; reserve the entry's place.
     return <div aria-busy="true" className="card card-border min-h-96 bg-base-100" />;
 
-  const shownLines = ENTRY_LINES[section].filter(
-    ({ id }) => id !== 'access' && (publication || (id !== 'source' && id !== 'edition')),
-  );
-  const offered = shownLines.filter(
+  const offered = ENTRY_LINES[section].filter(
     (line) =>
       line.examples.length > 0 &&
-      !unwritable.includes(line.id) &&
-      (line.repeats || !linesOf(values, line.id).length),
+      line.id !== 'access' &&
+      (publication || !PUBLICATION.includes(line.id)) &&
+      (line.repeats || !itemsOf(line.id).length),
   );
-  const helped =
-    shownLines.find((line) => line.id === focused && line.examples.length) ??
-    shownLines.find((line) => line.examples.length);
+  const helped = ENTRY_LINES[section].find((line) => line.id === focused && line.examples.length);
   const listed = typeof failure === 'object' && failure ? [...problems, failure] : problems;
   const hasAccess = publication && ENTRY_LINES[section].some((line) => line.id === 'access');
   const examples = helped && (
@@ -495,6 +608,150 @@ export function EntryEditor({
       </dl>
     </>
   );
+  const toFix = (listed.length > 0 || typeof failure === 'string') && (
+    <div role="alert" className="max-h-[30dvh] overflow-y-auto py-1 text-sm">
+      {listed.length > 0 && (
+        <p className="font-semibold">
+          {listed.length === 1 ? 'One thing' : `${listed.length} things`} to fix before{' '}
+          {attempted === 'yaml' ? 'editing as YAML' : 'saving'}
+        </p>
+      )}
+      <ul>
+        {listed.map((problem) => (
+          <li key={`${problem.line}.${problem.index}.${problem.start}.${problem.message}`}>
+            <button
+              type="button"
+              className="link min-h-8 text-left text-error"
+              onClick={() => goTo(problem)}
+            >
+              {problem.label}: {problem.message}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {typeof failure === 'string' && <p className="text-error">{failure}</p>}
+    </div>
+  );
+  const status = (
+    <DraftStatus
+      draft={{ ...working, status: scope ? working.status : dirty ? 'dirty' : 'clean' }}
+      className={back ? 'min-w-0 truncate' : 'mr-auto'}
+    />
+  );
+  const save = (
+    <button
+      type="button"
+      className={`btn btn-primary btn-sm ${back ? 'min-h-10' : ''}`}
+      aria-label={back ? (entry ? 'Save changes' : `Add ${noun}`) : undefined}
+      // Blurring a line can remove its examples and move this button before pointer-up.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => void submit(false)}
+      disabled={saving}
+    >
+      {saving
+        ? 'Saving…'
+        : back
+          ? entry
+            ? 'Save'
+            : 'Add'
+          : entry
+            ? 'Save changes'
+            : `Add ${noun}`}
+    </button>
+  );
+  const discardLabel = entry ? 'Discard changes' : 'Discard draft';
+  const menu = (
+    <ActionMenu
+      label={`More for ${nameOf(values).trim() || `the new ${noun}`}`}
+      actions={[
+        ...(back && !entry && scope
+          ? [{ label: 'Add and start another', onSelect: () => void submit(true) }]
+          : []),
+        ...actions.filter((action) => !action.destructive),
+        asYaml
+          ? { label: 'Edit as lines', onSelect: openLines }
+          : { label: 'Edit as YAML', onSelect: openYaml },
+        ...(back && scope && dirty
+          ? [{ label: discardLabel, onSelect: discard.requestDiscard, destructive: true }]
+          : []),
+        ...actions.filter((action) => action.destructive),
+      ]}
+    />
+  );
+  const name = (
+    <NameField
+      value={asYaml ? yamlName(section, yamlText, context, nameOf(values)) : nameOf(values)}
+      readOnly={asYaml}
+      onChange={(text) => change({ [NAME]: text })}
+    />
+  );
+
+  /** One line of the page as a field, or in words where only YAML can say it. */
+  function renderLine(placed: PlacedLine, { text, index }: PrintedItem): ReactNode {
+    const { line, lead, shared, inset } = placed;
+    if (text === null) {
+      const rule = rules.get(line.id)?.[index];
+      return (
+        <div
+          key={`rule.${line.id}.${index}`}
+          className={`library-line flex flex-wrap items-baseline gap-x-2 ${inset ? 'library-inset' : ''}`}
+        >
+          <b className="font-semibold">{lead ?? `${line.label}:`}</b>
+          <span className="min-w-0 flex-1 basis-48">
+            {base && unwritableSummary(line, base, rule)}
+          </span>
+          <button type="button" className="link link-primary" onClick={openYaml}>
+            Edit as YAML
+          </button>
+          <VariantNotes changes={flowing(line.id, index)} context={context} onKeep={keep} />
+        </div>
+      );
+    }
+    const drafts = values ? linesOf(values, line.id) : [];
+    const keys = lineKeys.current[line.id] ?? [];
+    lineKeys.current[line.id] = keys;
+    while (keys.length < drafts.length) keys.push(newEditorId());
+    keys.length = drafts.length;
+    const from = drafts[index]?.from;
+    const written = drafts.slice(0, index).filter((item) => item.text.trim()).length;
+    const field = (
+      <EntryLineField
+        {...placed}
+        fieldKey={`${line.id}.${index}`}
+        text={text}
+        stored={from === undefined ? undefined : rules.get(line.id)?.[from]}
+        context={context}
+        problem={listed.find((item) => item.line === line.id && item.index === written)}
+        suggestions={suggestions.get(line.id) ?? NO_SUGGESTIONS}
+        strip={back ? strip : null}
+        autoFocus={toFocus === `${line.id}.${index}`}
+        onChange={(next) => writeAt(line.id, index, next)}
+        onBlur={() => setTimeout(tidy, TIDY_DELAY_MS)}
+        onEnter={() => focusField('write')}
+      />
+    );
+    const figure = line.id === 'covers' && focused === 'covers' && index === 0 && (
+      <CoverageFigure text={text} onChange={(next) => writeAt(line.id, index, next)} />
+    );
+    return shared ? (
+      <div key={keys[index]} data-line={line.id} className="contents">
+        {field}
+        {figure}
+      </div>
+    ) : (
+      <div
+        key={keys[index]}
+        data-line={line.id}
+        className={`library-line library-line-field ${inset ? 'library-inset' : ''}`}
+      >
+        {field}
+        {figure}
+        {from !== undefined && (
+          <VariantNotes changes={flowing(line.id, from)} context={context} onKeep={keep} />
+        )}
+      </div>
+    );
+  }
 
   return (
     <article
@@ -502,7 +759,23 @@ export function EntryEditor({
       tabIndex={-1}
       aria-label={entry ? `Edit ${working.label}` : `New ${noun}`}
       className={`card card-border @container min-w-0 bg-base-100 outline-none ${draftAccentClass(dirty)}`}
+      onFocus={(event) => {
+        // Pressing the figure or blank paper lands on the page itself and changes nothing.
+        if (event.target === root.current) return;
+        setFocused(event.target.closest<HTMLElement>('[data-line]')?.dataset.line ?? null);
+        setToFocus(null);
+      }}
+      onBlur={(event) => {
+        if (!root.current?.contains(event.relatedTarget)) setFocused(null);
+      }}
     >
+      {back && (
+        <EntryBar back={{ label: back.label, onBack: () => close(back.onBack) }} below={toFix}>
+          {status}
+          {menu}
+          {save}
+        </EntryBar>
+      )}
       <div className="flex min-w-0 flex-col gap-3 p-4 sm:p-5">
         {working.conflicts.length > 0 && (
           <DraftConflictReview
@@ -525,220 +798,200 @@ export function EntryEditor({
             formatValue={conflictText}
           />
         )}
-        <div className="flex min-w-0 items-start gap-2">
-          <input
-            type="text"
-            aria-label="Name"
-            data-entry-field="name"
-            placeholder="Name"
-            autoComplete="off"
-            maxLength={160}
-            readOnly={asYaml}
-            className="min-w-0 flex-1 border-b border-base-300 bg-transparent px-2 pb-1 font-display text-2xl font-semibold outline-none placeholder:text-base-content/50 focus:border-primary read-only:opacity-70"
-            value={asYaml ? yamlName(section, yamlText, context, nameOf(values)) : nameOf(values)}
-            onFocus={() => setFocused(null)}
-            onChange={(event) => change({ [NAME]: event.target.value })}
-          />
-          <ActionMenu
-            label={`More for ${nameOf(values).trim() || `the new ${noun}`}`}
-            actions={[
-              ...actions.filter((action) => !action.destructive),
-              asYaml
-                ? { label: 'Edit as lines', onSelect: openLines }
-                : { label: 'Edit as YAML', onSelect: openYaml },
-              ...actions.filter((action) => action.destructive),
-            ]}
-          />
-        </div>
-
         {asYaml ? (
-          <YamlEditor
-            text={yamlText}
-            problem={yamlProblem}
-            onChange={(text) => change(editYaml(text, values))}
-            onLines={openLines}
-            onRestore={() => {
-              setOpenedYaml(null);
-              change(dropYaml(values, latest));
-            }}
-          />
-        ) : (
-          <div className="grid min-w-0 gap-6 @2xl:grid-cols-[minmax(0,1fr)_15rem]">
-            <div className="flex min-w-0 flex-col gap-1">
-              {shownLines.map((line) => {
-                const drafts = linesOf(values, line.id);
-                if (!drafts.length)
-                  return unwritable.includes(line.id) && base ? (
-                    <p key={line.id} className="flex flex-wrap items-baseline gap-x-2 px-2 py-0.5">
-                      <b className="font-semibold">{line.label}:</b>
-                      <span className="min-w-0 flex-1 basis-48">
-                        {unwritableSummary(line, base)}
-                      </span>
-                      <button type="button" className="link link-primary" onClick={openYaml}>
-                        Edit as YAML
-                      </button>
-                    </p>
-                  ) : null;
-                const keys = lineKeys.current[line.id] ?? [];
-                lineKeys.current[line.id] = keys;
-                while (keys.length < drafts.length) keys.push(newEditorId());
-                keys.length = drafts.length;
-                return drafts.map((draft, index) => {
-                  const written = drafts.slice(0, index).filter((item) => item.text.trim()).length;
-                  return (
-                    <div key={keys[index]}>
-                      <EntryLineField
-                        line={line}
-                        fieldKey={`${line.id}.${index}`}
-                        text={draft.text}
-                        stored={
-                          draft.from === undefined ? undefined : rules.get(line.id)?.[draft.from]
-                        }
-                        context={context}
-                        problem={listed.find(
-                          (item) => item.line === line.id && item.index === written,
-                        )}
-                        suggestions={suggestions.get(line.id) ?? NO_SUGGESTIONS}
-                        autoFocus={toFocus === `${line.id}.${index}`}
-                        onChange={(text) =>
-                          write(
-                            line.id,
-                            linesOf(now.current ?? values, line.id).map((item, at) =>
-                              at === index ? { ...item, text } : item,
-                            ),
-                          )
-                        }
-                        onFocus={() => {
-                          setFocused(line.id);
-                          setToFocus(null);
-                        }}
-                        onBlur={() => setTimeout(tidy, TIDY_DELAY_MS)}
-                        onEnter={() => field('write')?.focus()}
-                      />
-                      {line.id === 'covers' && focused === 'covers' && index === 0 && (
-                        <CoverageFigure
-                          text={draft.text}
-                          onChange={(text) =>
-                            write(line.id, [
-                              { ...(linesOf(now.current ?? values, line.id)[0] ?? draft), text },
-                            ])
-                          }
-                        />
-                      )}
-                    </div>
-                  );
-                });
-              })}
-              <WriteRule lines={offered} onStart={begin} />
-            </div>
-            <aside className="hidden min-w-0 border-l border-base-300 pl-5 @2xl:block">
-              {examples}
-            </aside>
-          </div>
-        )}
-
-        {!asYaml && (
-          <div data-entry-field="description" className="min-w-0" onFocus={() => setFocused(null)}>
-            <RichTextEditor
-              aria-label="Description"
-              placeholder="What it is and what it does"
-              value={String(values[DESCRIPTION] ?? '')}
-              onChange={(text) => change({ [DESCRIPTION]: text })}
+          <>
+            <header className="flex min-w-0 items-start gap-1">
+              <div className="min-w-0 flex-1">{name}</div>
+              {!back && menu}
+            </header>
+            <YamlEditor
+              text={yamlText}
+              problem={yamlProblem}
+              onChange={(text) => change(editYaml(text, values))}
+              onLines={openLines}
+              onRestore={() => {
+                setYamlOpen(false);
+                change(dropYaml(values, latest));
+              }}
             />
-          </div>
-        )}
-        {!asYaml && hasAccess && (
-          <AccessSentence
-            line={linesOf(values, 'access')[0]}
-            context={context}
-            onChange={(text) => {
-              const [current] = linesOf(values, 'access');
-              const had = rules.get('access')?.length;
-              write('access', text ? [{ ...current, ...(had ? { from: 0 } : {}), text }] : []);
-            }}
-          />
+          </>
+        ) : (
+          <>
+            <div className="relative min-w-0">
+              <PrintedEntry
+                section={section}
+                title={name}
+                buttons={!back && menu}
+                itemsOf={(id) => (publication || !PUBLICATION.includes(id) ? itemsOf(id) : [])}
+                editing
+              >
+                {renderLine}
+              </PrintedEntry>
+              <WriteRule
+                lines={offered}
+                onStart={begin}
+                strip={back ? strip : null}
+                text={pendingRule}
+                onChange={(text) => change({ [NEW_RULE]: text })}
+              />
+              {!back && examples && <aside className="library-examples">{examples}</aside>}
+            </div>
+            <div data-entry-field="description" className="library-prose min-w-0">
+              <RichTextEditor
+                aria-label="Description"
+                placeholder="What it is and what it does"
+                value={String(values[DESCRIPTION] ?? '')}
+                onChange={(text) => change({ [DESCRIPTION]: text })}
+              />
+            </div>
+            {hasAccess && (
+              <AccessSentence
+                line={linesOf(values, 'access')[0]}
+                context={context}
+                onChange={(text) => {
+                  const [current] = linesOf(values, 'access');
+                  const had = rules.get('access')?.length;
+                  write('access', text ? [{ ...current, ...(had ? { from: 0 } : {}), text }] : []);
+                }}
+              />
+            )}
+          </>
         )}
       </div>
 
-      <div className="sticky bottom-0 z-10 rounded-b-box border-t border-base-300 bg-base-100 px-4 py-3 sm:px-5">
-        {(listed.length > 0 || typeof failure === 'string') && (
-          <div role="alert" className="mb-3 max-h-[35dvh] overflow-y-auto text-sm">
-            {listed.length > 0 && (
-              <p className="font-semibold">
-                {listed.length === 1 ? 'One thing' : `${listed.length} things`} to fix before{' '}
-                {attempted === 'yaml' ? 'editing as YAML' : 'saving'}
-              </p>
+      {!back && (
+        <div className="sticky bottom-0 z-10 rounded-b-box border-t border-base-300 bg-base-100 px-4 py-3 sm:px-5">
+          {toFix}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {status}
+            {scope && dirty && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={discard.requestDiscard}
+                disabled={saving}
+              >
+                {discardLabel}
+              </button>
             )}
-            <ul>
-              {listed.map((problem) => (
-                <li key={`${problem.line}.${problem.index}.${problem.start}.${problem.message}`}>
-                  <button
-                    type="button"
-                    className="link min-h-8 text-left text-error"
-                    onClick={() => goTo(problem)}
-                  >
-                    {problem.label}: {problem.message}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {typeof failure === 'string' && <p className="text-error">{failure}</p>}
+            <button type="button" className="btn btn-sm" onClick={() => close(onClose)}>
+              {scope ? 'Close' : 'Cancel'}
+            </button>
+            {!entry && scope && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void submit(true)}
+                disabled={saving}
+              >
+                Add and start another
+              </button>
+            )}
+            {save}
           </div>
-        )}
-        {!asYaml && helped && (
-          // Pressing this must not take the caret out of the line it explains.
-          <div className="mb-2 @2xl:hidden" onPointerDown={(event) => event.preventDefault()}>
-            {examplesOpen && <div className="mb-2 max-h-[40dvh] overflow-y-auto">{examples}</div>}
+        </div>
+      )}
+      {back && !asYaml && focused && (
+        <KeyboardStrip slot={setStrip} help={examplesOpen && examples}>
+          {helped && (
             <button
               type="button"
-              className="link text-sm"
+              className="btn btn-ghost btn-sm min-h-10"
               aria-expanded={examplesOpen}
               onClick={() => setExamplesOpen((open) => !open)}
             >
-              {examplesOpen ? 'Hide examples' : `Examples of ${helped.label.toLowerCase()}`}
-            </button>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <DraftStatus
-            draft={{ ...working, status: scope ? working.status : dirty ? 'dirty' : 'clean' }}
-            className="mr-auto"
-          />
-          {scope && dirty && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={discard.requestDiscard}
-              disabled={saving}
-            >
-              {entry ? 'Discard changes' : 'Discard draft'}
+              Examples
             </button>
           )}
-          <button type="button" className="btn btn-sm" onClick={() => close(onClose)}>
-            {scope ? 'Close' : 'Cancel'}
-          </button>
-          {!entry && scope && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => void submit(true)}
-              disabled={saving}
-            >
-              Add and start another
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => void submit(false)}
-            disabled={saving}
-          >
-            {saving ? 'Saving…' : entry ? 'Save changes' : `Add ${noun}`}
-          </button>
-        </div>
-      </div>
+        </KeyboardStrip>
+      )}
       {scope && discard.dialog}
     </article>
+  );
+}
+
+/** What each variant and form takes over from a change to its race, with a way to refuse it. */
+function VariantNotes({
+  changes,
+  context,
+  onKeep,
+}: {
+  changes: readonly VariantChange[];
+  context: EntryContext;
+  onKeep: (change: VariantChange) => void;
+}) {
+  if (!changes.length) return null;
+  return (
+    <ul className="library-variant-notes order-1 basis-full text-sm">
+      {changes.map((change) => {
+        const { before, after } = changeText(change, context);
+        return (
+          <li
+            key={`${change.part}.${before}.${after}`}
+            className="flex flex-wrap items-center gap-x-3 py-0.5"
+          >
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {before === null
+                ? `${after} is added here too.`
+                : after === null
+                  ? `${before} is removed here too.`
+                  : before === after
+                    ? `${before} gets its new explanation here too.`
+                    : `${before} → ${after} here too.`}
+            </span>
+            <button
+              type="button"
+              className="link link-primary min-h-8 text-left"
+              onClick={() => onKeep(change)}
+            >
+              {before === null
+                ? `Leave out ${after} for ${change.name}`
+                : before === after
+                  ? `Keep the old one for ${change.name}`
+                  : `Keep ${before} for ${change.name}`}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The entry's name as its heading, as wide as its words so that its rating can follow. */
+function NameField({
+  value,
+  readOnly,
+  onChange,
+}: {
+  value: string;
+  readOnly: boolean;
+  onChange: (text: string) => void;
+}) {
+  const shape =
+    'col-start-1 row-start-1 m-0 min-w-0 border-0 p-0 font-display text-2xl leading-snug font-semibold whitespace-pre-wrap [overflow-wrap:anywhere]';
+  return (
+    <span className="library-name inline-grid min-w-24 max-w-full">
+      <span aria-hidden="true" className={`${shape} invisible`}>
+        {value || 'Name'}
+        {'\u200b'}
+      </span>
+      <textarea
+        aria-label="Name"
+        data-entry-field="name"
+        rows={1}
+        placeholder="Name"
+        autoComplete="off"
+        maxLength={160}
+        readOnly={readOnly}
+        className={`${shape} w-0 min-w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-base-content/50 read-only:opacity-70`}
+        value={value}
+        onChange={(event) => onChange(event.target.value.replace(/\s*\n\s*/g, ' '))}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+        }}
+      />
+    </span>
   );
 }
 
@@ -758,15 +1011,22 @@ function EntryLineField({
   context: EntryContext;
   /** Found by reading the whole entry, such as a contradiction with another line. */
   problem: EntryProblem | undefined;
+  lead: string | null;
+  named: ':' | ',' | null;
+  before: string;
+  after: string;
+  shared: boolean;
+  strip: HTMLElement | null;
   suggestions: readonly RuleSuggestion[];
   autoFocus: boolean;
   onChange: (text: string) => void;
-  onFocus: () => void;
   onBlur: () => void;
   onEnter: () => void;
 }) {
   const own = useMemo(() => {
     if (!text.trim()) return UNREAD;
+    const invalid = unreadable(text);
+    if (invalid) return { ok: false as const, problem: invalid };
     const read = line.read(text, context, stored);
     return read.ok ? { ...read, links: linksIn(line, text, context) } : read;
   }, [line, text, context, stored]);
@@ -777,7 +1037,8 @@ function EntryLineField({
       fieldKey={fieldKey}
       text={text}
       rows={line.block ?? false}
-      read={own.ok && problem ? { ok: false, problem } : own}
+      read={problem ? { ok: false, problem } : own}
+      submitted={problem !== undefined}
     />
   );
 }

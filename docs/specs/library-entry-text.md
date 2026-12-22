@@ -30,6 +30,7 @@ writing. It is pure TypeScript with no DOM, database or network access.
 3. **Unwritten means absent.** There is no "none" or "not set" state, and no control
    asks about one. The exceptions are printed by books: `Defaults: None` says the
    skill has no default, while a missing Defaults line means it is not recorded.
+   A new skill without that line stores unknown defaults (`null`), not an empty list.
 
 ## The contract
 

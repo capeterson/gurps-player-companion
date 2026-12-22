@@ -93,7 +93,9 @@ export function sameRule(a: unknown, b: unknown): boolean {
   return true;
 }
 
-function distance(a: string, b: string): number {
+/** Edits between two texts, or more than `most` once that is certain. */
+function distance(a: string, b: string, most: number): number {
+  if (Math.abs(a.length - b.length) > most) return most + 1;
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
@@ -103,21 +105,30 @@ function distance(a: string, b: string): number {
         (next[j - 1] ?? 0) + 1,
         (row[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1),
       );
+    if (Math.min(...next) > most) return most + 1;
     row = next;
   }
   return row[b.length] ?? 0;
 }
 /** Library names a typed name probably meant, closest first. */
 export function similarNames(typed: string, names: readonly string[], limit = 3): string[] {
+  // No name is this long, and the text may be a whole passage.
+  if (typed.length > 250) return [];
   const wanted = fold(typed);
   const allowed = Math.max(1, Math.floor(wanted.length / 4));
   return [...new Set(names)]
-    .map((name) => ({ name, d: distance(wanted, fold(name)) }))
+    .map((name) => ({ name, d: distance(wanted, fold(name), allowed) }))
     .filter(({ d }) => d <= allowed)
     .sort((a, b) => a.d - b.d || (a.name < b.name ? -1 : 1))
     .slice(0, limit)
     .map(({ name }) => name);
 }
+
+/** Book shorthand for a group of specialties, which is one specialty's name only in quotes. */
+export const LOOSE_SPECIALTY =
+  /^(?:(?:any|same|all|every|each|most|some|other|others|another|matching|appropriate|relevant|corresponding|similar)\b(?!-)|varies$|the\s)/i;
+/** The end of "12 or higher", a common way to write "12+". */
+const OR_MORE = /\s*(?:\+|or\s+(?:more|higher|better|above|greater)\b)/iy;
 
 /** What may follow a name: nothing, "/TL", a separator, a specialty, a number or a joining word. */
 const AFTER_NAME =
@@ -251,6 +262,12 @@ class Reader {
       );
     if (!quoted && /^any$/i.test(text)) return { kind: 'any' };
     if (!quoted && /^same$/i.test(text)) return { kind: 'same' };
+    if (!quoted && LOOSE_SPECIALTY.test(text))
+      fail(start, this.pos, 'Write (any), (same), or the name of one specialty.', [
+        { label: 'Any specialty', text: ' (any)' },
+        { label: 'The same specialty', text: ' (same)' },
+        { label: `“${text}” is one specialty`, text: ` (${quote(text)})` },
+      ]);
     return { kind: 'exact', value: text };
   }
   /** Reuses a stored clause whose written form is still here, once per stored clause. */
@@ -292,7 +309,7 @@ function specialtyText(specialty: Specialty | undefined, quoted: boolean): strin
         : specialty.kind;
   const literal = typeof specialty !== 'string' && specialty.kind !== 'exact';
   const needsQuotes =
-    quoted || /[()",\\]|\b(?:or|and)\b/i.test(value) || /^(any|same)$/i.test(value.trim());
+    quoted || /[()",\\]|\b(?:or|and)\b/i.test(value) || LOOSE_SPECIALTY.test(value.trim());
   return ` (${needsQuotes && !literal ? quote(value) : value})`;
 }
 
@@ -417,7 +434,7 @@ export function readDefaults(
   return run(reader, () => {
     reader.take(/\s*defaults?(?:\s*:|\s+to\b\s*:?)/iy);
     if (reader.done) return null;
-    if (/^\s*none$/i.test(reader.text.slice(reader.pos, reader.end))) return [];
+    if (/^\s*(?:none|no\s+defaults?)$/i.test(reader.text.slice(reader.pos, reader.end))) return [];
     const kept = clauseMap(
       (stored ?? []).map((item) => [writeDefault(item, names), item] as const),
     );
@@ -523,6 +540,17 @@ function leafText(value: Leaf, quoted: boolean, names: RuleNames): string {
   }
 }
 
+/** Takes "+" or "or higher" after a number, and refuses a limit no requirement can hold. */
+function orMore(reader: Reader) {
+  reader.take(OR_MORE);
+  const less = reader.match(/\s*or\s+(?:less|lower|fewer|below|under)\b/iy);
+  if (less)
+    fail(
+      reader.pos,
+      reader.pos + less[0].length,
+      'A requirement is a lowest level, such as “12+”.',
+    );
+}
 function leaf(reader: Reader): Leaf {
   reader.space();
   const start = reader.pos;
@@ -541,15 +569,17 @@ function leaf(reader: Reader): Leaf {
     };
   }
   const attribute = reader.take(
-    /(ST|DX|IQ|HT|Will|Perception|Per|Other)\s+(\d+)(?:\s*\+)?(?=\s*(?:$|[,;)]|or\b|and\b))/iy,
+    /(ST|DX|IQ|HT|Will|Perception|Per|Other)\s+(\d+)(?=\s*(?:$|[+,;)]|or\b|and\b))/iy,
   );
-  if (attribute)
+  if (attribute) {
+    orMore(reader);
     return {
       kind: 'attribute',
       attribute: attributeOf(attribute[1] ?? ''),
       minimum: Number(attribute[2]),
     };
-  const points = reader.take(/(\d+)\s+points?\s+in\s+/iy);
+  }
+  const points = reader.take(/(?:at\s+least\s+)?(\d+)\s+points?\s+in\s+/iy);
   const forced = reader.take(/(skill|trait)\s+(?=\S)/iy)?.[1]?.toLowerCase();
   const { skills, traits } = reader.names;
   const read = reader.name(
@@ -584,7 +614,8 @@ function leaf(reader: Reader): Leaf {
   }
   if (kind === 'trait') {
     reader.link('trait', read);
-    const level = reader.take(/\s+(\d+)\s*\+?/y);
+    const level = reader.take(/\s+(\d+)(?!\d)/y);
+    if (level) orMore(reader);
     return {
       kind: 'trait',
       name: read.name,
@@ -593,7 +624,19 @@ function leaf(reader: Reader): Leaf {
   }
   const specialization = reader.specialty();
   reader.link('skill', read);
-  const level = reader.take(/\s+([−-]?\d+)\s*\+?(?=\s*(?:$|[,;)]|or\b|and\b|at\b))/iy);
+  // "Karate-12" is how books write skill 12, so a bare minus sign is not taken for one.
+  const shorthand = reader.match(/\s*[−–-]\s*(\d+)(?!\d|\s*\+)/y);
+  if (shorthand)
+    fail(
+      reader.pos,
+      reader.pos + shorthand[0].length,
+      `Write level ${shorthand[1]} as “${shorthand[1]}+”.`,
+      [{ label: `Level ${shorthand[1]} or more`, text: ` ${shorthand[1]}+` }],
+    );
+  const level = reader.take(
+    /\s+(?:at\s+(?:(?:skill|level)\s+)*)?([−-]?\d+)(?=\s*(?:$|[+,;)]|or\b|and\b|at\b))/iy,
+  );
+  if (level) orMore(reader);
   const relative = reader.take(/\s+at\s+attribute\s*([+\-−–]\s*\d+)/iy);
   if (!relative && reader.match(/\s+at\b/iy))
     fail(reader.pos, reader.end, 'Write a relative level as “at attribute+2”.');
@@ -699,10 +742,12 @@ export function readRequirement(
   return run(reader, () => {
     reader.take(/\s*(?:prerequisites?\s*:|requires\b\s*:?)/iy);
     if (reader.done || /^\s*none$/i.test(reader.text.slice(reader.pos, reader.end))) return null;
+    const either = reader.take(/\s*either\s+(?=[^\s,;])/iy);
     const kept = clauseMap(
       (stored ? leaves(stored) : []).map((item) => [writeLeaf(item, names), item] as const),
     );
     const value = expression(reader, kept, 0);
+    if (either && value.kind !== 'any') fail(0, reader.end, 'After “either”, write “or”.');
     if (!reader.done) fail(reader.pos, reader.end, 'This “)” has no matching “(”.');
     const checked = skillPrerequisite.safeParse(value);
     if (!checked.success)
@@ -757,13 +802,29 @@ export function writeTraitCost(cost: TraitCostLine): string {
     ? `${points(cost.pointsPerLevel)}/level${levels}`
     : `${points(cost.basePoints)} + ${plain(cost.pointsPerLevel)}/level${levels}`;
 }
+function costProblem(body: string): [message: string, fixes?: RuleFix[]] {
+  if (/^[−–-]?\d+[^*]*\*$/.test(body))
+    return [
+      'The star means a self-control roll. Leave it out, and offer self-control numbers as Limitation lines.',
+      [{ label: 'Remove the star', text: body.slice(0, -1).trimEnd() }],
+    ];
+  if (/^[−–-]?\d+(?:\s*points?)?(?:\s*,\s*(?:or\s+)?|\s+or\s+|\s*\/\s*)[−–-]?\d/i.test(body))
+    return [
+      'Write the lowest cost here, and what each other version adds on an Options line, such as “Extraordinary Luck +15 points”.',
+    ];
+  if (/\bper\b|\/\s*\D/i.test(body))
+    return [
+      'Write what each level costs, such as “5/level”. Say what a level is in the description.',
+    ];
+  return ['Write a cost such as “15 points” or “5 points + 10/level”.'];
+}
 export function readTraitCost(text: string): RuleRead<TraitCostLine> {
   const reader = new Reader(text, { skills: [], traits: [] });
   return run(reader, () => {
-    const number = '([−–-]?\\d+)(?:\\s*points?)?';
+    const number = '([−–-]?\\d+)(?:\\s*(?:points?|pts?\\.?))?';
     const perLevel = '\\s*(?:/|per)\\s*level';
     const cap =
-      '(?:\\s*[,(]?\\s*(?:up to|max(?:imum)?)\\s+(?:level\\s+)?(\\d+)(?:\\s+levels?)?\\)?)?';
+      '(?:\\s*[,(]?\\s*(?:up to|max(?:imum|\\.)?)\\s+(?:level\\s+)?(\\d+)(?:\\s+levels?)?\\)?)?';
     reader.take(/\s*cost\s*:/iy);
     if (reader.done) fail(0, reader.end, 'Enter a cost.');
     const body = reader.text
@@ -790,7 +851,7 @@ export function readTraitCost(text: string): RuleRead<TraitCostLine> {
               pointsPerLevel: integer(both[2] ?? ''),
               maxLevel: optional(both[3]),
             }
-          : fail(0, reader.end, 'Write a cost such as “15 points” or “5 points + 10/level”.');
+          : fail(0, reader.end, ...costProblem(body));
     if (
       [cost.basePoints, cost.pointsPerLevel ?? 0].some((value) => Math.abs(value) > 1000) ||
       (cost.maxLevel !== null && (cost.maxLevel < 1 || cost.maxLevel > 99))
@@ -806,7 +867,7 @@ const amount = '(?:\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)';
 /** Values a line carries bare. Anything else is kept, but only in quotes. */
 const BARE = {
   damage:
-    /^(?:(?:(?:sw|thr|\d+d)(?:\s*[+\-−–]\s*\d+)?(?:\s*[x×]\s*\d+)?(?:\s*\(\d+(?:\.\d+)?\))?(?:\s+(?:cut|cr|imp|pi(?:-|\+{1,2})?|burn|corr?|tox|fat|aff|spec|ex|inc|dbk|nw|sur|rad)(?![a-z]))*)(?:\s+\/\s+(?=sw|thr|\d)|$))+$/i,
+    /^(?:spec\.?$|(?:(?:sw|thr|\d+d)(?:\s*[+\-−–]\s*\d+)?(?:\s*[x×]\s*\d+)?(?:\s*\(\d+(?:\.\d+)?\))?(?:\s+(?:cut|cr|imp|pi(?:-|\+{1,2})?|burn|corr?|tox|fat|aff|spec|ex|inc|dbk|nw|sur|rad)(?![a-z]))*(?:\s*\[\d+d(?:\s*[+\-−–]\s*\d+)?\])?)(?:\s+\/\s+(?=sw|thr|\d)|$))+$/i,
   reach: /^(?:C|\d+)(?:\s*[-–]\s*\d+)?\*?(?:\s*,\s*(?:C|\d+)(?:\s*[-–]\s*\d+)?\*?)*$/i,
   parry: /^(?:no|[+\-−–]?\d+\s*[UF]{0,2})$/i,
   RoF: /^\d+(?:\s*[x×]\s*\d+)?[!~]?$/i,
@@ -870,27 +931,27 @@ const NUMBERS: readonly {
 }[] = [
   {
     name: 'Acc',
-    label: /Acc\b/iy,
+    label: /Acc\b\s*:?/iy,
     set: (_, ranged, value) => Object.assign(ranged, { acc: value }),
   },
   {
     name: 'Bulk',
-    label: /Bulk\b/iy,
+    label: /Bulk\b\s*:?/iy,
     set: (_, ranged, value) => Object.assign(ranged, { bulk: value }),
   },
   {
     name: 'Rcl',
-    label: /(?:Rcl|Recoil)\b/iy,
+    label: /(?:Rcl|Recoil)\b\s*:?/iy,
     set: (_, ranged, value) => Object.assign(ranged, { recoil: value }),
   },
   {
     name: 'weapon ST',
-    label: /weapon ST\b/iy,
+    label: /weapon ST\b\s*:?/iy,
     set: (line, _, value) => Object.assign(line, { weaponSt: value }),
   },
   {
     name: 'ST',
-    label: /ST\b/iy,
+    label: /(?:min(?:imum|\.)?\s+)?ST\b\s*:?/iy,
     set: (line, _, value) => Object.assign(line, { stRequired: value }),
   },
 ];
@@ -938,7 +999,7 @@ function attackLine(reader: Reader): AttackLine {
         fail(at, Math.max(reader.pos, at + 1), EXAMPLE[label]);
       return value ?? '';
     };
-    const range = reader.take(/range\b|(?=1\/2\s*D\b|½\s*D\b)/iy);
+    const range = reader.take(/range\b\s*:?|(?=1\/2\s*D\b|½\s*D\b)/iy);
     const numeric = range ? undefined : NUMBERS.find(({ label }) => reader.match(label));
     if (range) {
       once('range', at);
@@ -984,17 +1045,32 @@ function attackLine(reader: Reader): AttackLine {
       reader.take(numeric.label);
       const found = reader.take(/\s*([−–-]?\d+)(?=\s*(?:$|[,;]))/y);
       if (!found)
-        fail(at, segment(), `Write ${numeric.name} as a number. Footnotes belong in the notes.`);
+        fail(
+          at,
+          segment(),
+          `Write ${numeric.name} as one number. Anything else, such as † for two hands, goes in a note after a full stop.`,
+          [...reader.text.slice(reader.pos, segment()).matchAll(/^\s*([−–-]?\d+)/g)].map(
+            ([, value]) => ({
+              label: `Use ${numeric.name} ${value}`,
+              text: `${numeric.name} ${value}`,
+            }),
+          ),
+        );
       once(numeric.name, at);
       numeric.set(line, ranged, integer(found?.[1] ?? ''));
-    } else if (reader.take(/RoF\b/iy)) ranged.rof = text('RoF');
-    else if (reader.take(/Shots\b/iy)) ranged.shots = text('Shots');
-    else if (reader.take(/reach\b/iy)) line.reach = text('reach');
-    else if (reader.take(/parry\b/iy)) line.parry = text('parry');
-    else if (reader.take(/damage\b/iy) || reader.match(/(?:sw|thr)(?![a-z])|\d/iy))
+    } else if (reader.match(/\d[\d,]*\s*\/\s*\d/y)) {
+      // Insert the label without cutting a comma-grouped distance at its first comma.
+      fail(at, at, 'Write “range” before the distances.', [
+        { label: 'It is the range', text: 'range ' },
+      ]);
+    } else if (reader.take(/RoF\b\s*:?/iy)) ranged.rof = text('RoF');
+    else if (reader.take(/Shots\b\s*:?/iy)) ranged.shots = text('Shots');
+    else if (reader.take(/reach\b\s*:?/iy)) line.reach = text('reach');
+    else if (reader.take(/parry\b\s*:?/iy)) line.parry = text('parry');
+    else if (reader.take(/damage\b\s*:?/iy) || reader.match(/(?:sw|thr|spec)(?![a-z])|\d/iy))
       line.damage = text('damage');
     else {
-      reader.take(/skill\b/iy);
+      reader.take(/skill\b\s*:?/iy);
       const read = reader.name(reader.names.skills);
       once('skill', at);
       const specialty = reader.match(/\s*\((?![^()]*\b(?:or|and)\b)[^()",;]+\)/iy)?.[0];

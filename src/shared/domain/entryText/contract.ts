@@ -95,9 +95,15 @@ export interface EntryLineOf<T> {
   readonly absent?: (entry: EntryFields) => EntryFields;
   /**
    * Why this rule contradicts the finished entry's other lines, or null when it
-   * fits. Anything an untouched stored entry can contain fits.
+   * fits. Anything an untouched stored entry can contain fits; `stored` tells
+   * an old oddity from a new one.
    */
-  readonly check?: (rule: T, entry: EntryFields, text: string) => string | Misfit | null;
+  readonly check?: (
+    rule: T,
+    entry: EntryFields,
+    text: string,
+    stored: EntryFields | null,
+  ) => string | Misfit | null;
   /** Finds the stored rule a rewritten line continues, such as the attack of the same name. */
   readonly continues?: (text: string, rules: readonly T[]) => T | undefined;
 }

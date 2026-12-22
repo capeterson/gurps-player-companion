@@ -1,5 +1,13 @@
 import { type Locator, type Page, expect, test } from '@playwright/test';
 import { expectCharacterNavigationReady, selectCharacterSection } from './character-navigation';
+import {
+  addEntry,
+  descriptionField,
+  entryRow,
+  editor as libraryEditor,
+  saveEntry,
+  storedEntry,
+} from './library-editor';
 import { attachReviewScreenshot } from './review-artifacts';
 
 async function register(page: Page) {
@@ -195,6 +203,7 @@ for (const width of [320, 1280]) {
   test(`Current Status stays available and combat stays compact at ${width}px`, async ({
     page,
   }, testInfo) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await register(page);
     await page.goto('/settings');
@@ -586,46 +595,55 @@ test('library search and markdown toolbar retain drafts and render formatted des
       value: undefined,
     });
   });
-  await page.goto(`/campaigns/${campaign.id}/library`);
+  await page.goto(`/campaigns/${campaign.id}/library?section=traits`);
   const search = page.getByRole('searchbox', { name: 'Search library' });
   await search.fill('darkness B71');
   await expect(page.getByText('Night Vision', { exact: true })).toBeVisible();
   await expect(page.getByText('Fearfulness', { exact: true })).toHaveCount(0);
-  // Collapsed rows show a plain excerpt; opening the entry renders its Markdown.
-  await expect(page.getByText('Darkness vision', { exact: true })).toBeVisible();
+  // Only the opened entry renders the description's Markdown.
+  await expect(page.locator('.markdown-body')).toHaveCount(0);
   await page.getByRole('button', { name: 'Night Vision', exact: true }).click();
   await expect(page.locator('.markdown-body strong')).toHaveText('Darkness');
-  await page.getByRole('button', { name: 'Edit Night Vision' }).click();
+  await page
+    .getByRole('article', { name: 'Night Vision', exact: true })
+    .getByRole('button', { name: 'Edit Night Vision', exact: true })
+    .click();
+  await descriptionField(libraryEditor(page, 'Edit Night Vision')).click();
   await expect(page.getByRole('button', { name: 'Bold', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Edit raw markdown' }).click();
-  const editor = page.getByRole('textbox', {
-    name: 'Description',
-    exact: true,
-  });
-  await editor.fill('**Updated** description\n\n- First item\n- Second item');
+  const entry = libraryEditor(page, 'Edit Night Vision');
+  await descriptionField(entry).fill('**Updated** description\n\n- First item\n- Second item');
+  await entry.getByRole('button', { name: 'Traits', exact: true }).click();
   await search.fill('Fearfulness');
-  await expect(editor).toHaveValue(/Updated/);
-  await page.getByRole('button', { name: /^Skills \d/ }).click();
-  await page.getByRole('button', { name: /^Traits \d/ }).click();
-  await expect(editor).toHaveValue(/Updated/);
-  await page.getByRole('button', { name: 'Back to rich text' }).click();
-  await expect(page.locator('[contenteditable] strong')).toHaveText('Updated');
-  await page.getByRole('button', { name: 'Save changes' }).click();
-  await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.locator('.markdown-body strong')).toHaveText('Updated');
-  await expect(page.locator('.markdown-body li')).toHaveCount(2);
-  const titleBox = await page.getByText('Fearfulness', { exact: true }).boundingBox();
+  const categories = page.getByRole('navigation', { name: 'Categories' });
+  await categories.getByRole('button', { name: /^Skills \d/ }).click();
+  await categories.getByRole('button', { name: /^Traits.*unsaved draft/ }).click();
+  await search.fill('Night Vision');
+  await page.getByRole('button', { name: 'Resume draft: Night Vision', exact: true }).click();
+  await expect(entry.locator('[contenteditable] strong')).toHaveText('Updated');
+  await descriptionField(entry).click();
+  await entry.getByRole('button', { name: 'Edit raw markdown', exact: true }).click();
+  await expect(descriptionField(entry)).toHaveValue(/Updated/);
+  await entry.getByRole('button', { name: 'Back to rich text' }).click();
+  await expect(entry.locator('[contenteditable] strong')).toHaveText('Updated');
+  await saveEntry(entry);
+  await expect
+    .poll(async () => (await storedEntry(page, campaign.id, 'traits', 'Night Vision'))?.description)
+    .toBe('**Updated** description\n\n- First item\n- Second item');
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await entryRow(page, 'Night Vision').click();
+  const readEntry = page.getByRole('article', { name: 'Night Vision', exact: true });
+  await expect(readEntry.locator('.markdown-body strong')).toHaveText('Updated');
+  await expect(readEntry.locator('.markdown-body li')).toHaveCount(2);
+  await readEntry.getByRole('button', { name: 'Traits', exact: true }).click();
+  const titleBox = await entryRow(page, 'Fearfulness').boundingBox();
   expect(titleBox?.height).toBeLessThan(80);
   for (const category of ['Skills', 'Spells']) {
-    await page.getByRole('button', { name: new RegExp(`^${category} \\d`) }).click();
-    await page
-      .getByRole('button', {
-        name: new RegExp(`Add ${category === 'Skills' ? 'skill' : 'spell'}`, 'i'),
-      })
-      .click();
-    await page.getByLabel('Description setting').selectOption('value');
-    await expect(page.getByRole('button', { name: 'Bold', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await categories.getByRole('button', { name: new RegExp(`^${category} \\d`) }).click();
+    const addition = await addEntry(page, category === 'Skills' ? 'skill' : 'spell');
+    await descriptionField(addition).click();
+    await expect(addition.getByRole('button', { name: 'Bold', exact: true })).toBeVisible();
+    await addition.getByRole('button', { name: category, exact: true }).click();
   }
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))

@@ -15,7 +15,7 @@ const ACCESS_CHOICES: readonly { label: string; wanted: Partial<EntryAccess> }[]
   { label: 'Show to players', wanted: { restricted: false } },
   { label: 'Hold for review', wanted: { status: 'needs_review' } },
   { label: 'Allow adding to characters', wanted: { status: 'complete' } },
-  { label: 'Keep for reference only', wanted: { status: 'reference_only' } },
+  { label: 'Keep as reference', wanted: { status: 'reference_only' } },
 ];
 
 /** What a change to the selected entries will do, name by name, before it is made. */

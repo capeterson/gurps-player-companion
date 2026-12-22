@@ -27,7 +27,7 @@ const FITS = [
   ['weapon', 'weapons', /^weapons?$/i],
   ['armor', 'armor', /^armou?r$/i],
   ['shield', 'shields', /^shields?$/i],
-  ['any', 'any item', /^any(?:thing| items?)$/i],
+  ['any', 'any item', /^any(?:thing| items?)?$/i],
 ] as const;
 const fitsLine = entryLine<EnchantmentApplicability>({
   id: 'fits',
@@ -119,6 +119,9 @@ function readBonus(reader: LineReader, skills: readonly string[]): EnchantmentEf
   }
   if (reader.peek(/[+\-−–]?\s*\d+\s*%/y))
     reader.fail('Write a weight change as “20% lighter” or “10% heavier”.');
+  const printed = reader.take(/(DR|DB)\s*\+\s*(\d+)(?![\d.%×]|[dx]\b)/iy);
+  if (printed)
+    return [{ target: /^dr$/i.test(printed[1] ?? '') ? 'dr' : 'db', value: Number(printed[2]) }];
   const value = reader.amount();
   const effects: EnchantmentEffect[] = [];
   reader.take(/to\b/iy);

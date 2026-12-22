@@ -59,7 +59,10 @@ describe('CampaignWorkspaceHeader', () => {
       </ToastProvider>,
     );
 
-    expect(screen.getByRole('heading', { name: 'The Lantern Coast' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'The Lantern Coast' })).toHaveAttribute(
+      'href',
+      '/campaigns/camp-1',
+    );
     expect(screen.getByRole('navigation', { name: 'Campaign sections' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute(
       'href',
@@ -71,7 +74,7 @@ describe('CampaignWorkspaceHeader', () => {
     );
     expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('link', { name: 'Import & export' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Campaign details')).toHaveTextContent('250 points');
+    expect(screen.queryByLabelText('Campaign details')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'History' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Encounters' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'GM dashboard' })).not.toBeInTheDocument();

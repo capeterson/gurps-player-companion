@@ -8,7 +8,7 @@ interface CastingCost {
   readonly maintain: number | null;
 }
 const COST =
-  /^(\d+)(?:\s+(?:energy|fp|points?))?(?:\s+to\s+cast)?(?:(?:\s*[,;]\s*(?:and\s+)?|\s+and\s+)(?:(\d+)|(?:the\s+)?(same)|(free))(?:\s+(?:energy|fp|points?))?\s+to\s+maintain|\s*[.,;]\s*(?:it\s+)?(?:cannot|can\u2019t|can't)\s+be\s+maintained)?$/i;
+  /^(\d+)(?:\s+(?:energy|fp|points?))?(?:\s+to\s+cast)?(?:(?:\s*[.,;]\s*(?:and\s+)?|\s+and\s+)(?:(\d+)|(?:the\s+)?(same)|(free))(?:\s+(?:energy|fp|points?))?\s+to\s+maintain|\s*[.,;]\s*(?:it\s+)?(?:cannot|can\u2019t|can't)\s+be\s+maintained)?$/i;
 const costLine = exactLine<CastingCost>({
   id: 'cost',
   label: 'Cost',

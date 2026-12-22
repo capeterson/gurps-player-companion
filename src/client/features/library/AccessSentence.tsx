@@ -1,6 +1,5 @@
 import { accessLine } from '../../../shared/domain/entryText/common.ts';
 import type { EntryContext, WrittenLine } from '../../../shared/domain/entryText/contract.ts';
-import { ActionMenu } from './ActionMenu.tsx';
 import { type EntryAccess, accessSentence } from './entrySummaries.ts';
 
 const OPEN: EntryAccess = { restricted: false, status: 'complete' };
@@ -42,19 +41,15 @@ export function AccessSentence({
       >
         {status === 'complete' ? 'Hold for review' : 'Allow adding it'}
       </button>
-      <ActionMenu
-        label="More access choices"
-        actions={
-          status === 'reference_only'
-            ? [{ label: 'Hold for review', onSelect: () => change({ status: 'needs_review' }) }]
-            : [
-                {
-                  label: 'Keep for reference only',
-                  onSelect: () => change({ status: 'reference_only' }),
-                },
-              ]
+      <button
+        type="button"
+        className="btn btn-sm"
+        onClick={() =>
+          change({ status: status === 'reference_only' ? 'needs_review' : 'reference_only' })
         }
-      />
+      >
+        {status === 'reference_only' ? 'Hold for review' : 'Keep as reference'}
+      </button>
     </div>
   );
 }

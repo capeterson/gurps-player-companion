@@ -74,7 +74,10 @@ function predicateText(item: Predicate, context: SkillNames, quoted: boolean): s
   )
     return null;
   const { label } = item.input;
-  const words = quoted || label !== label.trim() || /^["“]/.test(label) ? quote(label) : label;
+  const words =
+    quoted || label !== label.trim() || /^["“]/.test(label) || REPEATED.test(label)
+      ? quote(label)
+      : label;
   return item.value ? words : `unless ${words}`;
 }
 export function conditionText(
@@ -100,6 +103,10 @@ const COMPARED = new RegExp(
   'diu',
 );
 const SHORT = new RegExp(`^(.*\\S)\\s+(${DIGITS})(\\+|\\s+or\\s+(?:more|less))$`, 'diu');
+/** "For each extra hour" and "per yard" scale a modifier, which a yes or no question cannot. */
+const REPEATED = /^(?:for\s+)?(?:each|every|per)\b(?!-)/i;
+/** Another rule's modifier inside a condition: "light rain: −1 to the roll; heavy rain". */
+const INNER_EFFECT = new RegExp(`[:;,]\\s*${SIGNED}|${SIGNED}\\s+to\\s+`, 'i');
 const UNCLEAR =
   /[<>≥≤=]\s*[+\-−–]?\d|\b(?:is|are)\s+(?:over|under|above|below|more\s+than|less\s+than)\s+[+\-−–]?\d[\d.]*$|\b(?:is|are)\s+(?:not\s+)?["“]/i;
 function readPredicate(part: Span, reading: Reading): Predicate {
@@ -150,6 +157,16 @@ function readPredicate(part: Span, reading: Reading): Predicate {
     fail(part, 'Compare a value with “is 12 or more”, “is 12 or less”, “is 12” or “is not 12”.', [
       { label: 'Keep it as a yes or no question', text: quote(part.text) },
     ]);
+  if (INNER_EFFECT.test(part.text))
+    fail(part, 'Give each situation a When line of its own.', [
+      { label: 'It is one situation', text: quote(part.text) },
+    ]);
+  if (REPEATED.test(part.text))
+    fail(
+      part,
+      'A yes or no question counts once. For an amount that grows, write “always: −1 to the roll for each point of the distance”.',
+      [{ label: 'It counts once', text: quote(part.text) }],
+    );
   return { input: askedInput(part.text, reading), operator: 'equals', value: true };
 }
 const LEADING_QUOTE = new RegExp(`^\\s*(?:unless\\s+)?${QUOTED}`, 'iu');

@@ -127,12 +127,13 @@ describe('cost and weight', () => {
     ['Cost: $1.1K.', 1100],
     ['Cost: $2.5M', 2_500_000],
     ['Cost: free', 0],
+    ['Cost: $10 each', 10],
     ['Cost: $100,000,000,000', 100_000_000_000],
   ])('reads %s', (line, cost) => {
     const result = readEntryDocument('items', `Name: X\nCategory: a\nWeight: 1\n${line}`, library);
     expect(result.ok && result.body.cost).toBe(cost);
   });
-  it.each(['$1,5', '$10 each', '$10-20', '-$5', '$200B', '€5', '$', '.', '10 lb'])(
+  it.each(['$1,5', '$10-20', '-$5', '$200B', '€5', '$', '.', '10 lb'])(
     'refuses the cost %s',
     (cost) => {
       const result = readEntryDocument(

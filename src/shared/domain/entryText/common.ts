@@ -20,6 +20,11 @@ export const plainLine = (text: string) =>
     .replace(/\s+/g, ' ')
     .replace(/\s*\.$/, '');
 
+/** "None" and the like, which mean an unwritten line and never a name of that kind. */
+export const saysNothing = (text: string) =>
+  /^(?:none|nothing|no|n\/?a|not applicable|[-—]+)$/i.test(plainLine(text));
+export const LEAVE_OUT = 'Leave this line out when there is nothing to write.';
+
 // ---------------------------------------------------------------- citation
 
 interface Citation {
@@ -77,17 +82,24 @@ export const citationLine: EntryLine = entryLine<Citation>({
   },
   write: citationText,
   read: (text, context, stored) => {
-    const typed = text.trim();
-    if (stored && citationText(stored, context) === typed) return understood(stored);
-    const matches = context.sources.flatMap((book) => {
-      const rest = typed.slice(book.abbreviation.length);
-      return typed.toLowerCase().startsWith(book.abbreviation.toLowerCase()) &&
-        /^(?:$|[\s:,\d(]|[-–]\s*\d|pp?\.?\s*\d)/i.test(rest)
-        ? [{ book, rest }]
-        : [];
-    });
-    const longest = Math.max(...matches.map(({ book }) => book.abbreviation.length));
-    const named = matches.filter(({ book }) => book.abbreviation.length === longest);
+    if (stored && citationText(stored, context) === text.trim()) return understood(stored);
+    // Books also print "p. B208".
+    const typed = text.trim().replace(/^pp?\.\s*(?=\p{L})/iu, '');
+    const matches = context.sources.flatMap((book) =>
+      [book.abbreviation, book.name].flatMap((title) => {
+        const rest = typed.slice(title.length);
+        return typed.toLowerCase().startsWith(title.toLowerCase()) &&
+          /^(?:$|[\s:,\d(]|[-–]\s*\d|pp?\.?\s*\d)/i.test(rest)
+          ? [{ book, rest, length: title.length }]
+          : [];
+      }),
+    );
+    const longest = Math.max(...matches.map(({ length }) => length));
+    const named = matches.filter(
+      ({ length, book }, index) =>
+        length === longest &&
+        matches.findIndex((other) => other.book === book && other.length === length) === index,
+    );
     const edition = /^\s*\(([^()]+)\)/.exec(named[0]?.rest ?? '');
     const words = edition?.[1]?.trim().toLowerCase();
     const chosen = words
@@ -234,12 +246,16 @@ export const listLine = (options: {
       return list.length ? [list] : [];
     },
     write: (list) =>
-      list.some((item) => /[,;"\n]/.test(item) || item !== item.trim()) ? null : list.join(', '),
+      list.some((item) => /[,;"\n]/.test(item) || item !== item.trim()) ||
+      saysNothing(list.join(', '))
+        ? null
+        : list.join(', '),
     read: (text) => {
       const list = text
         .trim()
         .replace(/\s*\.$/, '')
         .split(/\s*[,;]\s*/);
+      if (saysNothing(text)) return refused(text, LEAVE_OUT);
       if (list.some((item) => !item)) return refused(text, 'Remove the extra comma.');
       return understood(list);
     },

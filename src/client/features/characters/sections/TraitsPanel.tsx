@@ -767,7 +767,6 @@ function CharacterEffectsEditor({
           key={editorVersion}
           effects={effects}
           inventoryItems={inventory}
-          portable={false}
           onDraftChange={() => {
             setRemoveRequested(false);
             effectsField.setValue(effectsField.value);

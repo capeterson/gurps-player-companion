@@ -1188,8 +1188,8 @@ settings sections; switching sections retains drafts.
   through autocompletes; styles remain library reference packages. See
   [interaction-design.md](interaction-design.md#campaign-library-workspace).
   The whole catalog is also **importable/exportable as versioned YAML**
-  for sharing between campaigns. An **Import & export** button on the campaign
-  Library page opens `/campaigns/:id/library-transfer` (Library stays the active
+  for sharing between campaigns. **Import & export** in the Library menu
+  opens `/campaigns/:id/library-transfer` (Library stays the active
   workspace destination), which transfers the whole library or chosen sourcebooks,
   optionally with campaign settings on import. Import validates the chosen file and
   shows a confirmation that names what will be added, changed and removed before Merge

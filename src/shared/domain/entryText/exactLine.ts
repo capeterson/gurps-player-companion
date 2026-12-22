@@ -1,5 +1,5 @@
 import { sameRule } from '../ruleText.ts';
-import { refused, understood } from './common.ts';
+import { LEAVE_OUT, refused, saysNothing, understood } from './common.ts';
 import { type EntryContext, type EntryLine, type EntryLineOf, entryLine } from './contract.ts';
 
 const fold = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -61,6 +61,8 @@ export const proseLine = (options: {
   label: string;
   field: string;
   max: number;
+  /** The text is a name others match, so "none" would be one. */
+  isName?: true;
   examples: EntryLine['examples'];
 }): EntryLine =>
   exactLine<string>({
@@ -75,7 +77,8 @@ export const proseLine = (options: {
     },
     forms: (text) => (printable(text.trim()) ? [text.trim()] : []),
     shown: (text) => text.trim(),
-    read: (text) => readProse(text, options.max),
+    read: (text) =>
+      options.isName && saysNothing(text) ? refused(text, LEAVE_OUT) : readProse(text, options.max),
     fields: ([text]) => ({ [options.field]: text ?? null }),
   });
 export const readProse = (text: string, max: number) =>

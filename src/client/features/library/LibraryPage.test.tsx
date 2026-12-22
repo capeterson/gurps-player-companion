@@ -104,10 +104,9 @@ it('tells editions of one name apart by their book', async () => {
   );
   openLibrary();
   const editions = await screen.findAllByRole('button', { name: 'Night Vision' });
-  expect(editions.map((entry) => entry.textContent).sort()).toEqual([
-    'Night VisionB71',
-    'Night VisionMA9',
-  ]);
+  expect(
+    editions.map((entry) => within(entry).getByText(/^(B71|MA9)$/).textContent).sort(),
+  ).toEqual(['B71', 'MA9']);
 });
 
 it('counts the entries of each sourcebook and follows local changes', async () => {
@@ -123,7 +122,7 @@ it('opens a name as printed lines and rendered prose, and links the rules it nam
   openLibrary('/?section=skills');
   fireEvent.click(await screen.findByRole('button', { name: 'Lockpicking' }));
   const entry = await screen.findByRole('article', { name: 'Lockpicking' });
-  expect(entry).toHaveTextContent('Rating: IQ/Average');
+  expect(entry).toHaveTextContent('Lockpicking(IQ/Average)');
   expect(entry).toHaveTextContent('Defaults: Traps−3');
   expect(await within(entry).findByText('Opens locks')).toBeVisible();
   // On a narrow screen the entry replaces the list.
@@ -167,6 +166,7 @@ it('searches the open category first and links to matches in the others', async 
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Fearfulness' })).toBeNull());
   expect(screen.getByText('1 of 2 traits')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Traps' })).toBeNull();
+  fireEvent.click(screen.getByText('Matches in 1 other category'));
   fireEvent.click(screen.getByRole('button', { name: 'Skills (1)' }));
   expect(await screen.findByRole('button', { name: 'Traps' })).toBeVisible();
   expect(screen.getByRole('searchbox')).toHaveValue('night');
@@ -230,7 +230,9 @@ it('gives members the entries without owner controls or notes about what they ca
   openLibrary(`/?open=${NIGHT}&edit=1`);
   const entry = await screen.findByRole('article', { name: 'Night Vision' });
   expect(entry).not.toHaveTextContent('reference');
-  expect(within(entry).queryByRole('button')).toBeNull();
+  expect(within(entry).getAllByRole('button')).toEqual([
+    within(entry).getByRole('button', { name: 'Traits' }),
+  ]);
   fireEvent.click(screen.getByRole('button', { name: 'Traits' }));
   expect(await screen.findByRole('button', { name: 'Night Vision' })).toBeVisible();
   expect(screen.queryByRole('button', { name: /^(Edit|Add|Select)/ })).toBeNull();
@@ -350,7 +352,7 @@ it('asks before a duplicate replaces an unfinished new entry', async () => {
   openLibrary();
   fireEvent.click(await screen.findByRole('button', { name: 'Add trait' }));
   type(await screen.findByRole('textbox', { name: 'Name' }), 'Half-made Gift');
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Traits' }));
   await screen.findByRole('button', { name: 'Resume draft: new trait' });
   fireEvent.click(screen.getByRole('button', { name: 'Night Vision' }));
   await choose('More for Night Vision', 'Duplicate');

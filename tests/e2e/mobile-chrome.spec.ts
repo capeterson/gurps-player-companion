@@ -117,9 +117,16 @@ test('campaign workspace pages keep a one-row sticky header at every width', asy
     { path: `/campaigns/${campaignId}/library`, section: 'Library', crumb: 'Library' },
     { path: `/campaigns/${campaignId}`, section: 'Overview', crumb: 'Overview' },
   ]) {
+    // The library shrinks the campaign header to a breadcrumb; other sections keep the title.
+    const identity =
+      route.section === 'Library'
+        ? page
+            .getByRole('navigation', { name: 'Breadcrumb' })
+            .getByRole('link', { name: CAMPAIGN_NAME })
+        : campaignHeading;
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(route.path);
-    await expect(campaignHeading).toBeVisible({ timeout: 20_000 });
+    await expect(identity).toBeVisible({ timeout: 20_000 });
 
     for (const { viewport, compact } of CASES) {
       const label = `${route.section} ${viewport.width}×${viewport.height}`;
@@ -137,7 +144,7 @@ test('campaign workspace pages keep a one-row sticky header at every width', asy
         await expect(header, label).toHaveCSS('position', 'sticky');
 
         // The in-flow workspace header carries the identity and current section.
-        await expect(campaignHeading, label).toBeVisible();
+        await expect(identity, label).toBeVisible();
         await expect(sections.getByRole('link', { name: route.section }), label).toHaveAttribute(
           'aria-current',
           'page',
@@ -213,7 +220,7 @@ test('campaign workspace pages keep a one-row sticky header at every width', asy
         }
 
         // Content starts below the pinned header and the long name stays inside the page.
-        const headingBox = await box(campaignHeading, `${label} campaign heading`);
+        const headingBox = await box(identity, `${label} campaign identity`);
         expect(headingBox.x + headingBox.width, `${label} heading inside`).toBeLessThanOrEqual(
           viewport.width,
         );
@@ -237,7 +244,9 @@ test('campaign workspace pages keep a one-row sticky header at every width', asy
   // Scrolling a long page keeps the compact header pinned and in one row.
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(`/campaigns/${campaignId}/library`);
-  await expect(campaignHeading).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible({
+    timeout: 20_000,
+  });
   const pinnedHeight = (await box(header, 'header before scroll')).height;
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await settle(page);

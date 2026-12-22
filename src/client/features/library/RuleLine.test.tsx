@@ -62,7 +62,8 @@ describe('the Covers line and its figure', () => {
     fireEvent.change(line, { target: { value: 'skull and "tail"' } });
     expect(part('Skull')).toHaveAttribute('aria-pressed', 'true');
     expect(part('Left Arm')).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(screen.getByRole('button', { name: /Remove location/ }));
+    expect(part('Tail')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(part('Tail'));
     expect(line).toHaveValue('skull');
     fireEvent.click(part('Skull'));
     expect(line).toHaveValue('');

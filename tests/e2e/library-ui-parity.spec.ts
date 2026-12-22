@@ -1,8 +1,16 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { parse, stringify } from 'yaml';
+import { test } from './authenticated-fixture';
+import {
+  addEntry,
+  chooseAction,
+  editEntry,
+  line,
+  nameField,
+  saveEntry,
+  writeRule,
+} from './library-editor';
 import { captureReviewScreenshot } from './review-artifacts';
-
-const suffix = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 async function create<T>(page: import('@playwright/test').Page, path: string, body: object) {
   const accessToken = await page.evaluate(
@@ -42,18 +50,11 @@ async function expectInsideViewport(
   expect(box.y + box.height).toBeLessThanOrEqual(height);
 }
 
-test('library visual and raw editing plus package review stay usable at responsive widths', async ({
+test('printed and YAML editing, import review and armor stay usable at responsive widths', async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto('/register');
-  await page.getByLabel(/email/i).fill(`library-ui-parity-${suffix()}@example.com`);
-  await page.getByLabel(/display name/i).fill('Library UI Parity QA');
-  await page.getByLabel(/^password\b/i).fill('CorrectHorseBatteryStaple1');
-  await page.getByRole('button', { name: /create account/i }).click();
-  await expect(page.getByRole('navigation')).toBeVisible({ timeout: 15_000 });
-
   const campaign = await create<{ id: string; experimentalActiveEffects?: boolean }>(
     page,
     '/campaigns',
@@ -78,9 +79,9 @@ test('library visual and raw editing plus package review stay usable at responsi
   await expect(page.getByRole('button', { name: /^Active Effects/ })).toBeVisible();
   const row = page.getByRole('button', { name: 'Night Vision', exact: true });
   await expect(row).toBeVisible({ timeout: 20_000 });
-  await page.getByRole('button', { name: 'Edit Night Vision' }).click();
-  await page.locator('summary').filter({ hasText: 'Raw YAML' }).first().click();
-  const raw = page.getByLabel('Raw YAML');
+  const entry = await editEntry(page, 'Night Vision');
+  await chooseAction(entry, 'More for Night Vision', 'Edit as YAML');
+  const raw = entry.getByRole('textbox', { name: 'Entry as YAML' });
   const rawOriginal = parse(await raw.inputValue()) as Record<string, unknown>;
   expect(rawOriginal).toMatchObject({ name: 'Night Vision', tags: ['night vision'] });
   for (const transportField of ['id', 'campaignId', 'revision', 'createdAt', 'updatedAt']) {
@@ -89,9 +90,11 @@ test('library visual and raw editing plus package review stay usable at responsi
   rawOriginal.name = 'Night Vision: Deep Sight';
   rawOriginal.tags = ['night vision, low light', 'observation'];
   await raw.fill(stringify(rawOriginal));
-  const name = page.locator('[data-field-path="name"]');
+  await entry.getByRole('button', { name: 'Edit as lines', exact: true }).click();
+  const name = nameField(entry);
   await expect(name).toHaveValue('Night Vision: Deep Sight');
   await name.fill('Night Vision: Deep Sight (revised)');
+  await chooseAction(entry, 'More for Night Vision: Deep Sight (revised)', 'Edit as YAML');
   const rawRoundTrip = parse(await raw.inputValue()) as Record<string, unknown>;
   expect(rawRoundTrip).toMatchObject({
     name: 'Night Vision: Deep Sight (revised)',
@@ -120,111 +123,8 @@ test('library visual and raw editing plus package review stay usable at responsi
     page.getByRole('button', { name: 'Night Vision: Deep Sight (revised)', exact: true }),
   ).toBeVisible();
 
+  // Package forms are gone; file import still has its scoped replacement review.
   await page.goto(`/campaigns/${campaign.id}/library-transfer`);
-  await expect(page.getByRole('heading', { name: 'Edit a library package' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit library package' }).click();
-  const packageEditor = page.getByRole('region', { name: 'Library package editor' });
-  await expect(packageEditor.getByRole('heading')).toHaveCount(0);
-  await expect(page.getByLabel('YAML file')).toHaveCount(0);
-  // One navigator row per category: selecting opens it, the toggle controls inclusion.
-  const traitsCategory = packageEditor.getByRole('button', { name: /^Traits \d+$/ });
-  await expect(traitsCategory).toHaveCount(1);
-  await expect(traitsCategory).toHaveAttribute('aria-pressed', 'true');
-  const includeTraits = packageEditor.getByRole('checkbox', { name: 'Include Traits' });
-  await includeTraits.uncheck();
-  await expect(
-    packageEditor.getByText('Traits are not in this package. Include them to edit.'),
-  ).toBeVisible();
-  await expect(
-    packageEditor.getByRole('button', {
-      name: 'Night Vision: Deep Sight (revised)',
-      exact: true,
-    }),
-  ).toBeHidden();
-  await includeTraits.check();
-  await expect(
-    packageEditor.getByRole('button', {
-      name: 'Night Vision: Deep Sight (revised)',
-      exact: true,
-    }),
-  ).toBeVisible();
-  const skillsCategory = packageEditor.getByRole('button', { name: /^Skills \d+$/ });
-  await skillsCategory.click();
-  await expect(skillsCategory).toHaveAttribute('aria-pressed', 'true');
-  await expect(packageEditor.getByRole('checkbox', { name: 'Include Skills' })).toBeChecked();
-  await traitsCategory.click();
-  for (const width of [390, 639, 640, 641, 1024, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const control of [
-      traitsCategory,
-      includeTraits,
-      packageEditor.getByRole('checkbox', { name: 'Include Active effects' }),
-      packageEditor.getByRole('combobox', { name: 'Mode', exact: true }),
-    ]) {
-      await control.scrollIntoViewIfNeeded();
-      await expectInsideViewport(control, width, 900);
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      width,
-    );
-    if (width === 390 || width === 640 || width === 1440) {
-      await packageEditor.getByRole('group', { name: 'Categories' }).scrollIntoViewIfNeeded();
-      await captureReviewScreenshot(page, {
-        path: testInfo.outputPath(`library-package-navigator-${width}.png`),
-        animations: 'disabled',
-      });
-    }
-  }
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.locator('summary').filter({ hasText: 'Raw YAML' }).last().click();
-  const rawPackage = page.getByLabel('Package YAML');
-  await expect(rawPackage).toContainText('Night Vision: Deep Sight (revised)');
-  await page.getByRole('button', { name: 'Review package' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Import Library package?' });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('list', { name: 'Import preview' })).toContainText(
-    'Traits: 1 in file',
-  );
-
-  for (const theme of ['daybreak-lens', 'corona-obsidian']) {
-    await page.evaluate(
-      (value) => document.documentElement.setAttribute('data-theme', value),
-      theme,
-    );
-    for (const [width, height] of [
-      [390, 844],
-      [639, 800],
-      [640, 800],
-      [641, 800],
-      [1440, 900],
-      [640, 360],
-    ]) {
-      await page.setViewportSize({ width, height });
-      const box = dialog.locator('.modal-box');
-      await expectInsideViewport(box, width, height);
-      const bounds = await box.boundingBox();
-      if (!bounds) throw new Error('Dialog box should be visible');
-      expect(bounds.width).toBeLessThanOrEqual(512);
-      await captureReviewScreenshot(page, {
-        path: testInfo.outputPath(`library-package-review-${theme}-${width}x${height}.png`),
-        animations: 'disabled',
-      });
-      for (const name of ['Cancel', 'Merge library']) {
-        const action = dialog.getByRole('button', { name });
-        await action.scrollIntoViewIfNeeded();
-        await expectInsideViewport(action, width, height);
-        await action.focus();
-        await expect(action).toBeFocused();
-      }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-        width,
-      );
-    }
-  }
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-
-  // A scoped Replace preview must retain removals and remain actionable at short heights.
-  await page.reload();
   await page.getByLabel('YAML file').setInputFiles({
     name: `${'long-import-name-'.repeat(8)}.yaml`,
     mimeType: 'text/yaml',
@@ -287,42 +187,28 @@ test('library visual and raw editing plus package review stay usable at responsi
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   await page.goto(`/campaigns/${campaign.id}/library?section=items`);
-  await page.getByRole('button', { name: '+ Add item', exact: true }).click();
-  await page.locator('[data-field-path="name"]').fill('Responsive weapon and calculation probe');
-  await page.getByLabel('Weight (lb) setting').selectOption('value');
-  const weight = page.getByLabel('Weight (lb)', { exact: true });
+  const item = await addEntry(page, 'item');
+  await nameField(item).fill('Responsive weapon and calculation probe');
+  const weight = line(item, 'Weight');
   await weight.fill('');
-  await weight.pressSequentially('1.5');
-  await expect(weight).toHaveValue('1.5');
-  await page.locator('summary').filter({ hasText: 'Pricing and trait options' }).click();
-  await page.locator('summary').filter({ hasText: 'Calculated pricing (optional)' }).click();
-  const amount = page.getByLabel('Amount');
-  await amount.fill('-');
-  await expect(amount).toBeFocused();
-  await expect(amount).toHaveValue('-');
-  await page.getByRole('button', { name: 'Use pattern' }).click();
-  await expect(amount).toHaveValue('-');
-  await amount.fill('12');
-  await page.getByRole('button', { name: 'Use pattern' }).click();
-  await expect(page.getByText(/0 inputs · 0 tables · Outputs: cost \(currency\)/)).toBeVisible();
-  await expect(page.locator('[data-field-path="calculation.nodes.0.value"]')).toHaveValue('12');
-  await expect(page.locator('[data-field-path="calculation.outputs.0.min"]')).toHaveValue('0');
-
-  await page.locator('summary').filter({ hasText: 'Equipment facets' }).click();
-  await page.getByRole('checkbox', { name: 'Armor item', exact: true }).check();
-  const coverage = page.getByRole('group', { name: 'Protected locations' });
+  await weight.pressSequentially('1.5 lb');
+  await expect(weight).toHaveValue('1.5 lb');
+  await line(item, 'Cost').fill('$12');
+  await writeRule(item, 'DR: 3, 0 against crushing');
+  await writeRule(item, 'Covers: torso');
+  const coverage = item.getByRole('group', { name: 'Armor coverage' });
   const torso = coverage.getByRole('button', { name: 'Torso', exact: true });
-  await torso.click();
   await expect(torso).toHaveAttribute('aria-pressed', 'true');
   await expect(coverage.getByRole('button', { name: 'Vitals, covered by torso' })).toHaveAttribute(
     'aria-pressed',
     'false',
   );
   await coverage.getByRole('button', { name: 'Right Arm' }).press('Enter');
-  await coverage.getByRole('radio', { name: 'Back only' }).check();
-  // The shared map switches layouts at 360px of available space, inside the form padding.
+  await item.getByRole('radio', { name: 'Back only' }).check();
+  await expect(line(item, 'Covers')).toHaveValue('torso and right arm, back only');
+  // The shared map switches layouts at 360px of available space.
   await page.setViewportSize({ width: 390, height: 1000 });
-  const map = coverage.locator('.armor-map-container');
+  const map = coverage;
   const edge = 390 - (await map.evaluate((element) => element.clientWidth)) + 360;
   for (const width of [320, 390, edge - 1, edge, edge + 1, 639, 640, 641, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -331,7 +217,7 @@ test('library visual and raw editing plus package review stay usable at responsi
       'aria-pressed',
       'true',
     );
-    await expect(coverage.getByRole('radio', { name: 'Back only' })).toBeChecked();
+    await expect(item.getByRole('radio', { name: 'Back only' })).toBeChecked();
     const callouts = map.getByRole('button');
     await expect(callouts).toHaveCount(15);
     const boxes = await callouts.evaluateAll((elements) =>
@@ -358,39 +244,30 @@ test('library visual and raw editing plus package review stay usable at responsi
       });
     }
   }
-  await page.getByText('Damage-type DR overrides', { exact: true }).click();
-  await page.getByLabel('Crushing DR override').fill('0');
-  await page.getByText('Damage-type DR overrides', { exact: true }).click();
-  await expect(page.getByText(/Crushing 0/)).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Weapon or shield' }).check();
-  await page.getByLabel('Held side').selectOption('left');
-  await page.getByRole('checkbox', { name: 'Ranged statistics' }).check();
-  const visualBulk = page.getByRole('textbox', { name: 'bulk', exact: true });
-  await visualBulk.fill('-');
-  await expect(visualBulk).toBeFocused();
-  await expect(visualBulk).toHaveValue('-');
-  await page
-    .locator('[data-field-path="name"]')
-    .fill('Responsive weapon and calculation probe renamed');
-  await expect(visualBulk).toHaveValue('-');
-  await visualBulk.fill('-6');
-  await page.getByRole('button', { name: 'All weapon fields' }).click();
-  const primaryMode = page.getByRole('group', { name: 'Modes 1' });
-  const stRequiredSetting = primaryMode.getByLabel('St Required setting');
-  await stRequiredSetting.selectOption('value');
-  const stRequired = page.locator('[data-field-path="weaponData.modes.0.stRequired"]');
-  await stRequired.fill('-');
-  await expect(stRequired).toBeFocused();
-  await expect(stRequired).toHaveValue('-');
-  await expect(page.locator('[data-field-path="weaponData.wieldedSide"]')).toHaveValue('left');
+  await writeRule(item, 'Shield: Defense Bonus 1, held in the left hand');
+  await writeRule(
+    item,
+    'Attack: Shot: 1d imp, Acc 3, range 100/150, RoF 1, Shots 1(2), ST 11, Bulk -6',
+  );
+  const attack = line(item, 'Attack');
+  const completeAttack = await attack.inputValue();
+  await attack.fill(completeAttack.replace('-6', '-'));
+  await expect(attack).toBeFocused();
+  await expect(attack).toHaveValue(/Bulk -$/);
+  await nameField(item).fill('Responsive weapon and calculation probe renamed');
+  await expect(attack).toHaveValue(/Bulk -$/);
+  await item.getByRole('button', { name: 'Add item', exact: true }).click();
+  await expect(item.getByRole('alert')).toContainText('to fix before saving');
+  await expect(attack).toHaveValue(/Bulk -$/);
+  await attack.fill(completeAttack);
   await page.setViewportSize({ width: 390, height: 1000 });
-  await expectInsideViewport(stRequired, 390, 1000);
+  await attack.scrollIntoViewIfNeeded();
+  await expectInsideViewport(attack, 390, 1000);
   await captureReviewScreenshot(page, {
     path: testInfo.outputPath('library-weapon-negative-numeric-390.png'),
     animations: 'disabled',
   });
-  await stRequired.fill('11');
-  await page.getByRole('button', { name: 'Add item' }).click();
+  await saveEntry(item, 'Add item');
   await expect(
     page.getByRole('button', {
       name: 'Responsive weapon and calculation probe renamed',
@@ -411,7 +288,13 @@ test('library visual and raw editing plus package review stay usable at responsi
       );
     })
     .toMatchObject({
+      cost: 12,
       weightLbs: 1.5,
+      weaponData: {
+        db: 1,
+        wieldedSide: 'left',
+        modes: [{ name: 'Shot', stRequired: 11, ranged: { bulk: -6 } }],
+      },
       armor: {
         locations: ['torso', 'arm_right'],
         drCrushing: 0,

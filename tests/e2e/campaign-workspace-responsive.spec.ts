@@ -132,10 +132,12 @@ test('campaign workspace pages and settings stay within supported form factors',
 
   // Library transfer lives inside Library and keeps Library current.
   await sections.getByRole('link', { name: 'Library', exact: true }).click();
+  const libraryMenu = page.getByLabel('Library menu', { exact: true });
   const transferAction = page.getByRole('link', { name: 'Import & export', exact: true });
-  await expect(transferAction).toBeVisible();
   for (const width of [320, 639, 640, 641, 1280]) {
     await page.setViewportSize({ width, height: 800 });
+    await libraryMenu.click();
+    await expect(transferAction).toBeVisible();
     const box = await transferAction.boundingBox();
     expect(box).not.toBeNull();
     if (box) {
@@ -149,8 +151,11 @@ test('campaign workspace pages and settings stay within supported form factors',
       path: testInfo.outputPath(`campaign-library-transfer-action-${width}.png`),
       animations: 'disabled',
     });
+    await page.keyboard.press('Escape');
+    await expect(transferAction).toBeHidden();
   }
   await page.setViewportSize({ width: 1280, height: 900 });
+  await libraryMenu.click();
   await transferAction.click();
   await expect(page).toHaveURL(new RegExp(`/campaigns/${campaign.id}/library-transfer$`));
   await expect(page.getByRole('heading', { name: 'Import & export', exact: true })).toBeVisible();

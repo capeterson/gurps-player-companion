@@ -3,6 +3,8 @@ import type { SkillDefaults } from '../../schemas/skillRules.ts';
 import { readDefaults, writeDefaults } from '../ruleText.ts';
 import { refused, understood } from './common.ts';
 import { type EntryFields, type EntryLine, entryLine } from './contract.ts';
+import { quoted } from './exactLine.ts';
+import { fold, insideQuotes, piece, pieces, plainQuotes, topMatches } from './words.ts';
 
 type Policy = LibrarySkillSpecializationPolicy;
 type Option = Extract<Policy, { kind: 'required_catalog' }>['options'][number];
@@ -15,7 +17,9 @@ const policyOf = (entry: EntryFields): Policy =>
   (entry.defaultSpecialization ? { kind: 'optional_freeform' } : { kind: 'none' });
 const optionsOf = (policy: Policy): readonly Option[] =>
   policy.kind === 'required_catalog' || policy.kind === 'optional_catalog' ? policy.options : [];
-const fold = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+/** Words that open or join a list, which are a name only in quotes. */
+const LOOSE_NAME =
+  /[,;"“”\\]|\b(?:or|usually|etc)\b|\sand\s|^(?:any|all|every|each|one|and|other|others|another|such\s+as|like|from|e\.?g|for\s+example|including|at\s+least|up\s+to)\b/i;
 
 const specialtiesLine = entryLine<Specialties>({
   id: 'specialties',
@@ -33,9 +37,11 @@ const specialtiesLine = entryLine<Specialties>({
       ? []
       : [{ policy, usual: String(entry.defaultSpecialization ?? '').trim() || null }];
   },
-  write: ({ policy, usual }) => {
-    const names = optionsOf(policy).map((option) => option.name);
-    if ([...names, usual ?? ''].some((name) => /[,;]|\b(?:or|usually)\b/i.test(name))) return null;
+  write: ({ policy, usual: stored }) => {
+    const print = (name: string) => (LOOSE_NAME.test(name) ? quoted(name) : name);
+    const names = optionsOf(policy).map((option) => print(option.name));
+    const usual = stored === null ? null : print(stored);
+    if ([...names, usual ?? ''].some((name) => /[\r\n]/.test(name))) return null;
     const list = !names.length
       ? 'any'
       : names.length < 3
@@ -46,21 +52,51 @@ const specialtiesLine = entryLine<Specialties>({
     }`;
   },
   read: (text, _context, stored) => {
-    const typed = /^\s*(may\s+)?choose\s+(.+?)(?:\s*,?\s+usually\s+(.+?))?\s*\.?\s*$/i.exec(text);
-    if (!typed?.[2])
+    const typed = plainQuotes(text).replace(/\s*\.\s*$/, '');
+    const lead =
+      /^\s*(?:must\s+|(may)\s+)?choose\s*(?::\s*|\s(?:\s*(?:from(?:\s+among)?|(?:any\s+)?one\s+of|any\s+of)\s*(?::\s*|\s))?)/i.exec(
+        typed,
+      );
+    if (!lead || lead[0].length === typed.length)
       return refused(
         text,
         'Start with “choose” or “may choose”, such as “choose Arctic or Desert”.',
       );
-    const required = !typed[1];
-    const usual = typed[3]?.trim() ?? null;
-    if (/^any(?:\s+one)?$/i.test(typed[2]))
-      return understood({
-        policy: { kind: required ? 'required_freeform' : 'optional_freeform' },
-        usual,
-      });
-    const names = typed[2].split(/\s*,\s*(?:or\s+)?|\s+or\s+/i).map((name) => name.trim());
-    if (names.some((name) => !name)) return refused(text, 'Remove the extra comma.');
+    const required = !lead[1];
+    const usually = topMatches(typed, /,?\s+usually\s+/i)[0];
+    const last = usually && piece(typed, usually.index + usually[0].length, typed.length).text;
+    const usual = last === undefined ? null : (insideQuotes(last) ?? last);
+    const list = piece(typed, lead[0].length, usually?.index ?? typed.length);
+    const kind = required ? 'required_freeform' : 'optional_freeform';
+    if (/^any(?:\s+one)?$/i.test(list.text)) return understood({ policy: { kind }, usual });
+    const parts = pieces(typed.slice(0, list.end), /\s*[,;]\s*(?:or\s+)?|\s+or\s+/i).map(
+      (part, index) => (index ? part : piece(typed, list.start, part.end)),
+    );
+    const names: string[] = [];
+    for (const { text: part, start, end } of parts) {
+      if (!part) return refused(text, 'Remove the extra comma.', [], start - 1, start);
+      const kept = insideQuotes(part);
+      if (kept === null && (LOOSE_NAME.test(part) || (parts.length === 1 && /^an?\s/i.test(part))))
+        return /^any\b/i.test(part)
+          ? refused(text, 'Write “choose any” when the player names one, or list every choice.', [
+              { label: 'The player names one', text: `${required ? '' : 'may '}choose any` },
+            ])
+          : refused(
+              text,
+              /\sand\s/i.test(part)
+                ? 'Separate the choices with commas or “or”. Quotes keep “and” inside a name.'
+                : 'List every choice by its name. Quotes keep a name with these words.',
+              [
+                ...(/\sand\s/i.test(part)
+                  ? [{ label: 'Two choices', text: part.replace(/\s+and\s+/gi, ' or ') }]
+                  : []),
+                { label: 'One choice', text: quoted(part) },
+              ],
+              start,
+              end,
+            );
+      names.push(kept ?? part);
+    }
     const repeated = names.find((name, i) => names.findIndex((n) => fold(n) === fold(name)) < i);
     if (repeated) return refused(text, `${repeated} is listed twice.`);
     if (usual && !names.some((name) => fold(name) === fold(usual)))

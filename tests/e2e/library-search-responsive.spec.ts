@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
+import { entryRow, expectInViewport, listedEntry, storedEntry } from './library-editor';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const suffix = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -50,7 +51,7 @@ const VIEWPORTS = [
   { width: 1280, height: 800 },
 ];
 
-test('campaign library search and Clear search stay usable across form factors', async ({
+test('category-first search, compact entry headers and menus stay usable across form factors', async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
@@ -81,6 +82,11 @@ test('campaign library search and Clear search stay usable across form factors',
     basePoints: 1,
   });
 
+  await create(page, `/campaigns/${campaign.id}/library/skills`, {
+    name: 'NarrowSearchLayoutSkill',
+    attribute: 'IQ',
+    difficulty: 'A',
+  });
   await page.goto(`/campaigns/${campaign.id}/library?section=traits`);
   const row = page.getByRole('button', {
     name: 'NarrowSearchLayoutProbe',
@@ -93,7 +99,7 @@ test('campaign library search and Clear search stay usable across form factors',
   });
   await expect(unfilteredRow).toBeVisible();
   const search = page.getByRole('searchbox', { name: 'Search library' });
-  const sourceFilter = page.locator('.library-toolbar select');
+  const sourceFilter = page.getByRole('combobox', { name: 'Source', exact: true });
   await expect(sourceFilter).toBeVisible();
   await expect(sourceFilter.locator(`option[value="${sourcebook.id}"]`)).toHaveCount(1);
   await sourceFilter.selectOption(sourcebook.id);
@@ -108,33 +114,44 @@ test('campaign library search and Clear search stay usable across form factors',
       await search.fill('NarrowSearchLayout');
       await expect(search).toHaveValue('NarrowSearchLayout');
       await expect(sourceFilter).toBeVisible();
-      const clear = page.getByRole('button', { name: 'Clear search' });
+      const clear = page.getByRole('button', { name: 'Clear filters', exact: true });
       await expect(clear).toBeVisible();
       await expect(row).toBeVisible();
       await search.scrollIntoViewIfNeeded();
 
-      const [searchBox, clearBox, sourceBox, searchGroupBox] = await Promise.all([
-        search.boundingBox(),
-        clear.boundingBox(),
-        sourceFilter.boundingBox(),
-        search.locator('xpath=../..').boundingBox(),
-      ]);
-      expect(searchBox).not.toBeNull();
-      expect(clearBox).not.toBeNull();
-      expect(sourceBox).not.toBeNull();
-      expect(searchGroupBox).not.toBeNull();
-      if (!searchBox || !clearBox || !sourceBox || !searchGroupBox) return;
-      const controlsShareRow =
-        sourceBox.y < searchBox.y + searchBox.height &&
-        sourceBox.y + sourceBox.height > searchBox.y;
-      // The source filter plus the minimum search group fit together at 458px.
-      // Exercise just below, at, and above that actual flex-wrap boundary.
-      if ([456, 457].includes(viewport.width)) expect(controlsShareRow).toBe(false);
-      if ([458, 459].includes(viewport.width)) expect(controlsShareRow).toBe(true);
-      expect(searchBox.width).toBeGreaterThanOrEqual(144);
-      expect(clearBox.x).toBeGreaterThanOrEqual(searchBox.x + searchBox.width);
-      expect(clearBox.x + clearBox.width).toBeLessThanOrEqual(viewport.width - 8);
-      expect(searchBox.x).toBeGreaterThanOrEqual(8);
+      for (const control of [search, sourceFilter, clear]) {
+        await control.scrollIntoViewIfNeeded();
+        await expectInViewport(page, control);
+      }
+      const otherSkills = page.getByRole('button', { name: 'Skills (1)', exact: true });
+      const moreMatches = page
+        .locator('summary')
+        .filter({ hasText: /^Matches in 1 other category$/ });
+      if (!(await otherSkills.isVisible())) await moreMatches.click();
+      await expect(otherSkills).toBeVisible();
+      await expect(entryRow(page, 'NarrowSearchLayoutSkill')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Skills (1)', exact: true }).click();
+      await expect(entryRow(page, 'NarrowSearchLayoutSkill')).toBeVisible();
+      await expect(entryRow(page, 'NarrowSearchLayoutProbe')).toHaveCount(0);
+      await expect(search).toHaveValue('NarrowSearchLayout');
+      const otherTraits = page.getByRole('button', { name: 'Traits (1)', exact: true });
+      if (!(await otherTraits.isVisible())) await moreMatches.click();
+      await otherTraits.click();
+      await row.click();
+      const entry = page.getByRole('article', { name: 'NarrowSearchLayoutProbe', exact: true });
+      await expect(entry).toBeVisible();
+      if (viewport.width < 1024) {
+        await expect(search).toBeHidden();
+        await expect(page.getByRole('navigation', { name: 'Categories' })).toBeHidden();
+        await expectInViewport(page, entry.getByRole('button', { name: 'Traits', exact: true }));
+      } else {
+        await expect(search).toBeVisible();
+        await expect(listedEntry(page, 'NarrowSearchLayoutProbe')).toBeVisible();
+      }
+      const menu = entry.locator('summary[aria-label="More for NarrowSearchLayoutProbe"]');
+      await menu.scrollIntoViewIfNeeded();
+      await menu.click();
+      await expectInViewport(page, menu.locator('..').getByRole('list'));
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
         .toBeLessThanOrEqual(viewport.width);
@@ -148,8 +165,81 @@ test('campaign library search and Clear search stay usable across form factors',
         });
       }
 
+      await page.keyboard.press('Escape');
+      if (viewport.width < 1024) {
+        await entry.getByRole('button', { name: 'Traits', exact: true }).click();
+      }
       await clear.click();
       await expect(search).toHaveValue('');
     });
   }
+});
+
+test('bulk player access reviews only the selected visible rows before applying', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await register(page);
+  const campaign = await create<{ id: string }>(page, '/campaigns', { name: 'Reviewed access' });
+  for (const name of ['Review visible trait', 'Keep other trait']) {
+    await create(page, `/campaigns/${campaign.id}/library/traits`, {
+      name,
+      kind: 'advantage',
+      basePoints: 1,
+    });
+  }
+  await create(page, `/campaigns/${campaign.id}/library/skills`, {
+    name: 'Review visible skill',
+    attribute: 'IQ',
+    difficulty: 'A',
+  });
+  await page.goto(`/campaigns/${campaign.id}/library?section=traits`);
+  const search = page.getByRole('searchbox', { name: 'Search library' });
+  await expect(entryRow(page, 'Review visible trait')).toBeVisible();
+  await search.fill('Review visible');
+  await page.getByRole('button', { name: 'Select traits', exact: true }).click();
+  await page.getByRole('button', { name: 'Select all shown', exact: true }).click();
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Player access', exact: true }).click();
+  const review = page.getByRole('region', { name: 'Change player access to 1 trait' });
+  await review.getByRole('radio', { name: 'Hide from players', exact: true }).check();
+  await expect(review.getByRole('list', { name: 'Will change' })).toHaveText(
+    /Review visible trait/,
+  );
+  await expect(review).not.toContainText('Keep other trait');
+  await expect(review).not.toContainText('Review visible skill');
+  await expect
+    .poll(
+      async () =>
+        (await storedEntry(page, campaign.id, 'traits', 'Review visible trait'))?.restricted,
+    )
+    .toBe(false);
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Player access', exact: true }).click();
+  await review.getByRole('radio', { name: 'Hide from players', exact: true }).check();
+  for (const width of [390, 639, 640, 641, 1023, 1024, 1025]) {
+    await page.setViewportSize({ width, height: 844 });
+    const apply = review.getByRole('button', { name: 'Change 1 trait', exact: true });
+    await apply.scrollIntoViewIfNeeded();
+    await expectInViewport(page, apply);
+  }
+  await review.getByRole('button', { name: 'Change 1 trait', exact: true }).click();
+  await expect(review).toBeHidden();
+  await expect
+    .poll(
+      async () =>
+        (await storedEntry(page, campaign.id, 'traits', 'Review visible trait'))?.restricted,
+    )
+    .toBe(true);
+  await expect
+    .poll(
+      async () => (await storedEntry(page, campaign.id, 'traits', 'Keep other trait'))?.restricted,
+    )
+    .toBe(false);
+  await expect
+    .poll(
+      async () =>
+        (await storedEntry(page, campaign.id, 'skills', 'Review visible skill'))?.restricted,
+    )
+    .toBe(false);
 });

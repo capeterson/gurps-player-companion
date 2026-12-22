@@ -1,12 +1,16 @@
 /** Campaign-library entries read and written as printed lines, for agents and bulk imports. */
 import { randomUUID } from 'node:crypto';
 import { createRoute, z } from '@hono/zod-openapi';
-import { sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
+import type { PgTable } from 'drizzle-orm/pg-core';
 import { HTTPException } from 'hono/http-exception';
 import type { EntryContext, EntryFields } from '../../shared/domain/entryText/contract.ts';
 import {
   type DocumentProblem,
+  NAME_MAX,
+  lineLabelled,
   readEntryDocument,
+  splitLabel,
   writeEntryDocument,
 } from '../../shared/domain/entryText/entryText.ts';
 import { ENTRY_LINES } from '../../shared/domain/entryText/sections.ts';
@@ -38,7 +42,7 @@ import {
   advanceLibraryCampaignRevision,
   publishLibraryInvalidation,
 } from '../services/libraryInvalidation.ts';
-import { loadLibraryGraph } from '../services/libraryPricing.ts';
+import { LibraryBatch, loadLibraryGraph } from '../services/libraryPricing.ts';
 import { createLibraryEntry, updateLibraryEntry } from './campaignLibraryCrud.ts';
 import { type AnyLibraryEntityConfig, librarySectionConfig } from './campaignLibraryEntities.ts';
 import { libraryLineReferenceFor } from './campaignLibraryLines.ts';
@@ -54,46 +58,42 @@ type Submitted = LibraryTextWrite['entries'][number];
 
 const rowsOf = (document: string) => document.replace(/\r\n?/g, '\n').split('\n');
 
-/** The first line of a document with this label, before the description starts. */
-function labelledLine(document: string, label: string): { line: number; value: string } | null {
+/** The first line of a document that `matches`, before the description starts. */
+function labelledLine(
+  document: string,
+  matches: (label: string) => boolean,
+): { line: number; at: number; text: string } | null {
   for (const [index, row] of rowsOf(document).entries()) {
     if (index > 0 && !row.trim()) return null;
-    const found = /^\s*([^:]+?)\s*:\s*(.*?)\s*$/.exec(row);
-    if (found?.[1]?.toLowerCase() === label.toLowerCase())
-      return { line: index + 1, value: found[2] ?? '' };
+    const found = splitLabel(row);
+    if (found && matches(found.label)) return { line: index + 1, at: found.at, text: found.text };
   }
   return null;
 }
+const nameLine = (document: string) =>
+  labelledLine(document, (label) => label.toLowerCase() === 'name');
 
-/** Where a row's own text starts: after its label, or after the indent of a continued line. */
-function textStart(rows: readonly string[], index: number): number {
-  const row = rows[index] ?? '';
-  if (index === 0 || !/^\s/.test(row)) return /^\s*[^:]+?\s*:\s*/.exec(row)?.[0].length ?? 0;
-  let first = index;
-  while (/^\s/.test(rows[first - 1] ?? '')) first--;
-  const [indent = 0, own = 0] = [rows[first], row].map(
-    (text) => /^\s*/.exec(text ?? '')?.[0].length,
-  );
-  return Math.min(indent, own);
-}
+/** Longer excerpts and corrected lines would only echo the submission. */
+const QUOTED_MAX = 1_000;
 
-/** Places a problem in the submitted text, and each fix as the whole corrected line. */
+/** Adds the words concerned and, for each fix, the whole corrected line. */
 function placedProblem(problem: DocumentProblem, rows: readonly string[]): LibraryTextProblem {
   const row = rows[problem.documentLine - 1] ?? '';
-  const by = problem.line === '' ? 0 : textStart(rows, problem.documentLine - 1);
-  const start = Math.min(row.length, by + problem.start);
-  const end = Math.min(row.length, Math.max(start, by + problem.end));
+  const { start, end } = problem;
   return {
     line: problem.documentLine,
     label: problem.label,
     start,
     end,
-    excerpt: row.slice(start, end),
+    excerpt: row.slice(start, Math.min(end, start + QUOTED_MAX)),
     message: problem.message,
-    fixes: problem.fixes.map((fix) => ({
-      label: fix.label,
-      line: row.slice(0, start) + fix.text + row.slice(end),
-    })),
+    fixes:
+      row.length > QUOTED_MAX
+        ? []
+        : problem.fixes.map((fix) => ({
+            label: fix.label,
+            line: row.slice(0, start) + fix.text + row.slice(end),
+          })),
   };
 }
 
@@ -112,20 +112,18 @@ interface Draft {
   twin?: Row | undefined;
   body?: Record<string, unknown>;
   outcome: LibraryTextEntryResult['outcome'];
-  revision?: number;
 }
+const storedId = ({ twin, id }: Draft) => twin?.id ?? id;
 
 /** A problem with the entry as a whole, shown at its name. */
 function entryProblem(draft: Draft, message: string, existingId?: string): void {
-  const found = labelledLine(draft.submitted.text, 'Name');
-  const row = rowsOf(draft.submitted.text)[(found?.line ?? 0) - 1] ?? '';
-  const start = found?.value ? row.lastIndexOf(found.value) : 0;
+  const { line = 0, at = 0, text = '' } = nameLine(draft.submitted.text) ?? {};
   draft.problems.push({
-    line: found?.line ?? 0,
+    line,
     label: 'Name',
-    start,
-    end: start + (found?.value.length ?? 0),
-    excerpt: found?.value ?? '',
+    start: at,
+    end: at + text.length,
+    excerpt: text.slice(0, QUOTED_MAX),
     message,
     fixes: [],
     ...(existingId ? { existingId } : {}),
@@ -209,7 +207,7 @@ function readDrafts(drafts: readonly Draft[], library: BatchLibrary): void {
       draft.twin = library
         .rows(draft.section)
         .find((row) => identityOf(draft.section, row as unknown as EntryFields) === identity);
-    library.add(draft.section, draft.twin?.id ?? draft.id, {
+    library.add(draft.section, storedId(draft), {
       ...body,
       ...(draft.section === 'sources'
         ? {}
@@ -222,9 +220,6 @@ function readDrafts(drafts: readonly Draft[], library: BatchLibrary): void {
     draft.outcome = 'refused';
   };
 
-  const abbreviationLabel = ENTRY_LINES.sources.find((line) =>
-    line.owns.includes('abbreviation'),
-  )?.label;
   for (const draft of drafts.filter(({ section }) => section === 'sources')) {
     const result = draft.outcome === 'refused' ? null : read(draft);
     if (result?.ok) {
@@ -234,8 +229,9 @@ function readDrafts(drafts: readonly Draft[], library: BatchLibrary): void {
     }
     if (result) refuse(draft, result.problems);
     // A refused book still lends its abbreviation, so entries citing it are not refused as well.
-    const abbreviation =
-      abbreviationLabel && labelledLine(draft.submitted.text, abbreviationLabel)?.value;
+    const abbreviation = labelledLine(draft.submitted.text, (label) =>
+      Boolean(lineLabelled('sources', label)?.owns.includes('abbreviation')),
+    )?.text;
     if (abbreviation) library.add('sources', draft.id, { name: draft.name, abbreviation });
   }
 
@@ -317,19 +313,20 @@ function settleOutcomes(drafts: readonly Draft[], library: BatchLibrary): void {
 }
 
 /** Saves one entry through the services the single-entry routes and sync use. */
-async function saveDraft(tx: AuditTx, campaignId: string, draft: Draft): Promise<void> {
+async function saveDraft(
+  tx: AuditTx,
+  campaignId: string,
+  draft: Draft,
+  batch: LibraryBatch,
+): Promise<void> {
   const { cfg, row, body, id } = draft;
   try {
     if (row) {
       const patch = cfg.updateSchema.parse(body);
-      const result = await updateLibraryEntry(tx, cfg, campaignId, row.id, patch, { batch: true });
+      const result = await updateLibraryEntry(tx, cfg, campaignId, row.id, patch, { batch });
       if (result.kind !== 'updated')
         throw new HTTPException(409, { message: `${cfg.entityLabel} changed; read it again` });
-      draft.revision = Number((result.row as { revision?: unknown }).revision);
-    } else {
-      const created = await createLibraryEntry(tx, cfg, campaignId, body, id, { batch: true });
-      draft.revision = Number((created as { revision?: unknown }).revision);
-    }
+    } else await createLibraryEntry(tx, cfg, campaignId, body, id, { batch });
   } catch (error) {
     if (!(error instanceof HTTPException) || error.status >= 500) throw error;
     entryProblem(draft, error.message);
@@ -346,12 +343,7 @@ const graphProblem = (graph: LibraryGraph): string | null => {
 };
 
 /** Checks rules that span entries once, on the library as the batch leaves it. */
-async function validateBatch(
-  tx: AuditTx,
-  campaignId: string,
-  drafts: readonly Draft[],
-): Promise<void> {
-  const graph = await loadLibraryGraph(tx, campaignId);
+function validateBatch(graph: LibraryGraph, drafts: readonly Draft[]): void {
   const message = graphProblem(graph);
   if (!message) return;
   // The entry at fault is one whose absence makes this problem go away.
@@ -368,6 +360,27 @@ async function validateBatch(
   const cause = causes.find(({ name }) => message.includes(name)) ?? causes.at(-1);
   if (!cause) throw new HTTPException(400, { message });
   entryProblem(cause, message);
+}
+
+/**
+ * The revisions entries end with. Saving one entry may rewrite another, such as
+ * a modifier whose trait moved, so they are read once everything is saved.
+ */
+async function finalRevisions(
+  tx: AuditTx,
+  drafts: readonly Draft[],
+): Promise<ReadonlyMap<string, number>> {
+  const revisions = new Map<string, number>();
+  for (const section of new Set(drafts.map((draft) => draft.section))) {
+    const { table } = librarySectionConfig(section);
+    const ids = drafts.filter((draft) => draft.section === section).map((draft) => storedId(draft));
+    const rows = (await tx
+      .select()
+      .from(table as PgTable)
+      .where(inArray(table.id, ids))) as unknown as Row[];
+    for (const row of rows) revisions.set(row.id, Number(row.revision));
+  }
+  return revisions;
 }
 
 /** Books are cited and enchantments attached by id, so they are saved first. */
@@ -403,7 +416,7 @@ async function applyLibraryText(
       section: entry.section,
       cfg,
       submitted: entry,
-      name: labelledLine(entry.text, 'Name')?.value ?? '',
+      name: nameLine(entry.text)?.text.slice(0, NAME_MAX) ?? '',
       id: row?.id ?? String(allotted[index]?.id),
       row,
       problems: [],
@@ -419,6 +432,7 @@ async function applyLibraryText(
   });
 
   const library = new BatchLibrary(graph, drafts);
+  const batch = new LibraryBatch(graph);
   readDrafts(drafts, library);
   settleOutcomes(drafts, library);
   const refused = () => drafts.some(({ outcome }) => outcome === 'refused');
@@ -435,22 +449,22 @@ async function applyLibraryText(
       ...changing.filter((draft) => !moves(draft)),
       ...changing.filter((draft) => moves(draft)),
     ])
-      await saveDraft(tx, campaignId, draft);
+      await saveDraft(tx, campaignId, draft, batch);
   }
-  if (!refused()) await validateBatch(tx, campaignId, drafts);
+  if (!refused()) validateBatch(batch.graph, drafts);
+  const revisions = refused() ? undefined : await finalRevisions(tx, drafts);
 
-  return drafts.map(({ index, section, name, outcome, id, revision, row, twin, problems }) => {
-    const stored = row ?? twin;
-    const known = outcome === 'refused' ? row?.id : (stored?.id ?? id);
-    const at =
-      revision ?? (outcome === 'unchanged' && stored ? Number(stored.revision) : undefined);
+  return drafts.map((draft) => {
+    const { index, section, name, outcome, row, problems } = draft;
+    const id = outcome === 'refused' ? row?.id : storedId(draft);
+    const revision = revisions?.get(storedId(draft));
     return {
       index,
       section,
       name,
       outcome,
-      ...(known ? { id: known } : {}),
-      ...(at === undefined ? {} : { revision: at }),
+      ...(id ? { id } : {}),
+      ...(revision === undefined ? {} : { revision }),
       problems,
     };
   });
@@ -595,7 +609,7 @@ router.openapi(
     tags: ['campaigns'],
     security: [{ bearerAuth: [] }],
     summary: 'Check or write library entries as printed lines (owner only)',
-    description: `Add or replace up to ${LIBRARY_TEXT_LIMITS.entries} library entries of any kind, written as the lines a book prints. Use this rather than the library_* tools for new content and for every import; call get_library_line_reference first for the lines each kind has. Send checkOnly: true, correct each reported line, then send the same entries without it. The batch is all or nothing: one refused entry means nothing is saved. Entries may name each other and cite books added in the same batch, in any order. An entry is identified by its name, its book and, for traits, its type. One that already exists is refused unless you give its id, and a replacement must be the whole entry, because lines you leave out are removed. The same name from another book is a separate edition. Sending an entry that is already stored exactly is reported as unchanged. A book abbreviation that is not in the library is refused: add the book as a sources entry, in this batch if you like. Characters keep the prices they paid; copies of changed traits and skills pick up the new rules. After a lost response, repeat the same arguments with the same idempotencyKey; use a new key for each check and write.`,
+    description: `Add or replace up to ${LIBRARY_TEXT_LIMITS.entries} library entries of any kind, written as the lines a book prints. Use this rather than the library_* tools for new content and for every import; call get_library_line_reference first for the lines each kind has. Send checkOnly: true, correct each reported line, then send the same entries without it. The batch is all or nothing: one refused entry means nothing is saved. Entries may name each other and cite books added in the same batch, in any order. An entry is identified by its name, its book and, for traits, its type. One that already exists is refused unless you give its id, and a replacement must be the whole entry, because lines you leave out are removed. The same name from another book is a separate edition. Sending an entry that is already stored exactly is reported as unchanged. A book abbreviation that is not in the library is refused: add the book as a sources entry, in this batch if you like. Characters keep the prices they paid; copies of changed traits and skills pick up the new rules. Give each write its own idempotencyKey and repeat the same arguments with it after a lost response. A check needs no key: it saves nothing and always reads the library as it is now.`,
     request: {
       params: z.object({ id: uuid }),
       body: { required: true, content: { 'application/json': { schema: libraryTextWrite } } },

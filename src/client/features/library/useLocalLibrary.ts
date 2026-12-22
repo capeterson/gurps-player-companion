@@ -255,17 +255,45 @@ export const LIBRARY_CLASSES = {
  * prices keep resolving while the move waits in the outbox.
  */
 function followQueuedMoves(graph: LibraryGraph, queued: readonly OutboxEntry[]): LibraryGraph {
-  let result = graph;
-  for (const op of queued) {
-    if (op.command !== 'patch' || op.fieldPath !== undefined || !op.prevValue) continue;
+  return queuedMoves(graph, queued).reduce(
+    (result, { section, before, after }) => graphWith(result, section, before, after),
+    graph,
+  );
+}
+
+interface QueuedMove {
+  readonly section: LibrarySectionKey;
+  readonly before: LibraryGraphEntry;
+  readonly after: LibraryGraphEntry;
+}
+/** Entries whose key or source changed here and not yet on the server. */
+function queuedMoves(graph: LibraryGraph, queued: readonly OutboxEntry[]): readonly QueuedMove[] {
+  return queued.flatMap((op) => {
+    if (op.command !== 'patch' || op.fieldPath !== undefined || !op.prevValue) return [];
     const section = SECTION_BY_CLASS.get(op.entityClass);
-    const now = section && (result[section] ?? []).find((row) => row.id === op.entityId);
-    if (!now || section === 'sources') continue;
-    const before = { ...now, ...(op.prevValue as Partial<LibraryGraphEntry>) };
-    if (libraryEntryKey(before) === libraryEntryKey(now)) continue;
-    result = graphWith(result, section, before, now);
-  }
-  return result;
+    const after = section && graph[section]?.find((row) => row.id === op.entityId);
+    if (!after || section === 'sources') return [];
+    const before = { ...after, ...(op.prevValue as Partial<LibraryGraphEntry>) };
+    return libraryEntryKey(before) === libraryEntryKey(after) ? [] : [{ section, before, after }];
+  });
+}
+
+/** One entry's rules after the queued moves, with only the fields that this changes. */
+function followed(
+  section: LibrarySectionKey,
+  entry: LibraryGraphEntry,
+  moves: readonly QueuedMove[],
+): Readonly<Record<string, unknown>> {
+  const changes: Record<string, unknown> = {};
+  for (const move of moves)
+    for (const found of followLibraryIdentity(
+      { [section]: [{ ...entry, ...changes }] },
+      move.section,
+      move.before,
+      move.after,
+    ))
+      if (found.entry.id === entry.id) Object.assign(changes, found.changes);
+  return changes;
 }
 const SECTION_BY_CLASS = new Map<string, LibrarySectionKey>(
   LIBRARY_SECTIONS.map((section) => [LIBRARY_CLASSES[section].entityClass, section]),
@@ -321,12 +349,12 @@ export const clashingEntry = (
  * entry stays open in its editor instead of being queued and visibly rolled
  * back later (AGENTS.md S13).
  */
-async function validateEntry(
+function validateEntry(
   section: LibrarySectionKey,
-  campaignId: string,
+  graph: LibraryGraph,
   entry: Record<string, unknown> & { id: string },
   before: LibraryGraphEntry | undefined,
-): Promise<void> {
+): void {
   if (section === 'races')
     validateRaceDefinition(
       Object.fromEntries(Object.keys(libraryRaceCreate.shape).map((key) => [key, entry[key]])),
@@ -337,7 +365,6 @@ async function validateEntry(
       entry.specializationPolicy as never,
       entry.defaultSpecialization as string | null | undefined,
     );
-  const graph = await readLocalLibraryGraph(campaignId);
   const after = entry as unknown as LibraryGraphEntry;
   const clash = clashingEntry(graph, section, after);
   if (clash) throw new LibraryEntryClash(section, clash as { name: string });
@@ -359,7 +386,8 @@ export async function createLibraryEntry(
 ): Promise<string> {
   const body = ENTRY_SCHEMAS[section].parse(raw) as Record<string, unknown>;
   const id = newClientId();
-  await validateEntry(section, campaignId, { ...body, id }, undefined);
+  const { stored, queued } = await readLocalLibrary(campaignId);
+  validateEntry(section, followQueuedMoves(stored, queued), { ...body, id }, undefined);
   await enqueueCreate({
     entityClass: LIBRARY_CLASSES[section].entityClass,
     entityId: id,
@@ -380,14 +408,30 @@ export async function updateLibraryEntry(
   const body = update.parse(raw) as Record<string, unknown>;
   const current = (await syncEntityTable(entityClass)?.get(id)) as LibraryGraphEntry | undefined;
   if (!current) throw new Error(`This ${sectionInfo(section).noun} no longer exists.`);
+  const { stored, queued } = await readLocalLibrary(campaignId);
+  // The server rewrites this entry's rules when an earlier move arrives, so the
+  // edit that follows it must say, and be compared with, the rewritten ones. A
+  // rule may also name a new entry that took the old name: that one stays.
+  const moves = queuedMoves(stored, queued).filter((move) => move.after.id !== id);
+  const taken = (move: QueuedMove) =>
+    stored[move.section]?.some((row) => libraryEntryKey(row) === libraryEntryKey(move.before));
+  const rewritten = followed(
+    section,
+    { ...current, ...body, id } as LibraryGraphEntry,
+    moves.filter((move) => !taken(move)),
+  );
+  for (const [key, value] of Object.entries(rewritten)) if (key in body) body[key] = value;
   const merged = { ...current, ...body, id };
-  await validateEntry(section, campaignId, merged, current);
+  validateEntry(section, followQueuedMoves(stored, queued), merged, current);
   await enqueueEntityPatch({
     entityClass,
     entityId: id,
     campaignId,
     attemptedValue: body,
     humanName: inHistory(section, merged.name),
+    ...(moves.length
+      ? { settledPrev: (baseline) => followed(section, baseline as LibraryGraphEntry, moves) }
+      : {}),
   });
 }
 
@@ -432,7 +476,8 @@ export async function deleteLibraryEntries(
   section: LibrarySectionKey,
   entries: readonly { readonly id: string; readonly name: string }[],
 ): Promise<void> {
-  const graph = await readLocalLibraryGraph(campaignId);
+  const { stored, queued } = await readLocalLibrary(campaignId);
+  const graph = followQueuedMoves(stored, queued);
   const doomed = new Set(entries.map((entry) => entry.id));
   validateLibraryGraph({
     ...graph,
@@ -458,7 +503,10 @@ export async function deleteLibraryEntries(
   );
 }
 
-async function readLocalLibraryGraph(campaignId: string): Promise<LibraryGraph> {
+/** The library as stored here, and the edits to it that have not reached the server. */
+async function readLocalLibrary(
+  campaignId: string,
+): Promise<{ readonly stored: LibraryGraph; readonly queued: readonly OutboxEntry[] }> {
   const db = getLocalDb();
   const [stores, queued] = await Promise.all([
     Promise.all(
@@ -470,8 +518,8 @@ async function readLocalLibraryGraph(campaignId: string): Promise<LibraryGraph> 
     ),
     db.outbox.where('status').anyOf(['pending', 'in_flight', 'transient_retry']).toArray(),
   ]);
-  return followQueuedMoves(
-    Object.fromEntries(stores) as LibraryGraph,
-    queued.filter((op) => op.parentId === campaignId),
-  );
+  return {
+    stored: Object.fromEntries(stores) as LibraryGraph,
+    queued: queued.filter((op) => op.parentId === campaignId),
+  };
 }

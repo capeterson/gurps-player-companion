@@ -12,6 +12,7 @@ import {
   libraryTraitEffect,
 } from '../../schemas/effects.ts';
 import {
+  LOOSE_SPECIALTY,
   type RuleFix,
   type RuleLink,
   type RuleNote,
@@ -345,7 +346,8 @@ function skillText(
   const plain =
     !quoted &&
     skillSpecialty === skillSpecialty.trim() &&
-    !/[()",;“”\\]|\b(?:and|or)\b|^any$/i.test(skillSpecialty);
+    !/[()",;“”\\]|\b(?:and|or)\b/i.test(skillSpecialty) &&
+    !LOOSE_SPECIALTY.test(skillSpecialty);
   return `${name} (${plain ? skillSpecialty : quote(skillSpecialty)})`;
 }
 export function readSkill(reader: LineReader, names: readonly string[]): SkillRef {
@@ -376,7 +378,14 @@ function readSpecialty(reader: LineReader): { skillSpecialty?: string } {
       reader.pos,
       [{ label: `“${value}” is one specialty`, text: ` (${quote(value)})` }],
     );
-  return { skillSpecialty: quoted === undefined && /^any$/i.test(value) ? '*' : value };
+  if (quoted !== undefined) return { skillSpecialty: value };
+  if (/^any$/i.test(value)) return { skillSpecialty: '*' };
+  if (LOOSE_SPECIALTY.test(value))
+    reader.fail('Write (any) or the name of one specialty.', start, reader.pos, [
+      { label: 'Any specialty', text: ' (any)' },
+      { label: `“${value}” is one specialty`, text: ` (${quote(value)})` },
+    ]);
+  return { skillSpecialty: value };
 }
 
 // ------------------------------------------------------- what a bonus is for

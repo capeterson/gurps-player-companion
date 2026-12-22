@@ -1228,7 +1228,10 @@ class SyncOrchestrator {
             // Guard 1: field not independently changed by another source.
             // fieldValuesEqual handles the Drizzle string↔Dexie number mismatch
             // for DECIMAL columns without false-equating text fields like "6"/"06".
-            const fieldUnchanged = fieldValuesEqual(entity[op.fieldPath], op.prevValue);
+            // A server already holding this value is our own lost acknowledgement.
+            const fieldUnchanged =
+              fieldValuesEqual(entity[op.fieldPath], op.prevValue) ||
+              fieldValuesEqual(entity[op.fieldPath], op.attemptedValue);
             if (newRevision !== undefined && fieldUnchanged) {
               const fieldPath = op.fieldPath;
               await db.transaction('rw', ALL_STORE_NAMES, async () => {
@@ -2053,7 +2056,16 @@ class SyncOrchestrator {
     const body = asRecord(op.attemptedValue);
     const newRevision = typeof latest?.revision === 'number' ? latest.revision : undefined;
     if (!latest || !previous || !body || newRevision === undefined || !op.parentId) return false;
-    if (!entityPatchKeys(op).every((key) => fieldValuesEqual(latest[key], previous[key])))
+    const settled = op.localSettledPrev ?? {};
+    if (
+      !entityPatchKeys(op).every(
+        (key) =>
+          fieldValuesEqual(latest[key], previous[key]) ||
+          // Already what this edit wants: its own lost acknowledgement.
+          fieldValuesEqual(latest[key], body[key]) ||
+          (Object.hasOwn(settled, key) && fieldValuesEqual(latest[key], settled[key])),
+      )
+    )
       return false;
     if (
       !isLibraryEntityClass(op.entityClass) &&
@@ -2090,16 +2102,23 @@ class SyncOrchestrator {
         request: operationRequest(op),
         details: { serverReason: outcome.reason, newRevision },
       });
-      const newer = await db.outbox
-        .where('coalesceKey')
-        .equals(coalesceKey(op.entityId, undefined))
-        .filter(
-          (row) =>
-            isEntityPatch(row) && (row.status === 'pending' || row.status === 'transient_retry'),
-        )
-        .first();
+      const [newer] = (
+        await db.outbox
+          .where('coalesceKey')
+          .equals(coalesceKey(op.entityId, undefined))
+          .filter(
+            (row) =>
+              isEntityPatch(row) && (row.status === 'pending' || row.status === 'transient_retry'),
+          )
+          .toArray()
+      ).sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt));
       if (newer) {
-        await db.outbox.update(newer.clientOpId, { baseRevision: newRevision, prevValue: latest });
+        // The queued edit takes over this one, including fields it did not name.
+        await db.outbox.update(newer.clientOpId, {
+          baseRevision: newRevision,
+          prevValue: latest,
+          attemptedValue: { ...body, ...asRecord(newer.attemptedValue) },
+        });
       } else {
         await enqueueEntityPatch({
           entityClass,

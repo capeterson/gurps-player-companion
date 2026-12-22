@@ -245,7 +245,9 @@ printed lines as the library editor (`src/shared/domain/entryText/`):
 `write_library_entries` follows these rules:
 
 - **One transaction, one history batch.** All entries are saved or none. `checkOnly`
-  runs the same work and rolls it back, so a check predicts the write exactly.
+  runs the same work and rolls it back, so a check predicts the write exactly. Checks
+  bypass durable idempotency (`dryRunFlag` in the manifest): a repeated check always
+  reads the current library, even with a used key.
 - **References.** Names resolve against the library and the rest of the batch, in any
   order. PostgreSQL allots new ids before reading, so entries can cite a book or
   attach an enchantment from the same batch. Every entry is finally read with the
@@ -258,7 +260,9 @@ printed lines as the library editor (`src/shared/domain/entryText/`):
   entries are validated once, on the finished library, and are reported one at a time.
 - **Same services.** Rows go through `createLibraryEntry` and `updateLibraryEntry`,
   the functions REST and sync use, so they share validation, natural keys, owned-copy
-  refresh and history. Only the graph check moves to the end of the batch.
+  refresh and history. Only the graph check moves to the end of the batch. The library
+  is loaded once; each saved row updates that copy, which also serves moves to another
+  book. Reported revisions are read after everything is saved.
 - A refused write answers 422 with the per-entry report; a check answers 200. The
   tool returns that report instead of the compact acknowledgement
   (`resultMode: canonical-result` in the manifest).

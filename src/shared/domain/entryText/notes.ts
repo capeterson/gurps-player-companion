@@ -8,6 +8,8 @@ export interface Noted<T> {
   readonly notes: string | null;
 }
 const NOTES_MAX = 2000;
+/** Full stops tried as the end of the rule; each try reads the whole head again. */
+const STOPS_MAX = 8;
 const WHOLE_QUOTE = new RegExp(`^${QUOTED}$`);
 
 /** The line alone, or followed by its notes; quoted when they read like part of the rule. */
@@ -30,8 +32,11 @@ export function readNoted<T>(
   if (whole.ok) return { ...whole, value: { value: whole.value, notes: null } };
   let first: RuleRead<T> | undefined;
   let misread: RuleRead<never> | undefined;
+  let tried = 0;
   for (const stop of text.matchAll(new RegExp(`${QUOTED}|\\.\\s+(?=\\S)`, 'g'))) {
     if (!stop[0].startsWith('.')) continue;
+    tried += 1;
+    if (tried > STOPS_MAX) break;
     const head = readRule(text.slice(0, stop.index));
     first ??= head;
     if (!head.ok) continue;

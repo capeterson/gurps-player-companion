@@ -4,7 +4,14 @@ import { type RuleRead, sameRule } from '../ruleText.ts';
 import { refused, understood } from './common.ts';
 import type { EntryFields, EntryLine } from './contract.ts';
 import { exactLine, quoted } from './exactLine.ts';
-import { type ModifierCost, calculationOf, costForms, costOf, readCost } from './modifierCost.ts';
+import {
+  type ModifierCost,
+  calculationOf,
+  costForms,
+  costOf,
+  readCost,
+  wrongSign,
+} from './modifierCost.ts';
 import {
   fold,
   fromOneRow,
@@ -90,7 +97,11 @@ function readOption(text: string, start: number, end: number): RuleRead<TraitVar
       : refused(
           text,
           OPTION_HELP,
-          name ? [{ label: 'It costs the same', text: `${rest.trim()} (same cost)` }] : [],
+          /[+\-−–]\s*\d+$/.test(name)
+            ? [{ label: 'In points', text: `${rest.trim()} points` }]
+            : name && !/\d\s*(?:%|\])?$/.test(name)
+              ? [{ label: 'It costs the same', text: `${rest.trim()} (same cost)` }]
+              : [],
           start,
           end,
         );
@@ -301,6 +312,14 @@ const offerLine = (options: {
       });
       return { availableModifiers: [...merged, ...next] };
     },
+    // A group's choices share a heading, though some raise the cost, such as self-control numbers.
+    check: (rule, _entry, text, stored) =>
+      rule.group !== undefined ||
+      offersOf(stored ?? {}).some(
+        (offer) => offer.category === options.category && sameRule(offerOf(offer), rule),
+      )
+        ? null
+        : wrongSign(rule.cost, options.category, text),
   });
 /** Named variants of a trait, and the enhancements and limitations it offers. */
 export const traitOptionLines: readonly EntryLine[] = [

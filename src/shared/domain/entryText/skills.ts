@@ -123,6 +123,7 @@ export const defaultsLine = entryLine<NonNullable<SkillDefaults>>({
     return read.ok ? { ...read, value: read.value ?? [] } : read;
   },
   fields: ([defaults]) => ({ defaults: defaults ?? null }),
+  absent: () => ({ defaults: null }),
 });
 export const prerequisitesLine = entryLine<SkillPrerequisite>({
   id: 'prerequisites',

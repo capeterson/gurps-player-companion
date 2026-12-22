@@ -1,13 +1,14 @@
+import { Link } from 'react-router-dom';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
 import { useAppHeaderBottom } from '../../hooks/useAppHeaderBottom.ts';
 import { useDropdownMenu } from '../../hooks/useDropdownMenu.ts';
 import { useViewportBoundedOverlay } from '../../hooks/useViewportBoundedOverlay.ts';
 
-export interface MenuAction {
-  readonly label: string;
-  readonly onSelect: () => void;
-  readonly destructive?: boolean;
-}
+export type MenuAction = { readonly label: string; readonly destructive?: boolean } & (
+  | { readonly onSelect: () => void }
+  /** A place to go; a new tab keeps what is being written open. */
+  | { readonly to: string; readonly newTab?: boolean }
+);
 
 /** The ⋯ menu for actions that are not worth a button of their own. */
 export function ActionMenu({ label, actions }: { label: string; actions: readonly MenuAction[] }) {
@@ -33,16 +34,28 @@ export function ActionMenu({ label, actions }: { label: string; actions: readonl
       >
         {actions.map((action) => (
           <li key={action.label}>
-            <button
-              type="button"
-              className={`min-h-10 ${action.destructive ? 'text-error' : ''}`}
-              onClick={() => {
-                menu.close(true);
-                action.onSelect();
-              }}
-            >
-              {action.label}
-            </button>
+            {'to' in action ? (
+              <Link
+                to={action.to}
+                className="min-h-10"
+                onClick={() => menu.close()}
+                {...(action.newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+              >
+                {action.label}
+                {action.newTab && <span className="sr-only"> (opens in a new tab)</span>}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className={`min-h-10 ${action.destructive ? 'text-error' : ''}`}
+                onClick={() => {
+                  menu.close(true);
+                  action.onSelect();
+                }}
+              >
+                {action.label}
+              </button>
+            )}
           </li>
         ))}
       </ul>

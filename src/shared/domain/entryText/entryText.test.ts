@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import type { z } from 'zod';
 import { LIBRARY_SECTIONS, type LibrarySectionKey } from '../../schemas/campaignLibrary.ts';
 import { parseLibraryYaml } from '../../yaml/library.ts';
 import { importSourceReferences } from '../../yaml/sourceReferences.ts';
@@ -95,6 +96,131 @@ for (const { file, library, context } of libraries)
               .map((rule) => line.write(rule, context)?.replace(/^([A-Z]+)-(?=\d)/, '$1') ?? null);
             const after = line.rules(fresh.body, context).map((rule) => line.write(rule, context));
             expect({ text, id: line.id, after }).toEqual({ text, id: line.id, after: before });
+          }
+        }
+      });
+  });
+
+for (const { file, library, context } of libraries)
+  describe(`${file} isolated edits`, () => {
+    for (const section of LIBRARY_SECTIONS)
+      it(`${section}: changing one line preserves every unrelated field`, () => {
+        for (const raw of library[section] ?? []) {
+          const schema = ENTRY_SCHEMAS[section];
+          const shape = (schema as unknown as z.ZodObject).shape;
+          const entry = schema.parse(
+            Object.fromEntries(Object.entries(raw).filter(([key]) => Object.hasOwn(shape, key))),
+          ) as EntryFields;
+          const { text } = writeEntry(section, entry, context);
+          const mutations = [
+            {
+              label: 'name',
+              lineId: 'name',
+              fields: ['name'],
+              written: { ...text, name: `${text.name} edited` },
+            },
+            {
+              label: 'description',
+              lineId: 'description',
+              fields: [proseField(section)],
+              written: { ...text, description: `${text.description}\nEdited description.` },
+            },
+            ...ENTRY_LINES[section].flatMap((line) => {
+              const given = text.lines[line.id] ?? [];
+              const example = line.examples.find(
+                ({ text: alternative }) => alternative !== given[0]?.text,
+              );
+              return [
+                ...(given.length && example
+                  ? [
+                      {
+                        label: `edit ${line.id}`,
+                        lineId: line.id,
+                        fields: [...line.owns, ...Object.keys(line.fields([], entry))],
+                        written: {
+                          ...text,
+                          lines: {
+                            ...text.lines,
+                            [line.id]: [{ ...given[0], text: example.text }, ...given.slice(1)],
+                          },
+                        },
+                      },
+                    ]
+                  : []),
+                ...(!line.required && given.length
+                  ? [
+                      {
+                        label: `delete ${line.id}`,
+                        lineId: line.id,
+                        fields: [...line.owns, ...Object.keys(line.fields([], entry))],
+                        written: { ...text, lines: { ...text.lines, [line.id]: [] } },
+                      },
+                    ]
+                  : []),
+                ...(given.length > 1
+                  ? [
+                      {
+                        label: `reorder ${line.id}`,
+                        lineId: line.id,
+                        fields: [...line.owns, ...Object.keys(line.fields([], entry))],
+                        written: {
+                          ...text,
+                          lines: { ...text.lines, [line.id]: [...given].reverse() },
+                        },
+                      },
+                    ]
+                  : []),
+              ];
+            }),
+          ];
+          for (const { label, lineId, fields, written } of mutations) {
+            const changed = new Set(fields);
+            // Variants deliberately inherit edits to their base profile.
+            for (const line of ENTRY_LINES[section])
+              if (line.follows?.some((field) => changed.has(field)))
+                for (const field of line.owns) changed.add(field);
+            const read = readEntry(section, written, context, entry);
+            // Deleting a required rule or breaking a cross-field constraint
+            // may refuse the edit; it must never return a corrupted entry.
+            if (!read.ok) continue;
+            for (const line of ENTRY_LINES[section]) {
+              if (line.id === lineId || line.follows?.some((field) => changed.has(field))) continue;
+              // A rename changes wording derived from the entry's own name,
+              // not stored rules (variant headers and stacking groups).
+              const before = line.rules(entry, context);
+              const after = line.rules({ ...read.body, name: entry.name }, context);
+              expect({
+                name: entry.name,
+                label,
+                unrelated: line.id,
+                // Racial differences carry a hidden snapshot of the entire
+                // base profile, including fields this line does not describe.
+                rules: section === 'races' ? after.map((rule) => line.write(rule, context)) : after,
+              }).toEqual({
+                name: entry.name,
+                label,
+                unrelated: line.id,
+                rules:
+                  section === 'races' ? before.map((rule) => line.write(rule, context)) : before,
+              });
+            }
+            expect({
+              name: entry.name,
+              label,
+              body: Object.fromEntries(
+                Object.entries(read.body).filter(
+                  ([field, value]) => value !== undefined && !changed.has(field),
+                ),
+              ),
+            }).toEqual({
+              name: entry.name,
+              label,
+              body: Object.fromEntries(
+                Object.entries(entry).filter(
+                  ([field, value]) => value !== undefined && !changed.has(field),
+                ),
+              ),
+            });
           }
         }
       });

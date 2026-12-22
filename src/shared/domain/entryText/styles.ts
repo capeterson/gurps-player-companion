@@ -2,7 +2,7 @@ import type { LibrarySectionKey, StyleTechniqueRef } from '../../schemas/campaig
 import { TECHNIQUE_DIFFICULTY_LABELS } from '../../schemas/technique.ts';
 import type { RuleRead } from '../ruleText.ts';
 import { similarNames } from '../ruleText.ts';
-import { publicationLines, refused, understood } from './common.ts';
+import { LEAVE_OUT, publicationLines, refused, saysNothing, understood } from './common.ts';
 import { type EntryContext, type EntryLine, entriesNamed } from './contract.ts';
 import { exactLine, quoted } from './exactLine.ts';
 import {
@@ -63,7 +63,22 @@ const namesLine = (options: {
     read: (written, context) => {
       const text = plainQuotes(written).replace(/[\s.]+$/, '');
       const names: string[] = [];
-      for (const part of pieces(text, /[,;]/)) {
+      const list = nameList(context.names[options.section]);
+      if (saysNothing(text)) return refused(written, LEAVE_OUT);
+      // "Karate, Judo, and Jumping"; a name may have "and" in it too.
+      const parts = pieces(text, /[,;]/).flatMap((part) => {
+        if (list.known(part.text)) return [part];
+        const split = pieces(part.text, /\s+and\s+|^and\s+/i).filter((item) => item.text);
+        return split.length &&
+          split.every((item) => insideQuotes(item.text) || list.known(item.text))
+          ? split.map((item) => ({
+              ...item,
+              start: item.start + part.start,
+              end: item.end + part.start,
+            }))
+          : [part];
+      });
+      for (const part of parts) {
         if (!part.text) return refused(written, 'Remove the extra comma.', [], part.start - 1);
         const name = readName(written, part, context.names[options.section]);
         if (typeof name !== 'string') return name;
@@ -136,6 +151,12 @@ function readTechnique(
   if (!titled?.[1])
     return fail('Say how hard the technique is after its name, as (Average) or (Hard).', head);
   const name = insideQuotes(titled[1]) ?? titled[1];
+  if (/[,;]/.test(titled[1]) && !insideQuotes(titled[1]))
+    return fail(
+      'Separate techniques with semicolons, or put a name with a comma in quotes.',
+      head,
+      [{ label: 'It is one name', text: `${quoted(titled[1])} (${titled[2]})` }],
+    );
   const [first, second, extra] = pieces(body.text, /,/).map((item) => ({
     ...item,
     start: item.start + body.start,

@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { skillDisplayName, splitSkillReference } from '../../../shared/domain/defenseCalc.ts';
 import { formatSigned } from '../../../shared/format/number.ts';
-import type { LibraryItemOut } from '../../../shared/schemas/campaignLibrary.ts';
 import {
   EFFECT_TARGETS,
   type EffectTarget,
   type TraitEffect,
   WEAPON_EFFECT_TARGETS,
   type WeaponSelector,
-  libraryTraitEffect,
   traitEffect,
 } from '../../../shared/schemas/effects.ts';
 import type { InventoryItemOut } from '../../../shared/schemas/inventory.ts';
@@ -132,45 +130,30 @@ export function effectPreview(effect: TraitEffect): string {
   return `${signed}${scale} to ${target}${condition ? ` while ${condition}` : ''}`;
 }
 
-interface Props<T extends TraitEffect> {
-  effects: T[];
-  libraryItems?: readonly LibraryItemOut[];
-  campaignId?: string | null | undefined;
-  characterSkills?: readonly Pick<SkillOut, 'name' | 'specialization'>[];
-  inventoryItems?: readonly InventoryItemOut[];
-  /** Portable editors reject exact character inventory bindings. */
-  portable?: boolean;
-  /** Library authors may maintain archived conditions while activation is disabled. */
-  authoring?: boolean;
-  onChange: (effects: T[]) => void;
-  /** A user changed the nested draft, including an invalid intermediate value. */
-  onDraftChange?: () => void;
-  onValidityChange?: (valid: boolean) => void;
-}
-
-/** Reusable, ordered, target-aware editor for library and character-owned mechanics. */
-export function EffectsEditor<T extends TraitEffect>({
+/** Ordered, target-aware editor for a character trait's own bonuses. */
+export function EffectsEditor({
   effects,
-  libraryItems = [],
   campaignId,
   characterSkills,
   inventoryItems = [],
-  portable = true,
-  authoring = portable,
   onChange,
   onDraftChange,
   onValidityChange,
-}: Props<T>) {
-  const activeEffectsEnabled = useExperimentalActiveEffects(campaignId);
-  const conditionsEditable = authoring || activeEffectsEnabled;
+}: {
+  effects: TraitEffect[];
+  campaignId?: string | null | undefined;
+  characterSkills?: readonly Pick<SkillOut, 'name' | 'specialization'>[];
+  inventoryItems?: readonly InventoryItemOut[];
+  onChange: (effects: TraitEffect[]) => void;
+  /** A user changed the nested draft, including an invalid intermediate value. */
+  onDraftChange?: () => void;
+  onValidityChange?: (valid: boolean) => void;
+}) {
+  const conditionsEditable = useExperimentalActiveEffects(campaignId);
   const [drafts, setDrafts] = useState<EffectDraft[]>(() => effects.map(draftFromEffect));
   const [errors, setErrors] = useState<string[][]>(() => effects.map(() => []));
   const externalKey = JSON.stringify(effects);
   const lastPublishedKey = useRef(externalKey);
-  const weaponItems = useMemo(
-    () => libraryItems.filter((item) => item.weaponData != null),
-    [libraryItems],
-  );
   const inventoryWeapons = useMemo(
     () => inventoryItems.filter((item) => item.weaponData != null),
     [inventoryItems],
@@ -190,8 +173,7 @@ export function EffectsEditor<T extends TraitEffect>({
   function publish(next: EffectDraft[]) {
     onDraftChange?.();
     setDrafts(next);
-    const schema = portable ? libraryTraitEffect : traitEffect;
-    const parsed = next.map((draft) => schema.safeParse(candidateFromDraft(draft)));
+    const parsed = next.map((draft) => traitEffect.safeParse(candidateFromDraft(draft)));
     setErrors(
       parsed.map((result, index) => {
         const messages = result.success
@@ -216,7 +198,7 @@ export function EffectsEditor<T extends TraitEffect>({
     const valid = parsed.every((result) => result.success);
     onValidityChange?.(valid);
     if (valid) {
-      const value = parsed.map((result) => (result as unknown as { data: T }).data);
+      const value = parsed.map((result) => (result as { data: TraitEffect }).data);
       lastPublishedKey.current = JSON.stringify(value);
       onChange(value);
     }
@@ -278,8 +260,7 @@ export function EffectsEditor<T extends TraitEffect>({
                 }
               : {
                   kind,
-                  libraryItemId: weaponItems[0]?.id,
-                  libraryItemName: weaponItems[0]?.name ?? '',
+                  libraryItemName: '',
                   ...(draft.selector?.modeKey ? { modeKey: draft.selector.modeKey } : {}),
                   ...(draft.selector?.modeName ? { modeName: draft.selector.modeName } : {}),
                 },
@@ -292,8 +273,7 @@ export function EffectsEditor<T extends TraitEffect>({
         <div>
           <legend className="label-text font-semibold">Mechanical effects</legend>
           <p className="text-xs text-base-content/60">
-            Ordered bonuses {portable ? 'copied with this definition' : 'owned by this trait'}.
-            Skill and weapon matching is exact;
+            Ordered bonuses owned by this trait. Skill and weapon matching is exact;
             <code className="mx-1">*</code> is an explicit wildcard.
           </p>
         </div>
@@ -485,7 +465,7 @@ export function EffectsEditor<T extends TraitEffect>({
                     <option value="weapon_skill">Governing skill</option>
                     <option value="weapon_name">Exact weapon name</option>
                     <option value="library_item">Library item</option>
-                    {!portable && <option value="inventory_item">This inventory item</option>}
+                    <option value="inventory_item">This inventory item</option>
                   </select>
                 </label>
                 {selector.kind === 'weapon_skill' && (
@@ -554,39 +534,24 @@ export function EffectsEditor<T extends TraitEffect>({
                 )}
                 {selector.kind === 'library_item' && (
                   <div className="space-y-2 sm:col-span-2">
-                    <label className="form-control">
-                      <span className="label-text text-xs">Library item definition *</span>
-                      <select
-                        className="select select-bordered select-sm"
-                        value={selector.libraryItemId ?? ''}
-                        onChange={(event) => {
-                          const item = libraryItems.find(
-                            (candidate) => candidate.id === event.target.value,
-                          );
-                          update(index, (row) => ({
-                            ...row,
-                            selector: {
-                              ...selector,
-                              libraryItemId: item?.id,
-                              libraryItemName: item?.name ?? selector.libraryItemName,
-                            },
-                          }));
-                        }}
-                      >
-                        <option value="">Match a definition by name</option>
-                        {selector.libraryItemId &&
-                          !libraryItems.some((item) => item.id === selector.libraryItemId) && (
-                            <option value={selector.libraryItemId}>
-                              {selector.libraryItemName} (unavailable definition)
-                            </option>
-                          )}
-                        {libraryItems.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    {selector.libraryItemId && (
+                      <label className="form-control">
+                        <span className="label-text text-xs">Library item definition *</span>
+                        <select
+                          className="select select-bordered select-sm"
+                          value={selector.libraryItemId}
+                          onChange={() =>
+                            update(index, (row) => ({
+                              ...row,
+                              selector: { ...selector, libraryItemId: undefined },
+                            }))
+                          }
+                        >
+                          <option value="">Match a definition by name</option>
+                          <option value={selector.libraryItemId}>{selector.libraryItemName}</option>
+                        </select>
+                      </label>
+                    )}
                     {!selector.libraryItemId && (
                       <label className="form-control">
                         <span className="label-text text-xs">Library item name *</span>
@@ -708,9 +673,7 @@ export function EffectsEditor<T extends TraitEffect>({
             ) : (
               <p className="text-xs text-base-content/70">
                 {(() => {
-                  const parsed = (portable ? libraryTraitEffect : traitEffect).safeParse(
-                    candidateFromDraft(draft),
-                  );
+                  const parsed = traitEffect.safeParse(candidateFromDraft(draft));
                   return parsed.success ? effectPreview(parsed.data) : '';
                 })()}
               </p>

@@ -531,8 +531,8 @@ seeds the character row's written fluency to `n/a`.
   techniques are consumed on the character sheet; styles describe their component
   skills, perks and techniques without creating a separate character style row.
 - Client surfaces: `CampaignLibraryPage` (`/campaigns/:id/library`, rendering
-  `LibraryPage`), `CampaignLibraryTransferPage` (opened by the Library page's
-  **Import & export** button, rendering `LibraryTransfer`), plus
+  `LibraryPage`), `CampaignLibraryTransferPage` (opened by **Import & export**
+  in the Library menu, rendering `LibraryTransfer`), plus
   `LibraryAutocomplete` / `LibraryModifierPicker` on the
   character sheet, which let a player search the campaign library when adding a
   trait/skill/spell/item/enchantment/language/technique. All of them read the

@@ -175,7 +175,11 @@ export function LibraryAutocomplete<T>({
           type="button"
           className="btn btn-ghost btn-xs"
           aria-pressed={sourceSelection.allSources}
-          onClick={() => sourceSelection.onChange(!sourceSelection.allSources)}
+          onClick={(event) => {
+            sourceSelection.onChange(!sourceSelection.allSources);
+            // Back to the field, so the widened or narrowed suggestions show.
+            event.currentTarget.parentElement?.querySelector('input')?.focus();
+          }}
         >
           Other sources
         </button>

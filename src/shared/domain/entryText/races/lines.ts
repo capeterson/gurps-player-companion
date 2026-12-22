@@ -1,7 +1,7 @@
 import type { RaceOption, RacialSkill, RacialTrait } from '../../../schemas/race.ts';
 import { canonicalLibraryKey } from '../../libraryIdentity.ts';
 import { type RuleRead, similarNames } from '../../ruleText.ts';
-import { refused, understood } from '../common.ts';
+import { LEAVE_OUT, refused, saysNothing, understood } from '../common.ts';
 import type { EntryContext, EntryFields, EntryLine } from '../contract.ts';
 import { readGives, writeGives } from '../effects.ts';
 import { choiceLine, exactLine, quoted } from '../exactLine.ts';
@@ -235,7 +235,7 @@ const traitsLine = exactLine<TraitRow>({
     for (const item of pieces(head.replace(/[\s.]+$/, ''), ITEM_SEPARATOR)) {
       const at = { ...item, start: item.start + first.start, end: item.end + first.start };
       if (!at.text) return refused(written, 'Remove the extra comma.', [], at.start - 1);
-      const read = readTrait(written, at);
+      const read = readTrait(written, at, context);
       if (!read.ok) return read;
       if (read.value.omits.length)
         return refused(written, 'Only a variant says this of a trait.', [], at.start, at.end);
@@ -352,10 +352,25 @@ const featuresLine = exactLine<string>({
   ],
   rules: (entry) => profileOf(entry).features,
   forms: (feature) => [onOneRow(feature)].filter((text) => text !== null),
-  read: (text) =>
-    text.trim().length > 2000
-      ? refused(text, 'Keep a feature to 2,000 characters.', [], 2000)
-      : understood(fromOneRow(text)),
+  read: (text, context) => {
+    if (text.trim().length > 2000)
+      return refused(text, 'Keep a feature to 2,000 characters.', [], 2000);
+    if (saysNothing(text)) return refused(text, LEAVE_OUT);
+    const typed = text.trim().replace(/\s*\.$/, '');
+    const at = { text: typed, start: 0, end: text.length };
+    const trait = readTrait(text, at, context);
+    // Words that change numbers elsewhere would do nothing as a feature.
+    const place = readAttribute(text, at)?.ok
+      ? 'the Attributes line'
+      : trait.ok && trait.value.part.points
+        ? 'the Traits line'
+        : readGives(typed, context).ok
+          ? 'a Gives line'
+          : null;
+    return place
+      ? refused(text, `A feature changes no numbers. Write this on ${place}.`)
+      : understood(fromOneRow(text));
+  },
   fields: (rules) => ({ features: [...rules] }),
 });
 

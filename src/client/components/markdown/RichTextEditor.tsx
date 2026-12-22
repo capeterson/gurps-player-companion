@@ -315,6 +315,8 @@ export function RichTextEditor({
     }
     setMode('source');
     onBlurRef.current?.();
+    // The toolbar button keeps focus on the surface being removed; hand it on.
+    requestAnimationFrame(() => sourceRef.current?.focus());
   };
 
   const switchToRich = () => {
@@ -326,6 +328,7 @@ export function RichTextEditor({
     }
     setMode('rich');
     onBlurRef.current?.();
+    requestAnimationFrame(() => editor?.commands.focus());
   };
 
   return (

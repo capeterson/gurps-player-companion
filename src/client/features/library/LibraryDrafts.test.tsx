@@ -57,7 +57,7 @@ describe('library working drafts', () => {
     type(await line('Cost'), '5 points + ');
     type(screen.getByLabelText('Description'), 'Half a thought');
     expect(screen.getByText('Unsaved changes')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Traits' }));
     expect(await screen.findByRole('button', { name: 'Resume draft: Night Vision' })).toBeVisible();
 
     view = await reload(view, 1);
@@ -97,14 +97,14 @@ describe('library working drafts', () => {
     const view = openLibrary();
     fireEvent.click(await screen.findByRole('button', { name: 'Add trait' }));
     type(await screen.findByRole('textbox', { name: 'Name' }), 'Half-made Gift');
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Traits' }));
     expect(
       await screen.findByRole('button', { name: 'Resume draft: new trait' }),
     ).toHaveTextContent('Resume draft');
     await reload(view, 1);
     fireEvent.click(await screen.findByRole('button', { name: 'Resume draft: new trait' }));
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('Half-made Gift');
-    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
+    await choose('More for Half-made Gift', 'Discard draft');
     const dialog = await screen.findByRole('dialog', { name: 'Discard changes to new trait?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Discard changes' }));
     expect(await screen.findByRole('button', { name: 'Add trait' })).toBeVisible();
@@ -120,7 +120,7 @@ describe('library working drafts', () => {
       ['Keep editing', 'Throwaway'],
       ['Discard changes', '**See** in darkness'],
     ] as const) {
-      fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+      await choose('More for Night Vision', 'Discard changes');
       const dialog = await screen.findByRole('dialog', {
         name: 'Discard changes to Night Vision?',
       });
@@ -141,7 +141,7 @@ describe('library working drafts', () => {
     defaults.blur();
     await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Defaults' })).toBeNull());
     fireEvent.focus(screen.getByRole('combobox', { name: 'Write a rule' }));
-    expect(screen.getByRole('option', { name: /^Defaults:/ })).toBeVisible();
+    expect(screen.getByRole('option', { name: /^Defaults\b/ })).toBeVisible();
     save();
     await waitFor(async () => expect(await getLocalDb().outbox.count()).toBe(1));
     expect(await getLocalDb().campaignLibrarySkills.get(LOCKS)).toMatchObject({ defaults: null });
@@ -241,12 +241,14 @@ describe('saving a library entry', () => {
       await enqueueEntityPatch(args);
     });
     save();
-    await screen.findByRole('button', { name: 'Saving…' });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled(),
+    );
     type(await line('Cost'), '6 points');
     type(screen.getByLabelText('Description'), 'Typed meanwhile');
     await act(async () => slow.resolve());
     await waitFor(async () => expect(await stored()).toMatchObject({ basePoints: 4 }));
-    await screen.findByRole('button', { name: 'Save changes' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled());
     expect(await line('Cost')).toHaveValue('6 points');
     expect(screen.getByLabelText('Description')).toHaveValue('Typed meanwhile');
     expect(screen.queryByRole('region', { name: 'Changed elsewhere' })).toBeNull();
@@ -269,7 +271,7 @@ describe('saving a library entry', () => {
       await enqueueCreate(args);
     });
     fireEvent.click(screen.getByRole('button', { name: 'Add trait' }));
-    await screen.findByRole('button', { name: 'Saving…' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add trait' })).toBeDisabled());
     type(screen.getByLabelText('Description'), 'Good fortune');
     await act(async () => slow.resolve());
     await screen.findByRole('article', { name: 'Edit Luck' });
@@ -343,7 +345,7 @@ describe('editing as YAML', () => {
     await editNight();
     await choose('More for Night Vision', 'Edit as YAML');
     type(await screen.findByLabelText('Entry as YAML'), 'name: [');
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Traits' }));
     await reload(view, 1);
     fireEvent.click(await screen.findByRole('button', { name: 'Resume draft: Night Vision' }));
     expect(await screen.findByLabelText('Entry as YAML')).toHaveValue('name: [');

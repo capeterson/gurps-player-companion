@@ -6,6 +6,7 @@ import {
   numericExpression,
 } from '../../../schemas/skillProcedures.ts';
 import {
+  LOOSE_SPECIALTY,
   type RuleFix,
   type RuleLink,
   type RuleNote,
@@ -179,7 +180,7 @@ export function readName(
   const base = special ? known((special[1] ?? '').replace(/\/TL$/i, '')) : undefined;
   if (special && base) {
     const specialty = (special[2] ?? '').trim();
-    if (!specialty || /^(?:any|same)$/i.test(specialty)) fail(part, 'Name one specialty here.');
+    if (!specialty || LOOSE_SPECIALTY.test(specialty)) fail(part, 'Name one specialty here.');
     return `${link(base, (special[1] ?? '').length)}/${specialty}`;
   }
   return fail(part, `${part.text || 'This'} is not a ${kind} in this library.`, [
@@ -192,7 +193,9 @@ export function nameText(name: string, names: readonly string[], quoted: boolean
   if (quoted) return quote(name);
   if (names.includes(name)) return name;
   const slash = name.indexOf('/');
-  return slash > 0 && names.includes(name.slice(0, slash))
+  return slash > 0 &&
+    names.includes(name.slice(0, slash)) &&
+    !LOOSE_SPECIALTY.test(name.slice(slash + 1))
     ? `${name.slice(0, slash)} (${name.slice(slash + 1)})`
     : quote(name);
 }

@@ -1,36 +1,53 @@
 import { type KeyboardEvent, useId, useState } from 'react';
 import type { EntryLine } from '../../../shared/domain/entryText/contract.ts';
 import { useViewportBoundedOverlay } from '../../hooks/useViewportBoundedOverlay.ts';
+import { SuggestionList } from './SuggestionList.tsx';
 
 /** The quiet place at the end of an entry where another kind of line begins. */
 export function WriteRule({
   lines,
   onStart,
+  strip,
+  text,
+  onChange,
 }: {
   /** Kinds that may still be written, in the order the entry prints them. */
   lines: readonly EntryLine[];
   onStart: (line: EntryLine, text: string) => void;
+  text: string;
+  onChange: (text: string) => void;
+  /** Where the kinds are listed instead of under the field. */
+  strip: HTMLElement | null;
 }) {
   const id = useId();
-  const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const overlay = useViewportBoundedOverlay<HTMLDivElement>(open);
+  const overlay = useViewportBoundedOverlay<HTMLDivElement>(open, undefined, {
+    shiftVertically: true,
+  });
 
   // "Defaults: IQ−5" may be typed or pasted whole.
-  const [, typedLabel = '', typedText = ''] = /^\s*([^:]*?)\s*(?::\s*(.*))?$/s.exec(text) ?? [];
-  const wanted = typedLabel.toLowerCase();
+  const colon = text.indexOf(':');
+  const wanted = (colon < 0 ? text : text.slice(0, colon)).trim().toLowerCase();
+  const typedText = colon < 0 ? '' : text.slice(colon + 1).trimStart();
   const exact = lines.find((line) => line.label.toLowerCase() === wanted);
-  const options = exact
-    ? [exact]
-    : lines.filter(({ label, examples }) =>
-        [label, examples[0]?.text ?? ''].some((words) => words.toLowerCase().includes(wanted)),
-      );
+  const prefixes: EntryLine[] = [];
+  const matches: EntryLine[] = [];
+  const examples: EntryLine[] = [];
+  if (!exact) {
+    for (const line of lines) {
+      const label = line.label.toLowerCase();
+      if (label.startsWith(wanted)) prefixes.push(line);
+      else if (label.includes(wanted)) matches.push(line);
+      else if (line.examples.some(({ text }) => text.toLowerCase().includes(wanted)))
+        examples.push(line);
+    }
+  }
+  const options = exact ? [exact] : [...prefixes, ...matches, ...examples];
   const current = Math.min(active, options.length - 1);
 
   function start(line: EntryLine) {
-    onStart(line, line === exact ? typedText : '');
-    setText('');
+    onStart(line, typedText);
     setOpen(false);
     setActive(0);
   }
@@ -51,24 +68,24 @@ export function WriteRule({
     }
   }
 
-  if (!lines.length) return null;
+  if (!lines.length && !text) return null;
   return (
-    <div className="relative px-2">
-      <input
-        type="text"
+    <div className="relative" data-line="write">
+      <textarea
+        rows={1}
         role="combobox"
         aria-label="Write a rule"
         aria-expanded={open}
         aria-autocomplete="list"
-        aria-controls={`${id}-kinds`}
-        aria-activedescendant={open && options.length ? `${id}-kind-${current}` : undefined}
+        aria-controls={`${id}-options`}
+        aria-activedescendant={open && options.length ? `${id}-option-${current}` : undefined}
         data-entry-field="write"
         placeholder="Write a rule"
         autoComplete="off"
-        className="w-full bg-transparent py-1.5 text-base outline-none placeholder:text-base-content/60"
+        className="block field-sizing-content w-full resize-none bg-transparent py-1.5 text-base outline-none placeholder:text-base-content/60"
         value={text}
         onChange={(event) => {
-          setText(event.target.value);
+          onChange(event.target.value);
           setOpen(true);
           setActive(0);
         }}
@@ -78,39 +95,23 @@ export function WriteRule({
         onKeyDown={onKeyDown}
       />
       {open && (
-        <div
-          ref={overlay}
-          id={`${id}-kinds`}
-          // biome-ignore lint/a11y/useSemanticElements: a combobox list with an example per option.
-          role="listbox"
-          tabIndex={-1}
-          aria-label="Kinds of rules"
-          className="absolute top-full left-2 z-30 max-h-80 w-[34rem] max-w-(--viewport-overlay-available-width) overflow-y-auto rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
-          style={{ transform: 'translateX(var(--viewport-overlay-shift-x, 0px))' }}
-        >
-          {options.map((line, index) => (
-            <div
-              key={line.id}
-              id={`${id}-kind-${index}`}
-              // biome-ignore lint/a11y/useSemanticElements: see the listbox above.
-              role="option"
-              tabIndex={-1}
-              aria-selected={index === current}
-              className={`flex min-h-11 cursor-pointer flex-wrap items-center gap-x-4 rounded-field px-3 py-1.5 ${index === current ? 'bg-primary/15' : ''}`}
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={() => start(line)}
-              onKeyDown={() => {}}
-            >
-              <span className="font-semibold">{line.label}:</span>
-              <span className="min-w-0 text-base-content/75 [overflow-wrap:anywhere]">
-                {line.examples[0]?.text}
-              </span>
-            </div>
-          ))}
-          {!options.length && (
-            <p className="px-3 py-2 text-base-content/75">No kind of rule by that name.</p>
-          )}
-        </div>
+        <SuggestionList
+          id={id}
+          label="Kinds of rules"
+          options={options.map((line) => ({
+            key: line.id,
+            title: line.label,
+            detail: line.examples[0]?.text,
+          }))}
+          current={current}
+          onPick={(index) => {
+            const option = options[index];
+            if (option) start(option);
+          }}
+          strip={strip}
+          overlay={overlay}
+          className="top-full left-0 max-h-80 w-[34rem]"
+        />
       )}
     </div>
   );

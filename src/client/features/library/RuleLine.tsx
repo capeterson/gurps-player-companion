@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RuleFix, RuleNote, RuleRead } from '../../../shared/domain/ruleText.ts';
 import { useViewportBoundedOverlay } from '../../hooks/useViewportBoundedOverlay.ts';
+import { SuggestionList } from './SuggestionList.tsx';
+import { nameEnd } from './printLayout.ts';
 
 export interface RuleSuggestion {
   readonly name: string;
@@ -49,6 +51,7 @@ export function suggestNames(
 }
 
 type Mark = { start: number; end: number; className: string };
+const LEAD_GAP = 5;
 
 /**
  * One line of an entry, worded as the book prints it and edited in place.
@@ -61,21 +64,38 @@ export function RuleLine({
   label,
   text,
   read,
+  lead = `${label}:`,
+  before = '',
+  after = '',
+  named = null,
+  shared = false,
+  strip = null,
   suggestions,
   onChange,
-  onFocus,
   onBlur,
   onEnter,
   fieldKey,
   rows = false,
   autoFocus = false,
+  submitted = false,
 }: {
+  /** The field's accessible name, and what an empty one is called. */
   label: string;
+  /** The bold words printed before the text. */
+  lead?: string | null;
+  /** Marks printed around the text, such as brackets. */
+  before?: string;
+  after?: string;
+  /** The text opens with a name of its own, set bold up to this mark. */
+  named?: ':' | ',' | null;
+  /** The line shares its row with others and is as wide as its words. */
+  shared?: boolean;
+  /** Where suggestions go instead of under the caret. */
+  strip?: HTMLElement | null;
   text: string;
   read: RuleRead<unknown>;
   suggestions: readonly RuleSuggestion[];
   onChange: (text: string) => void;
-  onFocus?: () => void;
   onBlur?: () => void;
   /** Enter ends a line of one row. */
   onEnter?: () => void;
@@ -84,6 +104,7 @@ export function RuleLine({
   /** The text may run over several rows. */
   rows?: boolean;
   autoFocus?: boolean;
+  submitted?: boolean;
 }) {
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -93,6 +114,8 @@ export function RuleLine({
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
   const [anchor, setAnchor] = useState({ left: 0, top: 0 });
+  const leadMark = useRef<HTMLLabelElement>(null);
+  const [indent, setIndent] = useState(0);
 
   useLayoutEffect(() => {
     const input = field.current;
@@ -107,7 +130,9 @@ export function RuleLine({
   );
   const open = options.length > 0;
   const current = Math.min(active, options.length - 1);
-  const overlay = useViewportBoundedOverlay<HTMLDivElement>(open);
+  const overlay = useViewportBoundedOverlay<HTMLDivElement>(open, undefined, {
+    shiftVertically: true,
+  });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the mark moves with the text.
   useLayoutEffect(() => {
@@ -116,11 +141,27 @@ export function RuleLine({
       setAnchor({ left: mark.offsetLeft, top: mark.offsetTop + mark.offsetHeight + 4 });
   }, [open, nameStart, text]);
 
+  // The text runs on from its bold opening words and wraps back under them.
+  useLayoutEffect(() => {
+    const words = leadMark.current;
+    if (!words) {
+      setIndent(0);
+      return;
+    }
+    const measure = () => setIndent(words.offsetWidth ? words.offsetWidth + LEAD_GAP : 0);
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(words);
+    return () => observer?.disconnect();
+  }, []);
+
   // A line still being typed is unfinished, not wrong.
   const typingAt = (note: RuleNote) =>
-    focused && caret >= note.start && caret >= text.trimEnd().length;
+    !submitted && focused && caret >= note.start && caret >= text.trimEnd().length;
   const notes = read.ok || typingAt(read.problem) ? [] : [read.problem];
+  const nameTo = nameEnd(text, named);
   const marks: Mark[] = [
+    ...(nameTo ? [{ start: 0, end: nameTo, className: 'library-line-name' }] : []),
     ...(read.ok
       ? read.links.map((link) => ({ ...link, className: 'underline decoration-primary/50' }))
       : []),
@@ -163,132 +204,138 @@ export function RuleLine({
   }
   pieces.push(text.slice(at));
 
-  const shared =
-    'col-start-1 row-start-1 m-0 min-w-0 w-full border-0 p-0 text-base leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]';
+  // The copy of the text sizes the field, so an empty one is as wide as its label.
+  const shape =
+    'col-start-1 row-start-1 m-0 min-w-0 border-0 p-0 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]';
+  const placed = indent ? { textIndent: `${indent}px` } : undefined;
+  const control = (
+    <span className={`relative ${shared ? 'inline-grid max-w-full' : 'grid min-w-0'}`}>
+      {lead && (
+        <label
+          ref={leadMark}
+          htmlFor={id}
+          className="absolute top-0 left-0 z-1 font-semibold leading-relaxed whitespace-nowrap"
+        >
+          {lead}
+        </label>
+      )}
+      <span aria-hidden="true" className={`${shape} text-transparent`} style={placed}>
+        {text ? pieces : label}
+        {'\u200b'}
+      </span>
+      {open && !strip && (
+        <span aria-hidden="true" className={`${shape} invisible`} style={placed}>
+          {text.slice(0, nameStart)}
+          <span ref={caretMark}>{'\u200b'}</span>
+          {text.slice(nameStart)}
+        </span>
+      )}
+      <textarea
+        ref={field}
+        id={id}
+        data-entry-field={fieldKey}
+        rows={1}
+        value={text}
+        placeholder={label}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        className={`${shape} w-0 min-w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-base-content/50`}
+        style={placed}
+        role="combobox"
+        aria-label={label}
+        aria-expanded={open}
+        aria-autocomplete="list"
+        aria-controls={`${id}-options`}
+        aria-activedescendant={open ? `${id}-option-${current}` : undefined}
+        aria-invalid={!read.ok && notes.length > 0}
+        aria-describedby={notes.length ? `${id}-notes` : undefined}
+        onChange={(event) => {
+          onChange(rows ? event.target.value : event.target.value.replace(/\s*\n\s*/g, ' '));
+          setCaret(event.target.selectionStart);
+          setDismissed(false);
+          setActive(0);
+        }}
+        onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          onBlur?.();
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          const option = options[current];
+          if (!open || !option) {
+            if (event.key !== 'Enter' || rows) return;
+            event.preventDefault();
+            onEnter?.();
+            return;
+          }
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            setActive((current + step + options.length) % options.length);
+          } else if (event.key === 'Enter' || event.key === 'Tab') {
+            event.preventDefault();
+            pick(option);
+          } else if (event.key === 'Escape') {
+            event.stopPropagation();
+            setDismissed(true);
+          }
+        }}
+      />
+      {open && (
+        <SuggestionList
+          id={id}
+          label={`${label} suggestions`}
+          options={options.map(({ name, detail }) => ({ key: name, title: name, detail }))}
+          current={current}
+          onPick={(index) => {
+            const option = options[index];
+            if (option) pick(option);
+          }}
+          strip={strip}
+          overlay={overlay}
+          className="max-h-64 w-72"
+          style={anchor}
+        />
+      )}
+    </span>
+  );
   return (
-    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 rounded-field px-2 py-0.5 focus-within:bg-primary/10 sm:flex-nowrap">
-      <label htmlFor={id} className="shrink-0 font-semibold leading-relaxed">
-        {label}
-        <span aria-hidden="true">:</span>
-      </label>
-      <div className="relative min-w-0 flex-1 basis-60">
-        <div className="grid min-w-0">
-          <div aria-hidden="true" className={`${shared} text-transparent`}>
-            {pieces}
-            {'\u200b'}
-          </div>
-          {open && (
-            <div aria-hidden="true" className={`${shared} invisible`}>
-              {text.slice(0, nameStart)}
-              <span ref={caretMark}>{'\u200b'}</span>
-              {text.slice(nameStart)}
+    <>
+      {shared ? (
+        <span className="library-field">
+          {before}
+          {control}
+          {after}
+        </span>
+      ) : (
+        control
+      )}
+      {notes.length > 0 && (
+        <div
+          id={`${id}-notes`}
+          className="order-1 basis-full space-y-1 pb-1 text-sm"
+          aria-live="polite"
+        >
+          {notes.map((note) => (
+            <div key={note.start} className="flex flex-wrap items-center gap-2">
+              <span className="text-error">{note.message}</span>
+              {note.fixes.map((fix) => (
+                <button
+                  key={fix.text}
+                  type="button"
+                  className="btn btn-xs h-auto min-h-8 whitespace-normal text-left"
+                  onClick={() => applyFix(note, fix)}
+                >
+                  {fix.label}
+                </button>
+              ))}
             </div>
-          )}
-          <textarea
-            ref={field}
-            id={id}
-            data-entry-field={fieldKey}
-            rows={1}
-            value={text}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            className={`${shared} resize-none overflow-hidden bg-transparent outline-none`}
-            role="combobox"
-            aria-expanded={open}
-            aria-autocomplete="list"
-            aria-controls={`${id}-options`}
-            aria-activedescendant={open ? `${id}-option-${current}` : undefined}
-            aria-invalid={!read.ok && notes.length > 0}
-            aria-describedby={notes.length ? `${id}-notes` : undefined}
-            onChange={(event) => {
-              onChange(rows ? event.target.value : event.target.value.replace(/\s*\n\s*/g, ' '));
-              setCaret(event.target.selectionStart);
-              setDismissed(false);
-              setActive(0);
-            }}
-            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-            onFocus={() => {
-              setFocused(true);
-              onFocus?.();
-            }}
-            onBlur={() => {
-              setFocused(false);
-              onBlur?.();
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              const option = options[current];
-              if (!open || !option) {
-                if (event.key !== 'Enter' || rows) return;
-                event.preventDefault();
-                onEnter?.();
-                return;
-              }
-              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault();
-                const step = event.key === 'ArrowDown' ? 1 : -1;
-                setActive((current + step + options.length) % options.length);
-              } else if (event.key === 'Enter' || event.key === 'Tab') {
-                event.preventDefault();
-                pick(option);
-              } else if (event.key === 'Escape') {
-                event.stopPropagation();
-                setDismissed(true);
-              }
-            }}
-          />
+          ))}
         </div>
-        {open && (
-          <div
-            ref={overlay}
-            id={`${id}-options`}
-            // biome-ignore lint/a11y/useSemanticElements: a combobox list follows the caret.
-            role="listbox"
-            tabIndex={-1}
-            aria-label={`${label} suggestions`}
-            className="absolute z-30 max-h-64 w-72 max-w-(--viewport-overlay-available-width) overflow-y-auto rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
-            style={{ ...anchor, transform: 'translateX(var(--viewport-overlay-shift-x, 0px))' }}
-          >
-            {options.map((option, index) => (
-              <div
-                key={option.name}
-                id={`${id}-option-${index}`}
-                // biome-ignore lint/a11y/useSemanticElements: see the listbox above.
-                role="option"
-                tabIndex={-1}
-                aria-selected={index === current}
-                className={`flex min-h-10 cursor-pointer items-center justify-between gap-4 rounded-field px-3 ${index === current ? 'bg-primary/15' : ''}`}
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => pick(option)}
-                onKeyDown={() => {}}
-              >
-                <span className="font-semibold">{option.name}</span>
-                <span className="text-sm text-base-content/70">{option.detail}</span>
-              </div>
-            ))}
-          </div>
-        )}
-        {notes.length > 0 && (
-          <div id={`${id}-notes`} className="space-y-1 pb-1 text-sm" aria-live="polite">
-            {notes.map((note) => (
-              <div key={note.start} className="flex flex-wrap items-center gap-2">
-                <span className="text-error">{note.message}</span>
-                {note.fixes.map((fix) => (
-                  <button
-                    key={fix.text}
-                    type="button"
-                    className="btn btn-xs h-auto min-h-8 whitespace-normal text-left"
-                    onClick={() => applyFix(note, fix)}
-                  >
-                    {fix.label}
-                  </button>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+      )}
+    </>
   );
 }

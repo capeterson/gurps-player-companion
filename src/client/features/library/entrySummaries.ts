@@ -11,10 +11,12 @@ const list = (names: readonly string[]) =>
   names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 
 /** Says in words what a rule does that no line can print. */
-export function unwritableSummary(line: EntryLine, entry: EntryFields): string {
+export function unwritableSummary(line: EntryLine, entry: EntryFields, stored?: unknown): string {
+  // One of several, such as an attack, is known by its name.
+  const name = (stored as { name?: unknown } | null | undefined)?.name;
   const rule = entry.calculation as CalculationDefinitionV1 | null | undefined;
   if (!rule || !line.owns.includes('calculation'))
-    return 'This rule has details that a line cannot show.';
+    return `${typeof name === 'string' && name ? `${name} has` : 'This rule has'} details that a line cannot show.`;
   const using = rule.inputs.length ? ` using ${list(rule.inputs.map((input) => input.label))}` : '';
   let start = '';
   try {

@@ -4,7 +4,7 @@ import type { LibraryModifierCreate } from '../../schemas/libraryMetadata.ts';
 import { referenceKey } from '../calculation.ts';
 import { canAdoptLibraryEntry, canonicalLibraryKey } from '../libraryIdentity.ts';
 import { type PricedDefinition, definitionReference } from '../libraryPricing.ts';
-import { type RuleRead, similarNames } from '../ruleText.ts';
+import { type RuleRead, sameRule, similarNames } from '../ruleText.ts';
 import { bookLabel, publicationLines, refused, tagsLine, understood } from './common.ts';
 import type { EntryContext, EntryFields, EntryLine } from './contract.ts';
 import { exactLine, proseLine, quoted } from './exactLine.ts';
@@ -15,6 +15,7 @@ import {
   costForms,
   costOf,
   readCost,
+  wrongSign,
 } from './modifierCost.ts';
 import {
   type Piece,
@@ -92,6 +93,10 @@ const costLine = exactLine<StoredCost>({
     cost
       ? { costType: cost.shown?.costType, calculation: cost.calculation }
       : { calculation: null },
+  check: (cost, entry, text, stored) =>
+    stored && stored.category === entry.category && sameRule(stored.calculation, cost.calculation)
+      ? null
+      : wrongSign(cost.shown, entry.category as Category, text),
 });
 
 // -------------------------------------------------------------- applies to
@@ -282,7 +287,9 @@ const appliesLine = exactLine<Applies>({
     };
     const add = (part: Piece): RuleRead<never> | null => {
       const words = fold(part.text);
-      const kind = TRAIT_KINDS.find((item) => KIND_WORDS[item][1] === words);
+      const kind = TRAIT_KINDS.find(
+        (item) => KIND_WORDS[item][1] === words.replace(/^(?:all|any) /, ''),
+      );
       const tag = /^(?:traits?\s+)?tagged\s+(.+)$/i.exec(part.text)?.[1];
       if (/^(?:all|any)\s+traits?$/.test(words)) applies.universal = true;
       else if (kind) {
@@ -371,6 +378,7 @@ export const modifierLines: readonly EntryLine[] = [
     label: 'Exclusive group',
     field: 'group',
     max: 80,
+    isName: true,
     examples: [
       { text: 'range', means: 'A trait can take only one modifier of the group “range”.' },
     ],

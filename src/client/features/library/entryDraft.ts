@@ -29,6 +29,7 @@ import { entryKeys, entrySchema } from './editorSchema.ts';
 import { libraryFormError } from './libraryFormErrors.ts';
 
 export const NAME = '$name';
+export const NEW_RULE = '$newRule';
 export const DESCRIPTION = '$description';
 export const YAML = '$yaml';
 const MODE = '$mode';
@@ -118,6 +119,7 @@ export function printedDraft(
     unwritable,
     values: {
       [NAME]: text.name,
+      [NEW_RULE]: '',
       [DESCRIPTION]: text.description,
       ...Object.fromEntries(
         ENTRY_LINES[section].map((line) => [lineField(line.id), text.lines[line.id] ?? []]),
@@ -279,6 +281,7 @@ export function upgradedDraft(
 export function draftFieldLabels(section: LibrarySectionKey): Record<string, string> {
   return {
     [NAME]: 'Name',
+    [NEW_RULE]: 'Write a rule',
     [DESCRIPTION]: 'Description',
     [YAML]: 'Whole entry',
     ...Object.fromEntries(ENTRY_LINES[section].map((line) => [lineField(line.id), line.label])),

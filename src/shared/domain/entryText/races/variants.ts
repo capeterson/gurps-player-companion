@@ -444,7 +444,7 @@ function readOwn(text: string, at: Piece, context: EntryContext): RuleRead<Own> 
       at.end,
     );
   const isSkill = said ? /^s/i.test(said[1] ?? '') : saysRating(inner) || skill;
-  const read = isSkill ? readSkill(text, inner, context) : readTrait(text, inner);
+  const read = isSkill ? readSkill(text, inner, context) : readTrait(text, inner, context);
   return read.ok ? understood({ ...read.value.part, omits: read.value.omits }) : read;
 }
 /** "As Shoalborn, without …, but …. Adds …." */

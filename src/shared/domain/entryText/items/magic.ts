@@ -69,19 +69,23 @@ const powerstoneLine = exactLine<PowerstoneData>({
 
 // ------------------------------------------------------------------- casts
 
-const CASTS = new RegExp(
-  `^\\s*(?:casts\\s+)?(${QUOTED}|[^"]+?)\\s*,?\\s+(?:at|with)\\s+(?:skill|power)\\s*[-−]?\\s*(\\d+)(?![\\d.])\\s*(?:[,;]\\s*(.*?))?[\\s.]*$`,
-  'is',
-);
+const SPELL_QUOTED = new RegExp(`^${QUOTED}`);
+const AT_SKILL = /(?<=[\s,"])(?:at|with)\s+(?:skill|power)\s*(?:[-−]\s*)?(\d+)(?![\d.])/i;
 function castsHead(head: string, context: EntryContext): RuleRead<MagicItemData> {
-  const typed = CASTS.exec(head);
-  if (!typed)
+  const line = head.trim().replace(/^casts\s+/i, '');
+  const named = SPELL_QUOTED.exec(line)?.[0] ?? '';
+  const level = AT_SKILL.exec(line.slice(named.length));
+  const at = named.length + (level?.index ?? 0);
+  const words = line.slice(0, at).trim().replace(/,$/, '').trimEnd();
+  const after = line.slice(at + (level?.[0].length ?? 0)).trim();
+  const literal = named !== '' && words === named;
+  if (!level || (words.includes('"') && !literal) || !/^(?:[,;]|\.?$)/.test(after))
     return refused(
       head,
       'Write the spell and the skill it is cast at, such as “Fireball at skill 15”.',
     );
-  const [, words = '', skill = '', rest = ''] = typed;
-  const literal = words.startsWith('"');
+  const skill = level[1] ?? '';
+  const rest = after.slice(1).trim();
   const spellName = literal ? unquoted(words.slice(1, -1)).trim() : words.trim();
   const start = head.indexOf(words);
   const problem = (message: string, fixes: { label: string; text: string }[] = []) =>
@@ -100,7 +104,9 @@ function castsHead(head: string, context: EntryContext): RuleRead<MagicItemData>
   let mode: MagicItemData['mode'] = 'powered';
   let energyCost: number | undefined;
   for (const part of rest ? plainLine(rest).split(/\s*[,;]\s*(?:and\s+)?|\s+and\s+/) : []) {
-    const energy = /^cost(?:s|ing)?\s+(?:(\d{1,2})|no)(?:\s+(?:energy|fp))?$/i.exec(part);
+    const energy =
+      /^cost(?:s|ing)?\s+(?:(\d{1,2})|no)(?:\s+(?:energy|fp))?$/i.exec(part) ??
+      /^(\d{1,2})\s+(?:energy|fp)$/i.exec(part);
     if (/^always on$/i.test(part) && mode === 'powered') mode = 'continuous';
     else if (energy && energyCost === undefined) energyCost = Number(energy[1] ?? 0);
     else

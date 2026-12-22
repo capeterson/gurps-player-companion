@@ -20,6 +20,10 @@ const DAMAGE_AS: Readonly<Record<StrengthKind, string>> = {
 const impliedKind = ({ strengthKind: _kind, ...mode }: WeaponMode): StrengthKind =>
   weaponStrengthKind(mode);
 
+/** Opens like a part of the attack even when the part itself is written wrongly. */
+const STARTS_PART =
+  /^\s*(?:(?:(?:min(?:imum)?|weapon)\s+)?ST|acc|range|rof|shots|bulk|rcl|recoil|reach|parry|damage)\s*[:=]?\s*[+−–×x-]?(?:\d|(?:sw|thr|no|C)\b)/i;
+
 /** A shield saved without attacks carries one empty attack named Primary. */
 const isPlaceholder = ({ key, name, ranged, ...mode }: WeaponMode) =>
   key === 'primary' &&
@@ -59,7 +63,10 @@ const attackLine = exactLine<WeaponMode>({
   forms: (mode, context) => {
     // Quotes mark a skill the library lacks, which it then accepts on reading.
     const { skill, ...unskilled } = mode;
-    const foreign = skill && !context.names.skills.some((name) => sameName(name, skill));
+    // A specialty in brackets belongs to the skill before it.
+    const base = skill?.replace(/ \([^()]+\)$/, '') ?? '';
+    const foreign =
+      skill && !context.names.skills.some((name) => sameName(name, skill) || sameName(name, base));
     const bare = writeAttack(foreign ? unskilled : mode, context.names)?.trimEnd();
     const head =
       bare && foreign ? `${bare}${bare.endsWith(':') ? '' : ','} ${quoted(skill)}` : bare;
@@ -81,13 +88,17 @@ const attackLine = exactLine<WeaponMode>({
     const read = readNoted(
       text,
       (head) => {
-        const last = /\.\s+(damage as [^.]*?)\s*\.?\s*$/i.exec(head);
-        const kind = last && kinds.find(([, words]) => sameName(words, last[1] ?? ''))?.[0];
-        const mode = readAttack(kind ? head.slice(0, last.index) : head, context.names, stored);
+        const body = head.trimEnd().replace(/\.$/, '');
+        const stop = body.lastIndexOf('.');
+        const last = stop < 0 ? '' : body.slice(stop + 1);
+        const kind = kinds.find(([, words]) => sameName(words, last))?.[0];
+        const mode = readAttack(kind ? body.slice(0, stop) : head, context.names, stored);
         return mode.ok ? { ...mode, value: { mode: mode.value, kind: kind ?? null } } : mode;
       },
       (opening) =>
-        /^\s*damage as\b/i.test(opening) || readAttack(`Notes: ${opening}`, context.names).ok,
+        /^\s*damage as\b/i.test(opening) ||
+        STARTS_PART.test(opening) ||
+        readAttack(`Notes: ${opening}`, context.names).ok,
     );
     if (!read.ok) return read;
     const { mode, kind } = read.value.value;

@@ -4,9 +4,13 @@
  * cursor, with the same guarantees as the character classes.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fixedCalculation } from '../../shared/domain/calculation.ts';
+import { libraryTraitOut } from '../../shared/schemas/campaignLibrary.ts';
+import { libraryModifierOut } from '../../shared/schemas/libraryMetadata.ts';
 import { HUMAN_RACE } from '../../shared/schemas/race.ts';
 import type { OperationEnvelope } from '../../shared/schemas/sync.ts';
 import { type LocalLibrarySkill, getLocalDb, resetLocalDb } from '../db/dexie.ts';
+import { patchLibraryEntries, updateLibraryEntry } from '../features/library/useLocalLibrary.ts';
 import { tokenStore } from '../lib/tokenStore.ts';
 import { type FlashEvent, flashBus } from './flashBus.ts';
 import {
@@ -254,6 +258,105 @@ describe('campaign library outbox path', () => {
       expect(await db.outbox.count()).toBe(0);
     },
   );
+
+  it('keeps a partial entry patch queued ahead of one that does not restate it', async () => {
+    const { entityClass, entityId, store, baseValue } = NEW_LIBRARY_ROWS[0];
+    await libraryTable(store)?.put(categoryRow(entityId, baseValue));
+    const patch = (attemptedValue: Record<string, unknown>) =>
+      enqueueEntityPatch({ entityClass, entityId, campaignId: CAMPAIGN, attemptedValue });
+
+    await patch({ description: 'first', restricted: false });
+    await patch({ restricted: true });
+
+    const queued = (await getLocalDb().outbox.toArray()).sort((a, b) =>
+      a.enqueuedAt.localeCompare(b.enqueuedAt),
+    );
+    expect(queued.map((op) => op.attemptedValue)).toEqual([
+      { description: 'first', restricted: false },
+      { restricted: true },
+    ]);
+    expect(queued[1]?.predecessorClientOpId).toBe(queued[0]?.clientOpId);
+
+    await patch({ restricted: false });
+    expect(
+      (await getLocalDb().outbox.toArray())
+        .sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt))
+        .map((op) => op.attemptedValue),
+    ).toEqual([{ description: 'first', restricted: false }, { restricted: false }]);
+  });
+
+  it.each([
+    ['resends an edit whose own fields did not move on the server', 'Old'],
+    ['does not treat its own lost acknowledgement as a conflict', 'Mine'],
+  ])('%s', async (_name, serverDescription) => {
+    login();
+    const { entityClass, entityId, store, baseValue } = NEW_LIBRARY_ROWS[0];
+    const table = libraryTable(store);
+    await table?.put(categoryRow(entityId, { ...baseValue, description: 'Old' }));
+    await enqueueEntityPatch({
+      entityClass,
+      entityId,
+      campaignId: CAMPAIGN,
+      attemptedValue: { description: 'Mine' },
+    });
+    let first = true;
+    const sent = stubServer((ops) =>
+      ops.map((op) => {
+        if (!first)
+          return { clientOpId: op.clientOpId, status: 'applied', appliedRevision: 7 } as const;
+        first = false;
+        return {
+          clientOpId: op.clientOpId,
+          status: 'stale_base',
+          latestEntity: {
+            ...categoryRow(entityId, baseValue),
+            description: serverDescription,
+            revision: 6,
+          },
+        } as const;
+      }),
+    );
+
+    await drain();
+    await drain();
+
+    expect(sent.flat().at(-1)).toMatchObject({ attemptedValue: { description: 'Mine' } });
+    expect(await getLocalDb().rejectionToasts.toArray()).toEqual([]);
+  });
+
+  it('keeps the earlier patch fields when its stale resend folds into a queued one', async () => {
+    login();
+    const { entityClass, entityId, store, baseValue } = NEW_LIBRARY_ROWS[0];
+    await libraryTable(store)?.put(categoryRow(entityId, { ...baseValue, description: 'Old' }));
+    const patch = (attemptedValue: Record<string, unknown>) =>
+      enqueueEntityPatch({ entityClass, entityId, campaignId: CAMPAIGN, attemptedValue });
+    await patch({ restricted: true });
+    let first = true;
+    const sent = stubServer(async (ops) => {
+      if (first) await patch({ description: 'Mine' });
+      return ops.map((op) => {
+        if (!first)
+          return { clientOpId: op.clientOpId, status: 'applied', appliedRevision: 7 } as const;
+        first = false;
+        return {
+          clientOpId: op.clientOpId,
+          status: 'stale_base',
+          latestEntity: {
+            ...categoryRow(entityId, baseValue),
+            description: 'Old',
+            revision: 6,
+          },
+        } as const;
+      });
+    });
+
+    await drain();
+    await drain();
+
+    expect(sent.flat().at(-1)).toMatchObject({
+      attemptedValue: { restricted: true, description: 'Mine' },
+    });
+  });
 
   it.each(NEW_LIBRARY_ROWS)(
     'rolls back a rejected $label edit with a persisted toast and entry flash',
@@ -723,6 +826,175 @@ describe('campaign library outbox path', () => {
       expect.objectContaining({ status: 'unauthorized', reason: 'owner required' }),
     ]);
   });
+});
+
+describe('offline book moves followed by modifier edits', () => {
+  it.each([null, 'applicability', 'description'] as const)(
+    'reconciles server-rewritten references without excusing a concurrent %s change',
+    async (conflictingKey) => {
+      const db = getLocalDb();
+      const BOOK = '0193b3c0-f1f0-7000-8000-00000000d001';
+      const OTHER_BOOK = '0193b3c0-f1f0-7000-8000-00000000d002';
+      const TRAIT = '0193b3c0-f1f0-7000-8000-00000000d003';
+      const MODIFIER = '0193b3c0-f1f0-7000-8000-00000000d004';
+      await db.campaignLibrarySources.bulkPut(
+        [BOOK, OTHER_BOOK].map((id) => ({
+          id,
+          campaignId: CAMPAIGN,
+          name: id,
+          abbreviation: id,
+        })) as never,
+      );
+      await db.campaignLibraryTraits.put({
+        ...libraryTraitOut.parse({
+          ...categoryRow(TRAIT, {}),
+          name: 'Luck',
+          key: 'luck',
+          sourceId: BOOK,
+          kind: 'advantage',
+          basePoints: 15,
+          pointsPerLevel: null,
+          maxLevel: null,
+          description: null,
+          source: null,
+          availableModifiers: [],
+          variants: [],
+          effects: [],
+          tags: [],
+        }),
+        revision: 5,
+      });
+      const applicabilityAt = (sourceId: string) => ({
+        universal: false,
+        traitKinds: [],
+        traitTags: [],
+        traits: [{ section: 'traits' as const, kind: 'advantage', key: 'luck', sourceId }],
+      });
+      const before = libraryModifierOut.parse({
+        ...categoryRow(MODIFIER, {}),
+        name: 'Reliable',
+        key: 'reliable',
+        category: 'enhancement',
+        description: 'Original',
+        calculation: fixedCalculation({ modifier: { value: 10, unit: 'percentage' } }),
+        applicability: applicabilityAt(BOOK),
+      });
+      await db.campaignLibraryModifiers.put(before);
+
+      // No authenticated sync session exists while these real mutations queue.
+      await patchLibraryEntries(CAMPAIGN, 'traits', [
+        { id: TRAIT, name: 'Luck', body: { sourceId: OTHER_BOOK } },
+      ]);
+      await updateLibraryEntry(CAMPAIGN, 'modifiers', MODIFIER, {
+        applicability: applicabilityAt(BOOK),
+        description: 'Local edit',
+      });
+      expect(await db.campaignLibraryModifiers.get(MODIFIER)).toMatchObject({
+        applicability: applicabilityAt(OTHER_BOOK),
+        description: 'Local edit',
+      });
+      expect(await db.outbox.count()).toBe(2);
+
+      const latest = {
+        ...before,
+        revision: 7,
+        applicability: {
+          ...applicabilityAt(OTHER_BOOK),
+          ...(conflictingKey === 'applicability'
+            ? { advisory: 'Another device changed this rule' }
+            : {}),
+        },
+        description: conflictingKey === 'description' ? 'Other device text' : 'Original',
+      };
+      const flashes: FlashEvent[] = [];
+      const off = flashBus.subscribePrefix(`campaign_library_modifier:${MODIFIER}:`, (event) =>
+        flashes.push(event),
+      );
+      const notices: string[] = [];
+      setRejectionNotifier((record) => notices.push(record.reason));
+      let modifierAttempts = 0;
+      const sent = stubServer((ops) =>
+        ops.map((op) => {
+          if (op.entityId === TRAIT)
+            return { clientOpId: op.clientOpId, status: 'applied', newRevision: 6 };
+          modifierAttempts++;
+          return modifierAttempts === 1
+            ? {
+                clientOpId: op.clientOpId,
+                status: 'stale_base',
+                reason: 'newer server revision',
+                latestEntity: latest,
+              }
+            : { clientOpId: op.clientOpId, status: 'applied', newRevision: 8 };
+        }),
+      );
+      login();
+      await drain();
+
+      expect(await db.campaignLibraryTraits.get(TRAIT)).toMatchObject({
+        sourceId: OTHER_BOOK,
+        revision: 6,
+      });
+      // Referencing edits wait for the earlier library move to settle. They
+      // cannot share its request: a refused move must not strand references.
+      expect(modifierAttempts).toBe(0);
+      await drain();
+      if (conflictingKey) {
+        expect(await db.campaignLibraryModifiers.get(MODIFIER)).toMatchObject(latest);
+        expect(await db.outbox.count()).toBe(0);
+        expect(await db.rejectionToasts.toArray()).toEqual([
+          expect.objectContaining({
+            entityId: MODIFIER,
+            status: 'rejected',
+            reason: 'newer server revision',
+          }),
+        ]);
+        expect(notices).toEqual(['newer server revision']);
+        expect(flashes.map((event) => event.key)).toEqual([
+          `campaign_library_modifier:${MODIFIER}:entry`,
+        ]);
+        expect(modifierAttempts).toBe(1);
+      } else {
+        expect(await db.campaignLibraryModifiers.get(MODIFIER)).toMatchObject({
+          applicability: applicabilityAt(OTHER_BOOK),
+          description: 'Local edit',
+          revision: 7,
+        });
+        expect(await db.outbox.toArray()).toEqual([
+          expect.objectContaining({
+            entityId: MODIFIER,
+            status: 'pending',
+            baseRevision: 7,
+            attemptedValue: {
+              applicability: applicabilityAt(OTHER_BOOK),
+              description: 'Local edit',
+            },
+          }),
+        ]);
+        await drain();
+        expect(sent.flat().filter((op) => op.entityId === MODIFIER)).toEqual([
+          expect.objectContaining({ baseRevision: 5 }),
+          expect.objectContaining({
+            baseRevision: 7,
+            attemptedValue: {
+              applicability: applicabilityAt(OTHER_BOOK),
+              description: 'Local edit',
+            },
+          }),
+        ]);
+        expect(await db.campaignLibraryModifiers.get(MODIFIER)).toMatchObject({
+          applicability: applicabilityAt(OTHER_BOOK),
+          description: 'Local edit',
+          revision: 8,
+        });
+        expect(await db.outbox.count()).toBe(0);
+        expect(await db.rejectionToasts.count()).toBe(0);
+        expect(notices).toEqual([]);
+        expect(flashes).toEqual([]);
+      }
+      off();
+    },
+  );
 });
 
 describe('whole-entry patch coalescing (S3/S13)', () => {

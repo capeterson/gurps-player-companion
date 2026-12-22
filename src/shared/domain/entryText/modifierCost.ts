@@ -6,6 +6,7 @@
 import type { CalculationDefinitionV1, CalculationNode } from '../../schemas/calculation.ts';
 import { fixedCalculation } from '../calculation.ts';
 import { type RuleRead, sameRule } from '../ruleText.ts';
+import type { Misfit } from './contract.ts';
 import { type LineReader, readLine } from './effects.ts';
 import { quoted } from './exactLine.ts';
 import { fold, plain, signed } from './words.ts';
@@ -246,6 +247,43 @@ function readModifierCost(reader: LineReader): ModifierCost {
     cost: { ...head, min, max, step, ...(usual === undefined ? {} : { usual }) },
   };
 }
+/** Why a cost contradicts its kind: a limitation never adds to the cost, nor an enhancement lowers it. */
+export function wrongSign(
+  shown: ModifierCost | null,
+  category: 'enhancement' | 'limitation',
+  text: string,
+): Misfit | null {
+  if (!shown) return null;
+  const { cost, costType } = shown;
+  const values =
+    cost.kind === 'fixed'
+      ? [cost.value]
+      : cost.kind === 'choice'
+        ? cost.options.map(({ value }) => value)
+        : cost.kind === 'range'
+          ? [cost.min, cost.max]
+          : [cost.base + cost.each * cost.min, cost.base + cost.each * cost.max];
+  const wrong = category === 'limitation' ? 1 : -1;
+  // Mixed choices are their author's business; a cost with only the other sign is a slip.
+  if (!values.some(Boolean) || values.some((value) => value * wrong < 0)) return null;
+  const fixed = cost.kind === 'fixed' ? amount(-cost.value, costType) : null;
+  const printed = fixed && AMOUNT_IN.exec(text);
+  return {
+    message:
+      category === 'limitation'
+        ? 'A limitation lowers the cost, so write a minus sign. What raises it is an enhancement.'
+        : 'An enhancement raises the cost, so write a plus sign. What lowers it is a limitation.',
+    ...(fixed && printed
+      ? {
+          start: printed.index,
+          end: printed.index + printed[0].length,
+          fixes: [{ label: `Use ${fixed}`, text: fixed }],
+        }
+      : {}),
+  };
+}
+const AMOUNT_IN = /(?<![^\s,;])[+\-−–]\s*\d+(?:\.\d+)?\s*(?:%|percent\b|points?\b|pts?\b)/i;
+
 export const readCost = (text: string): RuleRead<ModifierCost> => readLine(text, readModifierCost);
 
 // ------------------------------------------------------------- calculations

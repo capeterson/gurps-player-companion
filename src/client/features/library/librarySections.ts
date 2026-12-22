@@ -1,5 +1,6 @@
 /** What each library category is called, how its list is grouped, and what one row says. */
 import { locationLabel } from '../../../shared/constants/hitLocations.ts';
+import { SKILL_ATTRIBUTES } from '../../../shared/constants/skills.ts';
 import { TRAIT_KINDS } from '../../../shared/constants/traits.ts';
 import type { EntryContext } from '../../../shared/domain/entryText/contract.ts';
 import { ENTRY_LINES } from '../../../shared/domain/entryText/sections.ts';
@@ -108,7 +109,10 @@ const SECTIONS: { readonly [K in LibrarySectionKey]: SectionInfo<K> } = {
     label: 'Skills',
     noun: 'skill',
     plural: 'skills',
-    group: null,
+    group: (row) => (row.attribute === 'Per' ? 'Perception' : row.attribute),
+    groupOrder: SKILL_ATTRIBUTES.map((attribute) =>
+      attribute === 'Per' ? 'Perception' : attribute,
+    ),
     summary: (row) =>
       `${row.attribute}/${DIFFICULTY_NAMES[row.difficulty]}${row.techLevelPolicy?.kind === 'required' ? ' · /TL' : ''}`,
     deleteNote: 'Characters that have this skill keep it.',
@@ -156,7 +160,7 @@ const SECTIONS: { readonly [K in LibrarySectionKey]: SectionInfo<K> } = {
     label: 'Styles',
     noun: 'style',
     plural: 'styles',
-    group: null,
+    group: (row) => row.skills[0] ?? 'No skill',
     summary: (row) =>
       `${count(row.skills.length, 'skill')} · ${count(row.techniques.length, 'technique')}`,
     deleteNote: 'Characters keep the skills and techniques they learned from it.',
@@ -176,7 +180,7 @@ const SECTIONS: { readonly [K in LibrarySectionKey]: SectionInfo<K> } = {
     label: 'Active Effects',
     noun: 'active effect',
     plural: 'active effects',
-    group: null,
+    group: (row) => row.tags[0]?.trim() || 'Untagged',
     summary: (row) =>
       row.duration.kind === 'indefinite'
         ? 'Lasts until ended'

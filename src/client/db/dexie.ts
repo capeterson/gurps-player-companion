@@ -417,6 +417,12 @@ export interface OutboxEntry {
   fieldPath?: string | undefined;
   attemptedValue: unknown;
   prevValue?: unknown;
+  /**
+   * Fields of `prevValue` as the server will hold them once an earlier queued
+   * edit has settled: moving a library entry rewrites the rules that name it.
+   * Only the stale_base check reads it. Never sent, never restored.
+   */
+  localSettledPrev?: Readonly<Record<string, unknown>> | undefined;
   baseRevision?: number | undefined;
   /**
    * Parent character id for child entity classes

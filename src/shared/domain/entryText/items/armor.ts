@@ -48,7 +48,7 @@ const DAMAGE: readonly (readonly [DamageKey, string, ...string[]])[] = [
   ['cut', 'cutting', 'cut'],
   ['imp', 'impaling', 'imp'],
   ['pi_minus', 'small piercing', 'pi-'],
-  ['pi', 'piercing', 'pi'],
+  ['pi', 'ordinary piercing', 'pi', 'medium piercing'],
   ['pi_plus', 'large piercing', 'pi+'],
   ['pi_pp', 'huge piercing', 'pi++'],
   ['burn', 'burning', 'burn', 'fire'],
@@ -58,9 +58,16 @@ const DAMAGE: readonly (readonly [DamageKey, string, ...string[]])[] = [
   ['cr', 'crushing', 'cr'],
 ];
 const DAMAGE_WORDS = DAMAGE.flatMap(([key, ...words]) => words.map((word) => [word, key] as const));
-const ONE_DAMAGE = `(?:${DAMAGE_WORDS.map(([word]) => word.replace(/\+/g, '\\+'))
+/** Books mean every size of bullet by "piercing"; the damage codes name one each. */
+const ALL_PIERCING = ['pi_minus', 'pi', 'pi_plus', 'pi_pp'] as const;
+const ONE_DAMAGE = `(?:${[
+  ...DAMAGE_WORDS.map(([word]) => word.replace(/\+/g, '\\+')),
+  'all piercing',
+  'piercing',
+]
   .sort((a, b) => b.length - a.length)
   .join('|')})(?![a-z+-])`;
+const BARE_PIERCING = /(?<!(?:small|large|huge|all|ordinary|medium)\s)\bpiercing\b/;
 const EXCEPTION = new RegExp(
   `(?:\\s*[,;]\\s*(?:and\\s+|but\\s+|except\\s+)?|\\s+(?:and|but|except)\\s+)(\\d+)\\s+(?:against|versus|vs\\.?)\\s+(${ONE_DAMAGE}(?:(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)${ONE_DAMAGE})*)`,
   'y',
@@ -80,18 +87,29 @@ const drLine = exactLine<Resistance>({
     const armor = armorOf(entry);
     return armor ? [{ dr: armor.dr, drCrushing: armor.drCrushing, typedDr: armor.typedDr }] : [];
   },
-  forms: ({ dr, drCrushing, typedDr }) => [
-    [
-      dr,
-      ...DAMAGE.flatMap(([key, word]) => {
-        const value = key === 'cr' ? drCrushing : typedDr[key];
-        return value == null ? [] : [`${value} against ${word}`];
-      }),
-    ].join(', '),
-  ],
+  forms: ({ dr, drCrushing, typedDr }) => {
+    const bullets = typedDr.pi;
+    const alike = bullets != null && ALL_PIERCING.every((key) => typedDr[key] === bullets);
+    return [
+      [
+        dr,
+        ...DAMAGE.flatMap(([key, word]) => {
+          const value = key === 'cr' ? drCrushing : typedDr[key];
+          if (value == null) return [];
+          if (alike && ALL_PIERCING.some((item) => item === key))
+            return key === 'pi' ? [`${value} against all piercing`] : [];
+          return [`${value} against ${word}`];
+        }),
+      ].join(', '),
+    ];
+  },
   shown: ({ dr, drCrushing, typedDr }) => ({ dr, drCrushing, ...typedDr }),
   read: (text, _context, stored) => {
-    const typed = text.toLowerCase().replace(/[−–‐‑]/g, '-');
+    // "4 (2 vs. crushing)" says the same as "4, 2 vs. crushing"; every position stays.
+    const typed = text
+      .toLowerCase()
+      .replace(/[−–‐‑]/g, '-')
+      .replace(/\(([^()]*)\)/g, ',$1 ');
     const base = /^\s*(?:dr\s*)?(\d+)/.exec(typed);
     if (!base) {
       const partial = /^\s*\d*\s*(?:against|vs)/.test(typed);
@@ -123,16 +141,29 @@ const drLine = exactLine<Resistance>({
       const next = EXCEPTION.exec(typed);
       if (!next) break;
       for (const [word] of (next[2] ?? '').matchAll(new RegExp(ONE_DAMAGE, 'g'))) {
-        const [, key] = DAMAGE_WORDS.find(([name]) => name === word) ?? [];
-        if (!key || found.has(key))
+        const end = next.index + next[0].length;
+        if (word === 'piercing') {
+          const start = typed.search(BARE_PIERCING);
           return refused(
             text,
-            `DR against ${word} is written twice.`,
-            [],
-            at,
-            next.index + next[0].length,
+            'Piercing damage comes in four sizes. Say whether this means all of them.',
+            ['all piercing', 'ordinary piercing'].map((words) => ({
+              label: words === 'all piercing' ? 'All four' : 'Only ordinary piercing (pi)',
+              text: words,
+            })),
+            start,
+            start + word.length,
           );
-        found.set(key, Number(next[1]));
+        }
+        const keys =
+          word === 'all piercing'
+            ? ALL_PIERCING
+            : DAMAGE_WORDS.flatMap(([name, key]) => (name === word ? [key] : []));
+        for (const key of keys) {
+          if (found.has(key))
+            return refused(text, `DR against ${word} is written twice.`, [], at, end);
+          found.set(key, Number(next[1]));
+        }
       }
       at = EXCEPTION.lastIndex;
     }
@@ -201,7 +232,7 @@ const MEANT: Readonly<Record<string, string>> = {
   limbs: 'both arms and both legs',
 };
 const SIDE =
-  /(?:^|[\s,;]+)(?:(?:from\s+)?(?:the\s+)?(front|back)\s+only|only\s+(?:from|on)\s+the\s+(front|back))\s*\.?\s*$/i;
+  /(?:^|[\s,;(]+)(?:(?:from\s+)?(?:the\s+)?(front|back)\s+only|only\s+(?:from|on)\s+the\s+(front|back))\)?\s*\.?\s*$/i;
 
 /** Prints coverage, or null when no line can say it. */
 export function writeCoverage({ locations, frontOnly, backOnly }: Coverage): string | null {

@@ -1,18 +1,19 @@
 /**
  * The campaign library at realistic scale: hundreds of skills and spells
- * across many colleges must stay navigable (groups, jump strip, sorting,
- * deep links, sticky toolbar), render Markdown only for opened entries, and
+ * across many colleges must stay navigable (groups, category search and
+ * deep links), render Markdown only for opened entries, and
  * keep working offline because the library is sync-backed.
  *
  * One account and page are reused for every width (rate-limited sign-up).
  */
 import { type Page, expect, test } from '@playwright/test';
+import { descriptionField, editEntry, entryRow, saveEntry } from './library-editor';
 
 const COLLEGES = Array.from(
   { length: 20 },
   (_, index) => `College ${String(index).padStart(2, '0')}`,
 );
-const WIDTHS = [390, 639, 640, 641, 1280];
+const WIDTHS = [390, 639, 640, 641, 1023, 1024, 1025, 1280];
 
 async function register(page: Page) {
   await page.goto('/register');
@@ -81,78 +82,55 @@ test('navigates a large library at every breakpoint and edits it offline', async
   if (!target) throw new Error('seeded spell missing');
 
   await page.goto(`/campaigns/${campaignId}/library?section=spells`);
-  await expect(page.getByRole('status')).toHaveText(/300 of 300/, { timeout: 30_000 });
+  await expect(entryRow(page, 'Spell 000')).toBeVisible({ timeout: 30_000 });
 
   for (const width of WIDTHS) {
     await test.step(`${width}px`, async () => {
       await page.setViewportSize({ width, height: 800 });
       await page.evaluate(() => window.scrollTo(0, 0));
-      const table = page.getByRole('table', { name: 'spells' });
-      const strip = page.getByRole('navigation', { name: 'Jump to spell group' });
-
-      // One heading and one jump link per college, with its count.
-      await expect(table.getByRole('button', { name: /^College \d\d 15$/ })).toHaveCount(20);
-      await expect(strip.getByRole('button')).toHaveCount(20);
-      await expect(strip.getByRole('button', { name: 'College 19 15' })).toBeAttached();
-
-      // The strip scrolls inside itself; it never widens the page.
-      const stripBox = await strip.boundingBox();
-      expect(stripBox?.x).toBeGreaterThanOrEqual(0);
-      expect((stripBox?.x ?? 0) + (stripBox?.width ?? 0)).toBeLessThanOrEqual(width);
-      await expectNoPageOverflow(page, width);
-
-      // Jumping lands the college heading just below the sticky toolbar.
-      await strip.getByRole('button', { name: 'College 19 15' }).click();
-      const heading = table.getByRole('button', { name: 'College 19 15', exact: true });
-      await expect(heading).toBeInViewport();
-      const toolbar = page.locator('.library-toolbar');
-      const [toolbarBox, headingBox] = await Promise.all([
-        toolbar.boundingBox(),
-        heading.boundingBox(),
+      const groups = page.locator('.library-group-heading');
+      await expect(groups).toHaveCount(20);
+      await expect(page.getByRole('listitem')).toHaveCount(300);
+      await expect(page.locator('.markdown-body')).toHaveCount(0);
+      const group = groups.filter({ hasText: 'College 19' }).getByRole('button');
+      await group.scrollIntoViewIfNeeded();
+      await group.click();
+      await expect(group).toHaveAttribute('aria-expanded', 'false');
+      await expect(entryRow(page, 'Spell 019')).toHaveCount(0);
+      await group.click();
+      await expect(group).toHaveAttribute('aria-expanded', 'true');
+      const row = entryRow(page, 'Spell 019');
+      await row.scrollIntoViewIfNeeded();
+      await expect(row).toBeInViewport();
+      const [rowBox, editBox] = await Promise.all([
+        row.boundingBox(),
+        page.getByRole('button', { name: 'Edit Spell 019', exact: true }).boundingBox(),
       ]);
-      // The toolbar stayed pinned while the page scrolled.
-      expect(toolbarBox?.y).toBeGreaterThanOrEqual(0);
-      expect(toolbarBox?.y).toBeLessThan(200);
-      expect(headingBox?.y).toBeGreaterThanOrEqual(
-        (toolbarBox?.y ?? 0) + (toolbarBox?.height ?? 0) - 1,
-      );
-      await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeInViewport();
-
-      // Rows fit: name cell, cost and actions never overlap.
-      const row = page.getByRole('button', { name: 'Spell 019', exact: true });
-      await expect(row).toBeVisible();
-      const rowBox = await row.boundingBox();
-      const editBox = await page.getByRole('button', { name: 'Edit Spell 019' }).boundingBox();
-      expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0)).toBeLessThanOrEqual(editBox?.x ?? 0);
-      expect((editBox?.x ?? 0) + (editBox?.width ?? 0)).toBeLessThanOrEqual(width);
+      if (!rowBox || !editBox) throw new Error('Spell row is not measurable');
+      expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(editBox.x);
+      expect(editBox.x + editBox.width).toBeLessThanOrEqual(width);
+      await expectNoPageOverflow(page, width);
     });
   }
 
-  await test.step('sorting by cost reorders spells within each college', async () => {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.evaluate(() => window.scrollTo(0, 0));
-    const firstGroupRows = page
-      .getByRole('table', { name: 'spells' })
-      .getByRole('button', { name: 'College 00 15', exact: true })
-      .locator('xpath=ancestor::tbody/following-sibling::tbody[1]')
-      .getByRole('button', { expanded: false })
-      .first();
-    await expect(firstGroupRows).toHaveText('Spell 000');
-    await page.getByRole('button', { name: 'Sort by Cost' }).click();
-    await page.getByRole('button', { name: 'Sort by Cost' }).click();
-    // College 00 holds spells 0, 20, 40…; cost 9 is the first with index % 9 = 8.
-    await expect(firstGroupRows).toHaveText('Spell 080');
-    await expect(page.getByRole('columnheader', { name: /Cost/ })).toHaveAttribute(
-      'aria-sort',
-      'descending',
-    );
+  await test.step('category search narrows a large list without losing other matches', async () => {
+    const search = page.getByRole('searchbox', { name: 'Search library' });
+    await search.fill('Spell 257');
+    await expect(page.getByRole('listitem')).toHaveCount(1);
+    await expect(entryRow(page, 'Spell 257')).toBeVisible();
+    await expect(page.getByRole('status')).toHaveText('1 of 300 spells');
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await expect(page.getByRole('listitem')).toHaveCount(300);
+    const college = page.getByRole('region', { name: 'College 00', exact: true });
+    await expect(college.getByRole('listitem').first()).toContainText('Spell 000');
+    await expect(college.getByRole('listitem').last()).toContainText('Spell 280');
   });
 
   await test.step('opening an entry renders its Markdown; a deep link reopens it', async () => {
     await page.goto(`/campaigns/${campaignId}/library?section=spells&open=${target.id}`);
-    const row = page.getByRole('button', { name: 'Spell 257', exact: true });
-    await expect(row).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 });
-    await expect(row).toBeInViewport();
+    const row = entryRow(page, 'Spell 257');
+    await expect(row).toHaveAttribute('aria-current', 'true', { timeout: 30_000 });
+    await expect(page.getByRole('article', { name: 'Spell 257', exact: true })).toBeVisible();
     await expect(page.locator('.markdown-body strong')).toHaveText('effect 257');
     // Only the opened entry mounted a Markdown renderer.
     await expect(page.locator('.markdown-body')).toHaveCount(1);
@@ -160,18 +138,17 @@ test('navigates a large library at every breakpoint and edits it offline', async
 
   await test.step('an offline edit is kept locally and syncs after reconnecting', async () => {
     await page.goto(`/campaigns/${campaignId}/library?section=skills&q=Skill+042`);
-    await expect(page.getByRole('status')).toHaveText(/1 of 300 match/, {
+    await expect(page.getByRole('status')).toHaveText('1 of 300 skills', {
       timeout: 30_000,
     });
     await page.context().setOffline(true);
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-    await page.getByRole('button', { name: 'Edit Skill 042' }).click();
-    await page.getByRole('button', { name: 'Edit raw markdown' }).click();
-    await page
-      .getByRole('textbox', { name: 'Description', exact: true })
-      .fill('Edited **offline**');
-    await page.getByRole('button', { name: 'Save changes' }).click();
-    await page.getByRole('button', { name: 'Skill 042', exact: true }).click();
+    const entry = await editEntry(page, 'Skill 042');
+    await descriptionField(entry).click();
+    await entry.getByRole('button', { name: 'Edit raw markdown' }).click();
+    await descriptionField(entry).fill('Edited **offline**');
+    await saveEntry(entry);
+    await entryRow(page, 'Skill 042').click();
     await expect(page.getByText('Edited offline', { exact: true })).toBeVisible();
 
     await page.context().setOffline(false);

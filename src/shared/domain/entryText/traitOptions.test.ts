@@ -189,9 +189,11 @@ it('never reads random options and modifiers back as others', () => {
       })),
       availableModifiers: [pick(NAMES), pick(NAMES)].map((name) => ({
         name,
-        category: pick(['enhancement', 'limitation']),
+        ...pick([
+          { category: 'enhancement', costValue: pick([0, 2.5, 100]) },
+          { category: 'limitation', costValue: pick([0, -2.5, -20]) },
+        ]),
         costType: pick(['percent', 'flat']),
-        costValue: pick([0, -20, 2.5, 100]),
         ...maybe({ group: pick(['range', 'a, b', 'group: c']) }),
         ...maybe({ description: pick(NOTES) }),
       })),

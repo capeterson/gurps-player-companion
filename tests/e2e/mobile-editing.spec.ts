@@ -1,12 +1,13 @@
 import { type Locator, type Page, type TestInfo, expect } from '@playwright/test';
 import { test } from './authenticated-fixture';
 import { selectCharacterSection } from './character-navigation';
+import { addEntry, editEntry, line, nameField, saveEntry } from './library-editor';
 import { attachReviewScreenshot } from './review-artifacts';
 
 /**
  * Mobile in-page editing: the shared focused-field handler keeps the editing
  * point clear of the app header, page chrome and the software keyboard, and
- * the library toolbar gives its pinned space back during a phone editing
+ * the library list gives its space to the entry during a phone editing
  * session. Playwright has no software keyboard; shrinking the viewport height
  * by a keyboard's height resizes the visible area the same way.
  */
@@ -32,10 +33,6 @@ async function post<T>(page: Page, path: string, body: object): Promise<T> {
   });
   expect(response.ok(), `${path}: ${response.status()} ${await response.text()}`).toBeTruthy();
   return response.json() as Promise<T>;
-}
-
-function toolbarPosition(page: Page) {
-  return page.locator('.library-toolbar').evaluate((element) => getComputedStyle(element).position);
 }
 
 /**
@@ -122,7 +119,7 @@ async function putCaretAtEnd(editor: Locator) {
 test.describe('phone editing', () => {
   test.use({ viewport: { width: 390, height: 844 }, ...mobile });
 
-  test('library editing reclaims the pinned toolbar and keeps fields above the keyboard', async ({
+  test('library editing gives the entry its own screen and keeps lines above the keyboard', async ({
     page,
   }, testInfo) => {
     test.setTimeout(120_000);
@@ -130,15 +127,13 @@ test.describe('phone editing', () => {
       name: 'Mobile library editing QA',
     });
     await page.goto(`/campaigns/${campaign.id}/library?section=traits`);
-    const addTrait = page.getByRole('button', { name: '+ Add trait', exact: true });
-    await expect(addTrait).toBeVisible({ timeout: 20_000 });
-    await expect.poll(() => toolbarPosition(page)).toBe('sticky');
-
-    await addTrait.tap();
-    const name = page.getByRole('textbox', { name: 'Name' });
+    const entry = await addEntry(page, 'trait');
+    const name = nameField(entry);
+    await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeHidden();
+    await expect(page.getByRole('navigation', { name: 'Categories' })).toBeHidden();
     await name.tap();
     await name.fill(LONG_TRAIT);
-    await expect.poll(() => toolbarPosition(page)).toBe('static');
+    await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeHidden();
     await expectEditingPointClear(name);
 
     // Portrait and landscape phones, each with and without the keyboard.
@@ -153,37 +148,36 @@ test.describe('phone editing', () => {
     ]) {
       await page.setViewportSize(size);
       await expect(name).toHaveValue(LONG_TRAIT);
-      await expect.poll(() => toolbarPosition(page)).toBe('static');
+      await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeHidden();
       await expectEditingPointClear(name);
       await attachReviewScreenshot(page, testInfo, `library-name-${size.width}x${size.height}`, {
         animations: 'disabled',
       });
     }
 
-    // Moving to a non-text field continues the session instead of re-pinning.
+    // Moving between printed lines keeps the list out of the editing area.
     await page.setViewportSize({ width: 390, height: 508 });
-    await page.keyboard.press('Tab');
-    const kind = page.getByLabel('Kind');
-    await expect(kind).toBeFocused();
-    await expect.poll(() => toolbarPosition(page)).toBe('static');
-    await expectEditingPointClear(kind);
+    const type = line(entry, 'Type');
+    await type.tap();
+    await expect(type).toBeFocused();
+    await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeHidden();
+    await expectEditingPointClear(type);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const add = page.getByRole('button', { name: 'Add trait', exact: true });
-    await add.scrollIntoViewIfNeeded();
-    await add.tap();
+    await saveEntry(entry, 'Add trait');
     await expect(page.getByRole('button', { name: LONG_TRAIT, exact: true })).toBeVisible();
-    await expect.poll(() => toolbarPosition(page)).toBe('sticky');
+    await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeVisible();
 
-    // Leaving the content ends the session without touching the open draft.
-    await page.getByRole('button', { name: `Edit ${LONG_TRAIT}`, exact: true }).tap();
-    const editName = page.getByRole('textbox', { name: 'Name' });
+    // Back keeps the unfinished entry; reopening after reload restores it.
+    const editing = await editEntry(page, LONG_TRAIT);
+    const editName = nameField(editing);
     await editName.tap();
     await editName.fill(`${LONG_TRAIT} revised`);
-    await expect.poll(() => toolbarPosition(page)).toBe('static');
-    await page.getByRole('heading', { name: 'Library', exact: true }).tap();
-    await expect(editName).not.toBeFocused();
-    await expect.poll(() => toolbarPosition(page)).toBe('sticky');
+    await editing.getByRole('button', { name: 'Traits', exact: true }).tap();
+    await expect(editing).toBeHidden();
+    await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: `Resume draft: ${LONG_TRAIT}`, exact: true }).tap();
     await expect(editName).toHaveValue(`${LONG_TRAIT} revised`);
     await attachReviewScreenshot(page, testInfo, 'library-session-ended-portrait', {
       animations: 'disabled',
@@ -384,7 +378,7 @@ async function parkFieldUnderNavigation(
 test.describe('fine pointer editing', () => {
   test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
 
-  test('the library toolbar stays pinned while typing from 640px and scrolls away below', async ({
+  test('the list toolbar gives way to the entry header without interrupting typing', async ({
     page,
   }, testInfo) => {
     test.setTimeout(90_000);
@@ -392,23 +386,25 @@ test.describe('fine pointer editing', () => {
       name: 'Desktop library editing QA',
     });
     await page.goto(`/campaigns/${campaign.id}/library?section=traits`);
-    const addTrait = page.getByRole('button', { name: '+ Add trait', exact: true });
+    const addTrait = page.getByRole('button', { name: 'Add trait', exact: true });
     await expect(addTrait).toBeVisible({ timeout: 20_000 });
     await addTrait.click();
     const name = page.getByRole('textbox', { name: 'Name' });
     await name.click();
     await name.fill(LONG_TRAIT);
 
-    for (const [width, position] of [
-      [1280, 'sticky'],
-      [641, 'sticky'],
-      [640, 'sticky'],
-      [639, 'static'],
-    ] as const) {
+    for (const width of [1280, 1025, 1024, 1023, 390, 1024]) {
       await page.setViewportSize({ width, height: 800 });
       await expect(name).toBeFocused();
       await expect(name).toHaveValue(LONG_TRAIT);
-      await expect.poll(() => toolbarPosition(page)).toBe(position);
+      const search = page.getByRole('searchbox', { name: 'Search library' });
+      if (width >= 1024) {
+        await expect(search).toBeVisible();
+        await expect(page.locator('.library-controls')).toHaveCSS('position', 'sticky');
+      } else {
+        await expect(search).toBeHidden();
+        await expect(page.locator('.library-entry-bar')).toHaveCSS('position', 'sticky');
+      }
       await expectEditingPointClear(name);
       await attachReviewScreenshot(page, testInfo, `library-desktop-name-${width}`, {
         animations: 'disabled',

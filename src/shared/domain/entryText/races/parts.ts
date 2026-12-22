@@ -39,7 +39,7 @@ export const AXES = [
 const NAMES = AXES.flatMap(([, name, other]) => [name, other])
   .sort((a, b) => b.length - a.length)
   .join('|');
-const ATTRIBUTE = new RegExp(`^(${NAMES})\\s*([+\\-−–]\\s*\\d+(?:\\.\\d+)?)$`, 'i');
+const ATTRIBUTE = new RegExp(`^(${NAMES})\\s*([+\\-−–]\\s*(?:\\d+(?:\\.\\d+)?|\\.\\d+))$`, 'i');
 const ATTRIBUTE_NAME = new RegExp(`^(${NAMES})$`, 'i');
 const axisOf = (name: string) =>
   AXES.find(([, first, second]) => fold(first) === fold(name) || second === fold(name));
@@ -114,7 +114,7 @@ const RATING = /\s*\(([^()]*)\)$/;
 const PRICE = /\s*\[([^\][]*)\]$/;
 const PLAIN_NAME = /^(?!the\s+(?:skill|trait)\s)[\p{L}\p{N}](?:[^",;:\\[\]]*[^",;:\\[\]\s])?$/iu;
 const nameText = (name: string, quote: boolean) =>
-  quote || !PLAIN_NAME.test(name) || /\s\d+$|\d\s+and\s/i.test(name) || looksLikeAttribute(name)
+  quote || !PLAIN_NAME.test(name) || /\s\+?\d+$|\d\s+and\s/i.test(name) || looksLikeAttribute(name)
     ? quoted(name)
     : name;
 
@@ -148,12 +148,29 @@ function readPrice(text: string, at: Piece) {
 }
 const NOT_PRICED =
   'Write the points in square brackets after the name, such as “Night Vision 3 [3]”.';
+/** The kind this library gives a trait of this name, when all of them agree. */
+function libraryKind(name: string, context: EntryContext): TraitKind | undefined {
+  const base = fold(name.replace(/\s*\([^()]*\)$/, ''));
+  const known = context.names.traits.find(
+    (item) => fold(item) === fold(name) || fold(item) === base,
+  );
+  if (known === undefined) return undefined;
+  const kinds = new Set(entriesNamed(context, 'traits', known).map((entry) => entry.kind));
+  return kinds.size === 1 ? ([...kinds][0] as TraitKind) : undefined;
+}
 export type Omitted = readonly ('note' | 'bonuses')[];
+/** A quoted name stands for itself; any other means the library's trait of that name. */
 export function readTrait(
   text: string,
   at: Piece,
+  context: EntryContext,
 ): RuleRead<{ readonly part: TraitPart; readonly omits: Omitted }> {
   const price = readPrice(text, at);
+  const starred = /^(.*)\[([^\][*]*)\*?\]\*?$/.exec(at.text);
+  if (starred && (!price || price.points === null) && /\*\]?$/.test(at.text))
+    return fail(text, at, 'Leave out the star. Write a self-control number after the name.', [
+      { label: 'Remove the star', text: `${starred[1]}[${starred[2]}]` },
+    ]);
   if (!price || price.points === null) return fail(text, price?.where ?? at, NOT_PRICED);
   const omits: ('note' | 'bonuses')[] = [];
   let kind: TraitKind | undefined;
@@ -170,18 +187,36 @@ export function readTrait(
       );
   }
   const literal = /^("(?:[^"\\]|\\.)*")(?:\s+(\d+))?$/.exec(price.before.trim());
-  const leveled = literal ?? /^(.*\S)\s+(\d+)$/.exec(price.before.trim());
+  const leveled = literal ?? /^(.*\S)\s+\+?(\d+)$/.exec(price.before.trim());
   const typed = leveled ? (leveled[1] ?? '') : price.before.trim();
   const name = insideQuotes(typed) ?? typed;
   if (!name || (name.includes('"') && !insideQuotes(typed))) return fail(text, at, NOT_PRICED);
+  if (!literal && name.includes('['))
+    return fail(text, at, 'Separate traits with commas. A race has every trait listed here.');
   if (looksLikeAttribute(typed))
     return fail(text, at, `${typed} is an attribute. Put it on the Attributes line.`);
   const level = leveled?.[2] === undefined ? null : Number(leveled[2]);
   if (level !== null && level > 1000) return fail(text, at, 'A level runs from 0 to 1000.');
   if (price.points < -5000 || price.points > 10_000)
     return fail(text, price.where, 'A trait costs from −5000 to 10000 points.');
+  const { points } = price;
+  const known = kind || literal ? undefined : libraryKind(name, context);
+  if (points > 0 && (known === 'disadvantage' || known === 'quirk'))
+    return fail(
+      text,
+      price.where,
+      `${name} is a ${known} in this library, so it gives points back.`,
+      [{ label: `Use [${plain(0 - points)}]`, text: `[${plain(0 - points)}]` }],
+    );
+  const listed = (known === 'perk' && points > 0) || (known === 'quirk' && points < 0);
   return understood({
-    part: { is: 'trait', name, level, points: price.points, kind: kind ?? usualKind(price.points) },
+    part: {
+      is: 'trait',
+      name,
+      level,
+      points,
+      kind: kind ?? (listed && known ? known : usualKind(points)),
+    },
     omits,
   });
 }

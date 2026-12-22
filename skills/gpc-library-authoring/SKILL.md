@@ -28,7 +28,7 @@ Your client may add a prefix to these names. Writing needs campaign ownership; a
 7. **Verify.** Read the kind again with `sourceId`. Compare `total` with your plan, and compare at least five entries with the source, including the most complicated ones.
 8. **Report** as described below.
 
-Use a new `idempotencyKey` for every check and every write. After a lost response, repeat the same arguments with the same key.
+Give every write its own `idempotencyKey`. After a lost response, repeat the same arguments with the same key. A check needs no key; if its response is lost, check again.
 
 ## Never invent
 

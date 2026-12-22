@@ -3,7 +3,7 @@
  * workspace.
  */
 
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { LibraryPage } from '../library/LibraryPage.tsx';
 import { CampaignWorkspaceHeader } from './CampaignWorkspaceHeader.tsx';
 import { useCampaignWorkspace } from './useCampaignWorkspace.ts';
@@ -17,13 +17,8 @@ export function CampaignLibraryPage() {
     return <p className="alert alert-error">{workspace.error?.message ?? 'Campaign not found.'}</p>;
 
   return (
-    <div className="mx-auto max-w-[96rem] space-y-6">
+    <div className="library-workspace mx-auto max-w-[96rem] space-y-2">
       <CampaignWorkspaceHeader campaignId={id} workspace={workspace} />
-      <div className="flex justify-end">
-        <Link className="btn btn-sm" to={`/campaigns/${id}/library-transfer`}>
-          Import &amp; export
-        </Link>
-      </div>
       <LibraryPage campaignId={id} />
     </div>
   );

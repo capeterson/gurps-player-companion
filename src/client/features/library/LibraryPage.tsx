@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { citationLine } from '../../../shared/domain/entryText/common.ts';
 import type { LibraryGraph } from '../../../shared/domain/libraryGraph.ts';
 import { canonicalLibraryKey } from '../../../shared/domain/libraryIdentity.ts';
@@ -36,7 +36,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery.ts';
 import { useRangeSelect } from '../../hooks/useRangeSelect.ts';
 import { readActiveUser } from '../../sync/activeUser.ts';
 import { makeFlashKey } from '../../sync/flashBus.ts';
-import type { MenuAction } from './ActionMenu.tsx';
+import { ActionMenu, type MenuAction } from './ActionMenu.tsx';
 import { type BulkAction, BulkReview } from './BulkReview.tsx';
 import { EntryEditor, type EntryStart, type SavedEntry } from './EntryEditor.tsx';
 import { EntryView } from './EntryView.tsx';
@@ -89,6 +89,7 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
     (campaign.viewerRole === 'owner' || campaign.ownerId === readActiveUser());
   const localLibrary = useLocalLibrary(campaignId);
   const library = localLibrary ?? EMPTY;
+  const libraryLoaded = localLibrary !== undefined && localLibrary !== null;
   const context = useEntryContext(library);
   const wide = useMediaQuery(WIDE);
   const headerBottom = useAppHeaderBottom();
@@ -217,21 +218,59 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
   const [returning, setReturning] = useState<Return | null>(null);
   const [hidden, setHidden] = useState<{ readonly id: string; readonly name: string } | null>(null);
   const page = useRef<HTMLDivElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const categoryRail = useRef<HTMLElement>(null);
   const detail = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const listScroll = useRef(0);
+  const listFocus = useRef<HTMLElement | null>(null);
   const detailShown = openId !== null || bulk !== null;
   const listShown = wide || !detailShown;
+
+  useLayoutEffect(() => {
+    if (!libraryLoaded || !listShown) return;
+    const element = controls.current;
+    if (!element) return;
+    const measure = () =>
+      page.current?.style.setProperty('--library-controls-height', `${element.offsetHeight}px`);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [libraryLoaded, listShown]);
+
+  useLayoutEffect(() => {
+    if (!libraryLoaded) return;
+    const rail = categoryRail.current;
+    const active = rail?.querySelector<HTMLElement>(`[data-category="${section}"]`);
+    if (!rail || !active || wide || !listShown) return;
+    const reveal = () => {
+      const railBox = rail.getBoundingClientRect();
+      const activeBox = active.getBoundingClientRect();
+      if (activeBox.left < railBox.left) rail.scrollLeft += activeBox.left - railBox.left;
+      else if (activeBox.right > railBox.right) rail.scrollLeft += activeBox.right - railBox.right;
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [section, wide, listShown, libraryLoaded]);
 
   const showEntry = useCallback(
     (id: string, edit: boolean, started: EntryStart | null = null) =>
       go(() => {
-        if (!wide) listScroll.current = window.scrollY;
+        if (!wide && listShown) {
+          listScroll.current = window.scrollY;
+          listFocus.current =
+            document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }
         setHidden(null);
         setStart((old) => (started ? { number: (old?.number ?? 0) + 1, entry: started } : null));
         show({ open: id, edit: edit && id !== NEW ? '1' : null });
       }),
-    [go, show, wide],
+    [go, show, wide, listShown],
   );
   const open = useCallback((id: string) => showEntry(id, false), [showEntry]);
   const edit = useCallback((id: string) => showEntry(id, true), [showEntry]);
@@ -251,17 +290,18 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
   }
 
   // Narrow screens swap the list for the entry, so each side starts where it should.
-  const wasListShown = useRef(listShown);
+  const wasListShown = useRef(true);
   useLayoutEffect(() => {
-    if (wasListShown.current === listShown) return;
+    if (!libraryLoaded || wasListShown.current === listShown) return;
     wasListShown.current = listShown;
     if (listShown) {
       window.scrollTo(0, listScroll.current);
+      if (listFocus.current?.isConnected) listFocus.current.focus({ preventScroll: true });
       return;
     }
     detail.current?.scrollIntoView({ block: 'start' });
     document.getElementById('library-entry-heading')?.focus({ preventScroll: true });
-  }, [listShown]);
+  }, [listShown, libraryLoaded]);
   useEffect(() => {
     // Cleared filters show their entries a moment later.
     if (!returning || !listShown || search !== deferredSearch) return;
@@ -419,8 +459,8 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
     if (selecting) retainVisible();
   }, [visibleIds, selecting, retainVisible]);
   const chosen = useMemo(
-    () => all.filter((row) => selection.selectedIds.has(row.id)),
-    [all, selection.selectedIds],
+    () => groups.flatMap((group) => group.rows.filter((row) => selection.selectedIds.has(row.id))),
+    [groups, selection.selectedIds],
   );
   function stopSelecting() {
     setSelecting(false);
@@ -447,72 +487,149 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
     <div
       ref={page}
       className="library-page min-w-0"
+      data-detail-open={detailShown || undefined}
       style={
         {
           '--library-top': `${headerBottom}px`,
-          '--editing-scroll-offset': `${offset}px`,
+          '--editing-scroll-offset': wide
+            ? `calc(${offset}px + var(--library-controls-height, 3.5rem))`
+            : `${offset}px`,
         } as CSSProperties
       }
     >
-      <header hidden={!listShown} className="library-bar">
-        <h2 className="font-display text-2xl font-semibold">Library</h2>
-        <input
-          type="search"
-          aria-label="Search library"
-          className="input input-sm min-h-10 min-w-0 flex-[1_1_12rem] lg:max-w-md"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setHidden(null);
-          }}
-          placeholder={`Search ${info.label.toLowerCase()}`}
-        />
-        <select
-          aria-label="Source"
-          className="select select-sm min-h-10 w-36 min-w-0"
-          value={sourceFilter}
-          onChange={(event) => {
-            setSourceFilter(event.target.value);
-            setHidden(null);
-          }}
-        >
-          <option value="">All sources</option>
-          {library.sources.map((source) => (
-            <option key={source.id} value={source.id}>
-              {source.abbreviation}
-            </option>
-          ))}
-        </select>
-        <Link
-          className="link text-sm"
-          to={`/help/campaign-library?campaign=${encodeURIComponent(campaignId)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Library guide <span className="sr-only">(opens in a new tab)</span>
-          <span aria-hidden="true">↗</span>
-        </Link>
-        {isOwner && (
-          <button
-            ref={addButton}
-            type="button"
-            className={`btn btn-primary btn-sm min-h-10 lg:ml-auto ${DRAFT_FIELD_CLASS}`}
-            data-flashing={createFlash['data-flashing']}
-            data-flash-parity={createFlash['data-flash-parity']}
-            aria-label={unfinished ? `Resume draft: new ${info.noun}` : undefined}
-            onClick={() => showEntry(NEW, true)}
+      <div ref={controls} hidden={!listShown} className="library-controls">
+        <header className="library-bar">
+          {/* The breadcrumb already names the page on a phone. */}
+          <h1 className="font-display text-2xl font-semibold max-sm:sr-only">Library</h1>
+          <input
+            type="search"
+            aria-label="Search library"
+            className="input input-sm min-h-10 min-w-0 flex-[1_1_12rem] lg:max-w-md"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setHidden(null);
+            }}
+            placeholder={`Search ${info.label.toLowerCase()}`}
+          />
+          <select
+            aria-label="Source"
+            className="select select-sm min-h-10 w-36 min-w-0"
+            value={sourceFilter}
+            onChange={(event) => {
+              setSourceFilter(event.target.value);
+              setHidden(null);
+            }}
           >
-            {unfinished ? 'Resume draft' : `Add ${info.noun}`}
-          </button>
+            <option value="">All sources</option>
+            {library.sources.map((source) => (
+              <option key={source.id} value={source.id}>
+                {source.abbreviation}
+              </option>
+            ))}
+          </select>
+          {isOwner && all.length > 0 && !selecting && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm min-h-10"
+              onClick={() => setSelecting(true)}
+            >
+              Select {info.plural}
+            </button>
+          )}
+          <ActionMenu
+            label="Library menu"
+            actions={[
+              { label: 'Import & export', to: `/campaigns/${campaignId}/library-transfer` },
+              {
+                label: 'Library guide',
+                to: `/help/campaign-library?campaign=${encodeURIComponent(campaignId)}`,
+                newTab: true,
+              },
+            ]}
+          />
+          {isOwner && (
+            <button
+              ref={addButton}
+              type="button"
+              className={`btn btn-primary btn-sm ml-auto min-h-10 ${DRAFT_FIELD_CLASS}`}
+              data-flashing={createFlash['data-flashing']}
+              data-flash-parity={createFlash['data-flash-parity']}
+              aria-label={unfinished ? `Resume draft: new ${info.noun}` : undefined}
+              onClick={() => showEntry(NEW, true)}
+            >
+              {unfinished ? 'Resume draft' : `Add ${info.noun}`}
+            </button>
+          )}
+        </header>
+
+        {isOwner && all.length > 0 && selecting && (
+          <div className="library-selection-bar flex flex-wrap items-center gap-2 py-2">
+            <span aria-live="polite" className="mr-auto font-medium">
+              {selection.count} selected
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => selection.replace(visibleIds)}
+            >
+              Select all shown
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={stopSelecting}>
+              Done
+            </button>
+            {selection.count > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ...(section === 'sources'
+                      ? []
+                      : ([
+                          ['source', 'Change source'],
+                          ['access', 'Player access'],
+                        ] as const)),
+                    ['delete', 'Delete'],
+                  ] as const
+                ).map(([action, label]) => (
+                  <button
+                    key={action}
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      go(() => {
+                        if (!wide) {
+                          listScroll.current = window.scrollY;
+                          listFocus.current =
+                            document.activeElement instanceof HTMLElement
+                              ? document.activeElement
+                              : null;
+                        }
+                        setBulk(action);
+                        if (openId) show({ open: null, edit: null }, true);
+                      })
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
-      </header>
+      </div>
 
       <div className="library-columns">
-        <nav hidden={!listShown} aria-label="Categories" className="library-rail">
+        <nav
+          ref={categoryRail}
+          hidden={!listShown}
+          aria-label="Categories"
+          className="library-rail"
+        >
           {sections.map((key) => (
             <button
               key={key}
               type="button"
+              data-category={key}
               aria-pressed={section === key}
               className="library-category"
               onClick={() => openSection(key)}
@@ -527,65 +644,6 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
         </nav>
 
         <div hidden={!listShown} className="library-list">
-          {isOwner && all.length > 0 && (
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-              {selecting ? (
-                <>
-                  <span aria-live="polite" className="mr-auto font-medium">
-                    {selection.count} selected
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => selection.replace(visibleIds)}
-                  >
-                    Select all shown
-                  </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={stopSelecting}>
-                    Done
-                  </button>
-                  {selection.count > 0 && (
-                    <div className="flex w-full flex-wrap gap-2">
-                      {(
-                        [
-                          ...(section === 'sources'
-                            ? []
-                            : ([
-                                ['source', 'Change source'],
-                                ['access', 'Player access'],
-                              ] as const)),
-                          ['delete', 'Delete'],
-                        ] as const
-                      ).map(([action, label]) => (
-                        <button
-                          key={action}
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() =>
-                            go(() => {
-                              if (!wide) listScroll.current = window.scrollY;
-                              setBulk(action);
-                              if (openId) show({ open: null, edit: null }, true);
-                            })
-                          }
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm ml-auto"
-                  onClick={() => setSelecting(true)}
-                >
-                  Select {info.plural}
-                </button>
-              )}
-            </div>
-          )}
           {hidden && (
             <output className="mb-2 block text-sm">
               {hidden.name} is saved, but the filters hide it here.{' '}
@@ -612,19 +670,24 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
             </div>
           )}
           {elsewhere.length > 0 && (
-            <p className="mb-2 flex flex-wrap items-center gap-x-3 text-sm">
-              {rows.length > 0 ? 'More in' : 'Found in'}
-              {elsewhere.map(({ key, found }) => (
-                <button
-                  key={key}
-                  type="button"
-                  className="link link-primary min-h-8"
-                  onClick={() => openSection(key)}
-                >
-                  {sectionInfo(key).label} ({found})
-                </button>
-              ))}
-            </p>
+            <details className="mb-2 text-sm">
+              <summary className="min-h-8 cursor-pointer content-center">
+                Matches in {elsewhere.length} other{' '}
+                {elsewhere.length === 1 ? 'category' : 'categories'}
+              </summary>
+              <div className="flex flex-wrap items-center gap-x-3">
+                {elsewhere.map(({ key, found }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className="link link-primary min-h-8"
+                    onClick={() => openSection(key)}
+                  >
+                    {sectionInfo(key).label} ({found})
+                  </button>
+                ))}
+              </div>
+            </details>
           )}
           {all.length === 0 && !filtered && (
             <p className="text-base-content/75">No {info.plural} in the library yet.</p>
@@ -656,8 +719,8 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
           )}
         </div>
 
-        <div ref={detail} hidden={!wide && !detailShown} className="library-detail">
-          {!listShown && (
+        <div ref={detail} hidden={!detailShown} className="library-detail">
+          {!listShown && bulk && (
             <button
               type="button"
               className="btn btn-ghost btn-sm mb-2 -ml-2 min-h-10"
@@ -696,6 +759,14 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
               onSave={(body) => createLibraryEntry(campaignId, section, body)}
               onSaved={onSaved}
               onClose={() => closeEntry({ id: NEW, saved: false })}
+              back={
+                wide
+                  ? undefined
+                  : {
+                      label: info.label,
+                      onBack: () => closeEntry({ id: NEW, saved: false }),
+                    }
+              }
             />
           ) : row && editing ? (
             <EntryEditor
@@ -713,6 +784,14 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
               }}
               onSaved={onSaved}
               onClose={() => closeEntry({ id: row.id, saved: false })}
+              back={
+                wide
+                  ? undefined
+                  : {
+                      label: info.label,
+                      onBack: () => closeEntry({ id: row.id, saved: false }),
+                    }
+              }
             />
           ) : row ? (
             <EntryView
@@ -725,6 +804,14 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
               actions={actionsFor(row)}
               linkTo={linkTo}
               onEdit={() => edit(row.id)}
+              back={
+                wide
+                  ? undefined
+                  : {
+                      label: info.label,
+                      onBack: () => closeEntry({ id: row.id, saved: false }),
+                    }
+              }
             />
           ) : (
             <p className="p-5 text-base-content/75">

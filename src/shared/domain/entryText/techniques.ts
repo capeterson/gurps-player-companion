@@ -44,7 +44,16 @@ export function skillLevelForms({ skill, modifier }: SkillLevel, context: EntryC
 }
 export function readSkillLevel(text: string, context: EntryContext): RuleRead<SkillLevel> {
   const amount = /\s*([+\-\u2212\u2013])\s*(\d+)[\s.]*$/.exec(text);
-  const read = readDefaults(amount ? text.slice(0, amount.index) : text, context.names);
+  const named = amount ? text.slice(0, amount.index) : text;
+  if (
+    /^\s*(?:(?:the\s+)?(?:full|default|prerequisite|base|governing)?\s*(?:skill|default)|\d*)[\s.]*$/i.test(
+      named,
+    )
+  )
+    return refused(text, 'Name the skill itself, such as “Karate+4”.');
+  // "Karate skill" is Karate, unless a skill is called that.
+  const known = context.names.skills.some((name) => sameName(name, named));
+  const read = readDefaults(known ? named : named.replace(/\s+skill\s*$/i, ''), context.names);
   if (!read.ok) return read;
   const [value, more] = read.value ?? [];
   if (more) return refused(text, 'Write one skill. Give each other skill a technique of its own.');

@@ -1,5 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import {
+  addEntry,
+  editEntry,
+  entryRow,
+  expectInViewport,
+  line,
+  nameField,
+  saveEntry,
+} from './library-editor';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const viewports = [
@@ -11,7 +20,9 @@ const viewports = [
   { width: 640, height: 800 },
   { width: 641, height: 800 },
   { width: 768, height: 1024 },
+  { width: 1023, height: 768 },
   { width: 1024, height: 768 },
+  { width: 1025, height: 768 },
   { width: 1280, height: 800 },
 ];
 
@@ -102,18 +113,37 @@ test('long sourcebook names wrap and remain selectable for export', async ({ pag
   expect(exported).not.toContain('sourceId:');
   expect(exported).toContain('kind: sources');
 
-  // A sourcebook's UUID stays stable when its descriptive metadata changes.
+  // A long title must not push the entry header's actions or menu off screen.
   await page.goto(`/campaigns/${campaignId}/library?section=sources`);
-  await page.getByRole('button', { name: /\+ Add source/i }).click();
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    await entryRow(page, sourceName).click();
+    const sourceEntry = page.getByRole('article', { name: sourceName, exact: true });
+    const trigger = sourceEntry.locator(`summary[aria-label="More for ${sourceName}"]`);
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.click();
+    await expectInViewport(page, trigger.locator('..').getByRole('list'));
+    await captureReviewScreenshot(page, {
+      path: testInfo.outputPath(`sourcebook-menu-${viewport.width}x${viewport.height}.png`),
+      animations: 'disabled',
+    });
+    await page.keyboard.press('Escape');
+    if (viewport.width < 1024) {
+      await sourceEntry.getByRole('button', { name: 'Sources', exact: true }).click();
+    }
+  }
+
+  // A sourcebook's UUID stays stable when its descriptive metadata changes.
+  const newSource = await addEntry(page, 'sourcebook');
   await expect(page.getByLabel('Source key')).toHaveCount(0);
   await captureReviewScreenshot(page, {
     path: testInfo.outputPath('sourcebook-create-form-no-key.png'),
     fullPage: true,
   });
-  await page.getByLabel('Publication title').fill('Mariner Techniques');
-  await page.getByLabel('Abbreviation').fill('MT');
-  await page.getByRole('button', { name: 'Add source' }).click();
-  await expect(page.getByRole('button', { name: 'Edit Mariner Techniques' })).toBeVisible();
+  await nameField(newSource).fill('Mariner Techniques');
+  await line(newSource, 'Abbreviation').fill('MT');
+  await saveEntry(newSource, 'Add sourcebook');
+  await expect(entryRow(page, 'Mariner Techniques')).toBeVisible();
 
   let initialLibrary: {
     sources: { id: string; name: string; abbreviation: string }[];
@@ -157,47 +187,26 @@ test('long sourcebook names wrap and remain selectable for export', async ({ pag
   expect(traitResponse.status(), await traitResponse.text()).toBe(201);
 
   await page.goto(`/campaigns/${campaignId}/library?section=traits`);
-  await page.getByRole('button', { name: 'Edit Sourcebook UUID link probe' }).click();
-  const initialSourcebookPicker = page.locator(
-    `tr:has(button[aria-label="Edit Sourcebook UUID link probe"]) + tr select:has(option[value="${martialArts.id}"])`,
-  );
-  await expect(
-    initialSourcebookPicker.getByRole('option', {
-      name: 'MA: GURPS Martial Arts',
-      exact: true,
-    }),
-  ).toHaveAttribute('value', martialArts.id);
-  await expect(initialSourcebookPicker).toHaveValue(martialArts.id);
-  const initialMetadataSummary = page
-    .locator('tr:has(button[aria-label="Edit Sourcebook UUID link probe"]) + tr summary')
-    .filter({ hasText: 'Source and completeness' });
-  if (!(await initialMetadataSummary.locator('..').evaluate((details) => details.open))) {
-    await initialMetadataSummary.click();
-  }
-  await expect(initialSourcebookPicker).toBeVisible();
-  await expect(page.getByLabel('Page', { exact: true })).toBeVisible();
+  const linkedEntry = await editEntry(page, 'Sourcebook UUID link probe');
+  await expect(line(linkedEntry, 'Source')).toHaveValue('MA');
   await expect(page.getByLabel('Canonical key', { exact: true })).toHaveCount(0);
-  await expect
-    .poll(() =>
-      initialSourcebookPicker.evaluate((select) => select.selectedOptions[0]?.textContent),
-    )
-    .toBe('MA: GURPS Martial Arts');
   await captureReviewScreenshot(page, {
-    path: testInfo.outputPath('sourcebook-picker-ma-uuid.png'),
+    path: testInfo.outputPath('sourcebook-line-ma-uuid.png'),
     fullPage: false,
   });
+  await linkedEntry.getByRole('button', { name: 'Close', exact: true }).click();
 
   await page.goto(`/campaigns/${campaignId}/library?section=sources`);
-  await page.getByRole('button', { name: 'Edit GURPS Martial Arts' }).click();
+  const bookEntry = await editEntry(page, 'GURPS Martial Arts');
   await expect(page.getByLabel('Source key')).toHaveCount(0);
   await captureReviewScreenshot(page, {
     path: testInfo.outputPath('sourcebook-rename-form-no-key.png'),
     fullPage: true,
   });
-  await page.getByLabel('Publication title').fill('GURPS Martial Arts Revised');
-  await page.getByLabel('Abbreviation').fill('MA2');
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Edit GURPS Martial Arts Revised' })).toBeVisible();
+  await nameField(bookEntry).fill('GURPS Martial Arts Revised');
+  await line(bookEntry, 'Abbreviation').fill('MA2');
+  await saveEntry(bookEntry);
+  await expect(entryRow(page, 'GURPS Martial Arts Revised')).toBeVisible();
 
   let renamedLibrary: {
     sources: { id: string; name: string; abbreviation: string }[];
@@ -224,34 +233,11 @@ test('long sourcebook names wrap and remain selectable for export', async ({ pag
   ).toBe(martialArts.id);
 
   await page.goto(`/campaigns/${campaignId}/library?section=traits`);
-  await page.getByRole('button', { name: 'Edit Sourcebook UUID link probe' }).click();
-  const renamedSourcebookPicker = page.locator(
-    `tr:has(button[aria-label="Edit Sourcebook UUID link probe"]) + tr select:has(option[value="${martialArts.id}"])`,
-  );
-  await expect(
-    renamedSourcebookPicker.getByRole('option', {
-      name: 'MA2: GURPS Martial Arts Revised',
-      exact: true,
-    }),
-  ).toHaveAttribute('value', martialArts.id);
-  await expect(renamedSourcebookPicker).toHaveValue(martialArts.id);
-  const renamedMetadataSummary = page
-    .locator('tr:has(button[aria-label="Edit Sourcebook UUID link probe"]) + tr summary')
-    .filter({ hasText: 'Source and completeness' });
-  if (!(await renamedMetadataSummary.locator('..').evaluate((details) => details.open))) {
-    await renamedMetadataSummary.click();
-  }
-  const pageInput = page.getByLabel('Page', { exact: true });
-  await expect(renamedSourcebookPicker).toBeVisible();
-  await expect(pageInput).toBeVisible();
-  await expect(page.getByLabel('Canonical key', { exact: true })).toHaveCount(0);
-  await expect
-    .poll(() =>
-      renamedSourcebookPicker.evaluate((select) => select.selectedOptions[0]?.textContent),
-    )
-    .toBe('MA2: GURPS Martial Arts Revised');
-  await pageInput.fill('42');
-  await pageInput.evaluate((input) => input.blur());
+  const renamedEntry = await editEntry(page, 'Sourcebook UUID link probe');
+  const citation = line(renamedEntry, 'Source');
+  await expect(citation).toHaveValue('MA2');
+  await citation.fill('MA2 42');
+  await citation.press('Tab');
 
   for (const viewport of [
     { width: 320, height: 568 },
@@ -259,27 +245,52 @@ test('long sourcebook names wrap and remain selectable for export', async ({ pag
     { width: 639, height: 800 },
     { width: 640, height: 800 },
     { width: 641, height: 800 },
+    { width: 1023, height: 800 },
+    { width: 1024, height: 800 },
+    { width: 1025, height: 800 },
     { width: 1280, height: 900, screenshot: 'desktop' },
   ]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await expect(renamedSourcebookPicker).toBeVisible();
-    await expect(pageInput).toBeVisible();
-    await expect(pageInput).toHaveValue('42');
-    const [bookBox, pageBox] = await Promise.all([
-      renamedSourcebookPicker.boundingBox(),
-      pageInput.boundingBox(),
-    ]);
-    if (!bookBox || !pageBox) throw new Error('Sourcebook or Page control is not measurable');
-    expect(Math.abs(bookBox.y - pageBox.y)).toBeLessThanOrEqual(2);
-    expect(pageBox.x).toBeGreaterThan(bookBox.x);
-    expect(pageBox.width).toBeLessThan(bookBox.width);
-    expect(pageBox.x + pageBox.width).toBeLessThanOrEqual(viewport.width);
+    await expect(citation).toBeVisible();
+    await expect(citation).toHaveValue('MA2 42');
+    await citation.scrollIntoViewIfNeeded();
+    const citationBox = await citation.boundingBox();
+    if (!citationBox) throw new Error('Source citation is not measurable');
+    expect(citationBox.x).toBeGreaterThanOrEqual(0);
+    expect(citationBox.x + citationBox.width).toBeLessThanOrEqual(viewport.width);
+    const save = renamedEntry.getByRole('button', { name: 'Save changes', exact: true });
+    await save.scrollIntoViewIfNeeded();
+    await expectInViewport(page, save);
+    if (viewport.width < 1024) {
+      const back = renamedEntry.getByRole('button', { name: 'Traits', exact: true });
+      await expectInViewport(page, back);
+      const [backBox, saveBox] = await Promise.all([back.boundingBox(), save.boundingBox()]);
+      if (!backBox || !saveBox) throw new Error('Compact editor header is not measurable');
+      expect(backBox.x + backBox.width).toBeLessThanOrEqual(saveBox.x);
+    }
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(viewport.width);
     if (viewport.screenshot) {
-      await pageInput.scrollIntoViewIfNeeded();
+      await citation.scrollIntoViewIfNeeded();
       await captureReviewScreenshot(page, {
         path: testInfo.outputPath(`sourcebook-picker-pages-${viewport.screenshot}.png`),
         fullPage: false,
       });
     }
   }
+  await saveEntry(renamedEntry);
+  await expect
+    .poll(async () => {
+      const response = await page.request.get(`/api/v1/campaigns/${campaignId}/library`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(response.ok()).toBeTruthy();
+      const saved = (await response.json()) as {
+        traits: { name: string; sourceId: string; sourceLocator: string }[];
+      };
+      const trait = saved.traits.find((entry) => entry.name === 'Sourcebook UUID link probe');
+      return trait && { sourceId: trait.sourceId, sourceLocator: trait.sourceLocator };
+    })
+    .toEqual({ sourceId: martialArts.id, sourceLocator: '42' });
 });

@@ -14,11 +14,12 @@ An entry is written the way a book prints it. Copy the lines you have, and leave
 > **Defaults:** First Aid−12, Physician−5, Physiology−8, or Veterinary−5
 > **Prerequisites:** First Aid or Physician
 
+- Choose **Write a rule** and type the start of its name, or paste a line such as **Defaults: IQ−5** and press Enter. On a phone, tap a suggestion above the keyboard. **Examples** shows how to write the current rule.
 - Names of skills, traits and other entries link as you type. A name that isn't in the library is marked, with likely corrections. Put it in "quotes" to keep it anyway.
 - A line you don't write doesn't exist. To remove a rule, delete its line. If the book says **Default: None**, write **None**.
 - If a line can be read two ways, you're asked which one you mean. Nothing is guessed.
 - **Save** lists anything that still needs fixing. Select a problem to go straight to it.
-- **Close** keeps unfinished writing for later. **Discard changes** goes back to the saved entry.
+- **Close** or the back arrow keeps unfinished writing for later. **Discard changes** goes back to the saved entry.
 
 Describe the rule in your own words below the lines. The description is for people: writing "+1 to Dodge" there changes nothing on a sheet. Write it as a **Gives** line instead.
 
@@ -71,7 +72,7 @@ To change many existing entries at once, choose **Select** above the list. You c
 
 ## Import and export
 
-**Export YAML** copies the whole library or the books you choose. Entries without a book are left out of a book export. An export is not a backup of characters or campaign settings.
+Open **Import & export** in the Library menu. **Export YAML** copies the whole library or the books you choose. Entries without a book are left out of a book export. An export is not a backup of characters or campaign settings.
 
 Importing needs a connection. Choose the file, then how to apply it:
 

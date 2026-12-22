@@ -188,6 +188,7 @@ const Row = memo(function Row({
   const summary = [info.summary?.(row), showSource && 'source' in row ? row.source : '']
     .filter(Boolean)
     .join(' · ');
+  const displayedValue = value ?? info.value?.(row, context);
   const facts = (
     <>
       <span className="block font-medium [overflow-wrap:anywhere]">{row.name}</span>
@@ -198,6 +199,11 @@ const Row = memo(function Row({
         >
           {summary}
         </small>
+      )}
+      {displayedValue && (
+        <span className="library-row-value num block text-sm text-base-content/80">
+          {displayedValue}
+        </span>
       )}
     </>
   );
@@ -220,19 +226,18 @@ const Row = memo(function Row({
           {facts}
         </button>
       ) : (
-        <label className="flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-3 after:absolute after:inset-0">
+        <label className="flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-3">
           <input
             type="checkbox"
-            className="checkbox checkbox-sm"
+            className="library-selection-checkbox checkbox checkbox-sm shrink-0"
             aria-label={`Select ${row.name}`}
             checked={selected}
-            onChange={() => {}}
+            readOnly
             onClick={(event) => onToggle?.(row.id, event)}
           />
-          <span className="min-w-0">{facts}</span>
+          <span className="min-w-0 flex-1">{facts}</span>
         </label>
       )}
-      <span className="num shrink-0 text-sm">{value ?? info.value?.(row, context)}</span>
       {isOwner && selected === null && (
         <span className="relative z-10 flex">
           <DraftResumeButton

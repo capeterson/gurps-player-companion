@@ -11,6 +11,7 @@
 import { liveQuery } from 'dexie';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { type LocalWorkingDraft, getLocalDb } from '../db/dexie.ts';
+import { newClientId } from '../sync/outbox.ts';
 import { type DraftSession, isDraftSessionCurrent, useDraftSession } from './draftSession.ts';
 import {
   type DraftScope,
@@ -256,8 +257,8 @@ export function useWorkingDraft<T extends DraftValues>(
   const { scope, latest, label, persistDelayMs = 250 } = options;
   // No editor open: no session, storage or draft is read.
   const session = useDraftSession(scope !== null);
-  // Created on this editor's first device write: `randomUUID` needs a secure
-  // context, which a sandboxed read-only view may lack.
+  // Created on this editor's first device write, so an editor that never writes
+  // touches no crypto API.
   const writerIdRef = useRef<string | null>(null);
   const [, bump] = useReducer((n: number) => n + 1, 0);
 
@@ -324,7 +325,8 @@ export function useWorkingDraft<T extends DraftValues>(
       if (!isDraftSessionCurrent(h.owner) || !h.owner.accountId || !h.owner.sessionId) {
         return 'refused';
       }
-      writerIdRef.current ??= globalThis.crypto.randomUUID();
+      // `newClientId` also works without `randomUUID` (plain-HTTP origins).
+      writerIdRef.current ??= newClientId();
       const writerId = writerIdRef.current;
       let version: number | null;
       try {
