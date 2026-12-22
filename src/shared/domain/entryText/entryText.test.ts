@@ -87,7 +87,7 @@ for (const { file, library, context } of libraries)
             // "B-43" is the same citation as "B43".
             const before = line
               .rules(entry, context)
-              .map((rule) => line.write(rule, context)?.replace(/^([A-Z]+)-(?=\d)/, '$1'));
+              .map((rule) => line.write(rule, context)?.replace(/^([A-Z]+)-(?=\d)/, '$1') ?? null);
             const after = line.rules(fresh.body, context).map((rule) => line.write(rule, context));
             expect({ text, id: line.id, after }).toEqual({ text, id: line.id, after: before });
           }
