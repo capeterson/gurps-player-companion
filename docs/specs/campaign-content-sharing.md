@@ -59,7 +59,23 @@ sections in place and keeps fragment links and browser Back/Forward working.
 Without JavaScript, section links jump through the complete document. **Plain
 HTML** (`?view=html`) omits the script and embeds any available portrait
 thumbnail so the file can be saved and opened offline. Printing includes every
-section and its notes, regardless of the active section.
+section and its notes, regardless of the active section. Nothing in either view
+folds: every note and detail is visible.
+
+Notes and descriptions render as Markdown through the same sanitizing pipeline
+as the app (`src/shared/markdown/`): raw HTML stays inert text and unsafe links
+are neutralized. The public page also replaces images with their alt text, since
+it never loads remote content. Layout is a dense reference document: ruled
+tables for traits, skills, techniques, languages and spells (secondary columns
+move under the name below 36rem), and an Overview that places attributes next
+to combat. Equipment is one table per location (On person, then each stash),
+with containers listed before their contents, indented and marked as inside
+their parent, summarizing their contents, weight and cost. It follows the
+sheet's rules: Wt is the row's own load (reduced when carried, full when
+stashed) and container cost includes contents. Items whose container is missing
+appear as roots; containers that contain each other are listed together under
+**Unresolved containment** without totals.
+
 Numbers and skill levels print what [situations](active-effects-skill-procedures.md#situations)
 would make them ("9; 8 mounted"), and Conditions lists the ones left on. A skill's level
 leaves out a situation that the skill's own rules also apply to the roll, since that level
@@ -896,7 +912,7 @@ Per-campaign session notes (`adventure_log_entries`, exposed via
   visible posted number; authors may freely edit or clear that suggestion.
 - **Body is markdown** (CommonMark + GFM), stored verbatim in the `body` text
   column. Rendering is sanitized at render time only:
-  `src/client/components/markdown/markdownProcessor.ts` runs
+  `src/shared/markdown/markdownProcessor.ts` runs
   `remark-parse → remark-gfm → remark-rehype(allowDangerousHtml) →
   rehypeEscapeRaw → rehypeNormalizeUrlScheme → rehype-sanitize → rehype-stringify`.
   URL normalization lowercases only the scheme token, preserving path/query case

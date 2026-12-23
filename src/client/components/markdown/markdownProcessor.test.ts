@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { RENDER_CACHE_LIMIT, peekRenderedMarkdown, renderMarkdown } from './markdownProcessor.ts';
+import {
+  RENDER_CACHE_LIMIT,
+  peekRenderedMarkdown,
+  renderMarkdown,
+} from '../../../shared/markdown/markdownProcessor.ts';
 
 /**
  * Security & correctness tests for the sanitized markdown pipeline.

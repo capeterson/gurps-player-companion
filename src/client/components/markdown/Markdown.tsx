@@ -2,7 +2,7 @@
  * <Markdown> — renders sanitized markdown as HTML.
  *
  * The source string is run through `renderMarkdown` (remark/rehype +
- * sanitize, raw HTML escaped to literal text — see markdownProcessor).
+ * sanitize, raw HTML escaped to literal text — see shared/markdown/markdownProcessor).
  * The resulting HTML is injected via `dangerouslySetInnerHTML`; it is
  * safe because the pipeline never interprets raw HTML/scripts and
  * runs rehype-sanitize as defense-in-depth.
@@ -14,7 +14,10 @@
  */
 
 import { useEffect, useState } from 'react';
-import { peekRenderedMarkdown, renderMarkdown } from './markdownProcessor.ts';
+import {
+  peekRenderedMarkdown,
+  renderMarkdown,
+} from '../../../shared/markdown/markdownProcessor.ts';
 
 export interface MarkdownProps {
   source: string;

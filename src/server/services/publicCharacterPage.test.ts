@@ -19,7 +19,7 @@ describe('what the public page says of a situation', () => {
       skills: [skill('Riding', { procedures: rules('mounted: −3 to the roll') })],
     });
     const page = await renderPublicCharacter(orin, null, true);
-    expect(page).toContain('Level 10; 12 rested');
+    expect(page).toContain('12 rested');
     expect(page).not.toContain('11 mounted');
   });
   it('calculates so many sheets and no more, however many situations there are', async () => {

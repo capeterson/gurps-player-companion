@@ -27,9 +27,9 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Markdown as TiptapMarkdown } from 'tiptap-markdown';
+import { containsGfmTableSyntax } from '../../../shared/markdown/markdownProcessor.ts';
 import { LinkDialog, type LinkDialogValue } from './LinkDialog.tsx';
 import { Markdown } from './Markdown.tsx';
-import { containsGfmTableSyntax } from './markdownProcessor.ts';
 import {
   type LinePrefix,
   type SourceEdit,

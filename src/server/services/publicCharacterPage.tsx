@@ -1,5 +1,10 @@
-import { createHash } from 'node:crypto';
-import { type ReactNode, createElement } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  createContext,
+  createElement,
+  useContext,
+} from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MANEUVERS } from '../../shared/constants/combat.ts';
 import { locationLabel } from '../../shared/constants/hitLocations.ts';
@@ -12,7 +17,7 @@ import {
   skillReferenceDisplayName,
 } from '../../shared/domain/defenseCalc.ts';
 import { effectiveMove } from '../../shared/domain/encumbrance.ts';
-import { inventoryAvailability } from '../../shared/domain/inventoryAvailability.ts';
+import { type LedgerRow, buildInventoryLedger } from '../../shared/domain/inventoryLedger.ts';
 import { raceName } from '../../shared/domain/race.ts';
 import { formatRangedRange } from '../../shared/domain/rangedRange.ts';
 import {
@@ -28,112 +33,20 @@ import type { InventoryItemOut } from '../../shared/schemas/inventory.ts';
 import { FLUENCY_LABELS } from '../../shared/schemas/language.ts';
 import { TECHNIQUE_DIFFICULTY_LABELS } from '../../shared/schemas/technique.ts';
 import { type SummaryInput, buildCharacterSheet } from './characterSummary.ts';
+import { collectMarkdownSources, renderMarkdownSources } from './publicCharacterMarkdown.ts';
+import { navigationScript, styles } from './publicCharacterStyles.ts';
 
-// Custom element state is live-only: a browser saving the current DOM cannot
-// permanently hide the other sections in a copy that no longer runs scripts.
-const navigationScript = `
-(() => {
-  if (!globalThis.ElementInternals || !('states' in ElementInternals.prototype)) return;
-  const nav = document.getElementById('sheet-navigation');
-  const sections = document.querySelector('share-sections');
-  const links = nav.querySelectorAll('a[href^="#"]');
-  const panels = Array.from(sections.children);
-  function select(moveFocus) {
-    const target = document.getElementById(location.hash.slice(1));
-    const panel = panels.find(section => section.contains(target)) || panels[0];
-    for (const section of panels) section.toggleAttribute('data-current', section === panel);
-    for (const link of links) {
-      if (link.hash === '#' + panel.id) link.setAttribute('aria-current', 'location');
-      else link.removeAttribute('aria-current');
-    }
-    if (moveFocus) {
-      const destination = panel.contains(target) ? target : panel;
-      const heading = destination.matches('h2') ? destination : destination.querySelector('h2');
-      if (heading) {
-        heading.tabIndex = -1;
-        heading.focus({ preventScroll: true });
-      }
-      nav.scrollIntoView({ block: 'start' });
-    }
-  }
-  customElements.define('share-sections', class extends HTMLElement {
-    constructor() {
-      super();
-      this.attachInternals().states.add('navigating');
-    }
-  });
-  select(location.hash !== '');
-  addEventListener('hashchange', () => select(true));
-})();
-`;
+export { publicShareCsp } from './publicCharacterStyles.ts';
 
-const scriptHash = createHash('sha256').update(navigationScript).digest('base64');
-export const publicShareCsp = `default-src 'none'; script-src 'sha256-${scriptHash}'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+const MarkdownContext = createContext<ReadonlyMap<string, string>>(new Map());
 
-function SheetSections({ children }: { children: ReactNode }) {
-  return createElement('share-sections', null, children);
+/** Sanitized Markdown, prepared before rendering; a `<div>` because it may hold blocks. */
+function Md({ source }: { source: string | null | undefined }) {
+  const html = useContext(MarkdownContext).get(source ?? '');
+  if (!html) return null;
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: Output of the shared sanitizing Markdown pipeline, which escapes raw HTML and strips unsafe URLs.
+  return <div className="prose" dangerouslySetInnerHTML={{ __html: html }} />;
 }
-
-const styles = `
-:root {
-  color-scheme: light dark;
-  --paper: #f7f5ef; --panel: #fffdfa; --ink: #242a34;
-  --muted: #515765; --rule: #d4d0c6; --accent: #215077;
-  font: 100%/1.5 system-ui, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #161a21; --panel: #20252e; --ink: #f1eee6;
-    --muted: #bdc2cd; --rule: #464d5a; --accent: #a7d4fd;
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--paper); color: var(--ink); overflow-wrap: anywhere; }
-main { max-width: 62rem; margin: auto; padding: clamp(.75rem, 3vw, 2rem); }
-header { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
-header > div { flex: 1 1 15rem; min-width: 0; }
-h1, h2, h3, p, dl { margin: 0; }
-h1 { font-size: clamp(1.65rem, 5vw, 2.7rem); line-height: 1.15; }
-h2 { font-size: 1.25rem; margin-bottom: .65rem; }
-h3 { font-size: 1rem; margin-bottom: .25rem; }
-p + p { margin-top: .5rem; }
-img { width: 6rem; height: 6rem; object-fit: cover; border-radius: .5rem; }
-a { color: var(--accent); text-underline-offset: .18em; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-nav { display: flex; flex-wrap: wrap; gap: 0 .25rem; margin: 1rem 0; }
-nav a { padding: .6rem; }
-nav a[aria-current] { text-decoration-thickness: .18em; }
-share-sections { display: block; }
-@media screen {
-  share-sections:state(navigating) > :not([data-current]) { display: none; }
-}
-section { margin: 1rem 0; padding: clamp(.75rem, 2.5vw, 1.25rem); background: var(--panel);
-  border: 1px solid var(--rule); border-radius: .6rem; min-width: 0; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); gap: 1rem; }
-.grid > section { margin: 0; }
-.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .5rem 1rem; }
-header .facts { margin-top: .75rem; }
-dt, .muted { color: var(--muted); font-size: .875rem; }
-dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-.text { white-space: pre-wrap; }
-.description { margin-top: .75rem; }
-.rows, .details { list-style: none; margin: 0; padding: 0; }
-.rows > li + li, .details > li + li { border-top: 1px solid var(--rule); }
-summary { cursor: pointer; }
-.row, .row-title { padding: .5rem 0; }
-.row-title { min-height: 44px; }
-.row strong, .row-title strong { margin-inline-end: .4rem; }
-.row-detail { margin: 0 0 .75rem; padding-inline-start: 1rem; border-inline-start: 2px solid var(--rule); }
-.details > li { padding: .45rem 0; }
-@media print {
-  :root { color-scheme: light; --paper: #fff; --panel: #fff; --ink: #000; --muted: #222; --rule: #aaa; }
-  main { max-width: none; padding: 0; }
-  nav { display: none; }
-  section { padding: .5rem 0; border: 0; }
-  h1, h2, h3, summary { break-after: avoid; }
-  details::details-content { content-visibility: visible; display: block; }
-}
-`;
 
 function Document({
   title,
@@ -165,57 +78,144 @@ function serialize(page: ReactNode): string {
   return `<!doctype html>${renderToStaticMarkup(page)}`;
 }
 
-type Fact = readonly [label: string, value: string | number | null | undefined];
+type Value = string | number | null | undefined | false;
+type Fact = readonly [label: string, value: Value];
 
-function Facts({ items }: { items: readonly Fact[] }) {
+const present = (value: Value): value is string | number =>
+  value != null && value !== '' && value !== false;
+
+/** `standingText` puts what situations would make of a value after it, past a semicolon. */
+function standingParts(value: string): [string, string] {
+  const at = value.indexOf('; ');
+  return at < 0 ? [value, ''] : [value.slice(0, at), value.slice(at + 2)];
+}
+
+/** The saved number stands out; what a situation would make of it reads under it. */
+function statValue(value: Fact[1]) {
+  if (typeof value !== 'string') return value;
+  const [base, rest] = standingParts(value);
+  if (!rest) return base;
   return (
-    <dl className="facts">
-      {items.map(([label, value]) =>
-        value == null || value === '' ? null : (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ),
-      )}
+    <>
+      {base}
+      <span className="sr">; </span>
+      <small className="alt">{rest}</small>
+    </>
+  );
+}
+
+function Stats({ items, small = false }: { items: readonly Fact[]; small?: boolean }) {
+  const shown = items.filter(([, value]) => present(value));
+  if (shown.length === 0) return null;
+  return (
+    <dl className={small ? 'stats small' : 'stats'}>
+      {shown.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{statValue(value)}</dd>
+        </div>
+      ))}
     </dl>
   );
 }
 
-function Text({ value }: { value: string | null | undefined }) {
-  return value?.trim() ? <p className="text">{value}</p> : null;
+/** A wrapping "Label value · Label value" line. A blank label renders the value alone. */
+function Runs({
+  items,
+}: { items: readonly (readonly [label: string, value: ReactNode | Value])[] }) {
+  const shown = items.filter(([, value]) => value != null && value !== '' && value !== false);
+  if (shown.length === 0) return null;
+  return (
+    <p className="line runs">
+      {shown.map(([label, value]) => (
+        <span key={`${label}:${String(value)}`}>
+          {label ? <span className="k">{label} </span> : null}
+          {value}
+        </span>
+      ))}
+    </p>
+  );
 }
 
-function Row({
-  name,
-  meta,
-  notes,
-  children,
-}: {
-  name: string;
-  meta: readonly (string | null | undefined)[];
-  notes?: string | null;
-  children?: ReactNode;
-}) {
-  const label = (
-    <>
-      <strong>{name}</strong> <span className="muted">{meta.filter(Boolean).join(' · ')}</span>
-    </>
-  );
+const pounds = (weight: number) => `${formatEquipmentNumber(weight)} lb`;
+const money = (value: number) => `$${formatEquipmentNumber(value)}`;
+const pts = (points: number) => String(points);
+
+function SectionHead({
+  id,
+  title,
+  count,
+}: { id: string; title: string; count?: string | undefined }) {
   return (
-    <li>
-      {notes?.trim() || children ? (
-        <details>
-          <summary className="row-title">{label}</summary>
-          <div className="row-detail">
-            {children}
-            <Text value={notes} />
-          </div>
-        </details>
-      ) : (
-        <div className="row">{label}</div>
-      )}
-    </li>
+    <div className="sec-head">
+      <h2 id={`${id}-heading`}>{title}</h2>
+      {count ? <span className="muted">{count}</span> : null}
+    </div>
+  );
+}
+
+interface Column {
+  label: string;
+  num?: boolean;
+  /** Hidden on narrow screens; its value then appears under the name. */
+  wide?: boolean;
+}
+
+interface EntryRow {
+  key: string;
+  name: ReactNode;
+  /** Always shown under the name. */
+  sub?: ReactNode;
+  /** Narrow screens only: the values of this row's wide columns. */
+  compact?: readonly (string | null | undefined | false)[];
+  cells: readonly ReactNode[];
+  detail?: ReactNode;
+}
+
+function EntryTable({
+  nameLabel,
+  columns,
+  rows,
+}: { nameLabel: string; columns: readonly Column[]; rows: readonly EntryRow[] }) {
+  const cls = (column: Column) =>
+    [column.num ? 'num' : '', column.wide ? 'wide' : ''].filter(Boolean).join(' ') || undefined;
+  return (
+    <table className="sheet">
+      <thead>
+        <tr>
+          <th scope="col">{nameLabel}</th>
+          {columns.map((column) => (
+            <th key={column.label} scope="col" className={cls(column)}>
+              {column.label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      {rows.map((row) => {
+        const compact = (row.compact ?? []).filter(Boolean).join(' · ');
+        return (
+          <tbody key={row.key}>
+            <tr className="entry">
+              <th scope="row">
+                {row.name}
+                {row.sub ? <span className="meta">{row.sub}</span> : null}
+                {compact ? <span className="compact meta">{compact}</span> : null}
+              </th>
+              {columns.map((column, index) => (
+                <td key={column.label} className={cls(column)}>
+                  {row.cells[index]}
+                </td>
+              ))}
+            </tr>
+            {row.detail ? (
+              <tr className="detail">
+                <td colSpan={columns.length + 1}>{row.detail}</td>
+              </tr>
+            ) : null}
+          </tbody>
+        );
+      })}
+    </table>
   );
 }
 
@@ -236,17 +236,20 @@ function Collection({
 }) {
   return (
     <section id={id} aria-labelledby={`${id}-heading`}>
-      <h2 id={`${id}-heading`}>{title}</h2>
-      {intro ? <p className="muted">{intro}</p> : null}
-      {count ? <ul className="rows">{children}</ul> : <p className="muted">{empty}</p>}
+      <SectionHead
+        id={id}
+        title={title}
+        count={count ? `${count} ${count === 1 ? 'entry' : 'entries'}` : undefined}
+      />
+      {intro ? <p className="muted intro">{intro}</p> : null}
+      {count ? children : <p className="muted">{empty}</p>}
     </section>
   );
 }
 
-const pounds = (weight: number) => `${formatEquipmentNumber(weight)} lb`;
-const pointCost = (points: number) => `${points} ${Math.abs(points) === 1 ? 'pt' : 'pts'}`;
-const levelLabel = (level: number | null) =>
-  level == null ? 'Level unavailable' : `Level ${level}`;
+const dash = '—';
+const levelCell = (level: number | null | undefined, known: boolean) =>
+  !known ? 'Unavailable' : (level ?? dash);
 
 /** Anyone with the link can ask for the page, so its longest calculation has an end. */
 const MOST_SITUATIONS = 40;
@@ -286,33 +289,26 @@ function Overview({ detail, known }: { detail: SituationSheet; known: boolean })
   const maneuverLabel = maneuver
     ? (MANEUVERS.find((m) => m.id === maneuver)?.label ?? conditionLabel(maneuver))
     : null;
+  const racial = detail.race?.snapshot;
   return (
-    <>
+    <section id="overview" aria-labelledby="overview-heading">
+      <SectionHead id="overview" title="Overview" />
       {known ? null : (
-        <p>
+        <p className="intro">
           {detail.libraryEffectsKnown === false ? 'Linked rules are unavailable. ' : null}
           {detail.houseRulesKnown === false ? 'Campaign house rules are unavailable. ' : null}
           Affected statistics and levels are unavailable.
         </p>
       )}
-      <div className="grid">
-        <section aria-labelledby="attributes">
-          <h2 id="attributes">Attributes</h2>
-          <Facts
+      <div className="ov">
+        <div>
+          <h3>Attributes</h3>
+          <Stats
             items={[
               ['ST', standing((sheet) => sheet.derived.effectiveSt)],
               ['DX', standing((sheet) => sheet.derived.effectiveDx)],
               ['IQ', standing((sheet) => sheet.derived.effectiveIq)],
               ['HT', standing((sheet) => sheet.derived.effectiveHt)],
-            ]}
-          />
-        </section>
-        <section aria-labelledby="secondary">
-          <h2 id="secondary">Secondary attributes</h2>
-          <Facts
-            items={[
-              ['HP', standing((sheet) => sheet.derived.hp)],
-              ['FP', standing((sheet) => sheet.derived.fp)],
               ['Will', standing((sheet) => sheet.derived.will)],
               ['Perception', standing((sheet) => sheet.derived.per)],
               ['Basic Speed', standing((sheet) => sheet.derived.basicSpeed)],
@@ -320,13 +316,23 @@ function Overview({ detail, known }: { detail: SituationSheet; known: boolean })
               ['Basic Lift', stat(pounds(derived.basicLift))],
             ]}
           />
-        </section>
-        <section aria-labelledby="combat">
-          <h2 id="combat">Combat</h2>
-          <Facts
+        </div>
+        <div>
+          <h3>Combat</h3>
+          <Stats
             items={[
-              ['Current HP', known ? `${currentHp} / ${derived.hp}` : combat?.currentHp],
-              ['Current FP', known ? `${currentFp} / ${derived.fp}` : combat?.currentFp],
+              [
+                'HP',
+                known
+                  ? `${currentHp} / ${standing((sheet) => sheet.derived.hp)}`
+                  : combat?.currentHp,
+              ],
+              [
+                'FP',
+                known
+                  ? `${currentFp} / ${standing((sheet) => sheet.derived.fp)}`
+                  : combat?.currentFp,
+              ],
               ['Dodge before DB', dodge ?? 'Unavailable'],
               ['Thrust', stat(derived.thrust)],
               ['Swing', stat(derived.swing)],
@@ -334,41 +340,53 @@ function Overview({ detail, known }: { detail: SituationSheet; known: boolean })
               ['Parry bonus', bonus((sheet) => sheet.derived.parryMod)],
               ['Block bonus', bonus((sheet) => sheet.derived.blockMod)],
               ['Fright Check', bonus((sheet) => sheet.derived.frightCheckMod)],
-              ['Posture', combat ? conditionLabel(combat.posture) : null],
-              ['Maneuver', maneuverLabel],
-              [
-                'Conditions',
+            ]}
+          />
+          <div className="status">
+            <Stats
+              small
+              items={[
+                ['Posture', combat ? conditionLabel(combat.posture) : null],
+                ['Maneuver', maneuverLabel],
                 [
-                  ...(combat?.conditions ?? []).map(conditionLabel),
-                  ...detail.situations.flatMap(({ active, label }) => (active ? [label] : [])),
-                ].join(', '),
-              ],
-              ['Current Move', currentMove !== move ? currentMove : null],
-            ]}
-          />
-          {adjustments?.notes.length ? (
-            <p className="muted description">{adjustments.notes.join(' · ')}</p>
-          ) : null}
-        </section>
-        <section aria-labelledby="encumbrance">
-          <h2 id="encumbrance">Encumbrance</h2>
-          <Facts
-            items={[
-              ['Carried weight', pounds(encumbrance.playerWeightLbs)],
-              ['Encumbrance', stat(encumbrance.label)],
-              ['Move with load', move ?? 'Unavailable'],
-              ['Dodge penalty', stat(formatSigned(encumbrance.dodgePenalty, { zero: 'plain' }))],
-            ]}
-          />
-        </section>
+                  'Conditions',
+                  [
+                    ...(combat?.conditions ?? []).map(conditionLabel),
+                    ...detail.situations.flatMap(({ active, label }) => (active ? [label] : [])),
+                  ].join(', '),
+                ],
+                ['Current Move', currentMove !== move ? currentMove : null],
+              ]}
+            />
+            {adjustments?.notes.length ? (
+              <p className="muted">{adjustments.notes.join(' · ')}</p>
+            ) : null}
+          </div>
+        </div>
       </div>
-      <section aria-labelledby="points">
-        <h2 id="points">Points</h2>
-        <Facts
+      <div className="strip">
+        <h3>Encumbrance</h3>
+        <Stats
+          items={[
+            ['Carried weight', pounds(encumbrance.playerWeightLbs)],
+            ['Encumbrance', stat(encumbrance.label)],
+            ['Move with load', move ?? 'Unavailable'],
+            ['Dodge penalty', stat(formatSigned(encumbrance.dodgePenalty, { zero: 'plain' }))],
+          ]}
+        />
+      </div>
+      <div className="strip">
+        <h3>Points</h3>
+        <Stats
           items={[
             ['Total', points.total],
             ['Available', points.unspent === 0 ? null : points.unspent],
             ['Earned', earnedPoints || null],
+          ]}
+        />
+        <Stats
+          small
+          items={[
             ['Race', points.race],
             ['Attributes', points.attributes],
             ['Secondary', points.secondary],
@@ -381,179 +399,279 @@ function Overview({ detail, known }: { detail: SituationSheet; known: boolean })
             ['Spells', points.spells],
           ]}
         />
-      </section>
+      </div>
+      {detail.appearance?.trim() ? (
+        <div className="strip">
+          <h3>Description</h3>
+          <Md source={detail.appearance} />
+        </div>
+      ) : null}
+      {racial && (racial.description?.trim() || racial.features.length) ? (
+        <div className="strip">
+          <h3>Race</h3>
+          <Md source={racial.description} />
+          {racial.features.length ? (
+            <ul className="prose">
+              {racial.features.map((feature, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: Static HTML never reconciles these unkeyed strings.
+                <li key={`${feature}:${index}`}>{feature}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+type Armor = NonNullable<InventoryItemOut['armor']>;
+
+function ArmorLine({ armor }: { armor: Armor }) {
+  const items: Array<readonly [string, ReactNode | Value]> = [
+    ['Armor DR', armor.dr],
+    ['Crushing DR', armor.drCrushing],
+    ...Object.entries(armor.typedDr).map(([type, dr]): readonly [string, Value] => [
+      `DR (${type})`,
+      dr,
+    ]),
+    ['Covers', armor.locations.map(locationLabel).join(', ')],
+    ['DB', armor.db],
+    [
+      '',
+      [
+        armor.flexible ? 'Flexible' : null,
+        armor.concealable ? 'Concealable' : null,
+        armor.frontOnly ? 'Front only' : null,
+        armor.backOnly ? 'Back only' : null,
+      ]
+        .filter(Boolean)
+        .join(', '),
+    ],
+  ];
+  return (
+    <>
+      <Runs items={items} />
+      <Md source={armor.notes} />
     </>
   );
 }
 
-function EquipmentDetails({ item }: { item: InventoryItemOut }) {
+function ItemMechanics({ item }: { item: InventoryItemOut }) {
   const { armor, weaponData, powerstoneData, magicItemData, enchantments } = item;
-  const reduction = item.effectiveWeightReductionPercent ?? item.weightReductionPercent;
   return (
     <>
-      {item.isContainer || reduction ? (
-        <Facts
-          items={[
-            [
-              'Hideaway capacity',
-              item.hideawayCapacityLbs ? pounds(item.hideawayCapacityLbs) : null,
-            ],
-            ['Weight reduction', reduction ? `${reduction}%` : null],
-            ['Effective item weight', pounds(item.effectiveWeightLbs)],
-          ]}
-        />
-      ) : null}
-      {armor ? (
-        <div className="description">
-          <h3>Armor</h3>
-          <Facts
-            items={[
-              ['DR', armor.dr],
-              ['Crushing DR', armor.drCrushing],
-              ...Object.entries(armor.typedDr).map(([type, dr]): Fact => [`DR (${type})`, dr]),
-              ['Coverage', armor.locations.map(locationLabel).join(', ')],
-              ['Defense bonus', armor.db],
-              [
-                'Properties',
-                [
-                  armor.flexible ? 'Flexible' : null,
-                  armor.concealable ? 'Concealable' : null,
-                  armor.frontOnly ? 'Front only' : null,
-                  armor.backOnly ? 'Back only' : null,
-                ]
-                  .filter(Boolean)
-                  .join(', '),
-              ],
-            ]}
-          />
-          <Text value={armor.notes} />
-        </div>
-      ) : null}
+      {armor ? <ArmorLine armor={armor} /> : null}
       {weaponData ? (
-        <div className="description">
-          <h3>{weaponData.db == null ? 'Weapon' : 'Shield'}</h3>
+        <>
           {weaponData.db == null ? null : (
-            <Facts
+            <Runs
               items={[
-                ['Defense bonus', weaponData.db],
-                [
-                  'Wielded side',
-                  weaponData.wieldedSide ? conditionLabel(weaponData.wieldedSide) : null,
-                ],
+                ['Shield DB', weaponData.db],
+                ['Wielded', weaponData.wieldedSide ? conditionLabel(weaponData.wieldedSide) : null],
               ]}
             />
           )}
-          <ul className="details">
-            {weaponModes(weaponData).map((mode) => (
-              <li key={mode.key}>
-                <strong>{mode.name}</strong>
-                <Facts
-                  items={[
-                    ['Damage', mode.damage],
-                    ['Skill', mode.skill ? skillReferenceDisplayName(mode.skill) : null],
-                    ['Reach', mode.reach],
-                    ['Parry modifier', mode.parry],
-                    ['Minimum ST', mode.stRequired],
-                    ['Weapon ST', mode.weaponSt],
-                    ['Accuracy', mode.ranged?.acc],
-                    ['Range', formatRangedRange(mode.ranged?.range)],
-                    ['Rate of fire', mode.ranged?.rof],
-                    ['Shots', mode.ranged?.shots],
-                    ['Bulk', mode.ranged?.bulk],
-                    ['Recoil', mode.ranged?.recoil],
-                  ]}
-                />
-                <Text value={mode.notes} />
-              </li>
-            ))}
-          </ul>
-        </div>
+          {weaponModes(weaponData).map((mode) => (
+            <div key={mode.key} className="mode">
+              <Runs
+                items={[
+                  ['', <strong key="n">{mode.name}</strong>],
+                  ['Damage', mode.damage],
+                  ['Skill', mode.skill ? skillReferenceDisplayName(mode.skill) : null],
+                  ['Reach', mode.reach],
+                  ['Parry', mode.parry],
+                  ['Min ST', mode.stRequired],
+                  ['Weapon ST', mode.weaponSt],
+                  ['Acc', mode.ranged?.acc],
+                  ['Range', formatRangedRange(mode.ranged?.range)],
+                  ['RoF', mode.ranged?.rof],
+                  ['Shots', mode.ranged?.shots],
+                  ['Bulk', mode.ranged?.bulk],
+                  ['Recoil', mode.ranged?.recoil],
+                ]}
+              />
+              <Md source={mode.notes} />
+            </div>
+          ))}
+          <Md source={weaponData.notes} />
+        </>
       ) : null}
       {powerstoneData ? (
-        <div className="description">
-          <h3>Powerstone</h3>
-          <p>
-            {powerstoneData.currentEnergy} / {powerstoneData.maxEnergy} energy
-          </p>
-          <Text value={powerstoneData.notes} />
-        </div>
+        <>
+          <Runs
+            items={[
+              [
+                'Powerstone',
+                `${powerstoneData.currentEnergy} / ${powerstoneData.maxEnergy} energy`,
+              ],
+            ]}
+          />
+          <Md source={powerstoneData.notes} />
+        </>
       ) : null}
       {magicItemData ? (
-        <div className="description">
-          <h3>Item spell</h3>
-          <Facts
+        <>
+          <Runs
             items={[
-              ['Spell', magicItemData.spellName],
+              ['Item spell', magicItemData.spellName],
               ['Power', magicItemData.spellSkillLevel],
               [
-                'Energy cost',
+                'Energy',
                 magicItemData.mode === 'continuous'
                   ? 'Always on'
                   : (magicItemData.energyCost ?? 'Not recorded'),
               ],
             ]}
           />
-          <Text value={magicItemData.notes} />
-        </div>
+          <Md source={magicItemData.notes} />
+        </>
       ) : null}
-      {enchantments.length ? (
-        <div className="description">
-          <h3>Enchantments</h3>
-          <ul className="details">
-            {enchantments.map((enchantment, index) => (
-              <li key={`${enchantment.spellName}:${index}`}>
-                <strong>{enchantment.spellName}</strong>
-                <Facts
-                  items={[
-                    ['Category', enchantment.category],
-                    ['Level', enchantment.level],
-                    ['Power', enchantment.spellLevel],
-                  ]}
-                />
-                <Text value={enchantment.notes} />
-              </li>
-            ))}
-          </ul>
+      {enchantments.map((enchantment, index) => (
+        <div key={`${enchantment.spellName}:${index}`}>
+          <Runs
+            items={[
+              ['Enchantment', enchantment.spellName],
+              ['Category', enchantment.category],
+              ['Level', enchantment.level],
+              ['Power', enchantment.spellLevel],
+            ]}
+          />
+          <Md source={enchantment.notes} />
         </div>
-      ) : null}
+      ))}
     </>
   );
 }
 
-function Equipment({ items }: { items: CharacterDetail['inventory'] }) {
-  const availability = inventoryAvailability(items);
-  const names = new Map(items.map((item) => [item.id, item.name]));
+const DEEP_NESTING = 4;
+
+function InventoryRow({
+  row,
+  tableId,
+  index,
+}: { row: LedgerRow<InventoryItemOut>; tableId: string; index: number }) {
+  const { item, depth, contents } = row;
+  const id = `${tableId}-${index}`;
+  const style = { '--depth': depth } as CSSProperties;
+  const reduction = item.effectiveWeightReductionPercent ?? item.weightReductionPercent;
+  const each =
+    item.quantity !== 1 ? `${pounds(item.weightLbs)} each · ${money(item.cost)} each` : null;
+  const loadDiffers =
+    contents && row.onPlayer && Math.abs(contents.rawLbs - contents.rowLbs) > 0.004;
+  const summary = contents ? (
+    <Runs
+      items={[
+        [
+          '',
+          contents.entries === 0
+            ? 'Empty'
+            : `Contents: ${contents.entries} ${contents.entries === 1 ? 'entry' : 'entries'}`,
+        ],
+        ['', contents.entries > 0 ? `${pounds(contents.rawLbs)} raw` : null],
+        ['', loadDiffers ? `${pounds(contents.rowLbs)} load` : null],
+        ['Hideaway capacity', item.hideawayCapacityLbs ? pounds(item.hideawayCapacityLbs) : null],
+        ['Weight reduction', reduction ? `${reduction}%` : null],
+      ]}
+    />
+  ) : null;
+  const hasMechanics = Boolean(
+    item.armor ||
+      item.weaponData ||
+      item.powerstoneData ||
+      item.magicItemData ||
+      item.enchantments.length,
+  );
+  const deep = depth > DEEP_NESTING;
+  const hasDetail = Boolean(summary || hasMechanics || item.notes?.trim() || deep);
+  const compact = `Qty ${item.quantity} · ${pounds(row.weightLbs)} · ${money(row.costTotal)}`;
   return (
-    <Collection id="equipment" title="Equipment" count={items.length} empty="No equipment.">
-      {items.map((item) => {
-        const container = item.parentId ? names.get(item.parentId) : null;
-        const location = container
-          ? `In ${container}`
-          : item.externalLocation || (item.worn ? 'Carried' : 'Stashed');
-        const details =
-          item.isContainer ||
-          item.weightReductionPercent ||
-          item.effectiveWeightReductionPercent ||
-          item.armor ||
-          item.weaponData ||
-          item.powerstoneData ||
-          item.magicItemData ||
-          item.enchantments.length;
+    <tbody className={depth === 0 ? 'root-start' : undefined}>
+      <tr className="entry">
+        <th scope="row" id={id} style={style}>
+          {depth > 0 ? (
+            <span className="elbow" aria-hidden="true">
+              {row.lastSibling ? '└─' : '├─'}
+            </span>
+          ) : null}
+          {item.name}
+          {depth > 0 ? <span className="sr">, inside {row.parentName}</span> : null}
+          {row.equipped ? <span className="tag"> · Equipped</span> : null}
+          {each ? <span className="meta">{each}</span> : null}
+          <span className="compact meta">{compact}</span>
+        </th>
+        <td className="num wide">{item.quantity}</td>
+        <td className="num wide">{formatEquipmentNumber(row.weightLbs)}</td>
+        <td className="num wide">{formatEquipmentNumber(row.costTotal)}</td>
+      </tr>
+      {hasDetail ? (
+        <tr className="detail">
+          <td colSpan={4} headers={id} style={style}>
+            {summary}
+            {deep ? (
+              <p className="line muted">
+                Inside: {row.parentName} · Depth {depth}
+              </p>
+            ) : null}
+            <ItemMechanics item={item} />
+            <Md source={item.notes} />
+          </td>
+        </tr>
+      ) : null}
+    </tbody>
+  );
+}
+
+function Equipment({ detail }: { detail: CharacterDetail }) {
+  const items = detail.inventory;
+  const groups = buildInventoryLedger(items);
+  const cost = groups.reduce((total, group) => total + group.costTotal, 0);
+  return (
+    <Collection
+      id="equipment"
+      title="Equipment"
+      count={items.length}
+      empty="No equipment."
+      intro="Wt is each item's own load: carried items count their reduced weight, stashed items their full weight. Container costs include their contents."
+    >
+      <p className="line">
+        <strong>{pounds(detail.encumbrance.playerWeightLbs)}</strong> carried ·{' '}
+        <strong>{money(cost)}</strong> total value
+      </p>
+      {groups.map((group, groupIndex) => {
+        const tableId = `inv${groupIndex}`;
         return (
-          <Row
-            key={item.id}
-            name={item.name}
-            meta={[
-              `Qty ${item.quantity}`,
-              item.quantity === 1 ? pounds(item.weightLbs) : `${pounds(item.weightLbs)} each`,
-              `$${formatEquipmentNumber(item.cost)}${item.quantity === 1 ? '' : ' each'}`,
-              location,
-              availability.get(item.id)?.equipped ? 'Equipped' : null,
-            ]}
-            notes={item.notes}
-          >
-            {details ? <EquipmentDetails item={item} /> : null}
-          </Row>
+          <table key={group.key} className="sheet inv">
+            <caption>
+              {group.title}
+              <span className="muted">
+                {' '}
+                · {pounds(group.weightLbs)}
+                {group.onPlayer ? ' load' : ''} · {money(group.costTotal)}
+              </span>
+              {group.unresolved ? (
+                <span className="meta">
+                  These containers contain each other, so their totals are not shown.
+                </span>
+              ) : null}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col" className="num wide">
+                  Qty
+                </th>
+                <th scope="col" className="num wide">
+                  Wt (lb)
+                </th>
+                <th scope="col" className="num wide">
+                  Cost ($)
+                </th>
+              </tr>
+            </thead>
+            {group.rows.map((row, index) => (
+              <InventoryRow key={row.item.id} row={row} tableId={tableId} index={index} />
+            ))}
+          </table>
         );
       })}
     </Collection>
@@ -569,7 +687,7 @@ function CharacterSheet({
   portraitUrl: string | null;
   plainHtml: boolean;
 }) {
-  const { race, traits, skills, techniques, languages, spells, inventory } = detail;
+  const { race, traits, skills, techniques, languages, spells } = detail;
   const racial = race?.snapshot;
   // Mechanically complete racial skills are already projected into detail.skills.
   const racialReferences = detail.racialSkills?.filter(
@@ -585,7 +703,7 @@ function CharacterSheet({
           { most: MOST_SITUATIONS, except: rollSituationsOf(skill) },
         )
       : null;
-    return text === null ? levelLabel(null) : `Level ${text}`;
+    return known ? (text ?? dash) : 'Unavailable';
   };
   const spellLevelsKnown = known && detail.manaLevelKnown;
   let spellIntro: string | undefined;
@@ -596,59 +714,227 @@ function CharacterSheet({
       spellIntro = characterCanCast(detail) ? mana : `${mana} · Cannot cast in current mana`;
     }
   }
+
+  const traitRows: EntryRow[] = [
+    ...traits.map((trait) => ({
+      key: trait.id,
+      name: trait.name,
+      sub: trait.variantName,
+      compact: [conditionLabel(trait.kind)],
+      cells: [conditionLabel(trait.kind), trait.level ?? dash, pts(trait.points)],
+      detail:
+        trait.modifiers.length || trait.notes?.trim() ? (
+          <>
+            {trait.modifiers.map((modifier, index) => (
+              <div key={`${modifier.name}:${index}`} className="mod">
+                <Runs
+                  items={[
+                    ['', <strong key="n">{modifier.name}</strong>],
+                    [
+                      '',
+                      `${conditionLabel(modifier.category)} ${formatSigned(modifier.costValue)}${modifier.costType === 'percent' ? '%' : ' pts'}`,
+                    ],
+                  ]}
+                />
+                <Md source={modifier.description} />
+              </div>
+            ))}
+            <Md source={trait.notes} />
+          </>
+        ) : null,
+    })),
+    ...(racial?.traits ?? []).map((trait) => ({
+      key: `race:${trait.key}`,
+      name: trait.name,
+      sub: `Racial ${conditionLabel(trait.kind).toLowerCase()}`,
+      compact: [conditionLabel(trait.kind)],
+      cells: [conditionLabel(trait.kind), trait.level ?? dash, dash],
+      detail: trait.description?.trim() ? <Md source={trait.description} /> : null,
+    })),
+  ];
+
+  const skillRows: EntryRow[] = [
+    ...skills.map((skill) => {
+      const [level, otherwise] = standingParts(String(skillLevel(skill)));
+      return {
+        key: skill.id,
+        name: skillDisplayName(skill.name, skill.specialization),
+        sub:
+          [
+            skill.racialTrainingPoints
+              ? `${pts(skill.racialTrainingPoints)} racial training points`
+              : skill.raceGranted
+                ? 'Racial'
+                : null,
+            otherwise,
+          ]
+            .filter(Boolean)
+            .join(' · ') || null,
+        compact: [
+          `${skill.attribute}/${skill.difficulty}`,
+          skill.techLevel == null ? null : `TL ${skill.techLevel}`,
+        ],
+        cells: [
+          `${skill.attribute}/${skill.difficulty}`,
+          skill.techLevel ?? dash,
+          level,
+          skill.raceGranted ? dash : pts(skill.points),
+        ],
+        detail: skill.notes?.trim() ? <Md source={skill.notes} /> : null,
+      };
+    }),
+    ...(racialReferences ?? []).map((skill) => ({
+      key: `race:${skill.key}`,
+      name: skillDisplayName(skill.name, skill.specialization),
+      sub: 'Racial training',
+      compact: [skill.techLevel == null ? null : `TL ${skill.techLevel}`],
+      cells: [
+        dash,
+        skill.techLevel ?? dash,
+        levelCell(skill.effectiveLevel, known),
+        pts(skill.points),
+      ],
+      detail: skill.description?.trim() ? <Md source={skill.description} /> : null,
+    })),
+  ];
+
+  const techniqueRows: EntryRow[] = techniques.map((technique) => {
+    const defaults = `${skillReferenceDisplayName(technique.defaultSkillName)}${technique.defaultModifier ? ` ${formatSigned(technique.defaultModifier)}` : ''}`;
+    return {
+      key: technique.id,
+      name: technique.name,
+      compact: [`Defaults to ${defaults}`, TECHNIQUE_DIFFICULTY_LABELS[technique.difficulty]],
+      cells: [
+        defaults,
+        TECHNIQUE_DIFFICULTY_LABELS[technique.difficulty],
+        levelCell(technique.level, known),
+        pts(technique.points),
+      ],
+      detail: technique.notes?.trim() ? <Md source={technique.notes} /> : null,
+    };
+  });
+
+  const languageRows: EntryRow[] = languages.map((language) => ({
+    key: language.id,
+    name: language.name,
+    compact: [
+      `Spoken: ${FLUENCY_LABELS[language.spokenFluency]}`,
+      `Written: ${FLUENCY_LABELS[language.writtenFluency]}`,
+    ],
+    cells: [
+      FLUENCY_LABELS[language.spokenFluency],
+      FLUENCY_LABELS[language.writtenFluency],
+      pts(language.points),
+    ],
+    detail: language.notes?.trim() ? <Md source={language.notes} /> : null,
+  }));
+
+  const spellRows: EntryRow[] = spells.map((spell) => {
+    const resolved = spellLevelsKnown && spell.level != null;
+    const baseCost =
+      resolved && spell.effectiveCost !== spell.baseEnergyCost ? spell.baseEnergyCost : null;
+    const baseUpkeep =
+      !resolved || spell.maintenanceCost !== spell.effectiveMaintenanceCost
+        ? spell.maintenanceCost
+        : null;
+    const cost = resolved ? spell.effectiveCost : `Base ${spell.baseEnergyCost}`;
+    const upkeep =
+      resolved && spell.effectiveMaintenanceCost != null ? spell.effectiveMaintenanceCost : dash;
+    const hasDetail =
+      spell.castingTime ||
+      spell.duration ||
+      spell.prerequisites ||
+      baseCost != null ||
+      baseUpkeep != null ||
+      spell.notes?.trim();
+    return {
+      key: spell.id,
+      name: spell.name,
+      compact: [
+        spell.college,
+        `IQ/${spell.difficulty}`,
+        `Cost ${cost}`,
+        upkeep === dash ? null : `Upkeep ${upkeep}`,
+      ],
+      cells: [
+        spell.college,
+        `IQ/${spell.difficulty}`,
+        spell.level == null ? 'Unlearned' : levelCell(resolved ? spell.level : null, true),
+        cost,
+        upkeep,
+        pts(spell.points),
+      ],
+      detail: hasDetail ? (
+        <>
+          <Runs
+            items={[
+              ['Casting time', spell.castingTime],
+              ['Duration', spell.duration],
+              ['Base cost', baseCost],
+              ['Base upkeep', baseUpkeep],
+            ]}
+          />
+          {spell.prerequisites?.trim() ? (
+            <>
+              <p className="line runs">
+                <span className="k">Prerequisites</span>
+              </p>
+              <Md source={spell.prerequisites} />
+            </>
+          ) : null}
+          <Md source={spell.notes} />
+        </>
+      ) : null,
+    };
+  });
+
+  const spellColumns: Column[] = [
+    { label: 'College', wide: true },
+    { label: 'Diff', wide: true },
+    { label: 'Level', num: true },
+    { label: 'Cost', num: true, wide: true },
+    { label: 'Upkeep', num: true, wide: true },
+    { label: 'Pts', num: true },
+  ];
+
   return (
     <Document title={`${detail.name} — Sunbolt character sheet`} enhance={!plainHtml}>
-      <header>
+      <header className="top">
         {portraitUrl ? (
           <img
+            className="portrait"
             alt="Character portrait"
             src={portraitUrl}
-            width="96"
-            height="96"
+            width="72"
+            height="72"
             loading="lazy"
             referrerPolicy="no-referrer"
           />
         ) : null}
         <div>
-          <p className="muted">Sunbolt · Character sheet</p>
+          <p className="kicker">Sunbolt · Read-only · Refresh for the latest saved sheet</p>
           <h1>{detail.name}</h1>
-          <p className="muted">Read-only · Refresh for the latest saved sheet.</p>
-          <Facts
-            items={[
-              ['Race', raceName(race)],
-              ['Age', detail.age],
-              ['Birthdate', detail.birthdate],
-              ['Height', detail.height],
-              ['Weight', detail.weight],
-              ['Tech level', detail.techLevel],
-            ]}
-          />
+          <dl className="idfacts">
+            {(
+              [
+                ['Race', raceName(race)],
+                ['Age', detail.age],
+                ['Birthdate', detail.birthdate],
+                ['Height', detail.height],
+                ['Weight', detail.weight],
+                ['TL', detail.techLevel],
+              ] as const
+            )
+              .filter(([, value]) => present(value))
+              .map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+          </dl>
         </div>
       </header>
-      {detail.appearance?.trim() ? (
-        <details className="description" open>
-          <summary className="row-title">Description</summary>
-          <div className="row-detail">
-            <Text value={detail.appearance} />
-          </div>
-        </details>
-      ) : null}
-      {racial && (racial.description?.trim() || racial.features.length) ? (
-        <details className="description">
-          <summary className="row-title">Race description</summary>
-          <div className="row-detail">
-            <Text value={racial.description} />
-            {racial.features.length ? (
-              <ul>
-                {racial.features.map((feature, index) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: Static HTML never reconciles these unkeyed strings.
-                  <li key={`${feature}:${index}`}>{feature}</li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        </details>
-      ) : null}
       <nav id="sheet-navigation" aria-label="Character sheet sections">
         <a href="#overview">Overview</a>
         <a href="#traits">Traits</a>
@@ -659,181 +945,77 @@ function CharacterSheet({
         <a href="#equipment">Equipment</a>
         {!plainHtml && <a href="?view=html">Plain HTML</a>}
       </nav>
-      <SheetSections>
-        <div id="overview">
-          <Overview detail={detail} known={known} />
-        </div>
-        <Collection
-          id="traits"
-          title="Traits"
-          count={traits.length + (racial?.traits.length ?? 0)}
-          empty="No traits."
-        >
-          {traits.map((trait) => (
-            <Row
-              key={trait.id}
-              name={trait.name}
-              notes={trait.notes}
-              meta={[
-                conditionLabel(trait.kind),
-                trait.variantName,
-                trait.level == null ? null : levelLabel(trait.level),
-                pointCost(trait.points),
-              ]}
-            >
-              {trait.modifiers.length ? (
-                <ul className="details">
-                  {trait.modifiers.map((modifier, index) => (
-                    <li key={`${modifier.name}:${index}`}>
-                      <strong>{modifier.name}</strong>{' '}
-                      <span className="muted">
-                        {conditionLabel(modifier.category)} · {formatSigned(modifier.costValue)}
-                        {modifier.costType === 'percent' ? '%' : ' pts'}
-                      </span>
-                      <Text value={modifier.description} />
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </Row>
-          ))}
-          {racial?.traits.map((trait) => (
-            <Row
-              key={`race:${trait.key}`}
-              name={trait.name}
-              notes={trait.description}
-              meta={[
-                `Racial ${conditionLabel(trait.kind).toLowerCase()}`,
-                trait.level == null ? null : levelLabel(trait.level),
-              ]}
-            />
-          ))}
-        </Collection>
-        <Collection
-          id="skills"
-          title="Skills"
-          count={skills.length + (racialReferences?.length ?? 0)}
-          empty="No skills."
-        >
-          {skills.map((skill) => (
-            <Row
-              key={skill.id}
-              name={skillDisplayName(skill.name, skill.specialization)}
-              notes={skill.notes}
-              meta={[
-                skillLevel(skill),
-                `${skill.attribute}/${skill.difficulty}`,
-                skill.techLevel == null ? null : `TL ${skill.techLevel}`,
-                skill.raceGranted ? null : pointCost(skill.points),
-                skill.racialTrainingPoints
-                  ? `${pointCost(skill.racialTrainingPoints)} racial training`
-                  : null,
-              ]}
-            />
-          ))}
-          {racialReferences?.map((skill) => (
-            <Row
-              key={`race:${skill.key}`}
-              name={skillDisplayName(skill.name, skill.specialization)}
-              notes={skill.description}
-              meta={[
-                levelLabel(known ? skill.effectiveLevel : null),
-                skill.techLevel == null ? null : `TL ${skill.techLevel}`,
-                `${pointCost(skill.points)} racial training`,
-              ]}
-            />
-          ))}
-        </Collection>
+      {createElement(
+        'share-sections',
+        null,
+        <Overview detail={detail} known={known} />,
+        <Collection id="traits" title="Traits" count={traitRows.length} empty="No traits.">
+          <EntryTable
+            nameLabel="Trait"
+            columns={[
+              { label: 'Kind', wide: true },
+              { label: 'Level', num: true },
+              { label: 'Pts', num: true },
+            ]}
+            rows={traitRows}
+          />
+        </Collection>,
+        <Collection id="skills" title="Skills" count={skillRows.length} empty="No skills.">
+          <EntryTable
+            nameLabel="Skill"
+            columns={[
+              { label: 'Attr/Diff', wide: true },
+              { label: 'TL', num: true, wide: true },
+              { label: 'Level', num: true },
+              { label: 'Pts', num: true },
+            ]}
+            rows={skillRows}
+          />
+        </Collection>,
         <Collection
           id="techniques"
           title="Techniques"
-          count={techniques.length}
+          count={techniqueRows.length}
           empty="No techniques."
         >
-          {techniques.map((technique) => (
-            <Row
-              key={technique.id}
-              name={technique.name}
-              notes={technique.notes}
-              meta={[
-                levelLabel(known ? technique.level : null),
-                TECHNIQUE_DIFFICULTY_LABELS[technique.difficulty],
-                `Defaults to ${skillReferenceDisplayName(technique.defaultSkillName)}${technique.defaultModifier ? ` ${formatSigned(technique.defaultModifier)}` : ''}`,
-                pointCost(technique.points),
-              ]}
-            />
-          ))}
-        </Collection>
-        <Collection id="languages" title="Languages" count={languages.length} empty="No languages.">
-          {languages.map((language) => (
-            <Row
-              key={language.id}
-              name={language.name}
-              notes={language.notes}
-              meta={[
-                `Spoken: ${FLUENCY_LABELS[language.spokenFluency]}`,
-                `Written: ${FLUENCY_LABELS[language.writtenFluency]}`,
-                pointCost(language.points),
-              ]}
-            />
-          ))}
-        </Collection>
+          <EntryTable
+            nameLabel="Technique"
+            columns={[
+              { label: 'Defaults to', wide: true },
+              { label: 'Difficulty', wide: true },
+              { label: 'Level', num: true },
+              { label: 'Pts', num: true },
+            ]}
+            rows={techniqueRows}
+          />
+        </Collection>,
+        <Collection
+          id="languages"
+          title="Languages"
+          count={languageRows.length}
+          empty="No languages."
+        >
+          <EntryTable
+            nameLabel="Language"
+            columns={[
+              { label: 'Spoken', wide: true },
+              { label: 'Written', wide: true },
+              { label: 'Pts', num: true },
+            ]}
+            rows={languageRows}
+          />
+        </Collection>,
         <Collection
           id="spells"
           title="Spells"
-          count={spells.length}
+          count={spellRows.length}
           empty="No spells."
           intro={spellIntro}
         >
-          {spells.map((spell) => {
-            const resolved = spellLevelsKnown && spell.level != null;
-            const baseCost =
-              resolved && spell.effectiveCost !== spell.baseEnergyCost
-                ? spell.baseEnergyCost
-                : null;
-            const baseUpkeep =
-              !resolved || spell.maintenanceCost !== spell.effectiveMaintenanceCost
-                ? spell.maintenanceCost
-                : null;
-            const hasDetails =
-              spell.castingTime ||
-              spell.duration ||
-              spell.prerequisites ||
-              baseCost != null ||
-              baseUpkeep != null;
-            return (
-              <Row
-                key={spell.id}
-                name={spell.name}
-                notes={spell.notes}
-                meta={[
-                  spell.level == null ? 'Unlearned' : levelLabel(resolved ? spell.level : null),
-                  spell.college,
-                  `IQ/${spell.difficulty}`,
-                  pointCost(spell.points),
-                  resolved ? `Cost ${spell.effectiveCost}` : `Base cost ${spell.baseEnergyCost}`,
-                  resolved && spell.effectiveMaintenanceCost != null
-                    ? `Upkeep ${spell.effectiveMaintenanceCost}`
-                    : null,
-                ]}
-              >
-                {hasDetails ? (
-                  <Facts
-                    items={[
-                      ['Casting time', spell.castingTime],
-                      ['Duration', spell.duration],
-                      ['Prerequisites', spell.prerequisites],
-                      ['Base cost', baseCost],
-                      ['Base upkeep', baseUpkeep],
-                    ]}
-                  />
-                ) : null}
-              </Row>
-            );
-          })}
-        </Collection>
-        <Equipment items={inventory} />
-      </SheetSections>
+          <EntryTable nameLabel="Spell" columns={spellColumns} rows={spellRows} />
+        </Collection>,
+        <Equipment detail={detail} />,
+      )}
     </Document>
   );
 }
@@ -843,8 +1025,11 @@ export async function renderPublicCharacter(
   portraitUrl: string | null,
   plainHtml: boolean,
 ): Promise<string> {
+  const markdown = await renderMarkdownSources(collectMarkdownSources(detail));
   return serialize(
-    <CharacterSheet detail={detail} portraitUrl={portraitUrl} plainHtml={plainHtml} />,
+    <MarkdownContext.Provider value={markdown}>
+      <CharacterSheet detail={detail} portraitUrl={portraitUrl} plainHtml={plainHtml} />
+    </MarkdownContext.Provider>,
   );
 }
 
@@ -902,7 +1087,7 @@ export async function publicCharacterHtml(
 const unavailablePage = serialize(
   <Document title="Character sheet unavailable — Sunbolt">
     <h1>Character sheet unavailable</h1>
-    <p className="description">This link no longer opens a character sheet.</p>
+    <p className="intro">This link no longer opens a character sheet.</p>
   </Document>,
 );
 
