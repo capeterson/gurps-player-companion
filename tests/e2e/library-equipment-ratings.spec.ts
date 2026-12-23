@@ -95,8 +95,7 @@ test('equipment ratings snapshot into inventory and LC follows the campaign rule
     await expect
       .poll(() => apiRequest(page, 'GET', `/campaigns/${campaign.id}`))
       .toMatchObject({ enforceLegalityClass: enabled });
-    if (await dialog.isVisible())
-      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dialog).toBeHidden();
   };
   const equipmentEditor = async () => {
     await page.getByRole('button', { name: `Edit ${rated}`, exact: true }).click();
