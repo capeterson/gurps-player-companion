@@ -47,6 +47,7 @@ export interface GroupGearPanelProps {
   /** Campaign members may change the pool; guest previews only read it. */
   canEdit: boolean;
   viewerId: string | null;
+  enforceLegalityClass?: boolean | undefined;
   campaign: Pick<CampaignSummary, 'ownerId' | 'viewerRole' | 'allowGmCharacterEditing'>;
   members: readonly CampaignMemberOut[] | undefined;
   /** The sheet that linked here, preferred as the Take destination. */
@@ -57,6 +58,7 @@ export function GroupGearPanel({
   campaignId,
   canEdit,
   viewerId,
+  enforceLegalityClass = true,
   campaign,
   members,
   preferredCharacterId,
@@ -376,6 +378,7 @@ export function GroupGearPanel({
                       campaignId={campaignId}
                       canEdit={canEdit}
                       canTake={canTake}
+                      enforceLegalityClass={enforceLegalityClass}
                       hidden={!search?.matches}
                       revealKeys={search?.revealKeys ?? new Set()}
                       onTake={(target, trigger) => setTaking({ entry: target, trigger })}

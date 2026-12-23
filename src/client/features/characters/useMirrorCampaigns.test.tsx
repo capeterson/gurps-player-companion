@@ -40,26 +40,35 @@ afterEach(async () => {
 });
 
 describe('useMirrorCampaigns', () => {
-  it('retains REST campaign house rules when replacing a synced Dexie row', async () => {
+  it('retains REST campaign rules when replacing a synced Dexie row', async () => {
     const houseRules = campaignHouseRules.parse({
       ruleSet: 'j_talisar',
       protectNaturalDr: true,
       enchantedItemPricing: true,
     });
-    const campaign = campaignRow({ houseRules, skillPrerequisitePolicy: 'warn', revision: 354 });
+    const campaign = campaignRow({
+      houseRules,
+      skillPrerequisitePolicy: 'warn',
+      enforceLegalityClass: false,
+      revision: 354,
+    });
 
     await getLocalDb().campaigns.put({
       ...campaign,
       houseRules: campaignHouseRules.parse({}),
       experimentalTurnTracker: false,
+      enforceLegalityClass: true,
     });
 
     renderHook(() => useMirrorCampaigns([campaign]));
 
     await waitFor(async () => {
-      expect((await getLocalDb().campaigns.get(CAMPAIGN_ID))?.houseRules).toEqual(houseRules);
-      expect((await getLocalDb().campaigns.get(CAMPAIGN_ID))?.experimentalTurnTracker).toBe(true);
-      expect((await getLocalDb().campaigns.get(CAMPAIGN_ID))?.skillPrerequisitePolicy).toBe('warn');
+      expect(await getLocalDb().campaigns.get(CAMPAIGN_ID)).toMatchObject({
+        houseRules,
+        experimentalTurnTracker: true,
+        skillPrerequisitePolicy: 'warn',
+        enforceLegalityClass: false,
+      });
     });
   });
 

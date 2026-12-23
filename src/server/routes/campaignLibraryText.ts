@@ -1,7 +1,7 @@
 /** Campaign-library entries read and written as printed lines, for agents and bulk imports. */
 import { randomUUID } from 'node:crypto';
 import { createRoute, z } from '@hono/zod-openapi';
-import { inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { HTTPException } from 'hono/http-exception';
 import type { EntryContext, EntryFields } from '../../shared/domain/entryText/contract.ts';
@@ -37,6 +37,7 @@ import { requireCampaignMember, requireCampaignOwner } from '../auth/permissions
 import { type AuditTx, withAudit } from '../db/auditContext.ts';
 import { getDb } from '../db/client.ts';
 import { isUniqueViolation } from '../db/errors.ts';
+import { campaigns } from '../db/schema.ts';
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
 import {
   advanceLibraryCampaignRevision,
@@ -155,6 +156,7 @@ class BatchLibrary implements EntryContext {
   constructor(
     readonly graph: LibraryGraph,
     drafts: readonly Draft[],
+    readonly enforceLegalityClass: boolean,
   ) {
     this.names = Object.fromEntries(
       LIBRARY_SECTIONS.map((section) => {
@@ -399,6 +401,11 @@ async function applyLibraryText(
 ): Promise<LibraryTextEntryResult[]> {
   // Touching the campaign row also makes concurrent library writes wait their turn.
   await advanceLibraryCampaignRevision(tx, campaignId);
+  const [campaign] = await tx
+    .select({ enforceLegalityClass: campaigns.enforceLegalityClass })
+    .from(campaigns)
+    .where(and(eq(campaigns.id, campaignId), isNull(campaigns.deletedAt)));
+  if (!campaign) throw new HTTPException(404, { message: 'Campaign not found' });
   const graph = await loadLibraryGraph(tx, campaignId);
   const { rows: allotted } = await tx.execute<{ id: string }>(
     sql`select uuidv7() as id from generate_series(1, ${submitted.length})`,
@@ -431,7 +438,7 @@ async function applyLibraryText(
     return draft;
   });
 
-  const library = new BatchLibrary(graph, drafts);
+  const library = new BatchLibrary(graph, drafts, campaign.enforceLegalityClass);
   const batch = new LibraryBatch(graph);
   readDrafts(drafts, library);
   settleOutcomes(drafts, library);
@@ -565,7 +572,11 @@ router.openapi(
           .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1)),
       ]),
     ) as unknown as Record<LibrarySectionKey, Row[]>;
-    const context = new BatchLibrary(visible as unknown as LibraryGraph, []);
+    const context = new BatchLibrary(
+      visible as unknown as LibraryGraph,
+      [],
+      campaign.enforceLegalityClass,
+    );
     const wanted = search && canonicalLibraryKey(search);
     const matching = LIBRARY_SECTIONS.filter((key) => !section || section === key).flatMap((key) =>
       visible[key]

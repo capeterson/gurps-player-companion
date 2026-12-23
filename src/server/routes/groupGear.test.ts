@@ -221,14 +221,21 @@ describe('group gear over REST', () => {
       cost: 50,
       worn: true,
       equipped: true,
+      techLevel: { min: 5, max: 8 },
+      superscience: true,
+      legalityClass: 0,
     });
     const pouch = await addItem(s.member.token, s.characterId, {
       name: 'Pouch',
       isContainer: true,
       parentId: chest.id,
+      legalityClass: 3,
     });
     await addItem(s.member.token, s.characterId, { name: 'Gem', quantity: 3, parentId: pouch.id });
     const keep = await addItem(s.member.token, s.characterId, { name: 'Dagger' });
+    await ok(s.owner.token, `/campaigns/${s.campaignId}`, 'PATCH', {
+      enforceLegalityClass: false,
+    });
 
     const entry = await ok<Entry>(s.member.token, s.gear, 'POST', {
       // The body's own fields are only the optimistic copy.
@@ -236,10 +243,18 @@ describe('group gear over REST', () => {
       quantity: 99,
       from: { characterId: s.characterId, inventoryItemId: chest.id },
     });
-    expect(entry).toMatchObject({ name: 'Travel chest', quantity: 1, weightLbs: 20, cost: 50 });
+    expect(entry).toMatchObject({
+      name: 'Travel chest',
+      quantity: 1,
+      weightLbs: 20,
+      cost: 50,
+      techLevel: { min: 5, max: 8 },
+      superscience: true,
+      legalityClass: 0,
+    });
     expect(entry.details.isContainer).toBe(true);
     expect(entry.details.contents).toEqual([
-      expect.objectContaining({ key: pouch.id, parentKey: null, name: 'Pouch' }),
+      expect.objectContaining({ key: pouch.id, parentKey: null, name: 'Pouch', legalityClass: 3 }),
       expect.objectContaining({ parentKey: pouch.id, name: 'Gem', quantity: 3 }),
     ]);
     expect((await inventory(s.member.token, s.characterId)).map((i) => i.id)).toEqual([keep.id]);
@@ -255,6 +270,15 @@ describe('group gear over REST', () => {
       .where(eq(entityHistory.entityId, entry.id));
     expect(deleted?.batchId).toBeString();
     expect(deleted?.batchId).toBe(inserted?.batchId ?? 'missing');
+
+    await ok(s.member.token, `${s.gear}/${entry.id}/take`, 'POST', { characterId: s.characterId });
+    const taken = await inventory(s.member.token, s.characterId);
+    expect(taken.find((item) => item.name === 'Travel chest')).toMatchObject({
+      techLevel: { min: 5, max: 8 },
+      superscience: true,
+      legalityClass: 0,
+    });
+    expect(taken.find((item) => item.name === 'Pouch')).toMatchObject({ legalityClass: 3 });
   });
 
   it('gives part of a stack and refuses splitting containers with contents or powerstones', async () => {
@@ -474,6 +498,158 @@ describe('group gear over REST', () => {
       characterId: elsewhere.id,
     });
     expect(outside.status).toBe(400);
+  });
+});
+
+describe('equipment ratings over REST and /sync', () => {
+  it('keeps TL and superscience independent of LC and preserves owned LC when enforcement is off', async () => {
+    const s = await setup('equipment-ratings');
+    const rating = { techLevel: { min: 0, max: 2 }, superscience: true, legalityClass: 0 };
+    const libraryPath = `/campaigns/${s.campaignId}/library/items`;
+    const definition = await ok<{ id: string }>(s.owner.token, libraryPath, 'POST', {
+      name: 'Prototype',
+      ...rating,
+    });
+    expect(definition).toMatchObject(rating);
+    const existing = await addItem(s.member.token, s.characterId, {
+      name: 'Old prototype',
+      libraryItemId: definition.id,
+      ...rating,
+    });
+    expect(existing).toMatchObject(rating);
+    await ok(s.owner.token, `/campaigns/${s.campaignId}`, 'PATCH', {
+      enforceLegalityClass: false,
+    });
+    const inv = `/characters/${s.characterId}/inventory`;
+    const bought = await addItem(s.member.token, s.characterId, {
+      name: 'New prototype',
+      libraryItemId: definition.id,
+      ...rating,
+    });
+    expect(bought).toMatchObject({ ...rating, legalityClass: null });
+    const edited = await ok<{ item: Item }>(s.member.token, `${inv}/${existing.id}`, 'PATCH', {
+      legalityClass: null,
+      superscience: false,
+    });
+    expect(edited.item).toMatchObject({ ...rating, superscience: false });
+    expect(
+      (await call(s.member.token, `${inv}/${existing.id}`, 'PATCH', { legalityClass: '0' })).status,
+    ).toBe(422);
+
+    const syncTarget = { entityClass: 'character_inventory', parentId: s.characterId };
+    const queuedId = crypto.randomUUID();
+    expect(
+      (
+        await sync(s.member.token, {
+          ...syncTarget,
+          entityId: queuedId,
+          command: 'create',
+          attemptedValue: { name: 'Queued prototype', libraryItemId: definition.id, ...rating },
+        })
+      ).status,
+    ).toBe('applied');
+    expect(
+      (
+        await sync(s.member.token, {
+          ...syncTarget,
+          entityId: existing.id,
+          command: 'patch',
+          fieldPath: 'legalityClass',
+          attemptedValue: 4,
+        })
+      ).status,
+    ).toBe('applied');
+    expect(
+      (
+        await sync(s.member.token, {
+          ...syncTarget,
+          entityId: existing.id,
+          command: 'patch',
+          fieldPath: 'techLevel',
+          attemptedValue: { min: 8, max: 1 },
+        })
+      ).status,
+    ).toBe('rejected');
+
+    const cursor = await ok<SyncCursorResponse>(s.member.token, '/sync/cursor', 'POST', {
+      cursors: [
+        { entityClass: 'character_inventory', sinceRevision: 0 },
+        { entityClass: 'campaign_library_item', sinceRevision: 0 },
+      ],
+    });
+    const byId = new Map(cursor.changes.map((row) => [row.entityId, row.data]));
+    expect(byId.get(queuedId)).toMatchObject({ ...rating, legalityClass: null });
+    expect(byId.get(existing.id)).toMatchObject({ ...rating, superscience: false });
+    expect(byId.get(definition.id)).toMatchObject(rating);
+  });
+
+  it('drops LC from new group stock but preserves it on edits while enforcement is off', async () => {
+    const s = await setup('stock-ratings');
+    const existing = await ok<Entry>(s.member.token, s.gear, 'POST', {
+      name: 'Old stock',
+      legalityClass: 0,
+    });
+    await ok(s.owner.token, `/campaigns/${s.campaignId}`, 'PATCH', {
+      enforceLegalityClass: false,
+    });
+    const added = await ok<Entry>(s.member.token, s.gear, 'POST', {
+      name: 'New stock',
+      techLevel: { min: 3, max: 3 },
+      superscience: true,
+      legalityClass: 2,
+      details: {
+        isContainer: true,
+        contents: [
+          {
+            key: 'a',
+            parentKey: null,
+            name: 'Lens',
+            quantity: 1,
+            weightLbs: 1,
+            cost: 10,
+            legalityClass: 1,
+          },
+        ],
+      },
+    });
+    expect(added).toMatchObject({
+      techLevel: { min: 3, max: 3 },
+      superscience: true,
+      legalityClass: null,
+      details: { contents: [{ name: 'Lens', legalityClass: null }] },
+    });
+    expect(
+      await ok<Entry>(s.member.token, `${s.gear}/${existing.id}`, 'PATCH', { legalityClass: null }),
+    ).toMatchObject({ legalityClass: 0 });
+    const target = {
+      entityClass: 'campaign_shared_item',
+      parentId: s.campaignId,
+      entityId: existing.id,
+      command: 'patch',
+    };
+    expect(
+      (
+        await sync(s.member.token, {
+          ...target,
+          fieldPath: 'legalityClass',
+          attemptedValue: 4,
+        })
+      ).status,
+    ).toBe('applied');
+    expect(
+      (
+        await sync(s.member.token, {
+          ...target,
+          fieldPath: 'techLevel',
+          attemptedValue: { min: 9, max: 11 },
+        })
+      ).status,
+    ).toBe('applied');
+    const cursor = await pull(s.member.token);
+    expect(cursor.changes.find((row) => row.entityId === existing.id)?.data).toMatchObject({
+      techLevel: { min: 9, max: 11 },
+      legalityClass: 0,
+    });
   });
 });
 

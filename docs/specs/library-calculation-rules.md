@@ -195,6 +195,15 @@ a different price. Independent library writes remain parallel.
 
 ## Equipment modes and facets
 
+Library items can record a tech level or inclusive tech-level range (0–12), an
+independent Superscience marker, and a Legality Class rating (integer 0–4 or
+unrecorded). Acquisition copies the item’s ratings; the campaign tech level
+never fills or restricts them. Inventory overrides do not change the library.
+Campaign **Enforce Legality Class** defaults on; when off, equipment views
+omit LC and new acquisitions have no LC rating. Ratings on existing items
+are retained. Re-enabling reveals recorded LC without backfilling items or
+deciding what is legal in a jurisdiction.
+
 `weaponData.modes` is the ordered authoritative list, with unique stable keys.
 Each mode independently carries name, skill, damage, reach, parry, minimum ST,
 ranged statistics, notes and preserved source-row text. Legacy primary and
@@ -203,6 +212,16 @@ resolved once during conversion. Modes in the new shape do not inherit omitted
 values from each other. A compatibility primary projection remains for old
 consumers. Weapon effects select stable `modeKey`; legacy mode names remain
 accepted. Item-level Parry/Block effects do not accept an attack-mode restriction.
+
+A ranged mode can record **Ammo weight** in pounds per full reload, projectile,
+power cell or pack. Library authors write it on the **Attack** line (for example,
+`Ammo weight 0.4 lb per full reload`); it survives reading and rewriting the
+entry, YAML export/import and copying the library item to inventory. On an owned
+item, edit it for the relevant attack under **More options**. An unrecorded value
+is omitted from details and is never inferred from Shots or source text. It is
+informational only: it does not track or consume ammunition or affect attack
+rolls, item or carried weight, or encumbrance.
+
 The character inventory editor preserves these stable keys internally and never
 exposes them as editable fields. It edits **Attack name** and **Source reference**
 instead, with automatic keys for newly added alternate attacks. Linked enchantment

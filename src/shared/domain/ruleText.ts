@@ -1,4 +1,4 @@
-import { type RangedRange, type WeaponMode, weaponMode } from '../schemas/inventory.ts';
+import { type RangedRange, type WeaponMode, ammoWeight, weaponMode } from '../schemas/inventory.ts';
 /**
  * Reads and writes library rules as the lines a GURPS book prints:
  * "First Aid−12, Physician−5, or Veterinary−5", "IQ 12+ and Magery 0+",
@@ -15,6 +15,7 @@ import { type RangedRange, type WeaponMode, weaponMode } from '../schemas/invent
  */
 import type { SkillDefault, SkillDefaults, SkillPrerequisite } from '../schemas/skillRules.ts';
 import { skillDefaults, skillPrerequisite } from '../schemas/skillRules.ts';
+import { AMMO_WEIGHT_BASES, formatAmmoWeight } from './ammoWeight.ts';
 
 export interface RuleNames {
   readonly skills: readonly string[];
@@ -897,6 +898,9 @@ export function readTraitCost(text: string): RuleRead<TraitCostLine> {
 // ----------------------------------------------------------------- attacks
 
 const amount = '(?:\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)';
+const AMMO_BASES = ammoWeight.shape.per.options;
+const AMMO_CLAUSE =
+  /\s*([+\-−–]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)\s+(?:lbs?|pounds?)\s+per\s+([^,;]+)/iy;
 /** Values a line carries bare. Anything else is kept, but only in quotes. */
 const BARE = {
   damage:
@@ -937,6 +941,7 @@ function attackText(mode: WeaponMode, quoted: boolean): string {
   if (ranged?.range != null) parts.push(rangeText(ranged.range));
   if (ranged?.rof != null) parts.push(free('RoF', ranged.rof, false));
   if (ranged?.shots != null) parts.push(free('Shots', ranged.shots, false));
+  if (mode.ammoWeight != null) parts.push(`Ammo weight ${formatAmmoWeight(mode.ammoWeight)}`);
   if (mode.stRequired != null) parts.push(`ST ${mode.stRequired}`);
   if (mode.weaponSt != null) parts.push(`weapon ST ${mode.weaponSt}`);
   if (ranged?.bulk != null) parts.push(`Bulk ${plain(ranged.bulk)}`);
@@ -957,6 +962,7 @@ interface AttackLine {
   skill?: string;
   stRequired?: number;
   weaponSt?: number;
+  ammoWeight?: NonNullable<WeaponMode['ammoWeight']>;
   ranged?: NonNullable<WeaponMode['ranged']>;
 }
 const NUMBERS: readonly {
@@ -1105,7 +1111,23 @@ function attackLine(reader: Reader): AttackLine {
       ]);
     } else if (reader.take(/RoF\b\s*:?/iy)) ranged.rof = text('RoF');
     else if (reader.take(/Shots\b\s*:?/iy)) ranged.shots = text('Shots');
-    else if (reader.take(/reach\b\s*:?/iy)) line.reach = text('reach');
+    else if (reader.take(/Ammo\s+weight\b/iy)) {
+      const end = reader.pos + (reader.match(/[^,;]*/y)?.[0].length ?? 0);
+      const found = reader.take(AMMO_CLAUSE);
+      const basis = fold(found?.[2] ?? '');
+      const per = AMMO_BASES.find((key) => AMMO_WEIGHT_BASES[key].toLowerCase() === basis);
+      if (!found || !per)
+        return fail(
+          at,
+          end,
+          'Write “Ammo weight 0.4 lb per full reload” with an amount in pounds and a basis: full reload, projectile, power cell, or pack.',
+        );
+      const checked = ammoWeight.safeParse({ weightLbs: integer(found[1] ?? ''), per });
+      if (!checked.success)
+        return fail(at, end, 'Ammo weight must be greater than 0 and at most 1,000,000 lb.');
+      once('ammo weight', at);
+      line.ammoWeight = checked.data;
+    } else if (reader.take(/reach\b\s*:?/iy)) line.reach = text('reach');
     else if (reader.take(/parry\b\s*:?/iy)) line.parry = text('parry');
     else if (reader.take(/damage\b\s*:?/iy) || reader.match(/(?:sw|thr|spec)(?![a-z])|\d/iy))
       line.damage = text('damage');
@@ -1127,7 +1149,15 @@ function attackLine(reader: Reader): AttackLine {
   return line;
 }
 
-const SHOWN = ['damage', 'reach', 'parry', 'skill', 'stRequired', 'weaponSt'] as const;
+const SHOWN = [
+  'damage',
+  'reach',
+  'parry',
+  'skill',
+  'stRequired',
+  'weaponSt',
+  'ammoWeight',
+] as const;
 const SHOWN_RANGED = ['acc', 'range', 'rof', 'shots', 'bulk', 'recoil'] as const;
 /** Read values over stored ones: a removed value goes, and a stored null stays null. */
 function mergeShown(

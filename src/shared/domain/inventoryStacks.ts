@@ -1,3 +1,5 @@
+import type { ItemTechLevel } from '../schemas/equipmentRatings.ts';
+
 /**
  * Stack identity for splitting and merging inventory rows. A loadout can carry
  * part of a stack: the rest lives in a remainder row copied from the source.
@@ -9,6 +11,9 @@ export interface StackableInventoryItem {
   readonly name: string;
   readonly weightLbs: number;
   readonly cost: number;
+  readonly techLevel?: ItemTechLevel | null | undefined;
+  readonly superscience?: boolean | undefined;
+  readonly legalityClass?: number | null | undefined;
   readonly notes: string | null;
   readonly libraryItemId: string | null;
   readonly isContainer: boolean;
@@ -55,6 +60,10 @@ export function inventoryStackKey(item: StackableInventoryItem): string | null {
       item.enchantments ?? [],
       Number(item.hideawayCapacityLbs),
       Number(item.weightReductionPercent),
+      // Preserve previously queued stack keys when every rating is absent.
+      ...(item.techLevel != null || item.superscience || item.legalityClass != null
+        ? [item.techLevel ?? null, item.superscience ?? false, item.legalityClass ?? null]
+        : []),
     ]),
   );
 }

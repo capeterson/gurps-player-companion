@@ -78,8 +78,10 @@ const PLAIN = new Set([
   ...['category', 'advice', 'tags'].map((id) => `modifiers.${id}`),
   ...['features', 'tags'].map((id) => `races.${id}`),
   'skills.prerequisiteText',
-  ...['college', 'castingTime', 'prerequisites'].map((id) => `spells.${id}`),
-  ...['category', 'armorNotes'].map((id) => `items.${id}`),
+  ...['college', 'class', 'resistedBy', 'castingTime', 'prerequisites'].map((id) => `spells.${id}`),
+  ...['category', 'armorNotes', 'techLevel', 'superscience', 'legalityClass'].map(
+    (id) => `items.${id}`,
+  ),
   'techniques.prerequisites',
   ...['skills', 'techniques', 'perks'].map((id) => `styles.${id}`),
   'enchantments.tags',
@@ -597,6 +599,11 @@ describe('marks the sheet would honor', () => {
     expect(lineOf('items', 'attacks').write(stored, exampleLibrary)).toBe(
       'Swing: sw−1 cut, parry −1',
     );
+  });
+  it('shows ammo weight without treating it as a roll or a requirement', () => {
+    expect(parts('items', 'attacks', 'Pulse: 1d burn, Ammo weight 0.4 lb per pack')).toEqual([
+      '(Pulse attack) [1d burn damage] — shown: Ammo weight 0.4 lb per pack',
+    ]);
   });
   it('lists a parry or damage the sheet cannot read as shown only', () => {
     expect(parts('items', 'attacks', 'Swing: spec, parry 0UF, Broadsword')).toEqual([

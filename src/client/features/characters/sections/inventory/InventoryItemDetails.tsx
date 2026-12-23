@@ -1,4 +1,6 @@
 import { locationLabel } from '../../../../../shared/constants/hitLocations.ts';
+import { formatAmmoWeight } from '../../../../../shared/domain/ammoWeight.ts';
+import { formatEquipmentRatings } from '../../../../../shared/domain/equipmentRatings.ts';
 import { formatRangedRange } from '../../../../../shared/domain/rangedRange.ts';
 import { weaponModes } from '../../../../../shared/domain/weaponModes.ts';
 import type {
@@ -15,6 +17,9 @@ export type InventoryDetailsItem = Pick<
   | 'quantity'
   | 'weightLbs'
   | 'cost'
+  | 'techLevel'
+  | 'superscience'
+  | 'legalityClass'
   | 'isContainer'
   | 'hideawayCapacityLbs'
   | 'isArmor'
@@ -33,13 +38,18 @@ export type InventoryDetailsItem = Pick<
   };
 
 /** Read-only details use the same effective stat blocks as inventory rows. */
-export function InventoryItemDetails({ item }: { item: InventoryDetailsItem }) {
+export function InventoryItemDetails({
+  item,
+  enforceLegalityClass = true,
+}: { item: InventoryDetailsItem; enforceLegalityClass?: boolean | undefined }) {
+  const ratings = formatEquipmentRatings(item, enforceLegalityClass);
   return (
     <div className="space-y-3 text-sm [overflow-wrap:anywhere]">
       {item.notes && <Markdown source={item.notes} />}
       <p>
         Quantity {item.quantity} · {item.weightLbs} lb each · ${item.cost} each
       </p>
+      {ratings && <p>{ratings}</p>}
       {item.externalLocation && <p>Location: {item.externalLocation}</p>}
       {item.isContainer && <p>Hideaway capacity {item.hideawayCapacityLbs} lb</p>}
       {(item.isArmor || item.weaponData?.db != null) &&
@@ -98,6 +108,7 @@ export function InventoryItemDetails({ item }: { item: InventoryDetailsItem }) {
                   {mode.ranged.bulk ?? '—'} · Recoil {mode.ranged.recoil ?? '—'}
                 </p>
               )}
+              {mode.ammoWeight && <p>Ammo weight {formatAmmoWeight(mode.ammoWeight)}</p>}
               {mode.notes && <Markdown source={mode.notes} />}
             </div>
           ))}

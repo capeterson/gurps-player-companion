@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { formatEquipmentRatings } from '../../../shared/domain/equipmentRatings.ts';
 import { sharedGearTotals } from '../../../shared/domain/sharedGear.ts';
 import { formatEquipmentNumber } from '../../../shared/format/number.ts';
 import type {
@@ -171,14 +172,26 @@ function enchantmentNames(details: Pick<SharedGearDetails, 'enchantments'>): str
 function GroupGearItemDetails({
   item,
   contents,
+  enforceLegalityClass,
 }: {
-  item: Pick<SharedGearContent, 'name' | 'quantity' | 'weightLbs' | 'cost' | 'notes'> &
+  item: Pick<
+    SharedGearOut,
+    | 'name'
+    | 'quantity'
+    | 'weightLbs'
+    | 'cost'
+    | 'notes'
+    | 'techLevel'
+    | 'superscience'
+    | 'legalityClass'
+  > &
     Omit<SharedGearDetails, 'contents'>;
   contents: readonly GroupGearContentNode[];
+  enforceLegalityClass: boolean;
 }) {
   return (
     <div className="space-y-3">
-      <InventoryItemDetails item={item} />
+      <InventoryItemDetails item={item} enforceLegalityClass={enforceLegalityClass} />
       {item.enchantments.length > 0 && (
         <p className="text-sm [overflow-wrap:anywhere]">Enchantments: {enchantmentNames(item)}</p>
       )}
@@ -186,16 +199,22 @@ function GroupGearItemDetails({
         <div className="text-sm">
           <h3 className="font-semibold">Contents</h3>
           <ul className="mt-1 space-y-0.5 [overflow-wrap:anywhere]">
-            {flattenContentTree(contents).map((node) => (
-              <li
-                key={node.content.key}
-                style={{ paddingLeft: `${(node.depth - 1) * 1.25}rem` }}
-                className="flex justify-between gap-3"
-              >
-                <span className="min-w-0">{node.content.name}</span>
-                <span className="num shrink-0 text-base-content/70">×{node.content.quantity}</span>
-              </li>
-            ))}
+            {flattenContentTree(contents).map(({ content, depth }) => {
+              const ratings = formatEquipmentRatings(content, enforceLegalityClass);
+              return (
+                <li
+                  key={content.key}
+                  style={{ paddingLeft: `${(depth - 1) * 1.25}rem` }}
+                  className="flex justify-between gap-3"
+                >
+                  <span className="min-w-0">
+                    {content.name}
+                    {ratings && <span className="block text-base-content/70">{ratings}</span>}
+                  </span>
+                  <span className="num shrink-0 text-base-content/70">×{content.quantity}</span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -326,6 +345,7 @@ export interface GroupGearEntryRowsProps {
   canEdit: boolean;
   /** The viewer has a character in this campaign they may edit. */
   canTake: boolean;
+  enforceLegalityClass: boolean;
   /** The name search excludes this bundle; it stays mounted to keep its editor. */
   hidden: boolean;
   /** While searching, the matching contents and their containers to reveal. */
@@ -342,6 +362,7 @@ export function GroupGearEntryRows({
   campaignId,
   canEdit,
   canTake,
+  enforceLegalityClass,
   hidden,
   revealKeys,
   onTake,
@@ -393,7 +414,11 @@ export function GroupGearEntryRows({
       >
         <td colSpan={5} className="!p-2 sm:!p-3">
           {expansion === 'details' && (
-            <GroupGearItemDetails item={{ ...itemDetails, ...entry }} contents={tree} />
+            <GroupGearItemDetails
+              item={{ ...itemDetails, ...entry }}
+              contents={tree}
+              enforceLegalityClass={enforceLegalityClass}
+            />
           )}
           {canEdit && editorVisited && (
             <div hidden={expansion !== 'edit'} className="space-y-3">

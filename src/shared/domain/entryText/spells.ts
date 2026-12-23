@@ -1,4 +1,7 @@
+import { spellResistanceText } from '../../schemas/spell.ts';
+import type { SpellClasses } from '../../schemas/spellClasses.ts';
 import { findSpellDuration } from '../effectDuration.ts';
+import { formatSpellClasses, parseSpellClassText } from '../spellClassText.ts';
 import { amount, explain, oneClause } from './clauses.ts';
 import { plainLine, publicationLines, refused, understood } from './common.ts';
 import type { EntryLine } from './contract.ts';
@@ -54,6 +57,51 @@ const costLine = exactLine<CastingCost>({
   }),
 });
 
+const classLine = exactLine<SpellClasses>({
+  id: 'class',
+  label: 'Class',
+  owns: ['spellClasses'],
+  examples: [
+    { text: 'Blocking', means: 'One printed spell class.' },
+    { text: 'Information, Area', means: 'More than one class, in printed order.' },
+    { text: 'Regular, Resisted', means: 'Records the class, not what the subject rolls.' },
+  ],
+  marks: { plain: 'Spell class is shown, not used to resolve casting.' },
+  rules: (entry) => (entry.spellClasses == null ? [] : [entry.spellClasses as SpellClasses]),
+  forms: (classes) => [formatSpellClasses(classes)],
+  read: (text) => {
+    try {
+      const classes = parseSpellClassText(text);
+      if (classes) return understood(classes);
+      return refused(text, 'Write a spell class, or remove this line.');
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      return refused(text, error.message);
+    }
+  },
+  fields: ([classes]) => ({ spellClasses: classes ?? null }),
+});
+
+const resistedByLine = exactLine<string>({
+  id: 'resistedBy',
+  label: 'Resisted by',
+  owns: ['resistedBy'],
+  examples: [
+    { text: 'HT', means: 'The resistance written in the spell entry.' },
+    { text: 'Will or HT, whichever is higher', means: 'Keep any qualification as written.' },
+  ],
+  marks: { plain: 'Printed for reference. Casting does not evaluate it.' },
+  rules: (entry) => (typeof entry.resistedBy === 'string' ? [entry.resistedBy] : []),
+  forms: (text) => [text],
+  read: (text) => {
+    const value = spellResistanceText.safeParse(text);
+    return value.success
+      ? understood(value.data)
+      : refused(text, value.error.issues[0]?.message ?? 'Write the resistance as printed.');
+  },
+  fields: ([text]) => ({ resistedBy: text ?? null }),
+});
+
 export const spellLines: readonly EntryLine[] = [
   choiceLine({
     id: 'difficulty',
@@ -78,6 +126,8 @@ export const spellLines: readonly EntryLine[] = [
     examples: [{ text: 'Light & Darkness', means: 'The group of magic it belongs to.' }],
     marks: { plain: 'Listed and searched. No rule reads a college.' },
   }),
+  classLine,
+  resistedByLine,
   costLine,
   proseLine({
     id: 'castingTime',

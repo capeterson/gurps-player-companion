@@ -575,6 +575,27 @@
       "when": 1800036000000,
       "tag": "0081_character_shares",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1800037000000,
+      "tag": "0082_spell_classes",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1800038000000,
+      "tag": "0083_spell_resistance",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1800039000000,
+      "tag": "0084_equipment_ratings",
+      "breakpoints": true
     }
   ]
 }

@@ -183,6 +183,75 @@ describe('campaign house rules', () => {
     });
   });
 
+  it('lets only the owner switch Legality Class off and on without changing the preset', async () => {
+    const owner = await user();
+    const member = await user();
+    const created = await request(owner.accessToken, '/campaigns', 'POST', {
+      name: 'Equipment rules',
+      techLevel: 0,
+      houseRules: { ruleSet: 'j_talisar' },
+    });
+    expect(created.status).toBe(201);
+    const campaign = (await created.json()) as CampaignOut;
+    expect(campaign.enforceLegalityClass).toBe(true);
+    const path = `/campaigns/${campaign.id}`;
+    const added = await request(owner.accessToken, `${path}/members`, 'POST', {
+      email: member.email,
+    });
+    expect(added.status).toBe(200);
+    const addedMember = ((await added.json()) as CampaignOut).members.find(
+      ({ email }) => email === member.email,
+    );
+    expect(addedMember).toBeDefined();
+    for (const role of ['member', 'manager']) {
+      if (role === 'manager') {
+        expect(
+          (
+            await request(owner.accessToken, `${path}/members/${addedMember?.userId}`, 'PATCH', {
+              role,
+            })
+          ).status,
+        ).toBe(200);
+      }
+      expect(
+        (await request(member.accessToken, path, 'PATCH', { enforceLegalityClass: false })).status,
+      ).toBe(403);
+    }
+    const createdCharacter = await request(owner.accessToken, '/characters', 'POST', {
+      name: 'Quartermaster',
+      campaignId: campaign.id,
+    });
+    expect(createdCharacter.status).toBe(201);
+    const character = (await createdCharacter.json()) as CharacterDetail;
+    expect(character.enforceLegalityClass).toBe(true);
+
+    let sinceRevision = campaign.revision;
+    for (const enforceLegalityClass of [false, true]) {
+      const updated = await request(owner.accessToken, path, 'PATCH', { enforceLegalityClass });
+      expect(updated.status).toBe(200);
+      const saved = (await updated.json()) as CampaignOut;
+      expect(saved).toMatchObject({ enforceLegalityClass, houseRules: campaign.houseRules });
+
+      const read = await request(member.accessToken, path);
+      expect(read.status).toBe(200);
+      expect(await read.json()).toMatchObject({ enforceLegalityClass });
+      const cursor = await request(member.accessToken, '/sync/cursor', 'POST', {
+        cursors: [{ entityClass: 'campaign', sinceRevision }],
+      });
+      expect(cursor.status).toBe(200);
+      expect(
+        ((await cursor.json()) as SyncCursorResponse).changes.find(
+          (change) => change.entityId === campaign.id,
+        ),
+      ).toMatchObject({ revision: saved.revision, data: { enforceLegalityClass } });
+      sinceRevision = saved.revision;
+
+      const detail = await request(owner.accessToken, `/characters/${character.id}`);
+      expect(detail.status).toBe(200);
+      expect(await detail.json()).toMatchObject({ enforceLegalityClass });
+    }
+  });
+
   it('rejects invalid values and prevents members from changing house rules', async () => {
     const owner = await user();
     const member = await user();

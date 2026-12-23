@@ -18,6 +18,8 @@ export interface EntrySource {
 export interface EntryContext {
   readonly names: Readonly<Record<LibrarySectionKey, readonly string[]>>;
   readonly sources: readonly EntrySource[];
+  /** Library authoring in a campaign that has turned off equipment ratings. */
+  readonly enforceLegalityClass?: boolean;
   /**
    * The stored entries of a category, for lines that need more than a name.
    * Pass only rows the reader may see.
@@ -27,6 +29,10 @@ export interface EntryContext {
 
 /** An entry's create/update body, or a stored row, keyed by schema field. */
 export type EntryFields = Readonly<Record<string, unknown>>;
+
+export function entryLineEnabled(id: string, context: EntryContext): boolean {
+  return id !== 'legalityClass' || context.enforceLegalityClass !== false;
+}
 
 /**
  * The entries with this name. Several may share it, one per edition: ask which

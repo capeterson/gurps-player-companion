@@ -349,6 +349,8 @@ export const characterDetail = z.object({
   /** Campaign's tech level (Basic Set p. 513); null when campaignless or
    * unset. Sourced from the campaign, not the character. */
   techLevel: z.number().int().nullable().default(null),
+  /** Inherited from the campaign; enabled when campaignless or omitted by older builds. */
+  enforceLegalityClass: z.boolean().optional(),
   traits: z.array(traitOut),
   skills: z.array(skillOut),
   spells: z.array(spellOut),

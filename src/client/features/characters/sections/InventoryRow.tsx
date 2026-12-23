@@ -55,6 +55,7 @@ export interface InventoryRowProps {
   onToggleSelect?: (id: string, event: { shiftKey: boolean }) => void;
   canEdit: boolean;
   campaignId?: string | null | undefined;
+  enforceLegalityClass?: boolean | undefined;
   skillNames?: readonly string[];
   fetchEnchantmentOptions?: (query: string) => Promise<LibraryEnchantmentOut[]>;
   /** Filtering forces matching descendants open inside their ancestor containers. */
@@ -149,6 +150,7 @@ export function InventoryRow(props: InventoryRowProps) {
     onToggleSelect,
     canEdit,
     campaignId,
+    enforceLegalityClass = true,
     skillNames = [],
     fetchEnchantmentOptions,
     expandContainers = false,
@@ -712,7 +714,7 @@ export function InventoryRow(props: InventoryRowProps) {
           style={rowStyle}
         >
           <td colSpan={5} className="!p-3">
-            <InventoryItemDetails item={item} />
+            <InventoryItemDetails item={item} enforceLegalityClass={enforceLegalityClass} />
           </td>
         </TableRow>
       )}
@@ -735,6 +737,7 @@ export function InventoryRow(props: InventoryRowProps) {
                   section={entry}
                   skillNames={skillNames}
                   campaignId={campaignId}
+                  enforceLegalityClass={enforceLegalityClass}
                   {...(fetchEnchantmentOptions ? { fetchEnchantmentOptions } : {})}
                   hasChildren={children.length > 0}
                   onSection={showSection}

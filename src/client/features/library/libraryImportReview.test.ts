@@ -87,6 +87,22 @@ describe('libraryImportExpectation', () => {
 });
 
 describe('reviewCampaignSettings', () => {
+  it('reviews an omitted Legality Class flag as On and expects that value at import time', () => {
+    const legacyCampaign = { pointTarget: 100 };
+    expect(reviewCampaignSettings({ enforceLegalityClass: true }, legacyCampaign)).toEqual([]);
+    expect(reviewCampaignSettings({ enforceLegalityClass: false }, legacyCampaign)).toEqual([
+      { key: 'enforceLegalityClass', label: 'Enforce Legality Class', before: 'On', after: 'Off' },
+    ]);
+    expect(
+      libraryImportExpectation({
+        current: {},
+        sections: [],
+        campaign: legacyCampaign,
+        campaignKeys: ['enforceLegalityClass'],
+      }).campaign,
+    ).toEqual({ enforceLegalityClass: true });
+  });
+
   it('lists only settings that would change, showing short values', () => {
     const settings = reviewCampaignSettings(
       { pointTarget: 200, quirkCap: 5, description: 'x'.repeat(100) },

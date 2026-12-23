@@ -29,7 +29,10 @@ export interface EntityRowPatch {
   /** The flash-bus key for a given field on this row's entity. */
   readonly flashKey: (field: string) => string;
   /** Scoped storage reader and transaction-aware no-op handling for drafts. */
-  readonly draftOptions: <V>(field: string) => FieldSaver<V> | ProjectedFieldOptions;
+  readonly draftOptions: <V>(
+    field: string,
+    fieldLabel?: string,
+  ) => FieldSaver<V> | ProjectedFieldOptions;
 }
 
 /**
@@ -76,9 +79,9 @@ export function useEntityRowPatch(
   );
 
   const draftOptions = useCallback(
-    <V>(field: string): FieldSaver<V> | ProjectedFieldOptions =>
+    <V>(field: string, fieldLabel = field): FieldSaver<V> | ProjectedFieldOptions =>
       canWrite && !projected
-        ? fieldSave<V>(field, { entityClass, entityId, humanName: `${entityName} ${field}` })
+        ? fieldSave<V>(field, { entityClass, entityId, humanName: `${entityName} ${fieldLabel}` })
         : {
             onSave: () =>
               Promise.reject(

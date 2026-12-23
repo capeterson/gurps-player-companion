@@ -41,7 +41,9 @@ Keeps out rain and light blows.
 - Write one `Attack` line for each row of the weapon table, in the table's order.
 - Copy damage as printed, such as `sw+1 cut`. Do not work it out for a ST.
 - Weapon tables put the skill in a heading. Name it at the end of each attack when the library has that skill.
+- When a ranged attack's ammunition weight and basis are stated, add a clause such as `Ammo weight 0.4 lb per full reload` to that `Attack` line. The other bases are `per projectile`, `per power cell` and `per pack`. Leave the clause out if either part is unknown. Do not infer it from Shots or add it to the item's `Weight` line.
 - One price and one weight per item. When a table gives a price for each size, write one item for each size.
+- For recorded equipment ratings, write `Tech level: 8–10` (or a single level), `Superscience: Yes` for a superscience marker, and `Legality class: 3` for LC 3. Omit an unrecorded rating. The marker does not require a tech level, and the campaign’s tech level is not a fallback.
 
 ```refused items
 Name: Ship's Lantern
@@ -80,6 +82,7 @@ Source: HBR 51
 Name: Calm Water
 Difficulty: Hard
 College: Water
+Class: Area
 Cost: 4 to cast, 2 to maintain
 Time to cast: 3 seconds
 Duration: 1 minute
@@ -87,6 +90,10 @@ Source: HBR 60
 
 Flattens waves close to the caster.
 ```
+
+Write one or more comma-separated classes in printed order, such as `Class: Regular, Resisted`. Omit the line if unrecorded. It does not choose targeting, cost, or a resistance roll.
+
+Write `Resisted by: Will or HT, whichever is higher` when the source gives that wording. Keep any qualifications on the same line. Sunbolt displays this text without choosing a score or resolving a roll. The resistance wording and `Class: Resisted` are independent; omit either if unrecorded.
 
 `Cost` takes one number for casting and one for maintaining. When the source gives a cost for each yard or each die, write the smallest cost and explain the rest in the description.
 

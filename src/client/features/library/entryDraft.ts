@@ -8,11 +8,12 @@
  * what no line shows. `$mode` says which of the two forms is being edited.
  */
 import { parse, stringify } from 'yaml';
-import type {
-  EntryContext,
-  EntryFields,
-  EntryText,
-  WrittenLine,
+import {
+  type EntryContext,
+  type EntryFields,
+  type EntryText,
+  type WrittenLine,
+  entryLineEnabled,
 } from '../../../shared/domain/entryText/contract.ts';
 import { readEntry, writeEntry } from '../../../shared/domain/entryText/entryText.ts';
 import { ENTRY_LINES } from '../../../shared/domain/entryText/sections.ts';
@@ -68,7 +69,7 @@ export function entryYaml(
 ): string {
   const fields = Object.fromEntries(
     entryKeys(section)
-      .filter((key) => entry[key] !== undefined)
+      .filter((key) => entryLineEnabled(key, context) && entry[key] !== undefined)
       .map((key) => [key, entry[key]]),
   );
   try {
@@ -100,7 +101,10 @@ export function readEntryYaml(
     const keys = entryKeys(section);
     const unknown = Object.keys(entry).filter((key) => !keys.includes(key));
     if (unknown.length) throw new Error(`Unknown fields: ${unknown.join(', ')}`);
-    return { ok: true, entry };
+    return {
+      ok: true,
+      entry: entryLineEnabled('legalityClass', context) ? entry : withoutLegalityClass(entry),
+    };
   } catch (cause) {
     return { ok: false, error: libraryFormError(cause) };
   }
@@ -170,6 +174,11 @@ export function entryUnderneath(
   return read.ok ? read.entry : saved;
 }
 
+function withoutLegalityClass(body: Record<string, unknown>) {
+  const { legalityClass: _hidden, ...visible } = body;
+  return visible;
+}
+
 /**
  * An entry's saved body names every field it had before: a field left out of a
  * patch would keep its old value.
@@ -178,9 +187,12 @@ export function entrySaveBody(
   section: LibrarySectionKey,
   body: Record<string, unknown>,
   saved: EntryFields | null,
+  context: EntryContext,
 ): Record<string, unknown> {
-  if (!saved) return body;
-  const result = { ...body };
+  const hideLc = section === 'items' && !entryLineEnabled('legalityClass', context);
+  if (!saved && !hideLc) return body;
+  const result = hideLc ? withoutLegalityClass(body) : { ...body };
+  if (!saved) return result;
   const defaults: Record<string, unknown> = {
     status: 'complete',
     role: 'definition',
@@ -188,7 +200,13 @@ export function entrySaveBody(
     restricted: false,
   };
   for (const key of entryKeys(section)) {
-    if (saved[key] === undefined || result[key] !== undefined || key === 'key') continue;
+    if (
+      saved[key] === undefined ||
+      result[key] !== undefined ||
+      key === 'key' ||
+      !entryLineEnabled(key, context)
+    )
+      continue;
     if (entrySchema(section).shape[key]?.isNullable()) result[key] = null;
     else if (Object.hasOwn(defaults, key)) result[key] = defaults[key];
     else if (section === 'skills' && key === 'techLevelPolicy')

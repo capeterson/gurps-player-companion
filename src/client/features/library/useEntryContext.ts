@@ -7,7 +7,7 @@ import { type LibraryRow, SECTION_ORDER, sectionInfo } from './librarySections.t
 import type { LocalLibrary } from './useLocalLibrary.ts';
 
 /** What entries of this library may refer to, as the shared line reader wants it. */
-export function useEntryContext(library: LocalLibrary): EntryContext {
+export function useEntryContext(library: LocalLibrary, enforceLegalityClass = true): EntryContext {
   return useMemo(
     () => ({
       names: Object.fromEntries(
@@ -15,8 +15,9 @@ export function useEntryContext(library: LocalLibrary): EntryContext {
       ) as unknown as EntryContext['names'],
       sources: library.sources,
       entries: (section) => library[section],
+      enforceLegalityClass,
     }),
-    [library],
+    [library, enforceLegalityClass],
   );
 }
 

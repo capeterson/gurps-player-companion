@@ -120,6 +120,7 @@ export function useCharacterDetail(
             manaLevel: campaign.manaLevel ?? 'normal',
             ...(campaign.houseRules === undefined ? {} : { houseRules: campaign.houseRules }),
             techLevel: campaign.techLevel ?? null,
+            enforceLegalityClass: campaign.enforceLegalityClass !== false,
           }
         : null,
     };

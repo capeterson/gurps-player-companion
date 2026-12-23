@@ -1,14 +1,15 @@
 import type { z } from 'zod';
 import type { LibrarySectionKey } from '../../schemas/campaignLibrary.ts';
 import { type RuleNote, sameRule } from '../ruleText.ts';
-import type {
-  EntryContext,
-  EntryFields,
-  EntryLine,
-  EntryProblem,
-  EntryRead,
-  EntryText,
-  WrittenLine,
+import {
+  type EntryContext,
+  type EntryFields,
+  type EntryLine,
+  type EntryProblem,
+  type EntryRead,
+  type EntryText,
+  type WrittenLine,
+  entryLineEnabled,
 } from './contract.ts';
 import { ENTRY_LINES, ENTRY_SCHEMAS } from './sections.ts';
 
@@ -65,6 +66,7 @@ export function writeEntry(
   const lines: Record<string, WrittenLine[]> = {};
   const unwritable: string[] = [];
   for (const line of ENTRY_LINES[section]) {
+    if (!entryLineEnabled(line.id, context)) continue;
     if (!entry) {
       if (line.required !== undefined) lines[line.id] = [{ text: line.required }];
       continue;
@@ -122,6 +124,7 @@ export function readEntry(
     { rules: readonly unknown[]; given: readonly WrittenLine[] }
   >();
   for (const line of ENTRY_LINES[section]) {
+    if (!entryLineEnabled(line.id, context)) continue;
     const before = stored ? line.rules(stored, context) : [];
     const given = (written.lines[line.id] ?? []).filter((item) => item.text.trim());
     const followed = Boolean(

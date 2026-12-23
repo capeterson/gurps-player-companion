@@ -431,17 +431,40 @@ describe('spell sub-resource CRUD', () => {
     expect(body.spell.difficulty).toBe('H');
     expect(body.spell.points).toBe(1);
     expect(body.spell.baseEnergyCost).toBe(1);
+    expect(body.spell.spellClasses).toBeNull();
+    expect(body.spell.resistedBy).toBeNull();
   });
 
-  it('PATCH updates a spell', async () => {
+  it('preserves spell references on REST PATCH, exposes them to sync, and clears them through sync', async () => {
     const { accessToken } = await registerUser('spell-patch');
     const character = await createCharacter(accessToken);
+    const spellClasses = ['Resisted', 'Area'];
+    const resistedBy = 'Will−2;  HT (see note)';
     const createRes = await app.request(`/api/v1/characters/${character.id}/spells`, {
       method: 'POST',
       headers: jsonHeaders(accessToken),
-      body: JSON.stringify({ name: 'Light' }),
+      body: JSON.stringify({ name: 'Test Ward', spellClasses, resistedBy: `  ${resistedBy}  ` }),
     });
+    expect(createRes.status).toBe(201);
     const { spell } = (await createRes.json()) as { spell: { id: string } };
+    expect(spell).toMatchObject({ spellClasses, resistedBy });
+
+    const cursor = await app.request('/api/v1/sync/cursor', {
+      method: 'POST',
+      headers: jsonHeaders(accessToken),
+      body: JSON.stringify({ cursors: [{ entityClass: 'character_spell', sinceRevision: 0 }] }),
+    });
+    expect(cursor.status).toBe(200);
+    expect(await cursor.json()).toMatchObject({
+      changes: [{ entityId: spell.id, data: { resistedBy } }],
+    });
+
+    const invalid = await app.request(`/api/v1/characters/${character.id}/spells/${spell.id}`, {
+      method: 'PATCH',
+      headers: jsonHeaders(accessToken),
+      body: JSON.stringify({ resistedBy: 'Will\n' }),
+    });
+    expect(invalid.status).toBe(422);
     const patchRes = await app.request(`/api/v1/characters/${character.id}/spells/${spell.id}`, {
       method: 'PATCH',
       headers: jsonHeaders(accessToken),
@@ -450,6 +473,37 @@ describe('spell sub-resource CRUD', () => {
     expect(patchRes.status).toBe(200);
     const body = (await patchRes.json()) as { spell: Record<string, unknown> };
     expect(body.spell.points).toBe(4);
+    expect(body.spell).toMatchObject({ spellClasses, resistedBy });
+
+    const sync = await app.request('/api/v1/sync/operations', {
+      method: 'POST',
+      headers: jsonHeaders(accessToken),
+      body: JSON.stringify({
+        operations: ['spellClasses', 'resistedBy'].map((fieldPath) => ({
+          clientOpId: crypto.randomUUID(),
+          entityClass: 'character_spell',
+          entityId: spell.id,
+          parentId: character.id,
+          command: 'patch',
+          fieldPath,
+          attemptedValue: null,
+          validationVersion: 1,
+          createdAt: new Date().toISOString(),
+        })),
+      }),
+    });
+    expect(sync.status).toBe(200);
+    expect(await sync.json()).toMatchObject({
+      outcomes: [{ status: 'applied' }, { status: 'applied' }],
+    });
+
+    const detail = await app.request(`/api/v1/characters/${character.id}`, {
+      headers: bearer(accessToken),
+    });
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({
+      spells: [{ id: spell.id, points: 4, spellClasses: null, resistedBy: null }],
+    });
   });
 
   it('DELETE removes a spell', async () => {

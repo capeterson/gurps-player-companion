@@ -15,8 +15,10 @@ import {
   SharedGearTransferError,
   inventoryFromSharedGear,
   inventorySubtree,
+  newSharedGearItem,
   sharedGearFromInventory,
   sharedGearLabel,
+  sharedGearRatings,
   sharedGearTakeQuantity,
 } from '../../shared/domain/sharedGear.ts';
 import {
@@ -24,7 +26,6 @@ import {
   type SharedGearOut,
   localGroupGearUndo,
   sharedGearCreate,
-  sharedGearDetails,
 } from '../../shared/schemas/sharedGear.ts';
 import { type LocalCharacterInventory, coalesceKey, getLocalDb } from '../db/dexie.ts';
 import { draftValuesEqual } from '../drafts/draftValues.ts';
@@ -39,11 +40,12 @@ import {
   newClientId,
 } from './outbox.ts';
 
-/** Refuse a change the local campaign row shows group gear is off for. */
-async function assertGroupGearOn(campaignId: string): Promise<void> {
+/** Refuse a change if group gear is off; return the separate LC setting. */
+async function assertGroupGearOn(campaignId: string): Promise<boolean> {
   const campaign = await getLocalDb().campaigns.get(campaignId);
   if (campaign && !groupGearEnabled(campaign.houseRules))
     throw new SharedGearTransferError('Group gear is turned off for this campaign.');
+  return campaign?.enforceLegalityClass !== false;
 }
 
 /** Transfers need the feature and a character in the entry's campaign. */
@@ -61,7 +63,7 @@ export async function enqueueAddGroupGear(args: {
   body: Omit<SharedGearCreate, 'from'>;
 }): Promise<void> {
   assertWritableSession();
-  await assertGroupGearOn(args.campaignId);
+  const enforceLegalityClass = await assertGroupGearOn(args.campaignId);
   const body = sharedGearCreate.parse(args.body);
   await enqueueCreate({
     entityClass: 'campaign_shared_item',
@@ -74,7 +76,7 @@ export async function enqueueAddGroupGear(args: {
       weightLbs: body.weightLbs,
       cost: body.cost,
       notes: body.notes ?? null,
-      details: body.details ?? sharedGearDetails.parse({}),
+      ...newSharedGearItem(body, enforceLegalityClass),
     },
     humanName: `group gear "${body.name}"`,
   });
@@ -88,7 +90,15 @@ export async function enqueueGiveToGroupGear(args: {
   quantity?: number | undefined;
   reviewed?: readonly Pick<
     LocalCharacterInventory,
-    'id' | 'parentId' | 'name' | 'quantity' | 'notes' | 'equipped'
+    | 'id'
+    | 'parentId'
+    | 'name'
+    | 'quantity'
+    | 'notes'
+    | 'equipped'
+    | 'techLevel'
+    | 'superscience'
+    | 'legalityClass'
   >[];
   entityId?: string;
 }): Promise<{ entryId: string; label: string }> {
@@ -117,7 +127,8 @@ export async function enqueueGiveToGroupGear(args: {
               item.name !== seen.name ||
               item.notes !== seen.notes ||
               item.quantity !== seen.quantity ||
-              item.equipped !== seen.equipped
+              item.equipped !== seen.equipped ||
+              !draftValuesEqual(sharedGearRatings(item), sharedGearRatings(seen))
             );
           })
         )
@@ -209,6 +220,7 @@ export async function enqueueTakeFromGroupGear(args: {
           entry.notes !== args.reviewed.notes ||
           entry.cost !== args.reviewed.cost ||
           entry.weightLbs !== args.reviewed.weightLbs ||
+          !draftValuesEqual(sharedGearRatings(entry), sharedGearRatings(args.reviewed)) ||
           !draftValuesEqual(entry.details, args.reviewed.details))
       )
         throw new SharedGearTransferError(

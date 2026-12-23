@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { weaponMode } from '../schemas/inventory.ts';
-import type { WeaponMode } from '../schemas/inventory.ts';
+import { type WeaponMode, ammoWeight, weaponMode } from '../schemas/inventory.ts';
 import { skillDefaults, skillPrerequisite } from '../schemas/skillRules.ts';
 import type { SkillDefault, SkillPrerequisite } from '../schemas/skillRules.ts';
 import { parseLibraryYaml } from '../yaml/library.ts';
@@ -308,6 +307,88 @@ describe('trait costs and attacks', () => {
         shots: '1(2)',
         bulk: -6,
       },
+    });
+  });
+});
+
+describe('attack ammo weight', () => {
+  it.each([
+    [0.4, 'reload', 'full reload'],
+    [0.01, 'projectile', 'projectile'],
+    [1_000_000, 'power_cell', 'power cell'],
+    [1e-8, 'pack', 'pack'],
+  ] as const)('reads and prints %s lb per %s', (weightLbs, per, basis) => {
+    const clause = `Ammo weight ${weightLbs} lb per ${basis}`;
+    const canonical = `Pulse: 1d burn, Shots 4(2), ${clause}`;
+    const read = value(attack(`Pulse: 1d burn, Shots 4(2), ${clause.toUpperCase()}`));
+    expect(read.ammoWeight).toEqual({ weightLbs, per });
+    expect(writeAttack(read, names)).toBe(canonical);
+    expect(value(attack(canonical))).toEqual(read);
+  });
+
+  it.each([
+    '',
+    'lb per pack',
+    '0.4 per pack',
+    '0.4 lb',
+    '0.4 lb per',
+    '0.4 kg per pack',
+    '0.4 lb per pair',
+    '0.4 lb per amp',
+    '0.4 lb per pack & 0.2 lb per power cell',
+    '0.4/0.8 lb per pack',
+  ])('refuses incomplete or ambiguous ammo weight: %s', (clause) => {
+    expect(problem(attack(`Pulse: 1d burn, Ammo weight ${clause}`)).message).toContain(
+      'an amount in pounds and a basis',
+    );
+  });
+
+  it.each(['0', '-0.4', '1000001', '1e500'])('refuses out-of-range ammo weight %s', (amount) => {
+    expect(problem(attack(`Pulse: Ammo weight ${amount} lb per pack`)).message).toContain(
+      'greater than 0 and at most 1,000,000 lb',
+    );
+  });
+
+  it('refuses two ammo weights in one mode', () => {
+    expect(
+      problem(attack('Pulse: Ammo weight 0.4 lb per pack, Ammo weight 0.8 lb per full reload'))
+        .message,
+    ).toContain('already has ammo weight');
+  });
+
+  it.each([
+    { weightLbs: Number.POSITIVE_INFINITY, per: 'pack' },
+    { weightLbs: Number.NaN, per: 'pack' },
+    { weightLbs: 0.4 },
+    { weightLbs: 0.4, per: 'pair' },
+    { weightLbs: 0.4, per: 'pack', quantity: 2 },
+  ])('rejects invalid structured ammo weight %j', (ammo) => {
+    expect(ammoWeight.safeParse(ammo).success).toBe(false);
+  });
+
+  it('does not infer ammo weight from Shots or from the source row', () => {
+    const stored: WeaponMode = { name: 'Pulse', sourceRow: 'Ammo weight 0.4 lb per pack & 4(2)' };
+    const read = value(readAttack('Pulse: 1d burn, Shots 4(2)', names, stored));
+    expect(read.sourceRow).toBe(stored.sourceRow);
+    expect(read.ranged).toEqual({ shots: '4(2)' });
+    expect(read.ammoWeight).toBeUndefined();
+    expect(writeAttack(read, names)).toBe('Pulse: 1d burn, Shots 4(2)');
+  });
+
+  it('keeps attacks printable with omitted or null ammo weight', () => {
+    for (const weight of [undefined, null]) {
+      const mode: WeaponMode = { name: 'Pulse', damage: '1d burn', ammoWeight: weight };
+      expect(writeAttack(mode, names)).toBe('Pulse: 1d burn');
+      expect(value(readAttack('Pulse: 2d burn', names, mode)).ammoWeight).toBe(weight);
+    }
+  });
+
+  it('does not make a mode ranged when only informational ammo weight is written', () => {
+    const read = value(attack('Jab: thr cr, Ammo weight 0.4 lb per pack'));
+    expect(read).toEqual({
+      name: 'Jab',
+      damage: 'thr cr',
+      ammoWeight: { weightLbs: 0.4, per: 'pack' },
     });
   });
 });

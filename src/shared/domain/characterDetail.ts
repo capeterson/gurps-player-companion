@@ -45,12 +45,14 @@ import { type CampaignHouseRules, campaignHouseRules } from '../schemas/campaign
 import type { CharacterDetail, ResolvedEffectOut, TempEffect } from '../schemas/character.ts';
 import type { CombatStateOut } from '../schemas/combat.ts';
 import type { TraitEffect } from '../schemas/effects.ts';
+import type { ItemTechLevel } from '../schemas/equipmentRatings.ts';
 import { type InventoryItemOut, armorData, weaponData } from '../schemas/inventory.ts';
 import type { LanguageOut } from '../schemas/language.ts';
 import type { LibraryMechanics } from '../schemas/libraryMechanics.ts';
 import { libraryMechanics } from '../schemas/libraryMechanics.ts';
 import type { SkillDefaults, SkillOut } from '../schemas/skill.ts';
 import type { SpellOut } from '../schemas/spell.ts';
+import type { SpellClasses } from '../schemas/spellClasses.ts';
 import type { TechniqueDifficulty, TechniqueOut } from '../schemas/technique.ts';
 import type { TraitModifier, TraitOut } from '../schemas/trait.ts';
 import {
@@ -183,6 +185,9 @@ export interface CharacterDetailInputInventory {
   quantity: number;
   weightLbs: number | string;
   cost: number | string;
+  techLevel?: ItemTechLevel | null | undefined;
+  superscience?: boolean | undefined;
+  legalityClass?: number | null | undefined;
   notes: string | null;
   parentId: string | null;
   externalLocation: string | null;
@@ -209,6 +214,8 @@ export interface CharacterDetailInputSpell {
   characterId: string;
   name: string;
   college: string | null;
+  spellClasses?: SpellClasses | null | undefined;
+  resistedBy?: string | null | undefined;
   /** Optional: local rows synced before the column existed lack it;
    * `buildSpellOut` defaults missing values to 'H'. */
   difficulty?: SpellDifficulty;
@@ -276,6 +283,8 @@ export interface CharacterDetailInputCampaign {
   manaLevel?: ManaLevel | null;
   /** Optional: rows from before the campaign tech-level column exist. */
   techLevel?: number | null;
+  /** Optional on older campaign rows, which still use Legality Class. */
+  enforceLegalityClass?: boolean;
 }
 
 export interface CharacterDetailInput {
@@ -495,6 +504,9 @@ export function buildInventoryItemOut(
     quantity: item.quantity,
     weightLbs: Number(item.weightLbs),
     cost: Number(item.cost),
+    techLevel: item.techLevel ?? null,
+    superscience: item.superscience ?? false,
+    legalityClass: item.legalityClass ?? null,
     notes: item.notes,
     parentId: item.parentId,
     externalLocation: item.externalLocation,
@@ -540,6 +552,8 @@ export function buildSpellOut(
     characterId: spell.characterId,
     name: spell.name,
     college: spell.college,
+    spellClasses: spell.spellClasses ?? null,
+    resistedBy: spell.resistedBy ?? null,
     difficulty,
     points: spell.points,
     baseEnergyCost: spell.baseEnergyCost,
@@ -1225,6 +1239,7 @@ function calculate(
     houseRules: campaignHouseRules.parse(campaign?.houseRules ?? {}),
     houseRulesKnown: character.campaignId == null || campaign?.houseRules != null,
     techLevel,
+    enforceLegalityClass: campaign?.enforceLegalityClass !== false,
     traits: traitsOut,
     skills: skillsOut,
     spells: spellsOut,

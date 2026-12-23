@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { librarySpellCreate } from '../../schemas/campaignLibrary.ts';
+import { MAX_SPELL_RESISTANCE_LENGTH } from '../../schemas/spell.ts';
 import type { EntryFields } from './contract.ts';
 import { readEntry, readEntryDocument, writeEntry, writeEntryDocument } from './entryText.ts';
 import { choices, libraryOf } from './lineTests.ts';
@@ -44,6 +45,86 @@ describe('spells', () => {
   it('refuses a casting time that would not fit', () => {
     expect(read('1', `Time to cast: ${'very '.repeat(10)}long`).ok).toBe(false);
   });
+  it('normalizes names and keeps the printed class order separate from college and difficulty', () => {
+    const parsed = read('1', 'College: Light', 'Class: information, Area, resisted');
+    expect(parsed).toMatchObject({
+      ok: true,
+      body: {
+        college: 'Light',
+        difficulty: 'H',
+        spellClasses: ['Information', 'Area', 'Resisted'],
+      },
+    });
+    if (!parsed.ok) throw new Error('Expected the printed class list to parse');
+    const printed = writeEntryDocument('spells', parsed.body, library);
+    expect(printed.text).toContain('College: Light\nClass: Information, Area, Resisted\nCost:');
+    expect(readEntryDocument('spells', printed.text, library)).toEqual(parsed);
+  });
+  it.each(['Area, Query', 'Area,', ', Regular', 'Regular, regular', 'Regular or Blocking'])(
+    'refuses a class list rather than taking only the recognized parts: %s',
+    (classes) => {
+      expect(read('1', `Class: ${classes}`).ok).toBe(false);
+    },
+  );
+  it('omits Class when it is unrecorded and clears it when the written line is removed', () => {
+    const stored = librarySpellCreate.parse({ name: 'Light', spellClasses: ['Regular'] });
+    const text = writeEntryDocument('spells', stored, library).text;
+    const updated = readEntryDocument(
+      'spells',
+      text.replace('Class: Regular\n', ''),
+      library,
+      stored,
+    );
+    expect(updated).toMatchObject({ ok: true, body: { spellClasses: null } });
+    if (!updated.ok) throw new Error('Expected the shorter spell to parse');
+    expect(writeEntryDocument('spells', updated.body, library).text).not.toContain('Class:');
+  });
+  it.each([
+    'HT',
+    'Will or HT, whichever is higher',
+    'Subject’s “Sun Ward” when lit; otherwise:  HT−2 (minimum 3).',
+    'If resisted, use ‘A: B’; otherwise the GM decides.',
+  ])('round-trips an opaque resistance clause: %s', (resistedBy) => {
+    const result = read('1', 'Class: Regular, Resisted', `Resisted by: ${resistedBy}`);
+    expect(result).toMatchObject({
+      ok: true,
+      body: { spellClasses: ['Regular', 'Resisted'], resistedBy },
+    });
+    if (!result.ok) throw new Error('Expected the resistance text to parse');
+    const printed = writeEntryDocument('spells', result.body, library);
+    expect(printed.text).toContain(`Class: Regular, Resisted\nResisted by: ${resistedBy}\nCost:`);
+    expect(readEntryDocument('spells', printed.text, library)).toEqual(result);
+  });
+
+  it('does not imply a class or default resistance and clears an omitted line', () => {
+    const classOnly = read('1', 'Class: Resisted');
+    const resistanceOnly = read('1', 'Resisted by: HT');
+    if (!classOnly.ok || !resistanceOnly.ok) throw new Error('Either line should stand alone');
+    expect(classOnly.body.spellClasses).toEqual(['Resisted']);
+    expect(classOnly.body.resistedBy).toBeUndefined();
+    expect(resistanceOnly.body.resistedBy).toBe('HT');
+    expect(resistanceOnly.body.spellClasses).toBeUndefined();
+    const stored = librarySpellCreate.parse({ name: 'Light', resistedBy: 'HT' });
+    const result = readEntryDocument(
+      'spells',
+      'Name: Light\nDifficulty: Hard\nCost: 1',
+      library,
+      stored,
+    );
+    expect(result).toMatchObject({ ok: true, body: { resistedBy: null } });
+  });
+
+  it('accepts the exact limit and refuses duplicate, overlong and continued resistance lines', () => {
+    const longest = 'x'.repeat(MAX_SPELL_RESISTANCE_LENGTH);
+    expect(read('1', `Resisted by: ${longest}`)).toMatchObject({
+      ok: true,
+      body: { resistedBy: longest },
+    });
+    expect(read('1', 'Resisted by: HT', 'Resisted by: Will').ok).toBe(false);
+    expect(read('1', `Resisted by: ${longest}x`).ok).toBe(false);
+    expect(read('1', 'Resisted by: Will', '  or HT').ok).toBe(false);
+  });
+
   it('never reads a printed spell back as a different one', () => {
     const { int, pick } = choices(11);
     const text = () =>
@@ -65,6 +146,7 @@ describe('spells', () => {
         baseEnergyCost: int(0, 99),
         maintenanceCost: pick([null, undefined, 0, int(0, 99)]),
         college: text(),
+        spellClasses: pick([null, undefined, ['Regular'], ['Information', 'Area', 'Resisted']]),
         castingTime: text(),
         duration: text(),
         prerequisites: text(),

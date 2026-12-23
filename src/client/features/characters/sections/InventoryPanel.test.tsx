@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { libraryItemOut } from '../../../../shared/schemas/campaignLibrary.ts';
 import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
 import type { InventoryItemOut } from '../../../../shared/schemas/inventory.ts';
 import { getLocalDb, resetLocalDb } from '../../../db/dexie.ts';
@@ -10,6 +12,8 @@ import { InventoryPanel } from './InventoryPanel.tsx';
 
 const CHARACTER_ID = '0193b3c0-f1f0-7000-8000-00000000c101';
 const PACK_ID = '0193b3c0-f1f0-7000-8000-00000000c102';
+const CAMPAIGN_ID = '0193b3c0-f1f0-7000-8000-00000000c103';
+const LIBRARY_ID = '0193b3c0-f1f0-7000-8000-00000000c104';
 
 function item(
   id: string,
@@ -67,6 +71,8 @@ function renderPanel(
   anchorItemId?: string,
   options: {
     canWrite?: boolean;
+    campaignId?: string;
+    enforceLegalityClass?: boolean;
     inventory?: InventoryItemOut[];
     onDismissAnchor?: () => void;
   } = {},
@@ -81,7 +87,8 @@ function renderPanel(
   ];
   const character = {
     id: CHARACTER_ID,
-    campaignId: null,
+    campaignId: options.campaignId ?? null,
+    enforceLegalityClass: options.enforceLegalityClass,
     inventory,
     skills: [],
     libraryEffectsKnown: true,
@@ -131,6 +138,72 @@ beforeEach(async () => {
 
 afterEach(() => {
   window.localStorage.clear();
+});
+
+describe('Inventory equipment ratings', () => {
+  it.each([true, false])(
+    'keeps the acquired library ratings in the queue and local row (LC enabled: %s)',
+    async (enforceLegalityClass) => {
+      const libraryItem = libraryItemOut.parse({
+        id: LIBRARY_ID,
+        campaignId: CAMPAIGN_ID,
+        name: 'Gyro lantern',
+        category: 'general',
+        defaultQuantity: 1,
+        weightLbs: 2,
+        cost: 50,
+        techLevel: { min: 8, max: 10 },
+        superscience: true,
+        legalityClass: 0,
+        description: null,
+        source: null,
+        isArmor: false,
+        armor: null,
+        weaponData: null,
+        isContainer: false,
+        hideawayCapacityLbs: 0,
+        weightReductionPercent: 0,
+        powerstoneData: null,
+        magicItemData: null,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      });
+      const db = getLocalDb();
+      await db.campaignLibraryItems.put({ ...libraryItem, revision: 1 });
+      renderPanel(undefined, { canWrite: true, campaignId: CAMPAIGN_ID, enforceLegalityClass });
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Add item' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Add item' }));
+      await user.type(dialog.getByRole('combobox', { name: 'Item name' }), 'Gyro');
+      await user.click(await screen.findByRole('option', { name: /Gyro lantern/ }));
+      await user.click(dialog.getByRole('button', { name: 'Add' }));
+
+      const acquired = {
+        libraryItemId: LIBRARY_ID,
+        techLevel: { min: 8, max: 10 },
+        superscience: true,
+        legalityClass: enforceLegalityClass ? 0 : null,
+      };
+      await waitFor(async () => {
+        expect(await db.characterInventory.toArray()).toMatchObject([acquired]);
+      });
+      expect(await db.outbox.toArray()).toMatchObject([{ attemptedValue: acquired }]);
+    },
+  );
+
+  it('omits LC from read-only details when the campaign turns it off', () => {
+    const lamp = {
+      ...item('gyro', 'Gyro lantern', null),
+      techLevel: { min: 0, max: 0 },
+      superscience: true,
+      legalityClass: 0,
+    };
+    renderPanel(undefined, { inventory: [lamp], enforceLegalityClass: false });
+    expect(screen.queryByText(/Superscience/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View Gyro lantern' }));
+    expect(screen.getByText('TL 0 · Superscience')).toBeVisible();
+    expect(screen.queryByText(/LC 0/)).toBeNull();
+  });
 });
 
 describe('Inventory location and equipment controls', () => {

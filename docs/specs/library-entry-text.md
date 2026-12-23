@@ -98,6 +98,24 @@ Three rules keep a mark true:
 - Attacks store damage and Parry with a plain hyphen, whatever minus sign was typed,
   and print a real one. The sheet's readers accept both. A value they cannot read, such
   as Parry `0UF`, is listed as shown only.
+- A ranged **Attack** line can include `Ammo weight 0.4 lb per full reload`.
+  The other bases are `per projectile`, `per power cell` and `per pack`.
+  This clause reads and prints with the attack it belongs to and is shown only.
+  Leave it out if the weight or basis is unknown; neither Shots nor source-row
+  text supplies a value automatically.
+- Equipment can record **Tech level** (`3` or `8–10`), **Superscience** (`Yes`),
+  and **Legality class** (`0` through `4`) after its other item rules. An unwritten
+  line supplies no rating. Superscience is independent of the number. Normal
+  library editing hides and ignores the legality line if the campaign turns
+  off **Enforce Legality Class**; portable library exports retain saved ratings.
+- A spell's optional **Class** line, such as `Class: Information, Area`, lists
+  its classes in printed order. Names are case-insensitive; unrecognized or
+  repeated classes are refused. `Resisted` is a class, not the resistance roll.
+  Omitting the line leaves class unrecorded; it never changes casting.
+- A spell's optional **Resisted by** line follows **Class**. Write the resistance
+  as printed, including alternatives and qualifications. One line, up to 2,000
+  characters; no rule interprets it. Neither this line nor `Class: Resisted`
+  supplies a value for the other.
 - A **When** line's situation is what the player switches in play, under the same words.
   Only a change "to the time" is listed as shown only.
 - An enchantment without at least Power 15 says that it needs it, and lists what it would

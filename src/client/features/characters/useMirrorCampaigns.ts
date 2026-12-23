@@ -84,6 +84,8 @@ export function useMirrorCampaigns(campaigns: CampaignOut[] | undefined): void {
             houseRules: c.houseRules,
             techLevel: c.techLevel,
             enforceAttributeCaps: c.enforceAttributeCaps,
+            enforceLegalityClass:
+              (c.enforceLegalityClass ?? existing?.enforceLegalityClass) !== false,
             shareCharacterSheets: c.shareCharacterSheets,
             allowGmCharacterEditing: c.allowGmCharacterEditing,
             skillPrerequisitePolicy: c.skillPrerequisitePolicy ?? 'block',
