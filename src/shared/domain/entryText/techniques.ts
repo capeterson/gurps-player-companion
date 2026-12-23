@@ -1,5 +1,7 @@
 import { splitSkillReference } from '../defenseCalc.ts';
 import { type RuleRead, readDefaults, writeDefaults } from '../ruleText.ts';
+import { skillThing } from './bonusParts.ts';
+import { type Part, amount, explain, oneClause } from './clauses.ts';
 import { publicationLines, refused, understood } from './common.ts';
 import type { EntryContext, EntryFields, EntryLine } from './contract.ts';
 import { choiceLine, exactLine, proseLine, quoted, sameName } from './exactLine.ts';
@@ -84,6 +86,12 @@ const shownLevel = ({ skill, modifier }: SkillLevel) => {
   return { skill: `${name}/${specialization}`.toLowerCase(), modifier };
 };
 
+const skillPill = (skill: string, context: EntryContext): Part => {
+  const { name, specialization } = splitSkillReference(skill);
+  const whole = context.names.skills.some((item) => sameName(item, skill));
+  const item = whole ? skillThing(skill) : skillThing(name, specialization);
+  return { is: 'what', items: [item], caption: 'skill' };
+};
 const startOf = (entry: EntryFields): SkillLevel => ({
   skill: String(entry.defaultSkillName ?? ''),
   modifier: Number(entry.defaultModifier ?? 0),
@@ -98,6 +106,9 @@ const defaultLine = exactLine<SkillLevel>({
     { text: 'Karate\u22122', means: 'Starts 2 below the character\u2019s Karate.' },
     { text: 'Broadsword', means: 'Starts at the full skill.' },
   ],
+  marks: oneClause(({ skill, modifier }, { context }) =>
+    explain([[skillPill(skill, context), amount(signed(modifier) || '0', 'starts at')]]),
+  ),
   rules: (entry) => [startOf(entry)],
   forms: skillLevelForms,
   shown: shownLevel,
@@ -125,6 +136,9 @@ const limitLine = exactLine<SkillLevel>({
     { text: 'Karate', means: 'Can be raised as high as the skill itself.' },
     { text: 'Karate+4', means: 'Can be raised to 4 above the skill.' },
   ],
+  marks: oneClause(({ skill, modifier }, { context }) =>
+    explain([[skillPill(skill, context), amount(signed(modifier) || '0', 'at most')]]),
+  ),
   rules: (entry) => {
     const { skill, modifier } = startOf(entry);
     return typeof entry.maxLevel === 'number'
@@ -172,6 +186,7 @@ export const techniqueLines: readonly EntryLine[] = [
       { text: 'Average', means: 'Each point raises it by 1.' },
       { text: 'Hard', means: 'The first level costs 2 points, each later one 1.' },
     ],
+    caption: 'difficulty',
   }),
   defaultLine,
   limitLine,
@@ -186,6 +201,7 @@ export const techniqueLines: readonly EntryLine[] = [
         means: 'For the reader. The app does not check who learns the technique.',
       },
     ],
+    marks: { plain: 'Nothing checks who learns a technique.' },
   }),
   ...publicationLines,
 ];

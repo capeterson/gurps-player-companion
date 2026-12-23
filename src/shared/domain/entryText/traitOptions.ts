@@ -1,7 +1,8 @@
 import type { CalculationDefinitionV1 } from '../../schemas/calculation.ts';
 import type { TraitModifier, TraitVariant } from '../../schemas/trait.ts';
 import { type RuleRead, sameRule } from '../ruleText.ts';
-import { refused, understood } from './common.ts';
+import { amount, byClause, cutAt, explain, trimmed, what, when } from './clauses.ts';
+import { extraSeparator, refused, understood } from './common.ts';
 import type { EntryFields, EntryLine } from './contract.ts';
 import { exactLine, quoted } from './exactLine.ts';
 import {
@@ -9,6 +10,7 @@ import {
   calculationOf,
   costForms,
   costOf,
+  costParts,
   readCost,
   wrongSign,
 } from './modifierCost.ts';
@@ -31,6 +33,9 @@ export function headAndNote(text: string) {
   const note = fromOneRow(text.slice(colon + 1));
   return { head: text.slice(0, colon), note: note || null, noteAt: colon + 1 };
 }
+/** Where an explanation after a colon starts, or the end of the text. */
+export const noteFrom = (text: string) =>
+  topMatches(plainQuotes(text), /:/)[0]?.index ?? text.length;
 export const withNote = (head: string, note: string | null | undefined): string | null => {
   if (!note) return head;
   const row = onOneRow(note);
@@ -135,6 +140,18 @@ const optionsLine = exactLine<readonly TraitVariant[]>({
       means: 'Halves the cost. An option with an explanation has a line to itself.',
     },
   ],
+  marks: byClause(
+    ({ text }) => cutAt(text.slice(0, noteFrom(text)), /[,;]/),
+    (options) =>
+      explain(
+        options.map(({ name, pointCostMultiplier: times, pointCostDelta: plus }) => [
+          what(name, 'option'),
+          ...(times === undefined ? [] : [amount(`×${times}`, 'cost')]),
+          ...(plus === undefined ? [] : [amount(signed(plus), 'points')]),
+          ...(times === undefined && plus === undefined ? [amount('same', 'cost')] : []),
+        ]),
+      ),
+  ),
   rules: (entry) =>
     grouped((entry.variants as readonly TraitVariant[] | undefined) ?? [], (option) =>
       Boolean(option.description),
@@ -153,7 +170,7 @@ const optionsLine = exactLine<readonly TraitVariant[]>({
     const list = head.replace(/[\s.]+$/, '');
     const options: TraitVariant[] = [];
     for (const part of pieces(list, /[,;]/)) {
-      if (!part.text) return refused(written, 'Remove the extra comma.', [], part.start - 1);
+      if (!part.text) return extraSeparator(written, part);
       const read = readOption(text, part.start, part.end);
       if (!read.ok) return read;
       if (options.some(({ name }) => fold(name) === fold(read.value.name)))
@@ -216,6 +233,17 @@ const offerLine = (options: {
     repeats: true,
     suggests: ['modifiers'],
     examples: options.examples,
+    marks: byClause(
+      ({ text }) => [trimmed(text.slice(0, noteFrom(text)))],
+      ({ name, cost, group }) => {
+        const [first = [], ...rest] = cost ? costParts(cost) : [];
+        const oneOf = group === undefined ? [] : [when(group, 'one of')];
+        const title = what(name, 'modifier');
+        return cost?.cost.kind === 'choice'
+          ? explain([[title, ...oneOf], first, ...rest])
+          : explain([[title, ...first, ...oneOf]]);
+      },
+    ),
     rules: (entry) =>
       offersOf(entry)
         .filter(({ category }) => category === options.category)

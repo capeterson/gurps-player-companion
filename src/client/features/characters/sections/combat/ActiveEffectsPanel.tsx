@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { effectExpired, instantiateEffect } from '../../../../../shared/domain/activeEffects.ts';
+import { conditionKey } from '../../../../../shared/domain/situations.ts';
 import type {
   ActiveEffectDefinitionOut,
   ActiveEffectInstance,
@@ -14,8 +15,8 @@ import { useToasts } from '../../../../lib/toast.tsx';
 import { newClientId } from '../../../../sync/outbox.ts';
 import { ActiveEffectForm } from '../../../library/ActiveEffectForm.tsx';
 import { effectPreview } from '../../../library/EffectsEditor.tsx';
-import { ActiveConditionsPanel } from '../ActiveConditionsPanel.tsx';
 import { mutateActiveEffects, readActiveEffectNotes } from '../activeEffectMutations.ts';
+import { SituationTag } from '../situations/SituationTag.tsx';
 import { useLibraryFetcher } from '../useLibraryFetcher.ts';
 
 function EffectNotes({ entry, characterId }: { entry: ActiveEffectInstance; characterId: string }) {
@@ -114,6 +115,17 @@ export function ActiveEffectsPanel({
     });
   }, [character.id, enabled, canWrite, expiredIds, push, flash.trigger]);
   if (!enabled) return null;
+  /** A sense changes no number, so its switch is beside the effect that gives it. */
+  const waitingFor = ({ capabilities }: ActiveEffectInstance) => {
+    const waits = new Set(
+      capabilities.flatMap(({ conditionGroup: group, conditionLabel: label }) =>
+        group ? [conditionKey({ group, label })] : [],
+      ),
+    );
+    return character.situations
+      .filter(({ group, groups }) => waits.has(group) || groups.some((name) => waits.has(name)))
+      .map((situation) => ({ situation, change: 0, gives: null }));
+  };
   return (
     <FoldSection
       title="Active Effects"
@@ -130,8 +142,16 @@ export function ActiveEffectsPanel({
               id={`active_effect-${entry.id}`}
               className="rounded border border-base-300 p-3"
             >
-              <div className="flex flex-wrap justify-between">
-                <h3>{entry.name}</h3>
+              <div className="flex flex-wrap items-center justify-between">
+                <h3 className="situation-inline flex items-center">
+                  {entry.name}
+                  <SituationTag
+                    character={character}
+                    canWrite={canWrite}
+                    name={entry.name}
+                    standing={{ added: 0, changes: waitingFor(entry) }}
+                  />
+                </h3>
                 <span>{expired ? 'expired' : entry.state}</span>
               </div>
               <p className="text-xs text-dim">
@@ -241,7 +261,6 @@ export function ActiveEffectsPanel({
             ))}
           </div>
         )}
-        <ActiveConditionsPanel character={character} canWrite={canWrite} />
         {canWrite && (
           <>
             <label>

@@ -234,7 +234,7 @@ interface Rating {
   readonly attribute: SkillAttribute | null;
   readonly difficulty: SkillDifficulty | null;
 }
-const ratingText = ({ attribute, difficulty }: Rating) =>
+export const ratingText = ({ attribute, difficulty }: Rating) =>
   attribute === null && difficulty === null
     ? UNRATED
     : `${attribute === null ? UNRATED : attribute === 'Per' ? 'Perception' : attribute}/${

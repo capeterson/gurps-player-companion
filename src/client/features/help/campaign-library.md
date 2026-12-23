@@ -15,13 +15,20 @@ An entry is written the way a book prints it. Copy the lines you have, and leave
 > **Prerequisites:** First Aid or Physician
 
 - Choose **Write a rule** and type the start of its name, or paste a line such as **Defaults: IQ−5** and press Enter. On a phone, tap a suggestion above the keyboard. **Examples** shows how to write the current rule.
-- Names of skills, traits and other entries link as you type. A name that isn't in the library is marked, with likely corrections. Put it in "quotes" to keep it anyway.
+- Names that aren't in the library are marked, with likely corrections. Put a name in "quotes" to keep it anyway.
 - A line you don't write doesn't exist. To remove a rule, delete its line. If the book says **Default: None**, write **None**.
 - If a line can be read two ways, you're asked which one you mean. Nothing is guessed.
 - **Save** lists anything that still needs fixing. Select a problem to go straight to it.
 - **Close** or the back arrow keeps unfinished writing for later. **Discard changes** goes back to the saved entry.
 
 Describe the rule in your own words below the lines. The description is for people: writing "+1 to Dodge" there changes nothing on a sheet. Write it as a **Gives** line instead.
+
+## See what the app understood
+
+- A **solid outline** is a rule the app uses. Press it to see what it changes, by how much and when. While you write, Alt+Down does the same.
+- A **dashed outline** was not understood. The wavy line is under the words to fix.
+- A **dotted underline** is still being typed.
+- Everything else is text. The app does nothing with it.
 
 ## Every line you can write
 
@@ -37,11 +44,11 @@ When two books define the same thing, keep both. **Add another edition**, in an 
 
 ## Who can see and use an entry
 
-A line at the end of each entry says what players can do with it.
+The button at the end of each entry says what players can do with it. Open it to change that.
 
-- **Hide from players** keeps it to you. Characters who already have it keep it.
-- **Hold for review** lets players read it, but nobody can add it to a character yet. Use this while you are still checking a rule.
-- **Keep as reference** is for examples and background that nobody should ever add.
+- **Hidden** keeps it to you. Characters who already have it keep it.
+- **Needs review** lets players read it, but nobody can add it to a character yet. Use this while you are still checking a rule.
+- **Reference only** is for examples and background that nobody should ever add.
 
 If a player can't find something, check this first, then the edition and the filters in their picker.
 
@@ -52,7 +59,7 @@ The app uses the lines for costs, levels, defaults, prerequisites, bonuses, armo
 - **Spell prerequisites** are text only. They are shown, not checked.
 - **Spell durations** don't start a timer. The caster chooses the energy to spend when casting, so explain variable costs in the description.
 - **Skill actions** show the roll, time and results. They don't spend resources or apply the outcome to anyone.
-- **"When" lines** apply only when the player says the situation is true.
+- **"When" lines** apply only when the player says so: press the situation in a roll, or switch it on beside the number (⬡) to leave it on. Use the same words in every entry that shares a situation. A change to the time is shown, not worked out.
 
 Some imported rules are too complicated for a line, such as a price worked out from several choices. The entry shows a summary and keeps the rule exactly. **Edit as YAML** in the entry's menu changes it.
 
@@ -91,7 +98,7 @@ Before a correction that affects everyone, try it on one character.
 
 **You can't add or edit:** only the campaign owner can. Check that you are in the right campaign.
 
-**A bonus is missing:** look for a **Gives** line. For equipment, check that the item is equipped, and that a "when" situation is turned on.
+**A bonus is missing:** look for a **Gives** line. For equipment, check that the item is equipped, and that its "when" situation is on (⬡ beside the number).
 
 **A price didn't change:** characters keep the price they paid until it is recalculated.
 

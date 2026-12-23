@@ -10,6 +10,7 @@ export {
   keepVariantValue,
   variantChanges,
 } from './races/profile.ts';
+export { changeBreakdown } from './races/marks.ts';
 export { changeText } from './races/variants.ts';
 
 export const raceLines: readonly EntryLine[] = [

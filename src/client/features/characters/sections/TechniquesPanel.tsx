@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { skillReferenceDisplayName } from '../../../../shared/domain/defenseCalc.ts';
+import { canGainLevel } from '../../../../shared/domain/rollSituations.ts';
 import { techniqueBonus } from '../../../../shared/domain/techniqueCalc.ts';
 import { formatSigned } from '../../../../shared/format/number.ts';
 import type { LibraryTechniqueOut } from '../../../../shared/schemas/campaignLibrary.ts';
@@ -18,6 +19,7 @@ import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS } from '../../../hooks/useDraftField.ts';
 import { useFlashGroup } from '../../../hooks/useFlashGroup.ts';
 import { RollSheet } from './RollSheet.tsx';
+import { skillNamed } from './combat/attackLine.ts';
 import type { RollRequest } from './rollTypes.ts';
 import { type UseAddEntityFormReturn, useAddEntityForm } from './useAddEntityForm.ts';
 import { useConfirmedEntityDelete } from './useConfirmedEntityDelete.tsx';
@@ -281,22 +283,16 @@ function AddTechniqueForm({
 }
 
 interface TechniqueRowProps {
-  characterId: string;
-  campaignId: string | null;
-  characterSkills: CharacterDetail['skills'];
+  character: CharacterDetail;
   technique: TechniqueOut;
   canWrite: boolean;
   onRoll: (req: RollRequest) => void;
 }
 
-function TechniqueRow({
-  characterId,
-  campaignId,
-  characterSkills,
-  technique,
-  canWrite,
-  onRoll,
-}: TechniqueRowProps) {
+function TechniqueRow({ character, technique, canWrite, onRoll }: TechniqueRowProps) {
+  const characterId = character.id;
+  const campaignId = character.campaignId ?? null;
+  const characterSkills = character.skills;
   const rowPatch = useEntityRowPatch(
     'character_technique',
     technique.id,
@@ -403,7 +399,20 @@ function TechniqueRow({
             level={technique.level}
             name={technique.name}
             title={levelTitle}
-            onRoll={(level) => onRoll({ label: technique.name, baseTarget: level })}
+            opensWithoutLevel={canGainLevel(
+              character,
+              skillNamed(character, technique.defaultSkillName),
+            )}
+            onRoll={(level) =>
+              onRoll({
+                label: technique.name,
+                baseTarget: level,
+                from: (detail) => ({
+                  target: detail.techniques.find(({ id }) => id === technique.id)?.level ?? null,
+                  skill: skillNamed(detail, technique.defaultSkillName),
+                }),
+              })
+            }
           />
         </td>
         <td className="px-0.5 text-right sm:px-1">
@@ -624,11 +633,9 @@ function TechniquesTable({
             {character.techniques.map((entry) => (
               <TechniqueRow
                 key={entry.id}
-                characterId={character.id}
+                character={character}
                 technique={entry}
                 canWrite={canWrite}
-                campaignId={character.campaignId ?? null}
-                characterSkills={character.skills}
                 onRoll={setRollRequest}
               />
             ))}
@@ -638,7 +645,7 @@ function TechniquesTable({
       {rollRequest && (
         <RollSheet
           request={rollRequest}
-          characterId={character.id}
+          character={character}
           onClose={() => setRollRequest(null)}
         />
       )}

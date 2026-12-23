@@ -49978,6 +49978,45 @@
                         "type": "string"
                       }
                     },
+                    "situations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "group": {
+                            "type": "string",
+                            "description": "Name to add to activeConditionGroups to switch it on."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "The words after \"when\"."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Stored names that switch it on, older ones included."
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "sheet": {
+                            "type": "boolean",
+                            "description": "Changes the sheet; false when it only changes one roll."
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "label",
+                          "groups",
+                          "active",
+                          "sheet"
+                        ],
+                        "description": "A situation only the player can judge, such as \"mounted\"."
+                      },
+                      "default": []
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -53784,6 +53823,45 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
                         },
                         "createdAt": {
                           "type": "string",
@@ -57846,6 +57924,45 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "situations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "group": {
+                            "type": "string",
+                            "description": "Name to add to activeConditionGroups to switch it on."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "The words after \"when\"."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Stored names that switch it on, older ones included."
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "sheet": {
+                            "type": "boolean",
+                            "description": "Changes the sheet; false when it only changes one roll."
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "label",
+                          "groups",
+                          "active",
+                          "sheet"
+                        ],
+                        "description": "A situation only the player can judge, such as \"mounted\"."
+                      },
+                      "default": []
                     },
                     "createdAt": {
                       "type": "string",
@@ -63992,6 +64109,45 @@
                             "type": "string"
                           }
                         },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -67810,6 +67966,45 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "situations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "group": {
+                            "type": "string",
+                            "description": "Name to add to activeConditionGroups to switch it on."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "The words after \"when\"."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Stored names that switch it on, older ones included."
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "sheet": {
+                            "type": "boolean",
+                            "description": "Changes the sheet; false when it only changes one roll."
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "label",
+                          "groups",
+                          "active",
+                          "sheet"
+                        ],
+                        "description": "A situation only the player can judge, such as \"mounted\"."
+                      },
+                      "default": []
                     },
                     "createdAt": {
                       "type": "string",
@@ -71669,6 +71864,45 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "situations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "group": {
+                            "type": "string",
+                            "description": "Name to add to activeConditionGroups to switch it on."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "The words after \"when\"."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Stored names that switch it on, older ones included."
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "sheet": {
+                            "type": "boolean",
+                            "description": "Changes the sheet; false when it only changes one roll."
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "label",
+                          "groups",
+                          "active",
+                          "sheet"
+                        ],
+                        "description": "A situation only the player can judge, such as \"mounted\"."
+                      },
+                      "default": []
                     },
                     "createdAt": {
                       "type": "string",
@@ -76381,6 +76615,45 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
                         },
                         "createdAt": {
                           "type": "string",
@@ -81112,6 +81385,45 @@
                             "type": "string"
                           }
                         },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -84920,6 +85232,45 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "situations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "group": {
+                            "type": "string",
+                            "description": "Name to add to activeConditionGroups to switch it on."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "The words after \"when\"."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Stored names that switch it on, older ones included."
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "sheet": {
+                            "type": "boolean",
+                            "description": "Changes the sheet; false when it only changes one roll."
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "label",
+                          "groups",
+                          "active",
+                          "sheet"
+                        ],
+                        "description": "A situation only the player can judge, such as \"mounted\"."
+                      },
+                      "default": []
                     },
                     "createdAt": {
                       "type": "string",
@@ -89266,6 +89617,45 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
                         },
                         "createdAt": {
                           "type": "string",
@@ -93632,6 +94022,45 @@
                             "type": "string"
                           }
                         },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -97440,6 +97869,45 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "situations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "group": {
+                            "type": "string",
+                            "description": "Name to add to activeConditionGroups to switch it on."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "The words after \"when\"."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Stored names that switch it on, older ones included."
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "sheet": {
+                            "type": "boolean",
+                            "description": "Changes the sheet; false when it only changes one roll."
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "label",
+                          "groups",
+                          "active",
+                          "sheet"
+                        ],
+                        "description": "A situation only the player can judge, such as \"mounted\"."
+                      },
+                      "default": []
                     },
                     "createdAt": {
                       "type": "string",
@@ -101415,6 +101883,45 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
                         },
                         "createdAt": {
                           "type": "string",
@@ -105410,6 +105917,45 @@
                             "type": "string"
                           }
                         },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -109218,6 +109764,45 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "situations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "group": {
+                            "type": "string",
+                            "description": "Name to add to activeConditionGroups to switch it on."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "The words after \"when\"."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Stored names that switch it on, older ones included."
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "sheet": {
+                            "type": "boolean",
+                            "description": "Changes the sheet; false when it only changes one roll."
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "label",
+                          "groups",
+                          "active",
+                          "sheet"
+                        ],
+                        "description": "A situation only the player can judge, such as \"mounted\"."
+                      },
+                      "default": []
                     },
                     "createdAt": {
                       "type": "string",
@@ -113138,6 +113723,45 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
                         },
                         "createdAt": {
                           "type": "string",
@@ -117078,6 +117702,45 @@
                             "type": "string"
                           }
                         },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -120886,6 +121549,45 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "situations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "group": {
+                            "type": "string",
+                            "description": "Name to add to activeConditionGroups to switch it on."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "The words after \"when\"."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Stored names that switch it on, older ones included."
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "sheet": {
+                            "type": "boolean",
+                            "description": "Changes the sheet; false when it only changes one roll."
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "label",
+                          "groups",
+                          "active",
+                          "sheet"
+                        ],
+                        "description": "A situation only the player can judge, such as \"mounted\"."
+                      },
+                      "default": []
                     },
                     "createdAt": {
                       "type": "string",
@@ -124825,6 +125527,45 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
                         },
                         "createdAt": {
                           "type": "string",
@@ -128783,6 +129524,45 @@
                             "type": "string"
                           }
                         },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -132591,6 +133371,45 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "situations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "group": {
+                            "type": "string",
+                            "description": "Name to add to activeConditionGroups to switch it on."
+                          },
+                          "label": {
+                            "type": "string",
+                            "description": "The words after \"when\"."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Stored names that switch it on, older ones included."
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "sheet": {
+                            "type": "boolean",
+                            "description": "Changes the sheet; false when it only changes one roll."
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "label",
+                          "groups",
+                          "active",
+                          "sheet"
+                        ],
+                        "description": "A situation only the player can judge, such as \"mounted\"."
+                      },
+                      "default": []
                     },
                     "createdAt": {
                       "type": "string",
@@ -138610,6 +139429,45 @@
                             "type": "string"
                           }
                         },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -142536,6 +143394,45 @@
                             "type": "string"
                           }
                         },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -146059,7 +146956,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Toggle a trait/skill effect condition group ON for a character",
+        "summary": "Leave a situation on for a character, by the group in its detail",
         "parameters": [
           {
             "schema": {
@@ -146347,6 +147244,45 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
                         },
                         "createdAt": {
                           "type": "string",
@@ -149869,7 +150805,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Toggle a trait/skill effect condition group OFF (idempotent)",
+        "summary": "End a situation for a character (idempotent)",
         "parameters": [
           {
             "schema": {
@@ -150157,6 +151093,45 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
                         },
                         "createdAt": {
                           "type": "string",
@@ -155410,6 +156385,45 @@
                             "type": "string"
                           }
                         },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
+                        },
                         "createdAt": {
                           "type": "string",
                           "format": "date-time"
@@ -159484,6 +160498,45 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "situations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "group": {
+                                "type": "string",
+                                "description": "Name to add to activeConditionGroups to switch it on."
+                              },
+                              "label": {
+                                "type": "string",
+                                "description": "The words after \"when\"."
+                              },
+                              "groups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Stored names that switch it on, older ones included."
+                              },
+                              "active": {
+                                "type": "boolean"
+                              },
+                              "sheet": {
+                                "type": "boolean",
+                                "description": "Changes the sheet; false when it only changes one roll."
+                              }
+                            },
+                            "required": [
+                              "group",
+                              "label",
+                              "groups",
+                              "active",
+                              "sheet"
+                            ],
+                            "description": "A situation only the player can judge, such as \"mounted\"."
+                          },
+                          "default": []
                         },
                         "createdAt": {
                           "type": "string",

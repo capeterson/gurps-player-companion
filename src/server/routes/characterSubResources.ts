@@ -1,4 +1,5 @@
 import { promotedInventoryLocation } from '../../shared/domain/inventoryAvailability.ts';
+import { storedAfter } from '../../shared/domain/rollSituations.ts';
 import {
   assertEmptyInventoryContainer,
   assertInventoryContainer,
@@ -1005,7 +1006,7 @@ router.openapi(
     path: '/characters/{id}/conditions/{group}',
     tags: ['characters'],
     security: [{ bearerAuth: [] }],
-    summary: 'Toggle a trait/skill effect condition group ON for a character',
+    summary: 'Leave a situation on for a character, by the group in its detail',
     request: {
       params: z.object({ id: uuid, group: conditionGroupParam }),
     },
@@ -1029,14 +1030,13 @@ router.openapi(
     // silently drop the other tab's just-activated group.
     const next = await withAudit(user.id, undefined, async (tx) => {
       const [row] = await tx
-        .select({ activeConditionGroups: characters.activeConditionGroups })
+        .select({ id: characters.id })
         .from(characters) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
         .where(eq(characters.id, id))
         .for('update');
       if (!row) throw new HTTPException(404, { message: 'character not found' });
-      const current = new Set(row.activeConditionGroups ?? []);
-      current.add(group);
-      const updated = Array.from(current).sort();
+      const detail = await loadCharacterDetail(id, tx);
+      const updated = storedAfter(detail, detail.activeConditionGroups, group, true).sort();
       await tx
         .update(characters)
         .set({ activeConditionGroups: updated, updatedAt: new Date() })
@@ -1053,7 +1053,7 @@ router.openapi(
     path: '/characters/{id}/conditions/{group}',
     tags: ['characters'],
     security: [{ bearerAuth: [] }],
-    summary: 'Toggle a trait/skill effect condition group OFF (idempotent)',
+    summary: 'End a situation for a character (idempotent)',
     request: {
       params: z.object({ id: uuid, group: conditionGroupParam }),
     },
@@ -1074,12 +1074,13 @@ router.openapi(
     // comment there for the concurrent-toggle race this prevents.
     const next = await withAudit(user.id, undefined, async (tx) => {
       const [row] = await tx
-        .select({ activeConditionGroups: characters.activeConditionGroups })
+        .select({ id: characters.id })
         .from(characters) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
         .where(eq(characters.id, id))
         .for('update');
       if (!row) throw new HTTPException(404, { message: 'character not found' });
-      const updated = (row.activeConditionGroups ?? []).filter((g) => g !== group);
+      const detail = await loadCharacterDetail(id, tx);
+      const updated = storedAfter(detail, detail.activeConditionGroups, group, false).sort();
       await tx
         .update(characters)
         .set({ activeConditionGroups: updated, updatedAt: new Date() })

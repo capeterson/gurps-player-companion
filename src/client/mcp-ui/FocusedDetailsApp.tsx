@@ -88,10 +88,7 @@ export function FocusedDetailsApp({
             </>
           ) : (
             <div className="[overflow-wrap:anywhere]">
-              <LibrarySkillDetails
-                skill={data.skill}
-                activeEffectsSnapshot={data.experimentalActiveEffects}
-              />
+              <LibrarySkillDetails skill={data.skill} />
             </div>
           )}
         </div>

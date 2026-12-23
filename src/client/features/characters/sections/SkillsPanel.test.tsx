@@ -676,7 +676,8 @@ describe('SkillsPanel', () => {
     expect(screen.queryByText('Global effects')).not.toBeInTheDocument();
     expect(screen.queryByText('Modifiers')).not.toBeInTheDocument();
     const trigger = screen.getByRole('button', { name: 'View Guns/Pistol modifiers' });
-    expect(trigger).toHaveClass('border-warning', 'text-warning');
+    // A Talent is bought for good; amber is for a boost that ends.
+    expect(trigger).not.toHaveClass('text-warning');
 
     fireEvent.mouseEnter(trigger);
     const tooltip = screen.getByRole('tooltip');

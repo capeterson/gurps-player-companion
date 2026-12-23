@@ -10,6 +10,27 @@ import type { RollOutcome } from './diceRoll.ts';
 
 export type RuleContext = Readonly<Record<string, boolean | string | number>>;
 export const inputKey = (input: RuleInput) => `${input.domain}:${input.key}`;
+/** Values the sheet answers by itself. Any other is asked of the player. */
+export const KNOWN_TO_SHEET: ReadonlySet<RuleInput['domain']> = new Set([
+  'character',
+  'skill',
+  'trait',
+  'campaign',
+  'tech_level',
+]);
+export function predicateHolds(
+  { operator, value }: SkillModifierRule['when'][number],
+  actual: boolean | string | number | undefined,
+): boolean {
+  if (actual === undefined) return false;
+  if (operator === 'equals') return actual === value;
+  if (operator === 'not_equals') return actual !== value;
+  return (
+    typeof actual === 'number' &&
+    typeof value === 'number' &&
+    (operator === 'at_least' ? actual >= value : actual <= value)
+  );
+}
 export function evaluateNumber(expression: NumericExpression, context: RuleContext): number | null {
   if (expression.kind === 'constant') return expression.value;
   const value = context[inputKey(expression.input)];
@@ -40,27 +61,14 @@ export function evaluateModifiers(
         needed.push(predicate.input);
         continue;
       }
-      const matches =
-        predicate.operator === 'equals'
-          ? actual === predicate.value
-          : predicate.operator === 'not_equals'
-            ? actual !== predicate.value
-            : typeof actual === 'number' &&
-              typeof predicate.value === 'number' &&
-              (predicate.operator === 'at_least'
-                ? actual >= predicate.value
-                : actual <= predicate.value);
-      if (!matches) eligible = false;
+      if (!predicateHolds(predicate, actual)) eligible = false;
     }
     if (!eligible) needed.length = 0;
     let value: number | null = null;
     let origin: ModifierEvaluation['origin'] = 'automatic';
     const declaration = rule.value;
     const read = (expression: NumericExpression) => {
-      if (
-        expression.kind === 'input' &&
-        !['character', 'skill', 'trait', 'campaign', 'tech_level'].includes(expression.input.domain)
-      )
+      if (expression.kind === 'input' && !KNOWN_TO_SHEET.has(expression.input.domain))
         origin = 'selected';
       const n = evaluateNumber(expression, context);
       if (n === null && expression.kind === 'input') needed.push(expression.input);
@@ -97,12 +105,7 @@ export function evaluateModifiers(
           break;
         }
         case 'table': {
-          if (
-            !['character', 'skill', 'trait', 'campaign', 'tech_level'].includes(
-              declaration.input.domain,
-            )
-          )
-            origin = 'selected';
+          if (!KNOWN_TO_SHEET.has(declaration.input.domain)) origin = 'selected';
           const input = context[inputKey(declaration.input)];
           if (typeof input !== 'number') needed.push(declaration.input);
           else
@@ -118,9 +121,7 @@ export function evaluateModifiers(
     }
     if (
       declaration.kind === 'reference' ||
-      rule.when.some(
-        (p) => !['character', 'skill', 'trait', 'campaign', 'tech_level'].includes(p.input.domain),
-      )
+      rule.when.some((p) => !KNOWN_TO_SHEET.has(p.input.domain))
     )
       origin = 'selected';
     if (value !== null && !Number.isFinite(value)) value = null;

@@ -119,7 +119,7 @@ describe('computeSkillLevel', () => {
         ],
         sources,
         null,
-        { task: 'stage performance' },
+        { situations: new Set(['stage_performance']) },
       ),
     ).toBe(12);
     expect(
@@ -213,7 +213,7 @@ describe('computeSkillLevel', () => {
         campaignRules: { cinematicRecovery: false },
       }),
     ).toEqual(['Unmet: Campaign rule cinematicRecovery = true']);
-    expect(unresolvedDefaultConditionMessages(defaults, source, 'Robotics')).toEqual([
+    expect(unresolvedDefaultConditionMessages(defaults, source, 'Robotics', undefined)).toEqual([
       'Unknown: Campaign rule cinematicRecovery = true',
     ]);
   });

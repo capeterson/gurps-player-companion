@@ -1,6 +1,20 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { RuleFix, RuleNote, RuleRead } from '../../../shared/domain/ruleText.ts';
+import {
+  type MouseEvent,
+  type PointerEvent,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { type Clause, breakdownText } from '../../../shared/domain/entryText/clauses.ts';
+import type { RuleFix, RuleNote } from '../../../shared/domain/ruleText.ts';
 import { useViewportBoundedOverlay } from '../../hooks/useViewportBoundedOverlay.ts';
+import { Lead } from './EntryView.tsx';
+import { BreakdownPopover, DrawnText, lookOf } from './MarkedText.tsx';
+import { type PartLinks, RuleParts } from './RuleParts.tsx';
 import { SuggestionList } from './SuggestionList.tsx';
 import { nameEnd } from './printLayout.ts';
 
@@ -50,26 +64,36 @@ export function suggestNames(
   return none;
 }
 
-type Mark = { start: number; end: number; className: string };
-const LEAD_GAP = 5;
+/** A press that moves or lasts longer than this selects words instead. */
+const PRESS_DISTANCE = 6;
+const PRESS_MS = 500;
+/** The clause the caret stands in, or the last one before it. */
+const clauseAt = (clauses: readonly Clause[], caret: number) =>
+  clauses.findLastIndex(({ start }) => start <= caret);
+/** A correction as it will read, in the quotation marks a book prints. */
+const fixText = ({ text, label }: RuleFix) => text.trim().replace(/"([^"\\]*)"/g, '“$1”') || label;
 
 /**
  * One line of an entry, worded as the book prints it and edited in place.
  *
  * Typing happens in a native text area, so selection, undo, spelling, phone
  * keyboards and composition are the browser's own. The marks behind it are
- * drawn by a copy of the same text; the caller owns the text and its reading.
+ * drawn by a copy of the same text; the caller owns the text and its clauses.
  */
 export function RuleLine({
   label,
   text,
-  read,
+  clauses,
+  links,
   lead = `${label}:`,
   before = '',
   after = '',
   named = null,
   shared = false,
   strip = null,
+  panel = null,
+  lift = false,
+  wide = false,
   suggestions,
   onChange,
   onBlur,
@@ -92,8 +116,16 @@ export function RuleLine({
   shared?: boolean;
   /** Where suggestions go instead of under the caret. */
   strip?: HTMLElement | null;
+  /** Where a pressed rule is explained instead of beside it. */
+  panel?: HTMLElement | null;
+  /** Something below this line has to stay in sight. */
+  lift?: boolean;
+  /** The mark of the one value here has room around it. */
+  wide?: boolean;
   text: string;
-  read: RuleRead<unknown>;
+  /** What the text says, and what could not be understood. */
+  clauses: readonly Clause[];
+  links?: PartLinks | undefined;
   suggestions: readonly RuleSuggestion[];
   onChange: (text: string) => void;
   onBlur?: () => void;
@@ -148,29 +180,100 @@ export function RuleLine({
       setIndent(0);
       return;
     }
-    const measure = () => setIndent(words.offsetWidth ? words.offsetWidth + LEAD_GAP : 0);
+    const measure = () => setIndent(words.getBoundingClientRect().width);
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(words);
     return () => observer?.disconnect();
   }, []);
 
-  // A line still being typed is unfinished, not wrong.
-  const typingAt = (note: RuleNote) =>
-    !submitted && focused && caret >= note.start && caret >= text.trimEnd().length;
-  const notes = read.ok || typingAt(read.problem) ? [] : [read.problem];
+  // The clause being typed is unfinished, not wrong. It is judged once the caret leaves it.
+  const [typing, setTyping] = useState(false);
+  const at = clauseAt(clauses, caret);
+  const unfinished = !submitted && focused && typing ? at : -1;
+  const notes = clauses.flatMap(({ problem }, index) =>
+    problem && index !== unfinished ? [problem] : [],
+  );
+  const [selecting, setSelecting] = useState(false);
+  function moveCaret({ selectionStart: next, selectionEnd }: HTMLTextAreaElement) {
+    setSelecting(selectionEnd !== next);
+    if (next === caret) return;
+    const to = clauseAt(clauses, next);
+    if (to !== at) setTyping(false);
+    setCaret(next);
+    if (pressed !== null && clauses[to]?.breakdown) setPressed(to);
+  }
+
+  const [pressed, setPressed] = useState<number | null>(null);
+  const popover = useRef<HTMLSpanElement>(null);
+  const copy = useRef<HTMLSpanElement>(null);
+  const markOf = useCallback(
+    () => copy.current?.querySelector<HTMLElement>(`[data-clause="${pressed}"]`),
+    [pressed],
+  );
+  const explained = pressed === null || open ? undefined : clauses[pressed]?.breakdown;
+  const press = useRef({ x: 0, y: 0, at: 0 });
+  /** The rule drawn under the pointer; between two rows the nearer one counts. */
+  function ruleUnder({ clientX, clientY }: MouseEvent) {
+    let nearest: { index: number; away: number } | null = null;
+    for (const mark of copy.current?.querySelectorAll<HTMLElement>('[data-clause]') ?? []) {
+      const index = Number(mark.dataset.clause);
+      if (!clauses[index]?.breakdown) continue;
+      for (const { left, right, top, bottom, height } of mark.getClientRects()) {
+        if (clientX < left || clientX > right) continue;
+        const away = Math.max(top - clientY, clientY - bottom, 0);
+        if (away <= height / 3 && (!nearest || away < nearest.away)) nearest = { index, away };
+      }
+    }
+    return nearest?.index ?? null;
+  }
+  function onClick(event: MouseEvent<HTMLTextAreaElement>) {
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    const { x, y, at: since } = press.current;
+    const still =
+      Math.hypot(event.clientX - x, event.clientY - y) <= PRESS_DISTANCE &&
+      event.timeStamp - since <= PRESS_MS;
+    // Names are offered while they are typed, not when the caret is put in one.
+    setDismissed(true);
+    setPressed(
+      event.detail > 1 || event.shiftKey || selectionStart !== selectionEnd || !still
+        ? null
+        : ruleUnder(event),
+    );
+  }
+  // On a phone the pressed words stay in view above what they mean.
+  useLayoutEffect(() => {
+    const words = explained && panel ? markOf()?.getBoundingClientRect() : undefined;
+    const top = panel?.parentElement?.getBoundingClientRect().top;
+    if (words && top !== undefined && words.bottom > top - 8)
+      window.scrollBy(0, words.bottom - top + 8);
+  }, [explained, panel, markOf]);
+
+  // A name is set like a label, in other letters than the text area's own. The
+  // first row is moved by the difference, so everything after the name agrees.
   const nameTo = nameEnd(text, named);
-  const marks: Mark[] = [
-    ...(nameTo ? [{ start: 0, end: nameTo, className: 'library-line-name' }] : []),
-    ...(read.ok
-      ? read.links.map((link) => ({ ...link, className: 'underline decoration-primary/50' }))
-      : []),
-    ...notes.map((note) => ({
-      start: note.start,
-      end: note.end,
-      className: 'underline decoration-wavy decoration-error',
-    })),
-  ].sort((a, b) => a.start - b.start);
+  const name = text.slice(0, nameTo);
+  const ownName = useRef<HTMLSpanElement>(null);
+  const setName = useRef<HTMLElement>(null);
+  const [fit, setFit] = useState({ shift: 0, plain: false });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again for each name.
+  useLayoutEffect(() => {
+    const [own, set] = [ownName.current, setName.current];
+    if (!own || !set) return;
+    const measure = () => {
+      const width = (element: HTMLElement) => element.getBoundingClientRect().width;
+      const room = field.current?.clientWidth ?? 0;
+      const plain = Math.max(width(own), width(set)) + indent > room;
+      const shift = plain ? 0 : width(set) - width(own);
+      setFit((old) => (old.shift === shift && old.plain === plain ? old : { shift, plain }));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    for (const element of [own, set, field.current]) if (element) observer.observe(element);
+    return () => observer.disconnect();
+  }, [name, indent]);
+  const drawsName = nameTo > 0 && !fit.plain;
 
   /** Through the browser's own editing command, so the change can be undone. */
   function replace(start: number, end: number, next: string) {
@@ -187,44 +290,65 @@ export function RuleLine({
   const pick = (option: RuleSuggestion) => replace(nameStart, caret, option.name);
   const applyFix = (note: RuleNote, fix: RuleFix) => replace(note.start, note.end, fix.text);
 
-  const pieces = [];
-  let at = 0;
-  for (const mark of marks) {
-    if (mark.start < at) continue;
-    pieces.push(text.slice(at, mark.start));
-    pieces.push(
-      <span
-        key={`${mark.start}-${mark.end}`}
-        className={`decoration-[1.5px] underline-offset-4 ${mark.className}`}
-      >
-        {text.slice(mark.start, mark.end)}
-      </span>,
-    );
-    at = mark.end;
-  }
-  pieces.push(text.slice(at));
-
   // The copy of the text sizes the field, so an empty one is as wide as its label.
   const shape =
-    'col-start-1 row-start-1 m-0 min-w-0 border-0 p-0 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]';
+    'library-type col-start-1 row-start-1 m-0 min-w-0 border-0 p-0 leading-[1.75] [word-spacing:inherit] whitespace-pre-wrap [overflow-wrap:anywhere]';
   const placed = indent ? { textIndent: `${indent}px` } : undefined;
+  const typedAt =
+    indent || (drawsName && fit.shift)
+      ? { textIndent: `${indent + (drawsName ? fit.shift : 0)}px` }
+      : undefined;
+  const caretInName = drawsName && focused && !selecting && caret < nameTo;
   const control = (
-    <span className={`relative ${shared ? 'inline-grid max-w-full' : 'grid min-w-0'}`}>
+    <span
+      className={`relative ${shared ? 'inline-grid max-w-full' : 'grid min-w-0'} ${wide ? 'library-roomy' : ''}`}
+    >
       {lead && (
         <label
           ref={leadMark}
           htmlFor={id}
-          className="absolute top-0 left-0 z-1 font-semibold leading-relaxed whitespace-nowrap"
+          className="absolute top-0 left-0 z-1 leading-[1.75] whitespace-pre"
         >
-          {lead}
+          <Lead>{lead}</Lead>
         </label>
       )}
-      <span aria-hidden="true" className={`${shape} text-transparent`} style={placed}>
-        {text ? pieces : label}
+      {nameTo > 0 && (
+        <span aria-hidden="true" className="library-type library-measure">
+          <span ref={ownName}>{name}</span>
+          <b ref={setName} className="library-lead">
+            {name}
+          </b>
+        </span>
+      )}
+      <span
+        ref={copy}
+        aria-hidden="true"
+        className={`${shape} ${drawsName ? '' : 'text-transparent'}`}
+        style={placed}
+      >
+        {text ? (
+          <DrawnText
+            text={text}
+            clauses={clauses}
+            nameTo={nameTo}
+            plainName={fit.plain}
+            next={after}
+            open={explained ? pressed : null}
+            wide={wide}
+            caret={caretInName ? caret : undefined}
+            look={(clause, index) =>
+              clause.problem && index === unfinished ? 'unfinished' : lookOf(clause)
+            }
+          />
+        ) : notes.length ? (
+          <span className="library-wrong">{label}</span>
+        ) : (
+          label
+        )}
         {'\u200b'}
       </span>
       {open && !strip && (
-        <span aria-hidden="true" className={`${shape} invisible`} style={placed}>
+        <span aria-hidden="true" className={`${shape} invisible`} style={typedAt}>
           {text.slice(0, nameStart)}
           <span ref={caretMark}>{'\u200b'}</span>
           {text.slice(nameStart)}
@@ -240,31 +364,50 @@ export function RuleLine({
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
-        className={`${shape} w-0 min-w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-base-content/50`}
-        style={placed}
+        className={`${shape} w-0 min-w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-base-content/50 ${drawsName ? 'library-ghost' : ''} ${caretInName ? 'caret-transparent' : ''}`}
+        style={typedAt}
         role="combobox"
         aria-label={label}
         aria-expanded={open}
         aria-autocomplete="list"
         aria-controls={`${id}-options`}
         aria-activedescendant={open ? `${id}-option-${current}` : undefined}
-        aria-invalid={!read.ok && notes.length > 0}
-        aria-describedby={notes.length ? `${id}-notes` : undefined}
+        aria-invalid={notes.length > 0}
+        aria-describedby={notes.map((_, index) => `${id}-note-${index}`).join(' ') || undefined}
         onChange={(event) => {
           onChange(rows ? event.target.value : event.target.value.replace(/\s*\n\s*/g, ' '));
           setCaret(event.target.selectionStart);
+          setTyping(true);
+          setPressed(null);
           setDismissed(false);
           setActive(0);
         }}
-        onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+        onSelect={(event) => moveCaret(event.currentTarget)}
+        onPointerDown={(event: PointerEvent) => {
+          press.current = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+        }}
+        onClick={onClick}
         onFocus={() => setFocused(true)}
-        onBlur={() => {
+        onBlur={(event) => {
           setFocused(false);
+          setTyping(false);
+          // Tab goes on into the links of what is open.
+          if (!popover.current?.contains(event.relatedTarget)) setPressed(null);
           onBlur?.();
         }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           const option = options[current];
+          if (event.key === 'ArrowDown' && event.altKey) {
+            event.preventDefault();
+            if (!open && clauses[at]?.breakdown) setPressed(at);
+            return;
+          }
+          if (event.key === 'Escape' && explained) {
+            event.stopPropagation();
+            setPressed(null);
+            return;
+          }
           if (!open || !option) {
             if (event.key !== 'Enter' || rows) return;
             event.preventDefault();
@@ -300,6 +443,44 @@ export function RuleLine({
           style={anchor}
         />
       )}
+      {explained &&
+        clauses[pressed ?? 0] &&
+        (panel ? (
+          createPortal(
+            <span className="rule-breakdown">
+              <RuleParts breakdown={explained} {...(links && { links })} />
+            </span>,
+            panel,
+          )
+        ) : (
+          // Only its links take keys, and Escape gives the caret back.
+          <span
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.stopPropagation();
+              setPressed(null);
+              field.current?.focus();
+            }}
+            onBlur={(event) => {
+              if (event.currentTarget.contains(event.relatedTarget)) return;
+              if (event.relatedTarget !== field.current) setPressed(null);
+            }}
+          >
+            <BreakdownPopover
+              key={pressed}
+              id={`${id}-parts`}
+              label={text.slice(clauses[pressed ?? 0]?.start, clauses[pressed ?? 0]?.end)}
+              mark={markOf}
+              popover={popover}
+              lift={lift}
+            >
+              <RuleParts breakdown={explained} {...(links && { links })} />
+            </BreakdownPopover>
+          </span>
+        ))}
+      <span aria-live="polite" className="sr-only">
+        {explained ? breakdownText(explained) : ''}
+      </span>
     </span>
   );
   return (
@@ -314,22 +495,27 @@ export function RuleLine({
         control
       )}
       {notes.length > 0 && (
-        <div
-          id={`${id}-notes`}
-          className="order-1 basis-full space-y-1 pb-1 text-sm"
-          aria-live="polite"
-        >
-          {notes.map((note) => (
-            <div key={note.start} className="flex flex-wrap items-center gap-2">
-              <span className="text-error">{note.message}</span>
+        <div className="order-1 basis-full" aria-live="polite">
+          {notes.map((note, index) => (
+            <div key={`${note.start}.${note.message}`} className="library-note">
+              <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" />
+                <path d="M12 7v6M12 16.8v.1" />
+              </svg>
+              <span id={`${id}-note-${index}`}>
+                {notes.length > 1 && (
+                  <span className="sr-only">{text.slice(note.start, note.end)}: </span>
+                )}
+                {(note.fixes.length > 0 && note.brief) || note.message}
+              </span>
               {note.fixes.map((fix) => (
                 <button
                   key={fix.text}
                   type="button"
-                  className="btn btn-xs h-auto min-h-8 whitespace-normal text-left"
+                  className="library-fix"
                   onClick={() => applyFix(note, fix)}
                 >
-                  {fix.label}
+                  {fixText(fix)}
                 </button>
               ))}
             </div>

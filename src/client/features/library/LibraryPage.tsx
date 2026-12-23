@@ -19,6 +19,7 @@ import {
   useState,
 } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import type { PartLink } from '../../../shared/domain/entryText/clauses.ts';
 import { citationLine } from '../../../shared/domain/entryText/common.ts';
 import type { LibraryGraph } from '../../../shared/domain/libraryGraph.ts';
 import { canonicalLibraryKey } from '../../../shared/domain/libraryIdentity.ts';
@@ -482,6 +483,11 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
     const next = new URLSearchParams({ section: key, open: target.id });
     return `?${next}`;
   };
+  /** The open draft is stored before a name in it is followed. */
+  const editorLinks = {
+    to: (link: PartLink) => linkTo(link.section, link.name),
+    follow: (to: string) => go(() => setParams(new URLSearchParams(to))),
+  };
   const offset = headerBottom + 8;
   return (
     <div
@@ -756,6 +762,7 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
               campaignId={campaignId}
               start={start?.entry}
               leave={leave}
+              links={editorLinks}
               onSave={(body) => createLibraryEntry(campaignId, section, body)}
               onSaved={onSaved}
               onClose={() => closeEntry({ id: NEW, saved: false })}
@@ -778,6 +785,7 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
               start={start?.entry}
               actions={actionsFor(row)}
               leave={leave}
+              links={editorLinks}
               onSave={async (body) => {
                 await updateLibraryEntry(campaignId, section, row.id, body);
                 return row.id;

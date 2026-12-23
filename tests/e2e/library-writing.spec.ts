@@ -125,7 +125,7 @@ test('refuses a name the library does not have, and one click corrects it', asyn
   await expect(entry).toBeVisible();
   expect(await storedEntry(page, campaign.id, 'skills', 'Surgery')).toBeUndefined();
 
-  await entry.getByRole('button', { name: 'Use Physician', exact: true }).click();
+  await entry.getByRole('button', { name: 'Physician', exact: true }).click();
   await expect(defaults).toHaveValue('First Aid-12, Physician-5');
   await expect(problems).toBeHidden();
   await saveEntry(entry, 'Add skill');

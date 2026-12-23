@@ -644,7 +644,7 @@ describe('durable character mechanics', () => {
     setRejectionNotifier(null);
   });
 
-  it('shows condition controls only for effect groups and applies their modifiers when enabled', async () => {
+  it('switches a situation beside the number it changes, in a campaign without timed effects', async () => {
     await seed(snapshot);
     await getLocalDb().outbox.clear();
     await getLocalDb().rejectionToasts.clear();
@@ -681,7 +681,7 @@ describe('durable character mechanics', () => {
       </QueryClientProvider>,
     );
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Attributes' })).toBeVisible());
-    expect(screen.queryByRole('button', { name: 'Conditional effects' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Situations for/ })).not.toBeInTheDocument();
 
     const conditionalMechanics: LibraryMechanics = {
       ...snapshot,
@@ -696,31 +696,23 @@ describe('durable character mechanics', () => {
       ],
     };
     await getLocalDb().characterTraits.update(TRAIT, { libraryMechanics: conditionalMechanics });
-    expect(screen.queryByRole('button', { name: 'Conditional effects' })).not.toBeInTheDocument();
-    await getLocalDb().campaigns.update(CAMPAIGN, { experimentalActiveEffects: true });
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Conditional effects' })).toBeVisible(),
-    );
-    const focused = screen.getByRole('checkbox', { name: 'Focused' });
+    const tag = await screen.findByRole('button', { name: 'Situations for DX' });
+    fireEvent.click(tag);
+    const focused = screen.getByRole('checkbox', { name: /^Focused/ });
     expect(focused).not.toBeChecked();
+    expect(focused.closest('label')).toHaveTextContent('Focused+2');
     fireEvent.click(focused);
     await waitFor(async () =>
       expect((await getLocalDb().characters.get(CID))?.activeConditionGroups).toEqual(['focused']),
     );
-    await getLocalDb().campaigns.update(CAMPAIGN, { experimentalActiveEffects: false });
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Conditional effects' })).not.toBeInTheDocument(),
-    );
-    expect((await getLocalDb().characters.get(CID))?.activeConditionGroups).toEqual(['focused']);
-    await getLocalDb().campaigns.update(CAMPAIGN, { experimentalActiveEffects: true });
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Conditional effects' })).toBeVisible(),
-    );
-    const reenabledFocused = screen.getByRole('checkbox', { name: 'Focused' });
-    expect(reenabledFocused).toBeChecked();
-    fireEvent.click(reenabledFocused);
+    expect(await screen.findByRole('button', { name: 'Situations for DX, on' })).toBeVisible();
+    expect(screen.getByTitle('Effective 12 (base 10 +2)')).toHaveClass('text-warning');
+    fireEvent.click(await screen.findByRole('button', { name: 'End Focused' }));
     await waitFor(async () =>
       expect((await getLocalDb().characters.get(CID))?.activeConditionGroups).toEqual([]),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'End Focused' })).not.toBeInTheDocument(),
     );
   });
 
@@ -897,8 +889,11 @@ describe('durable character mechanics', () => {
     const gm = renderHook(() => useCampaignCharacterDetails(CAMPAIGN));
     await waitFor(() => expect(player.result.current?.libraryEffectsKnown).toBe(true));
     await waitFor(() => expect(gm.result.current?.[0]?.libraryEffectsKnown).toBe(true));
-    expect(player.result.current).toEqual(online);
-    expect(gm.result.current?.[0]).toEqual(online);
+    // Only the player's sheet can be worked out again for other situations.
+    const { rebuild: _online, ...built } = online ?? {};
+    const { rebuild: _offline, ...reopened } = player.result.current ?? {};
+    expect(reopened).toEqual(built);
+    expect(gm.result.current?.[0]).toEqual(built);
     expect(online?.derived.effectiveDx).toBe(12);
     expect(online?.skills[0]?.effectiveLevel).toBe(13);
     if (!player.result.current) throw new Error('Missing character');

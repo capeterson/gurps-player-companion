@@ -32,7 +32,9 @@ export function EffectSourcesList({ effects, targets, introLabel }: Props) {
       {introLabel && <div className="text-muted">{introLabel}</div>}
       {matching.map((eff, idx) => {
         const sign = eff.value >= 0 ? '+' : '';
-        const tone = eff.active ? 'text-warning' : 'text-dim';
+        // Amber is for a boost that will end.
+        const passing = eff.conditionGroup !== undefined || eff.sourceKind === 'active_effect';
+        const tone = !eff.active ? 'text-dim' : passing && eff.value > 0 ? 'text-warning' : '';
         return (
           <div key={`${eff.sourceId}-${idx}`} className={tone}>
             <span className="font-num">

@@ -84,6 +84,10 @@ expectations come from observed regressions and explicit user preferences.
 - No control may ask about the state of a field. “Not specified / None / Set value”,
   a “no default” checkbox and a three-way switch are the same rejected idea. An
   unwritten line means the rule does not exist; removing the line removes the rule.
+- An outline in an entry means the app acts on that phrase. Never outline text the app
+  only shows. A pressed rule shows parts with one-word captions and at most a
+  “Shown only: …” line: no legends, badges or explanatory sentences. Line labels are
+  small capitals in the display face, because bold body text reads as Markdown.
 - Start a line from examples, not from a blank field. Say what to write when wording
   is not understood, offer likely corrections, and never guess between two meanings.
 - Save stays available. Take the author to the first problem and link the rest;

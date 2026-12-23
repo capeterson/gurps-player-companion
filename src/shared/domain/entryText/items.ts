@@ -1,3 +1,4 @@
+import { amount, explain, oneClause, what } from './clauses.ts';
 import { plainLine, publicationLines, refused, understood } from './common.ts';
 import type { EntryLine } from './contract.ts';
 import { exactLine } from './exactLine.ts';
@@ -16,6 +17,7 @@ const categoryLine = exactLine<string>({
     { text: 'weapon', means: 'Listed with the weapons.' },
     { text: 'armor', means: 'Only a heading. The DR line is what makes an item protect.' },
   ],
+  marks: { plain: 'A list heading.' },
   rules: (entry) => [String(entry.category ?? '')],
   forms: (category) => (category && !/\n/.test(category) ? [category] : []),
   read: (text) =>
@@ -50,6 +52,14 @@ const holdsLine = exactLine<Container>({
         'Magic: 20 lb of what is inside is not carried weight. More still fits, at full weight.',
     },
   ],
+  marks: oneClause(({ weightless }) =>
+    explain([
+      [
+        what('Other items', 'holds'),
+        ...(weightless ? [amount(`${amountText(weightless)} lb`, 'weightless')] : []),
+      ],
+    ]),
+  ),
   rules: (entry) => {
     const isContainer = entry.isContainer === true;
     const weightless = Number(entry.hideawayCapacityLbs ?? 0);
@@ -97,6 +107,9 @@ const lightenedLine = exactLine<number>({
   label: 'Lightened',
   owns: ['weightReductionPercent'],
   examples: [{ text: '25%', means: 'Magic: armor or a shield weighs 25% less while in use.' }],
+  marks: oneClause((percent) =>
+    explain([[what('Weight', 'item'), amount(`${percent}%`, 'lighter')]]),
+  ),
   rules: (entry) => {
     const percent = Number(entry.weightReductionPercent ?? 0);
     return percent ? [percent] : [];

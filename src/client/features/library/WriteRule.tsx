@@ -22,6 +22,8 @@ export function WriteRule({
   const id = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [focused, setFocused] = useState(false);
+  const unread = !focused && text.trim() !== '';
   const overlay = useViewportBoundedOverlay<HTMLDivElement>(open, undefined, {
     shiftVertically: true,
   });
@@ -82,6 +84,8 @@ export function WriteRule({
         data-entry-field="write"
         placeholder="Write a rule"
         autoComplete="off"
+        // Words that no rule has taken block saving, so they are not left looking like text.
+        aria-invalid={unread}
         className="block field-sizing-content w-full resize-none bg-transparent py-1.5 text-base outline-none placeholder:text-base-content/60"
         value={text}
         onChange={(event) => {
@@ -89,9 +93,15 @@ export function WriteRule({
           setOpen(true);
           setActive(0);
         }}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          setFocused(true);
+          setOpen(true);
+        }}
         onClick={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onBlur={() => {
+          setFocused(false);
+          setOpen(false);
+        }}
         onKeyDown={onKeyDown}
       />
       {open && (

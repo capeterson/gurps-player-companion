@@ -7,8 +7,9 @@ import {
   libraryTraitEffect,
 } from '../../schemas/effects.ts';
 import { sameRule } from '../ruleText.ts';
+import { ruleKey } from '../situations.ts';
 import type { EntryContext, EntryFields } from './contract.ts';
-import { givesLines, readGives, ruleKey, writeGives } from './effects.ts';
+import { givesLines, readGives, writeGives } from './effects.ts';
 import { choices } from './lineTests.ts';
 
 const context = {

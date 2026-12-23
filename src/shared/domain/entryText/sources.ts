@@ -8,6 +8,7 @@ const abbreviationLine = exactLine<string>({
   owns: ['abbreviation'],
   required: '',
   examples: [{ text: 'MA', means: 'Entries cite this book as MA, then the page: MA65.' }],
+  marks: { plain: 'How entries cite the book.' },
   rules: (entry) => [String(entry.abbreviation)],
   forms: (text) => (/[\r\n]/.test(text) ? [] : [text]),
   read: (text) => readProse(text, 40),
@@ -21,6 +22,7 @@ const editionLine = proseLine({
   examples: [
     { text: 'Fourth Edition', means: 'Tells two printings with the same abbreviation apart.' },
   ],
+  marks: { plain: 'Tells two printings apart.' },
 });
 const STANDARD = 100;
 const priorityLine = entryLine<number>({
@@ -33,6 +35,7 @@ const priorityLine = entryLine<number>({
       means: `Offered before books with a higher number. Without this line it is ${STANDARD}.`,
     },
   ],
+  marks: { plain: 'Only orders which book is offered first.' },
   rules: (entry) => {
     const priority = Number(entry.priority ?? STANDARD);
     return priority === STANDARD ? [] : [priority];

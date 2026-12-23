@@ -1,8 +1,15 @@
 import type { LibrarySectionKey, StyleTechniqueRef } from '../../schemas/campaignLibrary.ts';
 import { TECHNIQUE_DIFFICULTY_LABELS } from '../../schemas/technique.ts';
 import type { RuleRead } from '../ruleText.ts';
-import { similarNames } from '../ruleText.ts';
-import { LEAVE_OUT, publicationLines, refused, saysNothing, understood } from './common.ts';
+import { NOT_HERE, similarNames } from '../ruleText.ts';
+import {
+  LEAVE_OUT,
+  extraSeparator,
+  publicationLines,
+  refused,
+  saysNothing,
+  understood,
+} from './common.ts';
 import { type EntryContext, type EntryLine, entriesNamed } from './contract.ts';
 import { exactLine, quoted } from './exactLine.ts';
 import {
@@ -15,6 +22,8 @@ import {
   plainQuotes,
   signed,
 } from './words.ts';
+
+const NOTHING_READS_A_STYLE = 'No sheet, roll or purchase reads a style.';
 
 /** A library name, or any name in quotes. */
 function readName(
@@ -37,6 +46,7 @@ function readName(
     ],
     part.start,
     part.end,
+    NOT_HERE,
   ) as RuleRead<never> & { ok: false };
 }
 
@@ -53,6 +63,7 @@ const namesLine = (options: {
     owns: [options.field],
     suggests: [options.section],
     examples: options.examples,
+    marks: { plain: NOTHING_READS_A_STYLE, listed: /[,;]/ },
     rules: (entry) => {
       const names = (entry[options.field] as readonly string[] | undefined) ?? [];
       return names.length ? [names] : [];
@@ -79,7 +90,7 @@ const namesLine = (options: {
           : [part];
       });
       for (const part of parts) {
-        if (!part.text) return refused(written, 'Remove the extra comma.', [], part.start - 1);
+        if (!part.text) return extraSeparator(written, part);
         const name = readName(written, part, context.names[options.section]);
         if (typeof name !== 'string') return name;
         if (names.some((other) => fold(other) === fold(name)))
@@ -224,6 +235,7 @@ const techniquesLine = exactLine<readonly StyleTechniqueRef[]>({
     },
     { text: 'Kicking', means: 'Copies the technique of that name from this library.' },
   ],
+  marks: { plain: NOTHING_READS_A_STYLE, listed: /;/ },
   rules: (entry) =>
     ((entry.techniques as readonly StyleTechniqueRef[] | undefined) ?? []).map((item) => [item]),
   forms: (techniques, context) =>
@@ -238,7 +250,7 @@ const techniquesLine = exactLine<readonly StyleTechniqueRef[]>({
     const parts =
       listed.length === 1 && pieces(text, /:/).length === 1 ? pieces(text, /[,;]/) : listed;
     for (const part of parts) {
-      if (!part.text) return refused(written, 'Remove the extra separator.', [], part.start - 1);
+      if (!part.text) return extraSeparator(written, part, 'separator');
       const read = readTechnique(text, part, context);
       if (!read.ok) return read;
       techniques.push(read.value);

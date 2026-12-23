@@ -1,17 +1,8 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { formatDamageDice, parseDerivedDamage } from '../../../../../shared/constants/damage.ts';
-import { convertsDamageAddsToDice } from '../../../../../shared/domain/campaignRules.ts';
+import { formatDamageDice } from '../../../../../shared/constants/damage.ts';
 import { characterCombatAdjustments } from '../../../../../shared/domain/combatAdjustments.ts';
-import {
-  canTargetVitals,
-  parseDamageSpec,
-  resolveDamage,
-} from '../../../../../shared/domain/damageParse.ts';
-import {
-  resolveWeaponSkill,
-  skillDisplayName,
-  stShortfallPenalty,
-} from '../../../../../shared/domain/defenseCalc.ts';
+import { parseDamageSpec } from '../../../../../shared/domain/damageParse.ts';
+import { resolveWeaponSkill, skillDisplayName } from '../../../../../shared/domain/defenseCalc.ts';
 import {
   DUAL_WEAPON_ATTACK_PENALTY,
   DUAL_WEAPON_TARGET_DEFENSE_PENALTY,
@@ -21,22 +12,21 @@ import {
   hasOffHandWeaponTraining,
 } from '../../../../../shared/domain/dualWeaponAttack.ts';
 import { availableEquipment } from '../../../../../shared/domain/inventoryAvailability.ts';
-import { formatRangedRange, resolveRangedRange } from '../../../../../shared/domain/rangedRange.ts';
-import {
-  weaponDamageBases,
-  weaponStrengthKind,
-} from '../../../../../shared/domain/weaponDamage.ts';
-import { weaponModes } from '../../../../../shared/domain/weaponModes.ts';
+import { formatRangedRange } from '../../../../../shared/domain/rangedRange.ts';
+import { canGainLevel } from '../../../../../shared/domain/rollSituations.ts';
+import { weaponStrengthKind } from '../../../../../shared/domain/weaponDamage.ts';
 import { formatSigned } from '../../../../../shared/format/number.ts';
-import type { RangedData, WeaponData } from '../../../../../shared/schemas/inventory.ts';
+import type { RangedData } from '../../../../../shared/schemas/inventory.ts';
 import { DragHandle } from '../../../../components/ui/DragHandle.tsx';
 import { FoldSection } from '../../../../components/ui/FoldSection.tsx';
+import { RollLevelChip } from '../../../../components/ui/RollLevelChip.tsx';
 import { Table, TableBody, TableHeader } from '../../../../components/ui/Table.tsx';
 import { InventoryAnchorLink } from '../../InventoryAnchorLink.tsx';
 import { mechanicsUnavailableReason } from '../../mechanicsUnavailableReason.ts';
 import type { EffectAwareCharacterDetail as CharacterDetail } from '../../useCharacterDetail.ts';
 import type { RollRequest } from '../rollTypes.ts';
 import { useDualWeapon } from './DualWeaponContext.tsx';
+import { attackLine, attackNumbers, damageLinesFor, skillCandidatesOf } from './attackLine.ts';
 import {
   type AttackSort,
   type AttackTablePreferences,
@@ -49,8 +39,6 @@ import {
   WeaponEffectDiagnostics,
   effectTotal,
   hasModifierEffects,
-  skillEffectsForRow,
-  weaponEffectsForRow,
 } from './weaponEffectView.tsx';
 
 /** "Acc 3 · 100/150 · RoF 1 · Shots 9+1(3) · Bulk −4 · Rcl 2" from present fields only. */
@@ -63,37 +51,6 @@ function rangedStatLine(r: RangedData): string {
   if (r.bulk != null) parts.push(`Bulk ${r.bulk === 0 ? '0' : `−${Math.abs(r.bulk)}`}`);
   if (r.recoil != null) parts.push(`Rcl ${r.recoil}`);
   return parts.join(' · ');
-}
-
-/**
- * The weapon's damage lines, primary first, then each alternate mode.
- *
- * The primary line is unnamed (it IS the weapon); alternates carry the
- * mode name so "Swing" and "Thrust" are distinguishable in the chip row.
- * An alternate that leaves `reach` unset inherits the weapon's — a swing
- * and a thrust with the same reach only state it once.
- */
-interface DamageLine {
-  readonly modeKey?: string;
-  readonly weaponMode?: ReturnType<typeof weaponModes>[number];
-  readonly key: string;
-  readonly modeName: string | null;
-  readonly damage: string | undefined;
-  readonly reach: string | null | undefined;
-}
-
-function damageLinesFor(weaponName: string, wd: WeaponData): DamageLine[] {
-  const lines: DamageLine[] = weaponModes(wd).map((mode, i) => ({
-    key: `${weaponName}:mode:${mode.key}`,
-    modeKey: mode.key,
-    modeName: i === 0 && mode.name === 'Primary' ? null : mode.name,
-    damage: mode.damage,
-    reach: mode.reach,
-    weaponMode: mode,
-  }));
-  // A weapon whose primary line carries no damage at all (alternates-only
-  // data entry) shouldn't render an empty leading row.
-  return lines.filter((line, i) => i > 0 || line.damage !== undefined || lines.length === 1);
 }
 
 /*
@@ -142,17 +99,8 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
 
   const state = characterCombatAdjustments(character);
   const weapons = availableEquipment(character.inventory).filter((i) => i.weaponData != null);
-  // Consume the shared derived result, which already includes damage effects.
-  // Rebuilding from ST here would silently drop those flat adds.
   const effectsKnown = character.libraryEffectsKnown !== false;
-  const thrust = effectsKnown ? parseDerivedDamage(character.derived.thrust) : null;
-  const swing = effectsKnown ? parseDerivedDamage(character.derived.swing) : null;
-  // effectiveLevel folds in trait/skill effect bonuses (skillBonusFor) —
-  // the same value SkillsPanel rolls against, so attack rolls agree.
-  const skillCandidates = character.skills.map((s) => ({
-    name: skillDisplayName(s.name, s.specialization),
-    level: s.effectiveLevel ?? s.level,
-  }));
+  const skillCandidates = skillCandidatesOf(character);
 
   const customOrder = [
     ...preferences.order.filter((id) => weapons.some((weapon) => weapon.id === id)),
@@ -412,6 +360,7 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
               (modes.length ? modes : [null]).map((mode, index) => ({
                 line,
                 mode,
+                index,
                 key: `${line.key}:${index}`,
               })),
             );
@@ -429,24 +378,7 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                     : ['—'],
                   damage: rows.map(({ line, mode }) => {
                     if (!mode) return line.damage ?? '—';
-                    const bases = weaponDamageBases(
-                      line.weaponMode,
-                      character.derived.effectiveSt,
-                      thrust,
-                      swing,
-                    );
-                    const damageEffects = weaponEffectsForRow(
-                      effects,
-                      w.id,
-                      'weapon_damage',
-                      line.modeName ?? 'primary',
-                      line.modeKey,
-                      line.weaponMode ? (line.weaponMode.skill ?? null) : (wd.skill ?? null),
-                    );
-                    const resolved = resolveDamage(mode, bases.thrust, bases.swing, {
-                      flatBonus: effectTotal(damageEffects),
-                      convertAddsToDice: convertsDamageAddsToDice(character.houseRules),
-                    });
+                    const { resolved } = attackLine(character, w, wd, line, mode);
                     return resolved ? formatDamageDice(resolved.dice) : (line.damage ?? '—');
                   }),
                   reach: lines.map((line) => line.reach ?? '—'),
@@ -474,68 +406,32 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                   setDropTarget(null);
                 }}
               >
-                {rows.map(({ line, mode, key }, rowIndex) => {
-                  const modeName = line.modeName ?? 'primary';
-                  const canHitVitals = mode === null || canTargetVitals(mode.type);
+                {rows.map(({ line, mode, index, key }, rowIndex) => {
                   const currentMode = line.weaponMode;
                   const ranged = currentMode?.ranged;
-                  const resolution = resolveWeaponSkill(
-                    w.name,
-                    currentMode ? currentMode.skill : wd.skill,
-                    skillCandidates,
-                  );
-                  const stPenalty = stShortfallPenalty(
-                    currentMode &&
-                      weaponStrengthKind(currentMode) === 'crossbow' &&
-                      currentMode.weaponSt == null
-                      ? null
-                      : currentMode?.stRequired,
-                    state.strength(character.derived.effectiveSt),
-                  );
-                  const skillEffects =
-                    resolution.kind === 'matched'
-                      ? skillEffectsForRow(effects, resolution.name)
-                      : [];
-                  const damageEffects = weaponEffectsForRow(
-                    effects,
-                    w.id,
-                    'weapon_damage',
-                    modeName,
-                    line.modeKey,
-                    currentMode ? (currentMode.skill ?? null) : (wd.skill ?? null),
-                  );
-                  const attackEffects = weaponEffectsForRow(
-                    effects,
-                    w.id,
-                    'weapon_attack',
-                    modeName,
-                    line.modeKey,
-                    currentMode ? (currentMode.skill ?? null) : (wd.skill ?? null),
-                  );
-                  const accuracyEffects = weaponEffectsForRow(
-                    effects,
-                    w.id,
-                    'weapon_accuracy',
-                    modeName,
-                    line.modeKey,
-                    currentMode ? (currentMode.skill ?? null) : (wd.skill ?? null),
-                  );
-                  const accuracy = (ranged?.acc ?? 0) + effectTotal(accuracyEffects);
+                  const {
+                    resolution,
+                    skill,
+                    stPenalty,
+                    skillEffects,
+                    damageEffects,
+                    attackEffects,
+                    accuracyEffects,
+                    accuracy,
+                    bowTooStrong,
+                    target,
+                    resolved,
+                    divisor: effectiveDivisor,
+                    attack,
+                    damage,
+                  } = attackLine(character, w, wd, line, mode);
                   const firstOfLine = rows[rowIndex - 1]?.line.key !== line.key;
                   const showSkill = firstOfLine;
                   const attackLabel =
                     resolution.kind === 'matched'
                       ? `${resolution.name}${line.modeName ? ` · ${line.modeName}` : ''}`
                       : '';
-                  const bowTooStrong =
-                    currentMode &&
-                    weaponStrengthKind(currentMode) === 'bow' &&
-                    (currentMode.weaponSt ?? currentMode.stRequired ?? 0) >
-                      state.strength(character.derived.effectiveSt);
-                  const finalTarget =
-                    resolution.kind === 'matched' && !bowTooStrong
-                      ? resolution.level - stPenalty + effectTotal(attackEffects)
-                      : 0;
+                  const finalTarget = target ?? 0;
                   const rowDualKey = dualKey(w.id, line.modeKey);
                   const dualPicked = dual.state.active && dual.state.picks.includes(rowDualKey);
                   const dualSelectable =
@@ -553,21 +449,8 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                     : 0;
                   const shownTarget =
                     finalTarget > 0 || dualPicked ? finalTarget + dualAdjustment : finalTarget;
-                  const bases = weaponDamageBases(
-                    currentMode,
-                    character.derived.effectiveSt,
-                    thrust,
-                    swing,
-                  );
-                  const resolved = mode
-                    ? resolveDamage(mode, bases.thrust, bases.swing, {
-                        flatBonus: effectTotal(damageEffects),
-                        convertAddsToDice: convertsDamageAddsToDice(character.houseRules),
-                      })
-                    : null;
                   const finalDice = resolved?.dice ?? null;
                   const dice = finalDice ? formatDamageDice(finalDice) : null;
-                  const effectiveDivisor = w.effectiveArmorDivisor ?? resolved?.armorDivisor;
                   const divisor = effectiveDivisor ? ` (${effectiveDivisor})` : '';
 
                   const modifierSections: ModifierSection[] = [];
@@ -722,16 +605,10 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                                       ? `${attackLabel} (Dual-Weapon Attack)`
                                       : attackLabel,
                                     baseTarget: shownTarget,
-                                    attack: {
-                                      ranged: !!ranged,
-                                      range: resolveRangedRange(
-                                        ranged?.range,
-                                        state.strength(character.derived.effectiveSt),
-                                        currentMode?.weaponSt ?? currentMode?.stRequired,
-                                      ),
-                                      accuracy,
-                                      canTargetVitals: canHitVitals,
-                                    },
+                                    attack,
+                                    carries: `${w.id}:${line.key}`,
+                                    from: (detail) =>
+                                      attackNumbers(detail, w.id, line.key, index, dualAdjustment),
                                   })
                                 }
                               >
@@ -755,11 +632,29 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                           ) : (
                             <p className="flex flex-wrap items-baseline gap-x-1.5 px-1.5 py-1.5 text-xs text-base-content/70">
                               {modeLabel}
-                              <span>
-                                {resolution.kind === 'missing'
-                                  ? `Skill '${resolution.skillName}' not on sheet.`
-                                  : 'No matching skill on sheet.'}
-                              </span>
+                              {skill && canGainLevel(character, skill) ? (
+                                <RollLevelChip
+                                  level={null}
+                                  opensWithoutLevel
+                                  name={skillDisplayName(skill.name, skill.specialization)}
+                                  onRoll={() =>
+                                    openRoll({
+                                      label: `${skillDisplayName(skill.name, skill.specialization)}${line.modeName ? ` · ${line.modeName}` : ''}`,
+                                      baseTarget: null,
+                                      attack,
+                                      carries: `${w.id}:${line.key}`,
+                                      from: (detail) =>
+                                        attackNumbers(detail, w.id, line.key, index),
+                                    })
+                                  }
+                                />
+                              ) : (
+                                <span>
+                                  {resolution.kind === 'missing'
+                                    ? `Skill '${resolution.skillName}' not on sheet.`
+                                    : 'No matching skill on sheet.'}
+                                </span>
+                              )}
                             </p>
                           ))}
                         {firstOfLine && (stPenalty > 0 || bowTooStrong) && (
@@ -773,7 +668,7 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                       <td
                         className={`${CELL} ${rule} text-right whitespace-nowrap max-sm:col-start-3 ${lineRow}`}
                       >
-                        {resolved && finalDice ? (
+                        {resolved && finalDice && damage ? (
                           <button
                             type="button"
                             className="btn btn-sm num h-7 min-h-7 px-2 text-base font-bold"
@@ -784,15 +679,9 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                                   ? `${w.name} (${line.modeName}) damage`
                                   : `${w.name} damage`,
                                 baseTarget: 0,
-                                damage: {
-                                  dice: finalDice,
-                                  ...(convertsDamageAddsToDice(character.houseRules)
-                                    ? { unconvertedDice: resolved.unconvertedDice }
-                                    : {}),
-                                  damageType: resolved.type,
-                                  armorDivisor:
-                                    effectiveDivisor == null ? null : String(effectiveDivisor),
-                                },
+                                damage,
+                                carries: `${w.id}:${line.key}`,
+                                from: (detail) => attackNumbers(detail, w.id, line.key, index),
                               })
                             }
                           >

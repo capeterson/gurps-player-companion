@@ -1,3 +1,5 @@
+import { findSpellDuration } from '../effectDuration.ts';
+import { amount, explain, oneClause } from './clauses.ts';
 import { plainLine, publicationLines, refused, understood } from './common.ts';
 import type { EntryLine } from './contract.ts';
 import { choiceLine, exactLine, proseLine } from './exactLine.ts';
@@ -19,6 +21,11 @@ const costLine = exactLine<CastingCost>({
     { text: '3 to cast', means: 'It cannot be maintained.' },
     { text: '4 to cast, 0 to maintain', means: 'It is kept going for free.' },
   ],
+  marks: oneClause(({ cast, maintain }) =>
+    explain([
+      [amount(cast, 'to cast'), ...(maintain === null ? [] : [amount(maintain, 'to maintain')])],
+    ]),
+  ),
   rules: (entry) => [
     {
       cast: Number(entry.baseEnergyCost ?? 1),
@@ -61,6 +68,7 @@ export const spellLines: readonly EntryLine[] = [
       { text: 'Hard', means: 'Learned as an IQ/Hard skill, like most spells.' },
       { text: 'Very Hard', means: 'Learned as an IQ/Very Hard skill.' },
     ],
+    caption: 'difficulty',
   }),
   proseLine({
     id: 'college',
@@ -68,6 +76,7 @@ export const spellLines: readonly EntryLine[] = [
     field: 'college',
     max: 80,
     examples: [{ text: 'Light & Darkness', means: 'The group of magic it belongs to.' }],
+    marks: { plain: 'Listed and searched. No rule reads a college.' },
   }),
   costLine,
   proseLine({
@@ -76,6 +85,7 @@ export const spellLines: readonly EntryLine[] = [
     field: 'castingTime',
     max: 40,
     examples: [{ text: '2 seconds', means: 'How long the caster concentrates.' }],
+    marks: { plain: 'Shown to the caster. Nothing counts it.' },
   }),
   proseLine({
     id: 'duration',
@@ -83,6 +93,13 @@ export const spellLines: readonly EntryLine[] = [
     field: 'duration',
     max: 40,
     examples: [{ text: '1 minute', means: 'How long it lasts before it must be maintained.' }],
+    // The encounter tracker fills in the first time it finds, and nothing else.
+    marks: ({ text }) => {
+      const found = findSpellDuration(text);
+      if (!found) return [];
+      const { start, end } = found;
+      return [{ start, end, breakdown: explain([[amount(text.slice(start, end), 'lasts')]]) }];
+    },
   }),
   proseLine({
     id: 'prerequisites',
@@ -95,6 +112,7 @@ export const spellLines: readonly EntryLine[] = [
         means: 'For the reader. The app does not check who learns the spell.',
       },
     ],
+    marks: { plain: 'Nothing checks who learns a spell.' },
   }),
   ...publicationLines,
 ];

@@ -8,6 +8,8 @@ import {
 } from '../../schemas/inventory.ts';
 import { sameRule } from '../ruleText.ts';
 import { repeatLine } from './activeEffects.ts';
+import { cutEnchantment, enchantmentParts } from './bonusParts.ts';
+import { byClause, explain, oneClause, what, when } from './clauses.ts';
 import { plainLine, publicationLines, refused, tagsLine, understood } from './common.ts';
 import { type EntryLine, entryLine } from './contract.ts';
 import {
@@ -38,6 +40,9 @@ const fitsLine = entryLine<EnchantmentApplicability>({
     { text: 'armor', means: 'Only for items worn as armor.' },
     { text: 'shields', means: 'Only for shields. Without this line it fits any item.' },
   ],
+  marks: oneClause((kind) =>
+    explain([[when(FITS.find(([value]) => value === kind)?.[1] ?? '', 'fits')]]),
+  ),
   rules: ({ applicability }) =>
     applicability && applicability !== 'any' ? [applicability as EnchantmentApplicability] : [],
   write: (kind) => FITS.find(([value]) => value === kind)?.[1] ?? null,
@@ -213,6 +218,13 @@ const givesLine = entryLine<readonly EnchantmentEffect[]>({
     { text: '+3 DR', means: 'Added to the armor’s own DR. “+1 DB” helps defenses.' },
     { text: '25% lighter; armor divisor (2)', means: 'Two bonuses on one line.' },
   ],
+  marks: byClause(
+    ({ text }) => cutEnchantment(text),
+    (effects) => {
+      const { parts, shown } = enchantmentParts(effects);
+      return explain([parts], shown);
+    },
+  ),
   rules: (entry) => phrases((entry.effects as EnchantmentEffect[] | undefined) ?? [], together),
   write: (effects, context) => writeBonuses(effects, context.names.skills),
   read: (text, context) =>
@@ -235,6 +247,15 @@ const levelLine = entryLine<EnchantmentLevel>({
     { text: '1 gives +1 damage', means: 'What the enchantment adds at level 1.' },
     { text: '2 (Greater) gives +2 damage', means: 'A level with a name of its own.' },
   ],
+  marks: oneClause(({ level, label, effects }) => {
+    const given = phrases(effects, together).map(enchantmentParts);
+    const at = when(String(level), 'level');
+    const [first, ...rest] = given.map(({ parts }) => parts);
+    return explain(
+      [first ? [...first, at] : [what('Nothing', 'gives'), at], ...rest],
+      [...(label ? [label] : []), ...given.flatMap(({ shown }) => shown)],
+    );
+  }),
   rules: (entry) => (entry.levels as EnchantmentLevel[] | undefined) ?? [],
   write: ({ level, label, effects }, context) => {
     const gives = effects.length ? writeBonuses(effects, context.names.skills) : 'nothing';

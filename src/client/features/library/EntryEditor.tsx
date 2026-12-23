@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 import { stringify } from 'yaml';
+import { type Clause, withProblem } from '../../../shared/domain/entryText/clauses.ts';
 import type {
   EntryContext,
   EntryFields,
@@ -22,15 +23,16 @@ import type {
   EntryProblem,
   WrittenLine,
 } from '../../../shared/domain/entryText/contract.ts';
-import { readEntry, unreadable, writeEntry } from '../../../shared/domain/entryText/entryText.ts';
+import { readEntry, writeEntry } from '../../../shared/domain/entryText/entryText.ts';
+import { type MarkPlace, markLine } from '../../../shared/domain/entryText/markLine.ts';
 import {
   type VariantChange,
+  changeBreakdown,
   changeText,
   keepVariantValue,
   variantChanges,
 } from '../../../shared/domain/entryText/races.ts';
 import { ENTRY_LINES } from '../../../shared/domain/entryText/sections.ts';
-import type { RuleRead } from '../../../shared/domain/ruleText.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
 import type { RaceOption } from '../../../shared/schemas/race.ts';
 import { RichTextEditor } from '../../components/markdown/RichTextEditor.tsx';
@@ -42,13 +44,16 @@ import {
 } from '../../drafts/DraftUi.tsx';
 import { type DraftValues, draftValuesEqual } from '../../drafts/draftValues.ts';
 import { useWorkingDraft } from '../../drafts/useWorkingDraft.ts';
-import { AccessSentence } from './AccessSentence.tsx';
+import { AccessMenu } from './AccessMenu.tsx';
 import { ActionMenu, type MenuAction } from './ActionMenu.tsx';
 import { CoverageFigure } from './CoverageFigure.tsx';
 import { type EntryBack, EntryBar } from './EntryBar.tsx';
+import { Lead } from './EntryView.tsx';
 import { KeyboardStrip } from './KeyboardStrip.tsx';
+import { MarkedText, wholeClause } from './MarkedText.tsx';
 import { type PlacedLine, PrintedEntry, type PrintedItem } from './PrintedEntry.tsx';
 import { RuleLine, type RuleSuggestion } from './RuleLine.tsx';
+import type { PartLinks } from './RuleParts.tsx';
 import { WriteRule } from './WriteRule.tsx';
 import { newEditorId } from './editorId.ts';
 import { entryKeys, entrySchema } from './editorSchema.ts';
@@ -74,7 +79,7 @@ import {
   rejoinLines,
   upgradedDraft,
 } from './entryDraft.ts';
-import { linksIn, unwritableSummary } from './entrySummaries.ts';
+import { unwritableMark, unwritableSummary } from './entrySummaries.ts';
 import { libraryFormError } from './libraryFormErrors.ts';
 import { sectionInfo } from './librarySections.ts';
 import { useEntryContext, useLineSuggestions } from './useEntryContext.ts';
@@ -103,7 +108,6 @@ const NO_SUGGESTIONS: readonly RuleSuggestion[] = [];
 const PUBLICATION: readonly string[] = ['source', 'edition'];
 /** An emptied line goes away once the click that left it has landed. */
 const TIDY_DELAY_MS = 200;
-const UNREAD: RuleRead<unknown> = { ok: true, value: null, links: [] };
 
 export function EntryEditor({
   section,
@@ -117,6 +121,7 @@ export function EntryEditor({
   onSaved,
   onClose,
   leave,
+  links,
   back,
 }: {
   section: LibrarySectionKey;
@@ -135,6 +140,8 @@ export function EntryEditor({
   onClose: () => void;
   /** Lets the page finish storing the draft before it shows something else. */
   leave?: RefObject<((then: () => void) => void) | null>;
+  /** Where names inside a rule lead. Without it they are only words. */
+  links?: PartLinks;
   /** Set where the entry has the screen to itself: one header holds Back and Save. */
   back?: EntryBack | undefined;
 }) {
@@ -185,6 +192,11 @@ export function EntryEditor({
   );
   const [examplesOpen, setExamplesOpen] = useState(false);
   const [strip, setStrip] = useState<HTMLDivElement | null>(null);
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  /** What the lines said when one of them was last left, and which have been. */
+  const [judged, setJudged] = useState<{ values: DraftValues; left: ReadonlySet<string> } | null>(
+    null,
+  );
   const [saving, setSaving] = useState(false);
 
   const put = useCallback(
@@ -285,6 +297,20 @@ export function EntryEditor({
     );
     return read.ok ? [] : read.problems;
   }, [attempted, values, asYaml, section, context, base]);
+  /** Contradictions between lines, found as soon as the line that causes one is left. */
+  const settled = useMemo((): readonly EntryProblem[] => {
+    if (!judged || asYaml || attempted) return [];
+    const text = entryText(section, judged.values);
+    const read = readEntry(section, { ...text, name: text.name.trim() || 'New' }, context, base);
+    return read.ok
+      ? []
+      : read.problems.filter(
+          ({ line, missing }) =>
+            !missing &&
+            (judged.left.has(line) ||
+              linesOf(judged.values, line).some((item) => item.text.trim())),
+        );
+  }, [judged, asYaml, attempted, section, context, base]);
   const yamlProblem = useMemo(() => {
     if (!asYaml) return null;
     const read = readEntryYaml(section, yamlText, context);
@@ -369,6 +395,11 @@ export function EntryEditor({
     if (Object.keys(patch).length) put(patch);
   }, [section, put]);
 
+  function leftLine(id: string) {
+    const values = now.current;
+    if (values) setJudged((old) => ({ values, left: new Set(old?.left).add(id) }));
+    setTimeout(tidy, TIDY_DELAY_MS);
+  }
   function writeAt(id: string, index: number, text: string) {
     write(
       id,
@@ -579,6 +610,12 @@ export function EntryEditor({
     },
   });
 
+  const entryName = nameOf(values ?? {});
+  const place = useMemo(
+    () => ({ context, section, entry: { ...base, name: entryName } }),
+    [context, section, base, entryName],
+  );
+
   if (!ready || !values)
     // Reading the stored draft takes a moment; reserve the entry's place.
     return <div aria-busy="true" className="card card-border min-h-96 bg-base-100" />;
@@ -678,6 +715,18 @@ export function EntryEditor({
       ]}
     />
   );
+  const access = hasAccess && !asYaml && (
+    <AccessMenu
+      className={back ? 'border-t border-base-300 pt-2' : '-ml-3'}
+      line={linesOf(values, 'access')[0]}
+      context={context}
+      onChange={(text) => {
+        const [current] = linesOf(values, 'access');
+        const had = rules.get('access')?.length;
+        write('access', text ? [{ ...current, ...(had ? { from: 0 } : {}), text }] : []);
+      }}
+    />
+  );
   const name = (
     <NameField
       value={asYaml ? yamlName(section, yamlText, context, nameOf(values)) : nameOf(values)}
@@ -691,19 +740,30 @@ export function EntryEditor({
     const { line, lead, shared, inset } = placed;
     if (text === null) {
       const rule = rules.get(line.id)?.[index];
+      const summary = base ? unwritableSummary(line, base, rule) : '';
       return (
         <div
           key={`rule.${line.id}.${index}`}
           className={`library-line flex flex-wrap items-baseline gap-x-2 ${inset ? 'library-inset' : ''}`}
         >
-          <b className="font-semibold">{lead ?? `${line.label}:`}</b>
+          <Lead>{lead ?? `${line.label}:`}</Lead>
           <span className="min-w-0 flex-1 basis-48">
-            {base && unwritableSummary(line, base, rule)}
+            <MarkedText
+              text={summary}
+              clauses={base ? unwritableMark(line, base, rule, summary) : []}
+              {...(links && { links })}
+            />
           </span>
           <button type="button" className="link link-primary" onClick={openYaml}>
             Edit as YAML
           </button>
-          <VariantNotes changes={flowing(line.id, index)} context={context} onKeep={keep} />
+          <VariantNotes
+            changes={flowing(line.id, index)}
+            race={entryName}
+            context={context}
+            links={links}
+            onKeep={keep}
+          />
         </div>
       );
     }
@@ -714,19 +774,25 @@ export function EntryEditor({
     keys.length = drafts.length;
     const from = drafts[index]?.from;
     const written = drafts.slice(0, index).filter((item) => item.text.trim()).length;
+    const is = (item: EntryProblem) => item.line === line.id && item.index === written;
+    // What was judged when a line was left stands only while this one says the same.
+    const same = judged && linesOf(judged.values, line.id)[index]?.text === text;
     const field = (
       <EntryLineField
         {...placed}
         fieldKey={`${line.id}.${index}`}
         text={text}
         stored={from === undefined ? undefined : rules.get(line.id)?.[from]}
-        context={context}
-        problem={listed.find((item) => item.line === line.id && item.index === written)}
+        place={place}
+        problem={listed.find(is)}
+        clash={same ? settled.find(is) : undefined}
         suggestions={suggestions.get(line.id) ?? NO_SUGGESTIONS}
         strip={back ? strip : null}
+        panel={back ? panel : null}
+        links={links}
         autoFocus={toFocus === `${line.id}.${index}`}
         onChange={(next) => writeAt(line.id, index, next)}
-        onBlur={() => setTimeout(tidy, TIDY_DELAY_MS)}
+        onBlur={() => leftLine(line.id)}
         onEnter={() => focusField('write')}
       />
     );
@@ -747,7 +813,13 @@ export function EntryEditor({
         {field}
         {figure}
         {from !== undefined && (
-          <VariantNotes changes={flowing(line.id, from)} context={context} onKeep={keep} />
+          <VariantNotes
+            changes={flowing(line.id, from)}
+            race={entryName}
+            context={context}
+            links={links}
+            onKeep={keep}
+          />
         )}
       </div>
     );
@@ -844,17 +916,7 @@ export function EntryEditor({
                 onChange={(text) => change({ [DESCRIPTION]: text })}
               />
             </div>
-            {hasAccess && (
-              <AccessSentence
-                line={linesOf(values, 'access')[0]}
-                context={context}
-                onChange={(text) => {
-                  const [current] = linesOf(values, 'access');
-                  const had = rules.get('access')?.length;
-                  write('access', text ? [{ ...current, ...(had ? { from: 0 } : {}), text }] : []);
-                }}
-              />
-            )}
+            {back && access}
           </>
         )}
       </div>
@@ -863,6 +925,7 @@ export function EntryEditor({
         <div className="sticky bottom-0 z-10 rounded-b-box border-t border-base-300 bg-base-100 px-4 py-3 sm:px-5">
           {toFix}
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {access}
             {status}
             {scope && dirty && (
               <button
@@ -893,7 +956,7 @@ export function EntryEditor({
         </div>
       )}
       {back && !asYaml && focused && (
-        <KeyboardStrip slot={setStrip} help={examplesOpen && examples}>
+        <KeyboardStrip slot={setStrip} panel={setPanel} help={examplesOpen && examples}>
           {helped && (
             <button
               type="button"
@@ -914,11 +977,15 @@ export function EntryEditor({
 /** What each variant and form takes over from a change to its race, with a way to refuse it. */
 function VariantNotes({
   changes,
+  race,
   context,
+  links,
   onKeep,
 }: {
   changes: readonly VariantChange[];
+  race: string;
   context: EntryContext;
+  links: PartLinks | undefined;
   onKeep: (change: VariantChange) => void;
 }) {
   if (!changes.length) return null;
@@ -926,19 +993,35 @@ function VariantNotes({
     <ul className="library-variant-notes order-1 basis-full text-sm">
       {changes.map((change) => {
         const { before, after } = changeText(change, context);
+        const value = (text: string, said: VariantChange['before']) => (
+          <MarkedText
+            text={text}
+            clauses={wholeClause(
+              text,
+              said === undefined ? null : changeBreakdown(change, said, race),
+            )}
+            {...(links && { links })}
+          />
+        );
+        const was = before !== null && value(before, change.before);
+        const is = after !== null && value(after, change.after);
         return (
           <li
             key={`${change.part}.${before}.${after}`}
             className="flex flex-wrap items-center gap-x-3 py-0.5"
           >
             <span className="min-w-0 [overflow-wrap:anywhere]">
-              {before === null
-                ? `${after} is added here too.`
-                : after === null
-                  ? `${before} is removed here too.`
-                  : before === after
-                    ? `${before} gets its new explanation here too.`
-                    : `${before} → ${after} here too.`}
+              {before === null ? (
+                <>{is} is added here too.</>
+              ) : after === null ? (
+                <>{was} is removed here too.</>
+              ) : before === after ? (
+                <>{was} gets its new explanation here too.</>
+              ) : (
+                <>
+                  {was} → {is} here too.
+                </>
+              )}
             </span>
             <button
               type="button"
@@ -1000,17 +1083,23 @@ function EntryLineField({
   fieldKey,
   text,
   stored,
-  context,
+  place,
   problem,
+  clash,
   ...field
 }: {
   line: EntryLine;
   fieldKey: string;
   text: string;
   stored: unknown;
-  context: EntryContext;
-  /** Found by reading the whole entry, such as a contradiction with another line. */
+  place: MarkPlace;
+  /** Found by reading the whole entry when it was to be saved. */
   problem: EntryProblem | undefined;
+  /** A contradiction with another line, found when a line was left. */
+  clash: EntryProblem | undefined;
+  wide: boolean;
+  panel: HTMLElement | null;
+  links: PartLinks | undefined;
   lead: string | null;
   named: ':' | ',' | null;
   before: string;
@@ -1023,13 +1112,10 @@ function EntryLineField({
   onBlur: () => void;
   onEnter: () => void;
 }) {
-  const own = useMemo(() => {
-    if (!text.trim()) return UNREAD;
-    const invalid = unreadable(text);
-    if (invalid) return { ok: false as const, problem: invalid };
-    const read = line.read(text, context, stored);
-    return read.ok ? { ...read, links: linksIn(line, text, context) } : read;
-  }, [line, text, context, stored]);
+  const own = useMemo(() => markLine(line, text, place, stored), [line, text, place, stored]);
+  const found = problem ?? clash;
+  const clauses: readonly Clause[] =
+    found && !own.some((clause) => clause.problem) ? withProblem(text, own, found) : own;
   return (
     <RuleLine
       {...field}
@@ -1037,7 +1123,9 @@ function EntryLineField({
       fieldKey={fieldKey}
       text={text}
       rows={line.block ?? false}
-      read={problem ? { ok: false, problem } : own}
+      // The body figure opens below it.
+      lift={line.id === 'covers'}
+      clauses={clauses}
       submitted={problem !== undefined}
     />
   );

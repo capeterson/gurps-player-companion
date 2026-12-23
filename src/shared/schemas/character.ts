@@ -300,6 +300,16 @@ export const characterListItem = z.object({
   revision,
 });
 
+export const characterSituation = z
+  .object({
+    group: z.string().describe('Name to add to activeConditionGroups to switch it on.'),
+    label: z.string().describe('The words after "when".'),
+    groups: z.array(z.string()).describe('Stored names that switch it on, older ones included.'),
+    active: z.boolean(),
+    sheet: z.boolean().describe('Changes the sheet; false when it only changes one roll.'),
+  })
+  .describe('A situation only the player can judge, such as "mounted".');
+
 export const characterDetail = z.object({
   racialSkills: z.array(ownedRacialSkill).optional(),
   portraitAssetId: uuid.nullable().optional(),
@@ -314,8 +324,10 @@ export const characterDetail = z.object({
   ...characterIdentityShape,
   ...characterAttributesShape,
   dismissedWarnings: z.array(z.string()),
-  /** Trait/skill effect condition groups currently toggled ON. */
+  /** Stored names of the situations left on. */
   activeConditionGroups: z.array(z.string()).default([]),
+  /** The situations the player can switch on for this character. */
+  situations: z.array(characterSituation).default([]),
   ...timestamps,
   revision,
   derived: derivedStatsOut,
@@ -386,6 +398,7 @@ export type CharacterCreate = z.infer<typeof characterCreate>;
 export type CharacterUpdate = z.infer<typeof characterUpdate>;
 export type CharacterSyncPatch = z.infer<typeof characterSyncPatch>;
 export type CharacterDetail = z.infer<typeof characterDetail>;
+export type CharacterSituation = z.infer<typeof characterSituation>;
 export type CharacterMinimalOut = z.infer<typeof characterMinimalOut>;
 export type CharacterDetailEnvelope = z.infer<typeof characterDetailEnvelope>;
 export type CharacterListItem = z.infer<typeof characterListItem>;

@@ -1,9 +1,11 @@
 import type { LibrarySkillSpecializationPolicy } from '../../schemas/campaignLibrary.ts';
 import type { SkillDefaults } from '../../schemas/skillRules.ts';
 import { readDefaults, writeDefaults } from '../ruleText.ts';
-import { refused, understood } from './common.ts';
+import { explain, oneClause, when } from './clauses.ts';
+import { extraSeparator, refused, understood } from './common.ts';
 import { type EntryFields, type EntryLine, entryLine } from './contract.ts';
 import { quoted } from './exactLine.ts';
+import { defaultRows } from './skillParts.ts';
 import { fold, insideQuotes, piece, pieces, plainQuotes, topMatches } from './words.ts';
 
 type Policy = LibrarySkillSpecializationPolicy;
@@ -31,6 +33,12 @@ const specialtiesLine = entryLine<Specialties>({
     { text: 'choose any', means: 'The player must name one.' },
     { text: 'choose any, usually Desert', means: 'Desert is filled in to start with.' },
   ],
+  marks: oneClause(({ policy, usual }) => {
+    const options = optionsOf(policy);
+    const items = options.length ? options.map(({ name }) => ({ text: name })) : [{ text: 'any' }];
+    const caption = policy.kind.startsWith('required') ? 'choose one' : 'may choose one';
+    return explain([[{ is: 'what', items, caption }, ...(usual ? [when(usual, 'usually')] : [])]]);
+  }),
   rules: (entry) => {
     const policy = policyOf(entry);
     return policy.kind === 'none'
@@ -74,7 +82,7 @@ const specialtiesLine = entryLine<Specialties>({
     );
     const names: string[] = [];
     for (const { text: part, start, end } of parts) {
-      if (!part) return refused(text, 'Remove the extra comma.', [], start - 1, start);
+      if (!part) return extraSeparator(text, { start });
       const kept = insideQuotes(part);
       if (kept === null && (LOOSE_NAME.test(part) || (parts.length === 1 && /^an?\s/i.test(part))))
         return /^any\b/i.test(part)
@@ -134,6 +142,13 @@ const specialtyDefaultsLine = entryLine<Exception>({
       means: 'Bank uses these instead of the skill\u2019s own defaults.',
     },
   ],
+  marks: oneClause(
+    ({ specialty, defaults }) =>
+      defaults && {
+        rows: [{ parts: [when(specialty, 'specialty')] }, ...defaultRows(defaults)],
+        shown: [],
+      },
+  ),
   rules: (entry) =>
     optionsOf(policyOf(entry)).flatMap((option) =>
       option.defaults === undefined ? [] : [{ specialty: option.name, defaults: option.defaults }],

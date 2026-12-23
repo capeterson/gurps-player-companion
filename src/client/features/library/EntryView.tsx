@@ -1,9 +1,9 @@
 /** A library entry to read: the lines it prints, then its description. */
-import { Fragment } from 'react';
-import { Link } from 'react-router-dom';
+import { useMemo } from 'react';
+import type { PartLink } from '../../../shared/domain/entryText/clauses.ts';
 import type { EntryContext } from '../../../shared/domain/entryText/contract.ts';
+import { markLine } from '../../../shared/domain/entryText/markLine.ts';
 import { ENTRY_LINES } from '../../../shared/domain/entryText/sections.ts';
-import type { RuleLink } from '../../../shared/domain/ruleText.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
 import { Markdown } from '../../components/markdown/Markdown.tsx';
 import { DraftResumeButton } from '../../drafts/DraftUi.tsx';
@@ -11,8 +11,14 @@ import { DRAFT_FIELD_CLASS } from '../../hooks/useDraftField.ts';
 import { useFlashState } from '../../hooks/useFlashState.ts';
 import { ActionMenu, type MenuAction } from './ActionMenu.tsx';
 import { type EntryBack, EntryBar } from './EntryBar.tsx';
+import { MarkedText } from './MarkedText.tsx';
 import { PrintedEntry } from './PrintedEntry.tsx';
-import { type EntryAccess, accessSentence, linksIn, unwritableSummary } from './entrySummaries.ts';
+import {
+  type EntryAccess,
+  accessLabel,
+  unwritableMark,
+  unwritableSummary,
+} from './entrySummaries.ts';
 import type { LibraryRow } from './librarySections.ts';
 import { nameEnd } from './printLayout.ts';
 import { LIBRARY_CLASSES } from './useLocalLibrary.ts';
@@ -50,13 +56,30 @@ export function EntryView({
   );
   const prose = 'notes' in row ? row.notes : 'description' in row ? row.description : null;
   const evidence = 'extraction' in row && isOwner ? row.extraction : null;
-  const lines = ENTRY_LINES[section].filter((line) => isOwner || !OWNER_LINES.includes(line.id));
-  const written = new Map(
-    lines.map((line) => [
-      line.id,
-      line.rules(row, context).map((rule) => line.write(rule, context)),
-    ]),
+  const lines = useMemo(
+    () => ENTRY_LINES[section].filter((line) => isOwner || !OWNER_LINES.includes(line.id)),
+    [section, isOwner],
   );
+  const written = useMemo(
+    () =>
+      new Map(
+        lines.map((line) => [
+          line.id,
+          line.rules(row, context).map((rule) => {
+            const text = line.write(rule, context);
+            if (text !== null)
+              return {
+                text,
+                clauses: markLine(line, text, { context, section, entry: row }, rule),
+              };
+            const summary = unwritableSummary(line, row, rule);
+            return { text, summary, clauses: unwritableMark(line, row, rule, summary) };
+          }),
+        ]),
+      ),
+    [lines, row, context, section],
+  );
+  const links = { to: (link: PartLink) => linkTo(link.section, link.name) };
   const access = lines.find((line) => line.id === 'access')?.rules(row, context)[0];
   const buttons = isOwner && (
     <span className="flex shrink-0">
@@ -89,40 +112,41 @@ export function EntryView({
             </h3>
           }
           buttons={!back && buttons}
-          itemsOf={(id) => (written.get(id) ?? []).map((text, index) => ({ text, index }))}
+          itemsOf={(id) => (written.get(id) ?? []).map(({ text }, index) => ({ text, index }))}
         >
-          {({ line, lead, named, shared, inset, before, after }, { text, index }) => {
-            const words =
-              text === null ? (
-                <>
-                  <b className="font-semibold">{lead ?? `${line.label}:`}</b>{' '}
-                  {unwritableSummary(line, row, line.rules(row, context)[index])}
-                </>
-              ) : (
-                <>
-                  {lead && <b className="font-semibold">{lead} </b>}
-                  {before}
-                  <LinkedText
-                    text={text}
-                    nameTo={nameEnd(text, named)}
-                    links={linksIn(line, text, context)}
-                    linkTo={linkTo}
+          {({ line, lead, named, shared, inset, wide, before, after }, { text, index }) => {
+            const { summary = '', clauses = [] } = written.get(line.id)?.[index] ?? {};
+            const label = text === null ? (lead ?? `${line.label}:`) : lead;
+            const words = (
+              <>
+                {label && <Lead>{label}</Lead>}
+                {before}
+                <span className={wide && clauses.length ? 'library-roomy' : undefined}>
+                  <MarkedText
+                    text={text ?? summary}
+                    clauses={clauses}
+                    nameTo={text === null ? 0 : nameEnd(text, named)}
+                    next={after}
+                    wide={wide}
+                    links={links}
+                    onEdit={isOwner ? onEdit : undefined}
                   />
-                  {after}
-                </>
-              );
+                </span>
+                {after}
+              </>
+            );
             const key = `${line.id}.${index}`;
             return shared ? (
               <span key={key}>{words}</span>
             ) : (
-              <p key={key} className={`library-line ${inset ? 'library-inset' : ''}`}>
+              <div key={key} className={`library-line ${inset ? 'library-inset' : ''}`}>
                 {words}
-              </p>
+              </div>
             );
           }}
         </PrintedEntry>
         {prose && <Markdown source={prose} />}
-        {access !== undefined && <p>{accessSentence(access as EntryAccess)}</p>}
+        {access !== undefined && <p>{accessLabel(access as EntryAccess)}</p>}
         {(evidence?.rawText || evidence?.reviewNotes) && (
           <section aria-label="From the import" className="border-t border-base-300 pt-3 text-sm">
             <h4 className="font-semibold">From the import</h4>
@@ -139,43 +163,15 @@ export function EntryView({
   );
 }
 
-function LinkedText({
-  text,
-  nameTo,
-  links,
-  linkTo,
-}: {
-  text: string;
-  /** The text up to here is a name of its own, printed bold. */
-  nameTo: number;
-  links: readonly RuleLink[];
-  linkTo: (section: LibrarySectionKey, name: string) => string | null;
-}) {
-  const pieces = nameTo
-    ? [
-        <b key="name" className="font-semibold">
-          {text.slice(0, nameTo)}
-        </b>,
-      ]
-    : [];
-  let at = nameTo;
-  for (const link of [...links].sort((a, b) => a.start - b.start)) {
-    const to = linkTo(link.kind === 'skill' ? 'skills' : 'traits', link.name);
-    if (!to || link.start < at) continue;
-    pieces.push(
-      <Fragment key={link.start}>
-        {text.slice(at, link.start)}
-        <Link className="link" to={to}>
-          {text.slice(link.start, link.end)}
-        </Link>
-      </Fragment>,
-    );
-    at = link.end;
-  }
+/** A line's opening words. "Gives" starts a sentence; every other label names the rule. */
+export function Lead({ children }: { children: string }) {
   return (
     <>
-      {pieces}
-      {text.slice(at)}
+      {children === 'Gives' ? (
+        children
+      ) : (
+        <b className="library-lead library-label">{children}</b>
+      )}{' '}
     </>
   );
 }

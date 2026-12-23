@@ -21,7 +21,6 @@ import {
 import { Table, TableBody } from '../../../components/ui/Table.tsx';
 import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../../hooks/useDraftField.ts';
-import { useExperimentalActiveEffects } from '../../../hooks/useExperimentalActiveEffects.ts';
 import { useCampaignHouseRules } from '../../campaigns/useCampaignHouseRules.ts';
 import { EffectsEditor, effectPreview } from '../../library/EffectsEditor.tsx';
 import { PricingResolver } from '../../library/PricingResolver.tsx';
@@ -670,7 +669,6 @@ function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitF
 type TraitRowMode = 'closed' | 'details' | 'edit';
 
 interface TraitRowProps {
-  activeEffectsSnapshot?: boolean | undefined;
   characterId: string;
   campaignId: string | null;
   characterSkills: CharacterDetail['skills'];
@@ -818,13 +816,8 @@ function traitEffectSummary(
   return summary;
 }
 
-function TraitConfiguredDetails({
-  trait,
-  activeEffectsEnabled,
-}: { trait: TraitOut; activeEffectsEnabled: boolean }) {
-  const libraryEffects = trait.libraryMechanics?.effects?.filter(
-    (effect) => activeEffectsEnabled || !effect.conditionGroup,
-  );
+function TraitConfiguredDetails({ trait }: { trait: TraitOut }) {
+  const libraryEffects = trait.libraryMechanics?.effects;
   return (
     <div className="space-y-3 text-xs">
       <LibraryMechanicsNote mechanics={trait.libraryMechanics} />
@@ -864,15 +857,11 @@ function TraitConfiguredDetails({
 function TraitCustomEffects({
   trait,
   inventory,
-  activeEffectsEnabled,
 }: {
   trait: TraitOut;
   inventory: CharacterDetail['inventory'];
-  activeEffectsEnabled: boolean;
 }) {
-  const effects = (trait.customEffects ?? []).filter(
-    (effect) => activeEffectsEnabled || !effect.conditionGroup,
-  );
+  const effects = trait.customEffects ?? [];
   if (effects.length === 0) return null;
   return (
     <div>
@@ -895,13 +884,11 @@ function TraitRow({
   trait,
   inventory,
   canWrite,
-  activeEffectsSnapshot,
   mode,
   visible,
   highlighted,
   onMode,
 }: TraitRowProps) {
-  const activeEffectsEnabled = useExperimentalActiveEffects(campaignId, activeEffectsSnapshot);
   const rowPatch = useEntityRowPatch('character_trait', trait.id, characterId, trait.name, {
     canWrite,
   });
@@ -922,9 +909,7 @@ function TraitRow({
     ...rowPatch.draftOptions<string | null>('notes'),
   });
   const hasSourceRules = Boolean(trait.libraryMechanics || trait.modifiers.length > 0);
-  const hasCustomEffects = (trait.customEffects ?? []).some(
-    (effect) => activeEffectsEnabled || !effect.conditionGroup,
-  );
+  const hasCustomEffects = (trait.customEffects ?? []).length > 0;
   // Mount the Markdown editor on first edit, then keep it so drafts survive closing.
   const [editorMounted, setEditorMounted] = useState(false);
   if (mode === 'edit' && !editorMounted) setEditorMounted(true);
@@ -1074,10 +1059,7 @@ function TraitRow({
                     Source &amp; rules
                   </summary>
                   <div className="pb-2">
-                    <TraitConfiguredDetails
-                      trait={trait}
-                      activeEffectsEnabled={activeEffectsEnabled}
-                    />
+                    <TraitConfiguredDetails trait={trait} />
                   </div>
                 </details>
               )}
@@ -1112,16 +1094,8 @@ function TraitRow({
           <td colSpan={4} className="border-b border-base-300 bg-base-200 p-0">
             <div className="space-y-3 px-3 py-4 text-sm md:px-14 md:py-5">
               {trait.notes && <Markdown source={trait.notes} />}
-              {hasSourceRules && (
-                <TraitConfiguredDetails trait={trait} activeEffectsEnabled={activeEffectsEnabled} />
-              )}
-              {hasCustomEffects && (
-                <TraitCustomEffects
-                  trait={trait}
-                  inventory={inventory}
-                  activeEffectsEnabled={activeEffectsEnabled}
-                />
-              )}
+              {hasSourceRules && <TraitConfiguredDetails trait={trait} />}
+              {hasCustomEffects && <TraitCustomEffects trait={trait} inventory={inventory} />}
             </div>
           </td>
         </tr>
@@ -1134,13 +1108,11 @@ export function TraitsPanel({
   character,
   canWrite,
   anchorTraitId = null,
-  activeEffectsSnapshot,
   hideHeading = false,
 }: {
   character: CharacterDetail;
   canWrite: boolean;
   anchorTraitId?: string | null;
-  activeEffectsSnapshot?: boolean | undefined;
   /** Set when a FoldSection already supplies the heading; standalone usage keeps its own. */
   hideHeading?: boolean;
 }) {
@@ -1151,7 +1123,6 @@ export function TraitsPanel({
       character={character}
       canWrite={canWrite}
       anchorTraitId={anchorTraitId}
-      activeEffectsSnapshot={activeEffectsSnapshot}
     />
   );
 }
@@ -1160,13 +1131,11 @@ function TraitsTable({
   character,
   canWrite,
   anchorTraitId,
-  activeEffectsSnapshot,
   hideHeading,
 }: {
   character: CharacterDetail;
   canWrite: boolean;
   anchorTraitId: string | null;
-  activeEffectsSnapshot?: boolean | undefined;
   hideHeading: boolean;
 }) {
   const [showAdd, setShowAdd] = useState(false);
@@ -1350,7 +1319,6 @@ function TraitsTable({
                   campaignId={character.campaignId ?? null}
                   characterSkills={character.skills}
                   trait={trait}
-                  activeEffectsSnapshot={activeEffectsSnapshot}
                   inventory={character.inventory}
                   canWrite={canWrite}
                   mode={expanded?.id === trait.id ? expanded.mode : 'closed'}

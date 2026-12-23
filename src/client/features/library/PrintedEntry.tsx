@@ -40,7 +40,7 @@ export function PrintedEntry({
     );
   return (
     <>
-      <header className="flex min-w-0 items-start gap-1">
+      <header className="library-heading relative flex min-w-0 items-start gap-1">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           {title}
           {heading && place(heading, '(', ')')}

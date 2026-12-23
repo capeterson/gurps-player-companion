@@ -421,9 +421,7 @@ test('overview stays compact and description and conditional effects work at sup
   for (const heading of ['Attributes', 'Secondary attributes', 'Status']) {
     await expect(page.getByRole('button', { name: heading, exact: true })).toHaveCount(0);
   }
-  await expect(
-    page.getByRole('heading', { name: 'Conditional effects', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Situations for DX', exact: true })).toBeVisible();
 
   const descriptionView = page.getByRole('group', { name: 'Character description' });
   await expect(descriptionView).toBeVisible();
@@ -507,61 +505,35 @@ test('overview stays compact and description and conditional effects work at sup
   await expect(descriptionView).toContainText(longLinkCaption);
   await context.unroute('**/api/v1/sync/operations');
 
-  const focused = page.getByRole('checkbox', { name: longConditionLabel, exact: true });
-  const adrenaline = page.getByRole('checkbox', { name: 'Adrenaline', exact: true });
-  await expect(focused).not.toBeChecked();
-  await expect(adrenaline).not.toBeChecked();
-  await focused.click();
-  await expect(focused).toBeChecked();
-  await adrenaline.click();
-  await expect(focused).toBeChecked();
-  await expect(adrenaline).toBeChecked();
+  for (const [number, label] of [
+    ['DX', longConditionLabel],
+    ['ST', 'Adrenaline'],
+  ] as const) {
+    await page.getByRole('button', { name: `Situations for ${number}`, exact: true }).click();
+    const toggle = page.getByRole('checkbox', { name: label });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await page.keyboard.press('Escape');
+  }
   await expect(page.getByRole('heading', { name: 'Attributes', exact: true })).toBeVisible();
 
   const characterPath = new URL(page.url()).pathname;
   await expect(page.getByRole('heading', { name: 'Points', exact: true })).toBeVisible();
-  const foldNames = [/^Conditional effects$/];
   const widths = [320, 767, 768, 769, 1279, 1280, 1281];
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
-    for (const name of foldNames) {
-      const fold = page.getByRole('button', { name });
-      await expect(fold).toBeVisible();
-      if (width === 320 && name instanceof RegExp && name.source === '^Conditional effects$') {
-        if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
-        await expect(
-          page.getByRole('checkbox', { name: longConditionLabel, exact: true }),
-        ).toBeVisible();
-        const labelBox = await page.getByText(longConditionLabel, { exact: true }).boundingBox();
-        expect(labelBox).not.toBeNull();
-        if (labelBox) {
-          expect(labelBox.x).toBeGreaterThanOrEqual(0);
-          expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(width);
-        }
-      }
-      if ((await fold.getAttribute('aria-expanded')) === 'true') await fold.click();
-      await expect(fold).toHaveAttribute('aria-expanded', 'false');
-      const panel = fold.locator('xpath=ancestor::section[1]');
-      const [panelBox, headingBox] = await Promise.all([panel.boundingBox(), fold.boundingBox()]);
-      expect(panelBox).not.toBeNull();
-      expect(headingBox).not.toBeNull();
-      if (panelBox && headingBox) {
-        expect(panelBox.height - headingBox.height).toBeGreaterThanOrEqual(0);
-        expect(panelBox.height - headingBox.height).toBeLessThanOrEqual(2);
-      }
-    }
     // Encumbrance is a plain stat card, never a fold.
     await expect(page.getByRole('button', { name: /^Encumbrance/ })).toHaveCount(0);
     const encumbranceCard = page
       .getByRole('heading', { name: 'Encumbrance', exact: true })
       .locator('xpath=ancestor::section[1]');
     await expect(encumbranceCard.getByText('Carrying', { exact: true })).toBeVisible();
-    // Points, Encumbrance and the Conditional effects fold share one column.
+    // Points and Encumbrance share one column.
     const utilities = encumbranceCard.locator('xpath=..');
-    await expect(utilities.getByRole('button', { name: /^Conditional effects$/ })).toBeVisible();
     await expect(utilities.getByRole('heading', { name: 'Points', exact: true })).toBeVisible();
     const utilityItems = utilities.locator('xpath=./*');
-    await expect(utilityItems).toHaveCount(3);
+    await expect(utilityItems).toHaveCount(2);
     for (let index = 0; index < (await utilityItems.count()) - 1; index += 1) {
       const [current, next] = await Promise.all([
         utilityItems.nth(index).boundingBox(),
@@ -597,9 +569,7 @@ test('overview stays compact and description and conditional effects work at sup
   await page.goto(`/characters/${emptyCharacter.id}`);
   await selectCharacterSection(page, 'Overview');
   await expect(page.getByRole('heading', { name: 'Attributes', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Conditional effects', exact: true })).toHaveCount(
-    0,
-  );
+  await expect(page.getByRole('button', { name: /^Situations for/ })).toHaveCount(0);
 
   await page.goto(characterPath);
   await expect(page.getByRole('link', { name: longLinkCaption, exact: true })).toBeVisible();

@@ -1,6 +1,21 @@
-import { HIT_LOCATIONS } from '../../../constants/hitLocations.ts';
+import { HIT_LOCATIONS, locationLabel } from '../../../constants/hitLocations.ts';
 import type { ArmorData, TypedArmorDr } from '../../../schemas/inventory.ts';
 import { type RuleRead, similarNames } from '../../ruleText.ts';
+import { DEFENSES, change } from '../bonusParts.ts';
+import {
+  type Clause,
+  type Part,
+  type Written,
+  amount,
+  byClause,
+  clauseOf,
+  cutAt,
+  explain,
+  oneClause,
+  trimmed,
+  what,
+  when,
+} from '../clauses.ts';
 import { plainLine, refused, understood } from '../common.ts';
 import type { EntryFields, EntryLine } from '../contract.ts';
 import { exactLine, printable, quoted, readProse, sameName, unquoted } from '../exactLine.ts';
@@ -72,6 +87,56 @@ const EXCEPTION = new RegExp(
   `(?:\\s*[,;]\\s*(?:and\\s+|but\\s+|except\\s+)?|\\s+(?:and|but|except)\\s+)(\\d+)\\s+(?:against|versus|vs\\.?)\\s+(${ONE_DAMAGE}(?:(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)${ONE_DAMAGE})*)`,
   'y',
 );
+const NEXT_DR = /\s*[,;(]\s*(?:(?:and|but|except)\s+)?(?=\d)|\s+(?:and|but|except)\s+(?=\d)/gi;
+/** The general DR, then each exception to it. */
+function markDr({ text, read, whole }: Written<Resistance>): readonly Clause[] {
+  const general = /^\s*(?:dr\s*)?(\d+)/i.exec(text)?.[1];
+  const line = trimmed(text, /^\s*dr\b\s*(?=\d)/i.exec(text)?.[0].length);
+  if (general === undefined) return [];
+  const starts = [line.start];
+  const ends: number[] = [];
+  for (const { index, 0: gap } of text.matchAll(NEXT_DR)) {
+    ends.push(index);
+    starts.push(index + gap.length);
+  }
+  ends.push(line.end);
+  const clauses = starts.map((start, index): Clause => {
+    // "4 (2 vs. crushing)" keeps its bracket outside.
+    const end =
+      (ends[index] ?? line.end) - (/\)\s*$/.exec(text.slice(start, ends[index]))?.[0].length ?? 0);
+    const range = { start, end };
+    const part = text.slice(start, end);
+    if (!index)
+      return clauseOf(range, read(part), start, ({ dr }) =>
+        explain([[what('DR', 'armor'), amount(dr, 'stops')]]),
+      );
+    // An exception is read after a general DR, as it is written.
+    const before = '0, ';
+    return clauseOf(
+      range,
+      read(before + part),
+      start - before.length,
+      ({ drCrushing, typedDr }) => {
+        const kinds = DAMAGE.filter(([key]) => (key === 'cr' ? drCrushing : typedDr[key]) != null);
+        const bullets = ALL_PIERCING.every((item) => kinds.some(([key]) => key === item));
+        const words = kinds
+          .filter(([key]) => !bullets || key === 'pi' || !ALL_PIERCING.some((item) => item === key))
+          .map(([key, name]) => (bullets && key === 'pi' ? 'all piercing' : name));
+        const [key] = kinds[0] ?? [];
+        const value = key === 'cr' ? drCrushing : key && typedDr[key];
+        return explain([
+          [
+            what('DR', 'armor'),
+            amount(value ?? 0, `instead of ${Number(general)}`),
+            when(words.join(', '), 'against'),
+          ],
+        ]);
+      },
+    );
+  });
+  // A second mistake inside one exception, such as naming a kind twice, belongs to the whole line.
+  return whole.ok && clauses.some(({ problem }) => problem) ? [] : clauses;
+}
 const drLine = exactLine<Resistance>({
   id: 'dr',
   label: 'DR',
@@ -83,6 +148,7 @@ const drLine = exactLine<Resistance>({
       means: 'DR 3, except against these kinds of damage.',
     },
   ],
+  marks: markDr,
   rules: (entry) => {
     const armor = armorOf(entry);
     return armor ? [{ dr: armor.dr, drCrushing: armor.drCrushing, typedDr: armor.typedDr }] : [];
@@ -268,8 +334,11 @@ export function readCoverage(text: string): RuleRead<Coverage> {
     const words = part[0].trim();
     if (!words || /^and$/i.test(words)) continue;
     const start = part.index + part[0].indexOf(words);
-    const refuse = (message: string, fixes: { label: string; text: string }[] = []) =>
-      refused(text, message, fixes, start, start + words.length);
+    const refuse = (
+      message: string,
+      fixes: { label: string; text: string }[] = [],
+      brief?: string,
+    ) => refused(text, message, fixes, start, start + words.length, brief);
     const known = PARTS.find(([name]) => sameName(name, words))?.[1];
     const custom = part[1] === undefined ? undefined : unquoted(part[1]);
     if (custom !== undefined && (!custom.trim() || custom.length > 40))
@@ -282,10 +351,14 @@ export function readCoverage(text: string): RuleRead<Coverage> {
             words,
             PARTS.map(([name]) => name),
           );
-      return refuse(`${words} is not a body part here.`, [
-        ...similar.map((name) => ({ label: `Use ${name}`, text: name })),
-        ...(words.includes('"') ? [] : [{ label: `Keep “${words}”`, text: quoted(words) }]),
-      ]);
+      return refuse(
+        `${words} is not a body part here.`,
+        [
+          ...similar.map((name) => ({ label: `Use ${name}`, text: name })),
+          ...(words.includes('"') ? [] : [{ label: `Keep “${words}”`, text: quoted(words) }]),
+        ],
+        'Not a body part',
+      );
     }
     for (const location of custom === undefined ? (known ?? []) : [custom]) {
       if (locations.includes(location)) return refuse(`${words} is covered twice.`);
@@ -306,6 +379,22 @@ const coversLine = exactLine<Coverage>({
     { text: 'torso, front only', means: 'A breastplate: no help against attacks from behind.' },
     { text: 'left leg and "tail"', means: 'Quotes name a body part of your own.' },
   ],
+  marks: oneClause(({ locations, frontOnly, backOnly }) =>
+    explain([
+      [
+        {
+          is: 'what',
+          items: locations.map((place) => ({
+            text: (HIT_LOCATIONS as readonly string[]).includes(place)
+              ? locationLabel(place)
+              : place,
+          })),
+          caption: 'covered',
+        },
+        ...(frontOnly ? [when('front only', 'side')] : backOnly ? [when('back only', 'side')] : []),
+      ],
+    ]),
+  ),
   rules: (entry) => {
     const { locations, frontOnly = false, backOnly = false } = armorOf(entry) ?? BLANK;
     return locations.length || frontOnly || backOnly ? [{ locations, frontOnly, backOnly }] : [];
@@ -344,6 +433,18 @@ const factsLine = exactLine<ArmorFacts>({
     },
     { text: 'Defense Bonus 1', means: 'Adds 1 to every active defense while worn.' },
   ],
+  marks: byClause(
+    ({ text }) => cutAt(text, /\s*[,;]\s*(?:and\s+)?|\s+and\s+/i),
+    ({ used, flexible, concealable, db }) => {
+      const rows: Part[][] = [
+        ...(used ? [] : [[what('Armor', 'item'), when('never', 'used')]]),
+        ...(flexible ? [[what('Armor', 'item'), when('other armor', 'under')]] : []),
+        ...(concealable ? [[what('Armor', 'item'), when('clothing', 'under')]] : []),
+        ...(db === null ? [] : [[DEFENSES, change(db)]]),
+      ];
+      return rows.length ? explain(rows) : null;
+    },
+  ),
   rules: (entry) => {
     const armor = armorOf(entry);
     // An item marked as armor with no armor recorded has nothing to print.
@@ -420,6 +521,7 @@ const armorNotesLine = exactLine<string>({
       means: 'Shown to players beside the armor. It changes no rolls.',
     },
   ],
+  marks: { plain: 'Shown beside the armor. It changes no rolls.' },
   rules: (entry) => {
     const notes = armorOf(entry)?.notes;
     return notes?.trim() ? [notes] : [];

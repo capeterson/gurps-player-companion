@@ -117,7 +117,7 @@ it('counts the entries of each sourcebook and follows local changes', async () =
   await waitFor(async () => expect(await row('Basic Set')).toHaveTextContent('2 entries'));
 });
 
-it('opens a name as printed lines and rendered prose, and links the rules it names', async () => {
+it('opens a name as printed lines and rendered prose, and leads to the rules it names', async () => {
   await seed();
   openLibrary('/?section=skills');
   fireEvent.click(await screen.findByRole('button', { name: 'Lockpicking' }));
@@ -127,6 +127,7 @@ it('opens a name as printed lines and rendered prose, and links the rules it nam
   expect(await within(entry).findByText('Opens locks')).toBeVisible();
   // On a narrow screen the entry replaces the list.
   expect(screen.queryByRole('searchbox')).toBeNull();
+  fireEvent.click(within(entry).getByRole('button', { name: 'Traps−3' }));
   fireEvent.click(within(entry).getByRole('link', { name: 'Traps' }));
   expect(await screen.findByRole('article', { name: 'Traps' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Browser back' }));
@@ -230,9 +231,12 @@ it('gives members the entries without owner controls or notes about what they ca
   openLibrary(`/?open=${NIGHT}&edit=1`);
   const entry = await screen.findByRole('article', { name: 'Night Vision' });
   expect(entry).not.toHaveTextContent('reference');
-  expect(within(entry).getAllByRole('button')).toEqual([
-    within(entry).getByRole('button', { name: 'Traits' }),
-  ]);
+  // The rest of its buttons are the rules it prints, which players may open too.
+  expect(
+    within(entry)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['Traits', 'Advantage', '1 point']);
   fireEvent.click(screen.getByRole('button', { name: 'Traits' }));
   expect(await screen.findByRole('button', { name: 'Night Vision' })).toBeVisible();
   expect(screen.queryByRole('button', { name: /^(Edit|Add|Select)/ })).toBeNull();

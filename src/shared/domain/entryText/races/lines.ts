@@ -1,11 +1,13 @@
 import type { RaceOption, RacialSkill, RacialTrait } from '../../../schemas/race.ts';
 import { canonicalLibraryKey } from '../../libraryIdentity.ts';
 import { type RuleRead, similarNames } from '../../ruleText.ts';
-import { LEAVE_OUT, refused, saysNothing, understood } from '../common.ts';
+import { cutBonuses } from '../bonusParts.ts';
+import { amount, byClause, clauseOf, cutAt, explain, oneClause, what } from '../clauses.ts';
+import { LEAVE_OUT, extraSeparator, refused, saysNothing, understood } from '../common.ts';
 import type { EntryContext, EntryFields, EntryLine } from '../contract.ts';
 import { readGives, writeGives } from '../effects.ts';
 import { choiceLine, exactLine, quoted } from '../exactLine.ts';
-import { grouped, headAndNote, withNote } from '../traitOptions.ts';
+import { grouped, headAndNote, noteFrom, withNote } from '../traitOptions.ts';
 import {
   type Piece,
   fold,
@@ -17,6 +19,7 @@ import {
   plain,
   plainQuotes,
 } from '../words.ts';
+import { attributeParts, bonusesOf, skillParts, toldAs, traitParts } from './marks.ts';
 import {
   AXES,
   type AttributePart,
@@ -47,6 +50,7 @@ const typeLine = choiceLine<'race' | 'lens'>({
     { text: 'Race', means: 'A character belongs to one race.' },
     { text: 'Lens', means: 'Added on top of a race, such as a curse or a culture.' },
   ],
+  caption: 'type',
 });
 
 export const pointsText = (points: number) =>
@@ -61,6 +65,7 @@ const pointsLine = exactLine<number>({
     { text: '24 points', means: 'What the whole race costs, as the book prints it.' },
     { text: '−10 points', means: 'A race can also give points back.' },
   ],
+  marks: oneClause((points) => explain([[amount(plain(points), 'points')]])),
   rules: (entry) => [Number(entry.points ?? 0)],
   forms: (points) => [pointsText(points)],
   read: (text) => {
@@ -87,6 +92,15 @@ const attributesLine = exactLine<Modifiers>({
     { text: 'ST +2, IQ −1, Basic Speed +0.25', means: 'Added to what the player buys.' },
     { text: 'SM +1', means: 'One size larger than a human.' },
   ],
+  marks: byClause(
+    ({ text }) => cutAt(text, ITEM_SEPARATOR),
+    (modifiers) =>
+      toldAs(
+        AXES.map(([axis]) =>
+          modifiers[axis] === undefined ? null : attributeParts({ axis, value: modifiers[axis] }),
+        ),
+      ),
+  ),
   rules: (entry) => {
     const { attributeModifiers } = profileOf(entry);
     return Object.keys(attributeModifiers).length ? [attributeModifiers] : [];
@@ -100,7 +114,7 @@ const attributesLine = exactLine<Modifiers>({
   read: (text) => {
     const modifiers: Modifiers = {};
     for (const part of pieces(text.replace(/[\s.]+$/, ''), ITEM_SEPARATOR)) {
-      if (!part.text) return refused(text, 'Remove the extra comma.', [], part.start - 1);
+      if (!part.text) return extraSeparator(text, part);
       const read: RuleRead<AttributePart> =
         readAttribute(text, part) ??
         refused(
@@ -205,6 +219,29 @@ const traitsLine = exactLine<TraitRow>({
       means: 'The next row says what the trait gives.',
     },
   ],
+  marks: (written) => {
+    const { text, context, stored } = written;
+    const [first, second] = rowsOf(plainQuotes(text));
+    if (!first) return [];
+    const head = text.slice(0, first.start + Math.min(noteFrom(first.text), first.text.length));
+    const traits = byClause<TraitRow>(
+      () => cutAt(head, ITEM_SEPARATOR),
+      (row) => toldAs(row.map((trait) => traitParts(trait))),
+    )(written);
+    if (!second || !/^gives\b/i.test(second.text)) return traits;
+    const row = text.slice(second.start, second.end);
+    return [
+      ...traits,
+      ...cutBonuses(row).map(({ start, end }) =>
+        clauseOf(
+          { start: start + second.start, end: end + second.start },
+          readGives(row.slice(start, end), context, stored?.[0]?.effects),
+          start + second.start,
+          (effects) => toldAs(bonusesOf(effects, true)),
+        ),
+      ),
+    ];
+  },
   rules: (entry) =>
     grouped(profileOf(entry).traits, ({ description, effects }) =>
       Boolean(description || effects.length),
@@ -234,7 +271,7 @@ const traitsLine = exactLine<TraitRow>({
     const parts: Unkeyed<RacialTrait>[] = [];
     for (const item of pieces(head.replace(/[\s.]+$/, ''), ITEM_SEPARATOR)) {
       const at = { ...item, start: item.start + first.start, end: item.end + first.start };
-      if (!at.text) return refused(written, 'Remove the extra comma.', [], at.start - 1);
+      if (!at.text) return extraSeparator(written, at);
       const read = readTrait(written, at, context);
       if (!read.ok) return read;
       if (read.value.omits.length)
@@ -294,6 +331,10 @@ const skillsLine = exactLine<SkillRow>({
       means: 'A skill from this library may leave its rating out.',
     },
   ],
+  marks: byClause(
+    ({ text }) => cutAt(text.slice(0, noteFrom(text)), ITEM_SEPARATOR),
+    (row) => toldAs(row.map((skill) => skillParts(skill))),
+  ),
   rules: (entry) => grouped(profileOf(entry).skills, ({ description }) => Boolean(description)),
   forms: (skills) =>
     [false, true].flatMap((quote) => {
@@ -313,7 +354,7 @@ const skillsLine = exactLine<SkillRow>({
     const { head, note, noteAt } = headAndNote(text);
     const parts: Unkeyed<RacialSkill>[] = [];
     for (const at of pieces(head.replace(/[\s.]+$/, ''), ITEM_SEPARATOR)) {
-      if (!at.text) return refused(written, 'Remove the extra comma.', [], at.start - 1);
+      if (!at.text) return extraSeparator(written, at);
       const read = readSkill(written, at, context);
       if (!read.ok) return read;
       if (read.value.omits.length)
@@ -350,6 +391,7 @@ const featuresLine = exactLine<string>({
       means: 'Something true of the race that costs no points. One to a line.',
     },
   ],
+  marks: { plain: 'Something true of the race that changes no number.' },
   rules: (entry) => profileOf(entry).features,
   forms: (feature) => [onOneRow(feature)].filter((text) => text !== null),
   read: (text, context) => {
@@ -431,6 +473,18 @@ const compatibleLine = exactLine<readonly string[]>({
   examples: [
     { text: 'Elf, Human', means: 'This lens fits only these. Without the line it fits any race.' },
   ],
+  marks: byClause(
+    ({ text }) => cutAt(text, NAME_SEPARATOR),
+    (keys, { context }) => {
+      const names = raceNames(context);
+      return explain(
+        keys.map((key) => {
+          const name = names.get(canonicalLibraryKey(key)) ?? key;
+          return [what(name, 'race', { section: 'races', name })];
+        }),
+      );
+    },
+  ),
   rules: (entry) => {
     const keys = (entry.compatibleRaceKeys as readonly string[] | undefined) ?? [];
     return keys.length ? [keys] : [];
@@ -444,7 +498,7 @@ const compatibleLine = exactLine<readonly string[]>({
     const names = raceNames(context);
     const keys: string[] = [];
     for (const at of pieces(plainQuotes(written).replace(/[\s.]+$/, ''), NAME_SEPARATOR)) {
-      if (!at.text) return refused(written, 'Remove the extra comma.', [], at.start - 1);
+      if (!at.text) return extraSeparator(written, at);
       const read = keyOf(written, at, names, 'race');
       if (!read.ok) return read;
       const same = canonicalLibraryKey(read.value);
@@ -487,6 +541,19 @@ const removesLine = exactLine<Removals>({
       means: 'A race that has this trait loses it. Name a skill as “the skill Climbing”.',
     },
   ],
+  marks: byClause(
+    ({ text }) => cutAt(text, NAME_SEPARATOR),
+    (removed, { context }) =>
+      explain(
+        (['traits', 'skills'] as const).flatMap((section) => {
+          const names = partNames(context, section);
+          return removed[section].map((key) => {
+            const name = names.get(canonicalLibraryKey(key)) ?? key;
+            return [what(name, `${section.slice(0, -1)} removed`, { section, name })];
+          });
+        }),
+      ),
+  ),
   rules: (entry) => {
     const traits = (entry.removesTraits as readonly string[] | undefined) ?? [];
     const skills = (entry.removesSkills as readonly string[] | undefined) ?? [];
@@ -513,7 +580,7 @@ const removesLine = exactLine<Removals>({
     };
     const removed = { traits: [] as string[], skills: [] as string[] };
     for (const at of pieces(plainQuotes(written).replace(/[\s.]+$/, ''), NAME_SEPARATOR)) {
-      if (!at.text) return refused(written, 'Remove the extra comma.', [], at.start - 1);
+      if (!at.text) return extraSeparator(written, at);
       const said = /^the\s+(skill|trait)\s+/i.exec(at.text);
       const inner = {
         text: at.text.slice(said?.[0].length ?? 0),

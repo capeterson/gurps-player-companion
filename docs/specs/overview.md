@@ -318,7 +318,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   names fit on phones; unusually long names remain scrollable within the input.
   Read-only identity headings wrap long names within the content width.
   The Overview section places the sheet overview cards (attributes, secondary
-  stats, status, ledger, encumbrance and conditional effects) directly under the
+  stats, status, ledger and encumbrance) directly under the
   Overview heading, above the non-collapsible Identity card; other destinations
   do not display them. Attributes, Secondary attributes, and Status stay expanded inside
   it, with one heading each. The Points card is a compact, non-folding card
@@ -326,9 +326,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   **Available** points, which is negative when over the cap. The identity header has no separate points widget. Encumbrance is a
   non-folding stat card with its tier badge right-aligned in the header and only the carry bar
   inside (Move and Dodge live in Secondary attributes); it stretches so the two Overview columns
-  end together. Conditional effects folds and shrinks to its heading without stretching to fill
-  neighboring cards. Conditional effects is absent unless the campaign active-effects
-  experiment is enabled and condition groups exist. Skills, Traits, Inventory, and main Combat sections have keyboard-accessible
+  end together. A hexagon beside a number opens the situations that would change it; see
+  [Situations](active-effects-skill-procedures.md#situations). Skills, Traits, Inventory, and main Combat sections have keyboard-accessible
   folding headers: the title and chevron toggle them, not the empty header background. Magic collections instead have plain headings and compact tables. On Combat, Attacks, Incoming attack, and the optional Turn
   tracker fold independently. Incoming attack groups the body map, target/facing
   controls, active defenses, DR, and damage application in one open-by-default
@@ -423,7 +422,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   caller-supplied mechanics with the definition's current revision and complete owned
   snapshot. Definition edits refresh linked library/character items; deletion or
   campaign transfer clears only the live ID, leaving offline mechanics intact.
-- **Active effects and skill procedures.** Active effects and conditional modifiers are behind the owner-only **Campaign settings → Rules → Experimental features → Enable active effects** (`experimentalActiveEffects`), off for new and existing campaigns. Disabled campaigns hide character instance management and ignore active/conditional calculations while retaining stored data. Campaign owners can still write library definitions and conditional declarations; manual temporary stat modifiers and skill procedures remain available. When enabled, campaign-defined and custom effect instances retain their owned mechanics, offline sync, REST/MCP operations and typed capability/sense/resistance labels, and the Combat → Active Effects panel lets players apply library/custom effects, inspect notes and duration, deactivate, expire, detach or remove instances. Skills carry contextual modifiers, action previews and level-threshold benefits through owned snapshots, REST/MCP and YAML v15. See [the subsystem spec](active-effects-skill-procedures.md).
+- **Active effects and skill procedures.** Timed active effects are behind the owner-only **Campaign settings → Rules → Experimental features → Enable active effects** (`experimentalActiveEffects`), off for new and existing campaigns. Disabled campaigns hide character instance management and ignore them while retaining stored data. Campaign owners can still write library definitions; situations (every "when" rule, switched beside the number it changes, in the header, or as chips in a roll), manual temporary stat modifiers and skill procedures remain available. When enabled, campaign-defined and custom effect instances retain their owned mechanics, offline sync, REST/MCP operations and typed capability/sense/resistance labels, and the Combat → Active Effects panel lets players apply library/custom effects, inspect notes and duration, deactivate, expire, detach or remove instances. Skills carry contextual modifiers, action previews and level-threshold benefits through owned snapshots, REST/MCP and YAML v15. See [the subsystem spec](active-effects-skill-procedures.md).
 - **Temporary effects.** Per-stat ✦ modifier popovers are the single
   way to add temp modifiers, backed by a reserved `manual` sentinel
   entry in the `characters.temp_effects` JSONB list. There is no longer
@@ -971,7 +970,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     defense opens the roll sheet. Active derived Parry/Block modifiers are
     added once after halving skill, through the shared defense helpers;
     Dodge already includes its derived modifier. Captions show these totals,
-    including enabled conditional effects such as Enhanced Defenses. Additional
+    including situations left on. Additional
     situational modifiers can still be supplied in the roll sheet.
     The shared `combatAdjustments.ts` layer halves current Move/Dodge below
     one-third HP and below one-third FP, cumulatively with rounding up
@@ -1169,9 +1168,11 @@ settings sections; switching sections retains drafts.
   the page a book prints**: a name, one line per rule and a description, with no form
   behind it ([library-entry-text.md](library-entry-text.md)). **Write a rule** starts
   another line from a list of examples, names are suggested while typing, and wording
-  that is not understood is marked with what to write instead. **Save** is always
-  available and lists each problem as a link to its place. A sentence at the end says
-  what players can do with the entry, beside the buttons that change it. **Add and
+  that is not understood is marked with what to write instead. Reading and editing
+  outline every phrase the app acts on; pressing one shows what it changes, by how much
+  and when ([rules marks](interaction-design.md#rules-marks)). **Save** is always
+  available and lists each problem as a link to its place. One button at the end names
+  what players can do with the entry and opens the choices. **Add and
   start another** keeps the book and type; an entry's menu offers **Duplicate**, **Add
   another edition**, **Edit as YAML** and **Delete**. A rule no line can say shows a
   summary and is edited as YAML.
@@ -1182,8 +1183,8 @@ settings sections; switching sections retains drafts.
   reloading. **Select** changes the source or player access of several entries, or
   deletes them, after a review that names every change and what stays as it is; rules
   that name a moved entry follow it.
-  Owners can write Active Effects and conditional bonuses while the experiment is
-  disabled; instance management and runtime calculations remain gated.
+  Owners can write Active Effects while the experiment is disabled; instance
+  management and their calculations remain gated.
   The character-sheet Languages and Techniques panels consume their definitions
   through autocompletes; styles remain library reference packages. See
   [interaction-design.md](interaction-design.md#campaign-library-workspace).
@@ -1562,8 +1563,9 @@ src/
       library/   LibraryPage (categories, list and entry, search, selection, URL state),
                  LibraryList (grouped, foldable rows), librarySections (names, headings
                  and row facts of each category), EntryView (reading), EntryEditor
-                 (editing as printed lines, Save, YAML), RuleLine (one line with marks and
-                 name suggestions), WriteRule (starts a line), AccessSentence,
+                 (editing as printed lines, Save, YAML), MarkedText (outlined rules and
+                 their popover), RuleParts (what a rule means), RuleLine (one line with
+                 marks and name suggestions), WriteRule (starts a line), AccessMenu,
                  CoverageFigure (body figure for Covers), ActionMenu, entryDraft (draft
                  fields, YAML form, copies, upgrade of older drafts), entrySummaries,
                  useEntryContext (names and books for the line reader), BulkReview and

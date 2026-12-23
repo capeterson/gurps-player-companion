@@ -5,6 +5,7 @@ import { LIBRARY_SECTIONS, type LibrarySectionKey } from '../../schemas/campaign
 import { parseLibraryYaml } from '../../yaml/library.ts';
 import { importSourceReferences } from '../../yaml/sourceReferences.ts';
 import { sameRule } from '../ruleText.ts';
+import { breakdownText } from './clauses.ts';
 import type { EntryContext, EntryFields } from './contract.ts';
 import {
   proseField,
@@ -13,6 +14,8 @@ import {
   writeEntry,
   writeEntryDocument,
 } from './entryText.ts';
+import { exampleLibrary } from './lineTests.ts';
+import { markLine } from './markLine.ts';
 import { ENTRY_LINES, ENTRY_SCHEMAS, UNPRINTED_FIELDS } from './sections.ts';
 
 const libraries = ['lantern_coast', 'sample_library'].map((file) => {
@@ -85,6 +88,29 @@ for (const { file, library, context } of libraries)
             name: entry.name,
             kept: { ok: true, body: entry as Record<string, unknown> },
           });
+          // Marked the same whether it is being read or was just written.
+          for (const line of ENTRY_LINES[section])
+            for (const rule of line.rules(entry, context)) {
+              const words = line.write(rule, context) ?? '';
+              const place = { context, section, entry };
+              const clauses = markLine(line, words, place, rule);
+              expect({ words, clauses: markLine(line, words, place) }).toEqual({ words, clauses });
+              for (const { start, end, problem, breakdown } of clauses) {
+                expect({ words, problem }).toEqual({ words, problem: undefined });
+                const said = breakdown ? breakdownText(breakdown).replaceAll(',', '') : '';
+                // Every number of a rule is in its breakdown.
+                const numbers = words
+                  .slice(start, end)
+                  .replaceAll(',', '')
+                  .match(/\d+(?:\.\d+)?/g);
+                expect({
+                  words,
+                  said,
+                  missing:
+                    line.id === 'action' ? [] : (numbers ?? []).filter((n) => !said.includes(n)),
+                }).toEqual({ words, said, missing: [] });
+              }
+            }
           // Read as new writing: every rule the lines show must mean the same.
           const { text } = writeEntryDocument(section, entry, context);
           const fresh = readEntryDocument(section, text, context);
@@ -227,67 +253,14 @@ for (const { file, library, context } of libraries)
   });
 
 describe('examples', () => {
-  // Examples name well-known rules, so they are read in a library that has them.
-  const known: Partial<Record<LibrarySectionKey, EntryFields[]>> = {
-    skills: [
-      { name: 'First Aid', attribute: 'IQ', difficulty: 'E' },
-      { name: 'Physician', attribute: 'IQ', difficulty: 'H' },
-      { name: 'Naturalist', attribute: 'IQ', difficulty: 'H' },
-      { name: 'Broadsword', attribute: 'DX', difficulty: 'A' },
-      { name: 'Karate', attribute: 'DX', difficulty: 'H' },
-      { name: 'Thaumatology', attribute: 'IQ', difficulty: 'VH' },
-      { name: 'Shield', attribute: 'DX', difficulty: 'E' },
-    ],
-    traits: [
-      { name: 'Magery', kind: 'advantage' },
-      { name: 'Night Vision', kind: 'advantage' },
-    ],
-    spells: [{ name: 'Fireball' }, { name: 'Light' }],
-    items: [{ name: 'Broadsword' }, { name: 'Shortsword' }],
-    enchantments: ['Puissance', 'Accuracy'].map((name, index) => ({
-      id: `00000000-0000-4000-8000-0000000000e${index}`,
-      name,
-      source: null,
-      revision: 1,
-      applicability: 'weapon',
-      effects: [],
-      levels: [1, 2, 3].map((level) => ({ level, effects: [] })),
-      stackingPolicy: { kind: 'stack' },
-    })),
-    techniques: [
-      { name: 'Kicking', defaultSkillName: 'Karate', difficulty: 'H', defaultModifier: -2 },
-    ],
-    languages: [{ name: 'Latin' }],
-    races: [
-      {
-        name: 'Elf',
-        kind: 'race',
-        traits: [{ key: 'night-vision', name: 'Night Vision', points: 5 }],
-      },
-      { name: 'Dwarf', kind: 'race' },
-    ],
-  };
-  const everything: EntryContext = {
-    sources: [
-      { id: '00000000-0000-4000-8000-0000000000b0', name: 'Basic Set', abbreviation: 'B' },
-      { id: '00000000-0000-4000-8000-0000000000a0', name: 'Martial Arts', abbreviation: 'MA' },
-    ],
-    names: Object.fromEntries(
-      LIBRARY_SECTIONS.map((section) => [
-        section,
-        (known[section] ?? []).map((entry) => String(entry.name)),
-      ]),
-    ) as unknown as EntryContext['names'],
-    entries: (section) => known[section] ?? [],
-  };
   for (const section of LIBRARY_SECTIONS)
     for (const line of ENTRY_LINES[section])
       for (const example of line.examples)
         it(`${section} ${line.label}: ${example.text}`, () => {
-          const read = line.read(example.text, everything, undefined);
+          const read = line.read(example.text, exampleLibrary, undefined);
           if (!read.ok) throw new Error(read.problem.message);
-          const again = line.write(read.value, everything);
-          const back = line.read(again ?? '', everything, undefined);
+          const again = line.write(read.value, exampleLibrary);
+          const back = line.read(again ?? '', exampleLibrary, undefined);
           expect(back.ok && sameRule(back.value, read.value)).toBe(true);
         });
 });

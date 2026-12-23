@@ -1,12 +1,26 @@
 import type { WeaponData, WeaponMode } from '../../../schemas/inventory.ts';
+import { parseDamageSpec } from '../../damageParse.ts';
+import { parseParryString } from '../../defenseCalc.ts';
 import { unusedRowKey } from '../../rowKey.ts';
-import { readAttack, writeAttack } from '../../ruleText.ts';
+import { plainMinus, readAttack, writeAttack } from '../../ruleText.ts';
 import { weaponStrengthKind } from '../../weaponDamage.ts';
 import { normalizeWeaponData, weaponModes } from '../../weaponModes.ts';
+import { DEFENSES, change, skillThing } from '../bonusParts.ts';
+import {
+  type Breakdown,
+  type Part,
+  amount,
+  beforeNotes,
+  explain,
+  oneClause,
+  what,
+  when,
+} from '../clauses.ts';
 import { plainLine, refused, understood } from '../common.ts';
 import type { EntryFields, EntryLine } from '../contract.ts';
 import { exactLine, quoted, sameName, unquoted } from '../exactLine.ts';
 import { keptNotes, notedForms, readNoted } from '../notes.ts';
+import { MINUS, plain } from '../words.ts';
 
 const weaponOf = (entry: EntryFields) => (entry.weaponData ?? null) as WeaponData | null;
 
@@ -37,6 +51,61 @@ function attacksOf(entry: EntryFields): readonly WeaponMode[] {
   return modes.length === 1 && modes[0] && isPlaceholder(modes[0]) ? [] : modes;
 }
 
+/** Whether the sheet can roll every way of attacking that this damage names. */
+const rollable = (damage: string) => {
+  const parts = damage.split('/');
+  const modes = parseDamageSpec(damage);
+  return (
+    modes.length === parts.length && modes.every(({ type }) => !/^[x×*+\-−–\d]/i.test(type ?? ''))
+  );
+};
+const withMinus = (text: string) => text.replace(/[-–](?=\s*\d)/g, MINUS);
+function rangeOf(range: NonNullable<NonNullable<WeaponMode['ranged']>['range']>) {
+  if (range.kind === 'legacy') return null;
+  const st = range.kind === 'st_multiplier';
+  const x = st ? '×' : '';
+  const half = st ? range.halfDamageFactor : range.halfDamageYards;
+  const most = `${x}${st ? range.maxFactor : range.maxYards}`;
+  const least = range.minimumYards == null ? '' : `, min ${range.minimumYards}`;
+  const by = st && range.strengthSource === 'weapon' ? ' weapon ST' : '';
+  return `${half === null ? '' : `${x}${half}/`}${most}${by}${least}`;
+}
+/** What an attack gives the sheet. Values the sheet only prints, or cannot read, are shown only. */
+function attackBreakdown(mode: WeaponMode): Breakdown {
+  const { skill, damage, reach, parry, stRequired, weaponSt, ranged } = mode;
+  const parts: Part[] = [];
+  const shown: string[] = [];
+  if (skill) {
+    const [, base, specialty] = /^(.+) \(([^()]+)\)$/.exec(skill) ?? [];
+    const item = skillThing(base ?? skill, specialty);
+    parts.push({ is: 'what', items: [item], caption: 'skill' });
+  } else parts.push(what(mode.name, 'attack'));
+  if (damage) {
+    if (rollable(damage)) parts.push(amount(withMinus(damage), 'damage'));
+    else shown.push(`damage ${damage}`);
+  }
+  if (parry) {
+    if (parseParryString(parry)) parts.push(amount(withMinus(parry), 'parry'));
+    else shown.push(`parry ${parry}`);
+  }
+  if (ranged?.acc != null) parts.push(amount(ranged.acc, 'Acc'));
+  if (ranged?.range) {
+    const range = rangeOf(ranged.range);
+    if (range) parts.push(amount(range, 'range'));
+    else if (ranged.range.kind === 'legacy') shown.push(`range ${ranged.range.notation}`);
+  }
+  if (weaponSt != null) parts.push(amount(weaponSt, 'weapon ST'));
+  if (stRequired != null) parts.push(when(`ST ${stRequired}`, 'needs'));
+  const kind = weaponStrengthKind(mode);
+  if (kind !== impliedKind(mode)) parts.push(when(DAMAGE_AS[kind].replace(/^.* an? /, ''), 'as'));
+  if (reach) shown.push(`reach ${reach}`);
+  if (ranged?.rof) shown.push(`RoF ${ranged.rof}`);
+  if (ranged?.shots) shown.push(`Shots ${ranged.shots}`);
+  if (ranged?.bulk != null) shown.push(`Bulk ${plain(ranged.bulk)}`);
+  if (ranged?.recoil != null) shown.push(`Rcl ${ranged.recoil}`);
+  return explain([parts], shown);
+}
+
 const attackLine = exactLine<WeaponMode>({
   id: 'attacks',
   label: 'Attack',
@@ -59,6 +128,7 @@ const attackLine = exactLine<WeaponMode>({
       means: 'Anything after the full stop is a note for the player.',
     },
   ],
+  marks: beforeNotes(({ notes }) => notes, attackBreakdown),
   rules: attacksOf,
   forms: (mode, context) => {
     // Quotes mark a skill the library lacks, which it then accepts on reading.
@@ -79,6 +149,8 @@ const attackLine = exactLine<WeaponMode>({
   },
   shown: ({ key: _key, sourceRow: _row, strengthKind: _kind, notes, ranged, ...mode }) => ({
     ...mode,
+    ...(mode.damage === undefined ? {} : { damage: plainMinus(mode.damage) }),
+    ...(mode.parry == null ? {} : { parry: plainMinus(mode.parry) }),
     ...ranged,
     kind: weaponStrengthKind({ ...mode, ranged, strengthKind: _kind }),
     notes: notes?.trim() ? notes : null,
@@ -163,6 +235,9 @@ const shieldLine = exactLine<Shield>({
     },
     { text: 'Defense Bonus 2', means: 'A shield, with no side recorded.' },
   ],
+  marks: oneClause(({ db, side }) =>
+    db === null ? null : explain([[DEFENSES, change(db), ...(side ? [when(side, 'hand')] : [])]]),
+  ),
   rules: (entry) => {
     const { db = null, wieldedSide: side = null } = weaponOf(entry) ?? {};
     return db === null && side === null ? [] : [{ db, side }];

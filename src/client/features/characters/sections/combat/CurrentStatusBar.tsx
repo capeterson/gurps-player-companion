@@ -12,7 +12,7 @@ import {
 import { createPortal } from 'react-dom';
 import { COMMON_CONDITIONS, MANEUVERS, POSTURES } from '../../../../../shared/constants/combat.ts';
 import { conditionLabel, conditionsInclude } from '../../../../../shared/domain/conditions.ts';
-import type { CharacterDetail } from '../../../../../shared/schemas/character.ts';
+import type { SituationSheet } from '../../../../../shared/domain/rollSituations.ts';
 import { useCharacterHeaderChrome } from '../../../../components/CharacterHeaderChromeContext.tsx';
 import { ConditionChip } from '../../../../components/ui/ConditionChip.tsx';
 import { InfoTooltip } from '../../../../components/ui/InfoTooltip.tsx';
@@ -25,6 +25,8 @@ import { makeFlashKey } from '../../../../sync/flashBus.ts';
 import { RollableRow } from '../RollableRow.tsx';
 import { hpVarFor } from '../hpColor.ts';
 import type { RollRequest } from '../rollTypes.ts';
+import { SituationsOn } from '../situations/SituationsOn.tsx';
+import { useSituationSwitch } from '../situations/useSituationSwitch.ts';
 import type { CombatPatch } from '../useCombatPatch.ts';
 import { useConditionsToggle } from '../useConditionsToggle.ts';
 import type { PoolBumpers } from '../usePoolBumpers.ts';
@@ -32,7 +34,7 @@ import type { PoolBumpers } from '../usePoolBumpers.ts';
 type StatusPanel = 'HP' | 'FP' | 'posture' | 'maneuver' | 'conditions';
 
 interface CurrentStatusBarProps {
-  character: CharacterDetail;
+  character: SituationSheet;
   bumpers: PoolBumpers;
   canWrite: boolean;
   patchCombat: CombatPatch;
@@ -51,6 +53,7 @@ interface RangePoint {
 interface HpCheck {
   label: 'Stay conscious' | 'Death check';
   target: number;
+  from: NonNullable<RollRequest['from']>;
 }
 
 /** Match a caption to the range thumb's numeric position, including uneven thresholds. */
@@ -294,7 +297,12 @@ function PoolAdjustmentPanel({
       )}
       {label === 'HP' && hpCheck && (
         <div className="mt-3 border-t border-base-300 pt-3">
-          <RollableRow label={hpCheck.label} baseTarget={hpCheck.target} openRoll={openRoll} />
+          <RollableRow
+            label={hpCheck.label}
+            baseTarget={hpCheck.target}
+            from={hpCheck.from}
+            openRoll={openRoll}
+          />
         </div>
       )}
       {label === 'FP' && current <= -max && (
@@ -524,6 +532,9 @@ export function CurrentStatusBar({
     canWrite,
     patchCombat,
   );
+  const switches = useSituationSwitch(character);
+  const situations = character.situations ?? [];
+  const leftOn = situations.filter(({ active }) => active).length;
   const posture = character.combat?.posture ?? 'standing';
   const postureSummary = `${posture.charAt(0).toUpperCase()}${posture.slice(1)}`;
   const storedManeuver = character.combat?.maneuver ?? null;
@@ -585,6 +596,7 @@ export function CurrentStatusBar({
       ? {
           label: bumpers.hp <= -bumpers.hpMax ? 'Death check' : 'Stay conscious',
           target: character.derived.effectiveHt,
+          from: ({ derived }) => ({ target: derived.effectiveHt }),
         }
       : undefined;
   const activePool =
@@ -664,7 +676,8 @@ export function CurrentStatusBar({
     const measure = () =>
       setMode((was) => {
         if (!wide.matches) return 'compact';
-        return shouldInlineStatusStrip(header, was === 'inline') ? 'inline' : 'strip';
+        // Situations left on need the strip's room beside Conditions.
+        return !leftOn && shouldInlineStatusStrip(header, was === 'inline') ? 'inline' : 'strip';
       });
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -681,7 +694,7 @@ export function CurrentStatusBar({
       observer.disconnect();
       wide.removeEventListener('change', measure);
     };
-  }, [embedded, showStatusHeader]);
+  }, [embedded, showStatusHeader, leftOn]);
   useEffect(() => {
     if (showStatusHeader) return;
     if (openPanel === 'maneuver') commitPendingCustomManeuver();
@@ -852,6 +865,23 @@ export function CurrentStatusBar({
                 />
               ))}
             </div>
+            {situations.length > 0 && (
+              <div
+                {...switches.flashProps}
+                className="field-rollback-flash mt-3 flex flex-wrap gap-2 border-t border-base-300 pt-3"
+              >
+                {situations.map((situation) => (
+                  <ConditionChip
+                    key={situation.group}
+                    label={situation.label}
+                    active={situation.active}
+                    onClick={() => void switches.set(situation, !situation.active)}
+                    disabled={!canWrite}
+                    className="max-w-full text-left [overflow-wrap:anywhere]"
+                  />
+                ))}
+              </div>
+            )}
             {reelingSuggested && (
               <p className="mt-3 text-xs text-warning">
                 <InfoTooltip
@@ -869,7 +899,42 @@ export function CurrentStatusBar({
           </ChoicePanel>
         )}
       </div>
+      {leftOn > 0 && (
+        <SituationsOn
+          character={character}
+          canWrite={canWrite}
+          className="col-span-full px-1.5 py-1 min-[1280px]:max-w-1/2 min-[1280px]:flex-[1_0_auto] min-[1280px]:p-0"
+        />
+      )}
     </fieldset>
+  );
+
+  // Without the status header one fits in the row; more get a line of their own.
+  const wideSlot =
+    embedded && !showStatusHeader && leftOn > 1
+      ? document.getElementById('character-status-header-strip-slot')
+      : null;
+  const onLine = !showStatusHeader && leftOn > 0 && (
+    <>
+      <SituationsOn
+        character={character}
+        canWrite={canWrite}
+        className={
+          embedded
+            ? `order-last col-span-full border-t border-base-300/60 px-1.5 py-1 min-[1280px]:max-w-56 min-[1280px]:border-0 min-[1280px]:p-0 ${wideSlot ? 'min-[1280px]:hidden' : 'min-[1280px]:order-2 min-[1280px]:shrink-0'}`
+            : 'col-span-2'
+        }
+      />
+      {wideSlot &&
+        createPortal(
+          <SituationsOn
+            character={character}
+            canWrite={canWrite}
+            className="order-6 w-full pt-2"
+          />,
+          wideSlot,
+        )}
+    </>
   );
 
   return (
@@ -893,6 +958,7 @@ export function CurrentStatusBar({
           </div>
         )}
         {inline && statusStrip}
+        {onLine}
         <div
           data-header-row-item
           className={`dropdown dropdown-start relative min-w-0 before:absolute before:inset-y-2 before:left-0 before:w-px before:bg-base-300/70 before:content-[''] min-[1280px]:before:hidden ${embedded ? 'min-[1280px]:order-3 min-[1280px]:shrink-0' : ''} ${openPanel === 'HP' ? 'dropdown-open' : ''}`}

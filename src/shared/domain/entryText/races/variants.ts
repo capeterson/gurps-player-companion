@@ -11,7 +11,18 @@
 import type { LibraryTraitEffect } from '../../../schemas/effects.ts';
 import type { RaceOption, RaceProfile, RacialSkill, RacialTrait } from '../../../schemas/race.ts';
 import { type RuleFix, type RuleRead, sameRule, similarNames } from '../../ruleText.ts';
-import { refused, understood } from '../common.ts';
+import { cutBonuses } from '../bonusParts.ts';
+import {
+  type Part as Box,
+  type Clause,
+  type Written,
+  amount,
+  clauseOf,
+  explain,
+  trimmed,
+  what,
+} from '../clauses.ts';
+import { extraSeparator, refused, understood } from '../common.ts';
 import type { EntryContext, EntryFields, EntryLine, Misfit } from '../contract.ts';
 import { readGives, writeGives } from '../effects.ts';
 import { exactLine, quoted } from '../exactLine.ts';
@@ -29,6 +40,7 @@ import {
   topMatches,
 } from '../words.ts';
 import { DESCRIPTION_MAX, POINTS, keyed, pointsText, rowsOf, within } from './lines.ts';
+import { attributeParts, bonusesOf, skillParts, toldAs, traitParts } from './marks.ts';
 import {
   AXES,
   type AttributePart,
@@ -447,13 +459,11 @@ function readOwn(text: string, at: Piece, context: EntryContext): RuleRead<Own> 
   const read = isSkill ? readSkill(text, inner, context) : readTrait(text, inner, context);
   return read.ok ? understood({ ...read.value.part, omits: read.value.omits }) : read;
 }
+const SENTENCE_PARTS = /[.,;]?\s+(?:and\s+)?(?:(?:without|adds?)|but(?:\s+with)?)\b:?\s*/i;
 /** "As Shoalborn, without …, but …. Adds …." */
 function readSentence(text: string, row: Piece, context: EntryContext) {
   const body = row.text.replace(/[\s.]+$/, '');
-  const marks = topMatches(
-    body,
-    /[.,;]?\s+(?:and\s+)?(?:(?:without|adds?)|but(?:\s+with)?)\b:?\s*/i,
-  );
+  const marks = topMatches(body, SENTENCE_PARTS);
   const parts = { race: '', without: [] as Without[], but: [] as Own[], adds: [] as Own[] };
   const race = piece(body, 2, marks[0]?.index ?? body.length);
   parts.race = insideQuotes(race.text) ?? race.text;
@@ -477,8 +487,7 @@ function readSentence(text: string, row: Piece, context: EntryContext) {
     const items = pieces(at.text, word === 'without' ? NAME_SEPARATOR : ITEM_SEPARATOR);
     for (const item of items) {
       const place = shift(item, row.start + at.start);
-      if (!place.text)
-        return refused(text, 'Remove the extra comma.', [], place.start - 1, place.start + 1);
+      if (!place.text) return extraSeparator(text, place);
       if (word === 'without') {
         const read = readWithout(text, place, context);
         if (!read.ok) return read;
@@ -603,6 +612,147 @@ function readVariant(
       hidden: stored?.hidden,
     },
   };
+}
+
+// ------------------------------------------------------------------ marking
+
+const withoutParts = (item: Without): readonly Box[] => {
+  switch (item.is) {
+    case 'attribute':
+      if (item.value !== undefined && item.axis !== 'sizeModifier')
+        return [
+          ...(attributeParts({ axis: item.axis, value: item.value })?.parts.slice(0, 1) ?? []),
+          amount(attributeText(item.axis, item.value).replace(/^.* /, ''), 'removed'),
+        ];
+      return [what(AXES.find(([axis]) => axis === item.axis)?.[1] ?? '', 'removed')];
+    case 'part':
+      return [
+        what(item.name, 'removed', {
+          section: item.kind === 'skill' ? 'skills' : 'traits',
+          name: item.name,
+        }),
+      ];
+    case 'bonus':
+      return [...(bonusesOf(item.effects, false)[0]?.parts ?? []), what('Bonus', 'removed')];
+    case 'bonuses':
+      return [what('All bonuses', 'removed')];
+    default:
+      return [];
+  }
+};
+const ownParts = (item: Own) =>
+  item.is === 'attribute'
+    ? attributeParts(item)
+    : item.is === 'trait'
+      ? traitParts(item)
+      : skillParts(item);
+/** Each row of a variant is marked by its own rule, and a sentence by its parts. */
+function markVariant(
+  { text, context, stored }: Written<Variant>,
+  list: OptionList,
+): readonly Clause[] {
+  const plain = plainQuotes(text);
+  const [head, ...rows] = rowsOf(plain);
+  if (!head) return [];
+  const clauses: Clause[] = [];
+  const title = trimmed(plain.slice(0, head.end));
+  clauses.push(
+    clauseOf(
+      title,
+      readVariant(`${plain.slice(title.start, title.end)}\nAs X.`, context, undefined),
+      title.start,
+      ({ said: { name, points } }) =>
+        // A form costs what its race costs, whatever its own line says.
+        list === 'forms'
+          ? explain([[what(name, 'form')]], [pointsText(points)])
+          : explain([
+              [what(name, 'variant'), amount(points < 0 ? `−${-points}` : points, 'points')],
+            ]),
+    ),
+  );
+  for (const row of rows) {
+    if (/^as\s/i.test(row.text)) {
+      const body = row.text.replace(/[\s.]+$/, '');
+      const marks = topMatches(body, SENTENCE_PARTS);
+      const raceEnd = marks[0]?.index ?? body.length;
+      const at = (from: number, to: number): Piece => {
+        const part = piece(body, from, to);
+        return { ...part, start: part.start + row.start, end: part.end + row.start };
+      };
+      const race = at(0, raceEnd);
+      clauses.push(
+        clauseOf(
+          race,
+          readSentence(race.text, { ...race, start: 0, end: race.text.length }, context),
+          race.start,
+          (said) => explain([[what(said.race, 'race', { section: 'races', name: said.race })]]),
+        ),
+      );
+      marks.forEach((mark, index) => {
+        const from = mark.index + (/^[.,;]?\s*/.exec(mark[0])?.[0].length ?? 0);
+        const part = at(from, marks[index + 1]?.index ?? body.length);
+        // Read after a race, as it is written.
+        const before = 'As X ';
+        const line = before + part.text;
+        const read = readSentence(line, { text: line, start: 0, end: line.length }, context);
+        clauses.push(
+          clauseOf(part, read, part.start - before.length, ({ without, but, adds }) => {
+            const told = toldAs([...but, ...adds].map(ownParts));
+            const gone = without.map(withoutParts).filter((parts) => parts.length);
+            return gone.length
+              ? explain(
+                  [...gone, ...(told?.rows ?? []).map(({ parts = [] }) => parts)],
+                  told?.shown,
+                )
+              : told;
+          }),
+        );
+      });
+      continue;
+    }
+    const gift = topMatches(row.text, /(?:^|\s+)gives\s+/i)[0];
+    const colon = topMatches(row.text, /:/)[0]?.index;
+    if (!gift || (colon !== undefined && colon < gift.index)) continue;
+    const start = gift.index + gift[0].length;
+    const before = [
+      ...(stored?.hidden?.option.effects ?? []),
+      ...(stored?.hidden?.option.traits.flatMap(({ effects }) => effects) ?? []),
+    ];
+    if (gift.index) {
+      // A trait's name governs everything after it.
+      const line = trimmed(plain.slice(0, row.end), row.start);
+      const named = readNamed(row.text.slice(0, gift.index), row.start);
+      clauses.push(
+        clauseOf(
+          line,
+          readGives(plain.slice(row.start + start, line.end), context, before),
+          row.start + start,
+          (effects) => {
+            const { rows: given = [], shown } = toldAs(bonusesOf(effects, true)) ?? {};
+            const name = named?.name ?? '';
+            return explain(
+              [
+                [what(name, 'trait', { section: 'traits', name })],
+                ...given.map(({ parts = [] }) => parts),
+              ],
+              shown,
+            );
+          },
+        ),
+      );
+      continue;
+    }
+    for (const range of cutBonuses(row.text))
+      clauses.push(
+        clauseOf(
+          { start: range.start + row.start, end: range.end + row.start },
+          readGives(row.text.slice(range.start, range.end), context, before),
+          range.start + row.start,
+          (effects) => toldAs(bonusesOf(effects, false)),
+        ),
+      );
+  }
+  return clauses;
 }
 
 // ----------------------------------------------------------------- checking
@@ -758,6 +908,7 @@ const optionLine = (options: {
     follows: FOLLOWED,
     suggests: ['traits', 'skills'],
     examples: options.examples,
+    marks: (written) => markVariant(written, options.id),
     rules: (entry) => {
       const base = profileOf(entry);
       const race = String(entry.name);

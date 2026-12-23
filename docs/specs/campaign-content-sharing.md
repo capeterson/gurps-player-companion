@@ -60,6 +60,15 @@ Without JavaScript, section links jump through the complete document. **Plain
 HTML** (`?view=html`) omits the script and embeds any available portrait
 thumbnail so the file can be saved and opened offline. Printing includes every
 section and its notes, regardless of the active section.
+Numbers and skill levels print what [situations](active-effects-skill-procedures.md#situations)
+would make them ("9; 8 mounted"), and Conditions lists the ones left on. A skill's level
+leaves out a situation that the skill's own rules also apply to the roll, since that level
+is not what would be rolled against. Each situation costs one calculation of the sheet, so
+at most 40 are printed, in alphabetical order.
+
+The server keeps the last 100 rendered pages in memory, keyed by the revisions of every row
+on them, and drops a page when a timed effect on it runs out. The link itself is checked on
+every request.
 
 The page loads no PWA, IndexedDB, or WebSocket and does not fetch updates.
 The service worker does not supply an offline fallback. Invalid, unknown and
@@ -231,13 +240,13 @@ rejection still uses the standard toast + rollback flash path.
 
 `experimentalActiveEffects` is owner-controlled and defaults false for new and
 existing campaigns (migration 0064). **Settings → Rules → Experimental features →
-Enable active effects** exposes active instance management, the library category, conditional
-modifier controls on character sheets and the experimental guide section. Disabled
+Enable active effects** exposes active instance management, the library category and the experimental guide
+section. Situations are not gated. Disabled
 campaigns and campaignless or unresolved local campaigns do not expose instance
-management or apply active instances and conditional declarations in shared
-calculations. Stored data is retained. Instance/group mutations remain gated in
+management or apply active instances in shared
+calculations. Stored data is retained. Instance mutations remain gated in
 shared REST/sync/MCP handlers. Campaign owners can still author archived library
-definitions and conditional declarations, including their typed capabilities and
+definitions, including their typed capabilities and
 parameters, through ordinary library CRUD. Members see the
 library category in the PWA when the experiment is enabled; authorized aggregate
 library reads and YAML transfer retain archived definitions.

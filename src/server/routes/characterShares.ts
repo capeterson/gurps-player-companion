@@ -15,10 +15,10 @@ import type { AuditTx } from '../db/auditContext.ts';
 import { getDb } from '../db/client.ts';
 import { characterShares, characters, mediaAssets, users } from '../db/schema.ts';
 import { type AppEnv, createOpenApiApp, errorResponse } from '../openapi/app.ts';
-import { loadCharacterDetail } from '../services/characterSummary.ts';
+import { loadSummaryInput } from '../services/characterSummary.ts';
 import { publicMedia } from '../services/media/service.ts';
 import {
-  renderPublicCharacter,
+  publicCharacterHtml,
   renderUnavailableCharacterShare,
 } from '../services/publicCharacterPage.tsx';
 import { logTelemetryEvent } from '../telemetry.ts';
@@ -223,7 +223,7 @@ publicCharacterSharesRouter.openapi(
           );
         if (!publication) return null;
         return {
-          detail: await loadCharacterDetail(publication.characterId, tx),
+          input: await loadSummaryInput(publication.characterId, tx),
           portraitToken: publication.portraitToken,
         };
       },
@@ -250,7 +250,7 @@ publicCharacterSharesRouter.openapi(
         portraitUrl = `/media/${snapshot.portraitToken}/thumb.webp`;
       }
     }
-    return c.html(await renderPublicCharacter(snapshot.detail, portraitUrl, plainHtml), 200);
+    return c.html(await publicCharacterHtml(snapshot.input, portraitUrl, plainHtml), 200);
   },
   (result, c) => {
     if (!result.success) return unavailableCharacterShare(c);

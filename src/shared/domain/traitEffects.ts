@@ -30,6 +30,7 @@ import {
 } from '../schemas/effects.ts';
 import type { CharacterAttrs } from './characterCalc.ts';
 import { splitSkillReference } from './defenseCalc.ts';
+import { conditionKey } from './situations.ts';
 
 export interface CharacterTraitWithEffects {
   readonly id: string;
@@ -107,7 +108,9 @@ function scaledValue(effect: TraitEffect, traitLevel: number | null): number {
 
 function isActive(effect: TraitEffect, activeGroups: ReadonlySet<string>): boolean {
   if (!effect.conditionGroup) return true;
-  return activeGroups.has(effect.conditionGroup);
+  return activeGroups.has(
+    conditionKey({ group: effect.conditionGroup, label: effect.conditionLabel }),
+  );
 }
 
 export function resolveEffects(
@@ -434,32 +437,4 @@ export function skillBonusFor(
     }
   }
   return { total, sources: matches };
-}
-
-/**
- * Distinct condition groups present in the resolved effect list, with
- * their human-readable labels.  Used by ActiveConditionsPanel to render
- * the toggle list.
- *
- * Takes a structural subset so the CharacterDetail.effects array (whose
- * type uses `?: string | undefined` for optionals) also satisfies the
- * signature without a cast.
- */
-export function distinctConditionGroups(
-  effects: ReadonlyArray<{
-    conditionGroup?: string | undefined;
-    conditionLabel?: string | undefined;
-    active: boolean;
-  }>,
-): ReadonlyArray<{ group: string; label: string; active: boolean }> {
-  const seen = new Map<string, { label: string; active: boolean }>();
-  for (const eff of effects) {
-    if (!eff.conditionGroup) continue;
-    if (seen.has(eff.conditionGroup)) continue;
-    seen.set(eff.conditionGroup, {
-      label: eff.conditionLabel ?? eff.conditionGroup,
-      active: eff.active,
-    });
-  }
-  return Array.from(seen, ([group, v]) => ({ group, label: v.label, active: v.active }));
 }

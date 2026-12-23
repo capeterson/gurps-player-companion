@@ -6,7 +6,7 @@ import type { LibraryGraphEntry } from '../../../shared/domain/libraryGraph.ts';
 import { followLibraryIdentity } from '../../../shared/domain/libraryReferences.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
 import type { LocalLibrarySource } from '../../db/dexie.ts';
-import { type EntryAccess, accessSentence } from './entrySummaries.ts';
+import { type EntryAccess, accessLabel } from './entrySummaries.ts';
 import type { LibraryRow } from './librarySections.ts';
 import { clashingEntry, graphWith, referringEntries } from './useLocalLibrary.ts';
 
@@ -120,8 +120,8 @@ export function planAccess(
     changes.push({
       id: row.id,
       name: row.name,
-      before: accessSentence(before),
-      after: accessSentence(after),
+      before: accessLabel(before),
+      after: accessLabel(after),
       body,
     });
   }

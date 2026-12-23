@@ -9,9 +9,12 @@ import type {
 } from '../../schemas/skillProcedures.ts';
 import { sameRule } from '../ruleText.ts';
 import { withLegacyModifiers } from '../skillProcedures.ts';
+import { oneClause } from './clauses.ts';
 import { type EntryFields, type EntryLine, entryLine } from './contract.ts';
-import { readAction, writeAction } from './procedures/actions.ts';
+import { phrases, together } from './effects.ts';
+import { markAction, readAction, writeAction } from './procedures/actions.ts';
 import { readBenefit, writeBenefit } from './procedures/benefits.ts';
+import { actionBreakdown, benefitBreakdown, whenBreakdown } from './procedures/marks.ts';
 import { readModifier, sameCondition, writeModifier } from './procedures/modifiers.ts';
 import {
   fold,
@@ -102,7 +105,7 @@ const whenLine = entryLine<When>({
   examples: [
     {
       text: 'the beacon lens is cracked: −2 to the roll',
-      means: 'The player says whether this is so before rolling.',
+      means: 'The player presses this in the roll when it is so.',
     },
     {
       text: 'the light is poor: −1 to −5 to the roll, only the lowest of the visibility modifiers counts',
@@ -117,6 +120,7 @@ const whenLine = entryLine<When>({
       means: 'A small table, looked up by one number.',
     },
   ],
+  marks: oneClause(({ rule }, { entry, context }) => whenBreakdown(rule, entry, context)),
   rules: (entry) => {
     const choices = oldChoices(entry);
     const copies = copiesOf(choices);
@@ -188,6 +192,7 @@ const actionLine = entryLine<SkillAction>({
       means: 'Another skill is rolled. Double quotes keep the words of an outcome together.',
     },
   ],
+  marks: (written) => markAction(written, actionBreakdown),
   rules: (entry) => proceduresOf(entry).actions,
   write: writeAction,
   read: (text, context, stored) =>
@@ -216,6 +221,7 @@ const benefitLine = entryLine<RelativeLevelBenefit>({
       means: 'Both are needed. It changes no numbers; the description says what it means.',
     },
   ],
+  marks: oneClause((benefit) => benefitBreakdown(benefit, phrases(benefit.effects, together))),
   rules: (entry) => proceduresOf(entry).benefits,
   write: writeBenefit,
   read: (text, context, stored) =>

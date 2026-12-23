@@ -1,4 +1,5 @@
 import type { ActiveEffectDefinition, ActiveEffectInstance } from '../schemas/activeEffects.ts';
+import { type Declared, conditionKey } from './situations.ts';
 import { type ResolvedEffect, resolveEffects } from './traitEffects.ts';
 
 export function instantiateEffect(
@@ -49,6 +50,8 @@ export function resolveActiveEffects(
 ) {
   const eligible = instances.filter((e) => e.state === 'active' && !effectExpired(e, now));
   const byKey = new Map<string, ActiveEffectInstance[]>();
+  /** Senses and abilities that wait for a situation. */
+  const waiting: Declared[] = [];
   for (const e of eligible) byKey.set(e.stacking.key, [...(byKey.get(e.stacking.key) ?? []), e]);
   const effects: ResolvedEffect[] = [];
   const capabilities: Array<{
@@ -91,12 +94,19 @@ export function resolveActiveEffects(
     const seen = new Set<string>();
     for (const e of selected)
       for (const capability of e.capabilities) {
-        if (capability.conditionGroup && !groups.has(capability.conditionGroup)) continue;
+        if (capability.conditionGroup) {
+          const condition = {
+            group: capability.conditionGroup,
+            label: capability.conditionLabel,
+          };
+          waiting.push({ ...condition, sheet: true });
+          if (!groups.has(conditionKey(condition))) continue;
+        }
         const key = JSON.stringify([capability.kind, capability.key, capability.parameters]);
         if (highest && seen.has(key)) continue;
         seen.add(key);
         capabilities.push({ sourceId: e.id, sourceName: e.name, capability });
       }
   }
-  return { effects, capabilities };
+  return { effects, capabilities, waiting };
 }

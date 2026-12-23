@@ -45,6 +45,7 @@ writing. It is pure TypeScript with no DOM, database or network access.
 | `block` | The text may run over several rows. |
 | `suggests` | Categories whose names are offered while typing. |
 | `examples` | A few texts to copy, usually one to four, each with a sentence saying what it means. A line with none only keeps older data readable and is never offered. |
+| `marks` | Finds the clauses the app acts on, or `{ plain }` says why nothing in the line changes a character. See [Rules marks](#rules-marks). |
 | `rules` | Finds the stored rules behind the line. None means the line is unwritten. |
 | `write` | Prints one rule, or returns null when no text says it exactly. |
 | `read` | Reads text over the stored rule it was printed from, or refuses it. |
@@ -69,6 +70,40 @@ being written in. Pass only rows the reader may see.
   "s". A rule below the blank line is reported rather than taken as description.
   Without its stored entry, a document creates new ids and keys.
 
+## Rules marks
+
+The library outlines every phrase the app acts on and explains it when pressed.
+`markLine` (`markLine.ts`) returns a line's **clauses** in order. Each has a range and
+either a **breakdown** or a problem; everything between them is plain text.
+
+- **A clause is a rule** when the app itself uses it on a character: to compute or
+  limit a number, to decide what may or must be taken, or to start, stop or combine
+  something. Showing, listing, searching and citing do not count. Values that are
+  stored but never used stay plain, such as Size Modifier, a style's lines and an
+  Action with no roll.
+- **`read` stays the authority.** `markLine` is only for showing. It has a problem
+  exactly when `read` refuses the line. `byClause` reads each clause alone, so one
+  mistake leaves the others marked; a mistake that needs several clauses covers them all.
+  After 50 mistakes it stops, and the rest of the line stays plain.
+- **A breakdown is made from the understood rule, never from its words.** It has three
+  shapes in a fixed order: `what`, `amount` and `when`, each with a one- or two-word
+  caption, plus joining words. Values the app never uses go in `shown` ("Shown only:
+  reach 1"). It holds no codes or keys. Names carry a link.
+- Notes, explanations and an outcome's words lie outside the clause.
+- A problem may carry `brief`, a few words shown beside corrections that say the rest.
+  Agents always get the full `message`.
+
+Three rules keep a mark true:
+
+- Attacks store damage and Parry with a plain hyphen, whatever minus sign was typed,
+  and print a real one. The sheet's readers accept both. A value they cannot read, such
+  as Parry `0UF`, is listed as shown only.
+- A **When** line's situation is what the player switches in play, under the same words.
+  Only a change "to the time" is listed as shown only.
+- An enchantment without at least Power 15 says that it needs it, and lists what it would
+  give as shown only.
+- "per level" counts once on anything without a level, and is listed as shown only.
+
 Names hold 160 characters and one row of a line holds 21,000. A sourcebook's prose is
 stored as `notes`; every other category uses `description`. `UNPRINTED_FIELDS`
 (`key` and `extraction`) belong to no line and are edited only as YAML.
@@ -83,6 +118,8 @@ stored as `notes`; every other category uses `description`. `UNPRINTED_FIELDS`
 | `traits.ts`, `traitOptions.ts`, `modifiers.ts`, `modifierCost.ts` | Trait type and cost, variants, enhancements and limitations. |
 | `skills.ts`, `specialties.ts`, `procedures.ts`, `procedures/` | Skill rating, tech level, specialties, defaults, prerequisites, and the When, Action and Benefit lines. |
 | `items.ts`, `items/` | Price, attacks, armor, containers and magic. |
+| `clauses.ts`, `markLine.ts` | Clauses, breakdowns and the helpers that cut a line into them. |
+| `bonusParts.ts`, `skillParts.ts`, `procedures/marks.ts`, `races/marks.ts` | Breakdowns shared by several lines. |
 | `effects.ts`, `activeEffects.ts`, `enchantments.ts` | Gives, Lasts, Grants, With other, Fits and Level. |
 | `races.ts`, `races/` | Race parts, lenses, and variants written as differences. |
 | `spells.ts`, `techniques.ts`, `styles.ts`, `languages.ts`, `sources.ts` | The remaining categories. |
@@ -119,7 +156,7 @@ its place while the others are edited.
 
 | Consumer | Use |
 |---|---|
-| `client/features/library/EntryEditor.tsx` | Edits an entry as its lines; `RuleLine` marks problems and suggests names, `WriteRule` starts a line. |
+| `client/features/library/EntryEditor.tsx` | Edits an entry as its lines; `RuleLine` draws the marks and suggests names, `WriteRule` starts a line. |
 | `client/features/library/EntryView.tsx`, `librarySections.ts` | Read view, and some values in the list. |
 | `client/features/library/entryDraft.ts` | One working-draft field per kind of line. |
 | `client/features/library/libraryBulk.ts` | Wording of source and access changes. |
@@ -142,16 +179,19 @@ editor's behavior.
    schema has no default, also return it from `absent`. If the column is neither
    nullable nor cleared by `fields`, check `entrySaveBody` in `entryDraft.ts`: a field
    left out of a patch keeps its old value.
-4. Write one to four examples. If they name rules the example library lacks, extend it
+4. Say what the app does with it in `marks`. Values it only shows are plain text, or
+   `shown` inside a clause that does something else.
+5. Write one to four examples. If they name rules the example library lacks, extend it
    in `entryText.test.ts`.
-5. Add tests beside the file: wording a GM would really type, wording that must be
+6. Add tests beside the file, and its clauses and breakdown to `marks.test.ts`: wording a GM would really type, wording that must be
    refused, and a seeded round-trip loop that never reads a rule back as a different one.
-6. For wording that agents often get wrong, add it to `COMMON_MISTAKES` in
+7. For wording that agents often get wrong, add it to `COMMON_MISTAKES` in
    `campaignLibraryLines.ts`, and update the
    [authoring skill](../../skills/gpc-library-authoring/SKILL.md) references.
 
 A new category also needs entries in `sections.ts`, `librarySections.ts` and
 `LibraryLineReference.tsx`.
 
-`entryText.test.ts` fails when a field has no owner or two, when an example is not
+`marks.test.ts` fails when a line declares neither clauses nor a reason, or when an
+example's marks disagree with its reader. `entryText.test.ts` fails when a field has no owner or two, when an example is not
 understood, or when an entry in `bootstrap/*.yaml` does not print and read back.

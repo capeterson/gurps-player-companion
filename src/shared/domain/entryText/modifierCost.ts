@@ -6,6 +6,7 @@
 import type { CalculationDefinitionV1, CalculationNode } from '../../schemas/calculation.ts';
 import { fixedCalculation } from '../calculation.ts';
 import { type RuleRead, sameRule } from '../ruleText.ts';
+import { type Part, amount as box, when, word } from './clauses.ts';
 import type { Misfit } from './contract.ts';
 import { type LineReader, readLine } from './effects.ts';
 import { quoted } from './exactLine.ts';
@@ -82,6 +83,54 @@ export function costForms({ costType, cost }: ModifierCost): readonly string[] {
   if (cost.usual !== undefined)
     parts.push(`usually ${range ? amount(cost.usual, costType) : plain(cost.usual)}`);
   return [parts.join(', ')];
+}
+
+const EACH: Readonly<Record<Unit, string>> = {
+  level: 'each level',
+  dice: 'each die',
+  count: 'each',
+  divisor: 'each divisor',
+};
+/** What a modifier costs, one row for each choice the player has. */
+export function costParts({ costType, cost }: ModifierCost): readonly (readonly Part[])[] {
+  const price = (value: number, caption = 'cost') =>
+    box(costType === 'percent' ? `${signed(value)}%` : signed(value), caption);
+  const flat = costType === 'flat' ? 'points' : 'cost';
+  if (cost.kind === 'fixed') return [[price(cost.value, flat)]];
+  if (cost.kind === 'choice')
+    return cost.options.map(({ label, value }) => [
+      {
+        is: 'what',
+        items: [{ text: label }],
+        caption: label === cost.usual ? 'usual choice' : 'choice',
+      },
+      price(value, flat),
+    ]);
+  const steps = cost.step === 1 ? [] : [when(`steps of ${cost.step}`, 'in')];
+  if (cost.kind === 'range')
+    return [
+      [
+        box(`${amount(cost.min, costType)} to ${amount(cost.max, costType)}`, 'cost'),
+        ...steps,
+        ...(cost.usual === undefined ? [] : [when(amount(cost.usual, costType), 'usually')]),
+      ],
+    ];
+  return [
+    [
+      ...(cost.base ? [price(cost.base, flat), word('+')] : []),
+      price(cost.each, EACH[cost.unit]),
+      ...(cost.min === 1 && cost.max === MOST
+        ? []
+        : [
+            when(
+              `${plain(cost.min)} to ${plain(cost.max)}`,
+              cost.unit === 'level' ? 'levels' : 'range',
+            ),
+          ]),
+      ...steps,
+      ...(cost.usual === undefined ? [] : [when(plain(cost.usual), 'usually')]),
+    ],
+  ];
 }
 
 // ------------------------------------------------------------------ reading

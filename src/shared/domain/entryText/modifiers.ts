@@ -4,8 +4,27 @@ import type { LibraryModifierCreate } from '../../schemas/libraryMetadata.ts';
 import { referenceKey } from '../calculation.ts';
 import { canAdoptLibraryEntry, canonicalLibraryKey } from '../libraryIdentity.ts';
 import { type PricedDefinition, definitionReference } from '../libraryPricing.ts';
-import { type RuleRead, sameRule, similarNames } from '../ruleText.ts';
-import { bookLabel, publicationLines, refused, tagsLine, understood } from './common.ts';
+import { NOT_HERE, type RuleRead, sameRule, similarNames } from '../ruleText.ts';
+import {
+  MOST_PROBLEMS,
+  type Part,
+  type Range,
+  type Written,
+  byClause,
+  cutAt,
+  explain,
+  oneClause,
+  what,
+  when,
+} from './clauses.ts';
+import {
+  bookLabel,
+  extraSeparator,
+  publicationLines,
+  refused,
+  tagsLine,
+  understood,
+} from './common.ts';
 import type { EntryContext, EntryFields, EntryLine } from './contract.ts';
 import { exactLine, proseLine, quoted } from './exactLine.ts';
 import {
@@ -14,6 +33,7 @@ import {
   calculationOf,
   costForms,
   costOf,
+  costParts,
   readCost,
   wrongSign,
 } from './modifierCost.ts';
@@ -41,6 +61,7 @@ const typeLine = exactLine<Category>({
     { text: 'Limitation', means: 'Makes a trait less useful and usually cheaper.' },
     { text: 'Enhancement', means: 'Makes a trait better and usually dearer.' },
   ],
+  marks: { plain: 'A heading. The sign of the cost decides what is charged.' },
   rules: (entry) => [entry.category as Category],
   forms: (category) => MODIFIER_KINDS.filter(([kind]) => kind === category).map(([, word]) => word),
   read: (text) => {
@@ -53,7 +74,11 @@ const typeLine = exactLine<Category>({
   // The server prices every modifier that can be added to a character.
   check: (_category, entry) =>
     entry.calculation == null && canAdoptLibraryEntry(entry)
-      ? 'Add a Cost line, such as “−20%”. If the cost is not settled, write “needs review” under Access.'
+      ? {
+          message:
+            'Add a Cost line, such as “−20%”. If the cost is not settled, write “needs review” under Access.',
+          missing: true,
+        }
       : null,
 });
 
@@ -71,6 +96,7 @@ const costLine = exactLine<StoredCost>({
     { text: '+5 points', means: 'Adds the same amount to every trait.' },
     { text: 'Hearing −10%, Vision −20%', means: 'The player picks one of these.' },
   ],
+  marks: oneClause(({ shown }) => shown && explain(costParts(shown))),
   rules: (entry) => {
     const calculation = entry.calculation as CalculationDefinitionV1 | null | undefined;
     if (calculation == null) return [];
@@ -123,13 +149,6 @@ interface Named {
   readonly book: string | null;
   readonly reference: RuleReference;
 }
-const namedTraits = (context: EntryContext): readonly Named[] =>
-  context.entries('traits').map((entry) => ({
-    name: String(entry.name),
-    kind: String(entry.kind),
-    book: bookOf(entry.sourceId, context),
-    reference: definitionReference('traits', entry as unknown as PricedDefinition),
-  }));
 /** Every way to name a trait, shortest first: alone, by its book, by its type. */
 const labelsOf = ({ name, kind, book }: Named) => {
   const one = KIND_WORDS[kind as TraitKind]?.[0];
@@ -139,25 +158,66 @@ const labelsOf = ({ name, kind, book }: Named) => {
     ...(one ? [`the ${one} ${name}`, ...(book ? [`the ${one} ${name} from ${book}`] : [])] : []),
   ];
 };
+interface NamedTraits {
+  readonly byLabel: ReadonlyMap<string, readonly Named[]>;
+  /** By reference, with and without the trait's type. */
+  readonly byKey: ReadonlyMap<string, Named>;
+  /** What an unknown name may have meant. */
+  readonly offered: readonly string[];
+}
+interface KnownTraits {
+  readonly named: NamedTraits;
+  /** What it was worked out from. A batch of entries adds to its library as it is read. */
+  readonly entries: readonly EntryFields[];
+  readonly sources: EntryContext['sources'];
+}
+const libraries = new WeakMap<EntryContext, KnownTraits>();
+/** A library's traits by everything they can be called, worked out once for each library. */
+function namedTraits(context: EntryContext): NamedTraits {
+  const entries = context.entries('traits');
+  const { sources } = context;
+  const known = libraries.get(context);
+  if (known?.entries === entries && known.sources === sources) return known.named;
+  const byLabel = new Map<string, Named[]>();
+  const byKey = new Map<string, Named>();
+  for (const entry of entries) {
+    const trait: Named = {
+      name: String(entry.name),
+      kind: String(entry.kind),
+      book: bookOf(entry.sourceId, context),
+      reference: definitionReference('traits', entry as unknown as PricedDefinition),
+    };
+    for (const label of new Set(labelsOf(trait).map(fold))) {
+      const same = byLabel.get(label);
+      if (same) same.push(trait);
+      else byLabel.set(label, [trait]);
+    }
+    const { kind: _kind, ...bare } = trait.reference;
+    for (const key of [referenceKey(trait.reference), referenceKey(bare)])
+      if (!byKey.has(key)) byKey.set(key, trait);
+  }
+  const named = {
+    byLabel,
+    byKey,
+    offered: [...context.names.traits, ...Object.values(KIND_WORDS).map(([, all]) => all)],
+  };
+  libraries.set(context, { named, entries, sources });
+  return named;
+}
 const RESERVED = new Set(
   ['all traits', ...Object.values(KIND_WORDS).map(([, all]) => all)].map(fold),
 );
 const plainPart = (label: string) => !/[",;\\]/.test(label) && !/^traits? tagged\s/i.test(label);
-function traitText(reference: RuleReference, context: EntryContext, traits: readonly Named[]) {
+function traitText(reference: RuleReference, context: EntryContext, traits: NamedTraits) {
   if (reference.section !== 'traits') return null;
-  const wanted = referenceKey(reference);
-  const found = traits.find(
-    ({ reference: { kind, ...rest } }) =>
-      referenceKey(reference.kind && kind ? { ...rest, kind } : rest) === wanted,
-  );
+  const found = traits.byKey.get(referenceKey(reference));
   const label =
     found &&
     labelsOf(found).find(
       (text) =>
         plainPart(text) &&
         !RESERVED.has(fold(text)) &&
-        traits.filter((other) => labelsOf(other).some((item) => fold(item) === fold(text)))
-          .length === 1,
+        traits.byLabel.get(fold(text))?.length === 1,
     );
   if (label) return label;
   // A trait this library lacks is named by its key, which is its name in small letters.
@@ -175,10 +235,13 @@ function readTrait(
   text: string,
   part: Piece,
   context: EntryContext,
-  traits: readonly Named[],
+  traits: NamedTraits,
 ): RuleRead<RuleReference> {
-  const fail = (message: string, fixes: readonly { label: string; text: string }[] = []) =>
-    refused(text, message, fixes, part.start, part.end);
+  const fail = (
+    message: string,
+    fixes: readonly { label: string; text: string }[] = [],
+    brief?: string,
+  ) => refused(text, message, fixes, part.start, part.end, brief);
   const literal = QUOTED_TRAIT.exec(part.text);
   if (literal) {
     const kind = TRAIT_KINDS.find((item) => fold(KIND_WORDS[item][0]) === fold(literal[1] ?? ''));
@@ -191,7 +254,7 @@ function readTrait(
     if (book && fold(book) !== NO_BOOK && !source)
       return fail(`No book here is abbreviated ${book}.`);
     // A name with a comma in it is quoted too.
-    const known = traits.filter(
+    const known = (traits.byLabel.get(fold(key)) ?? []).filter(
       ({ name, reference }) =>
         fold(name) === fold(key) &&
         (!book || (reference.sourceId ?? null) === (source?.id ?? null)) &&
@@ -205,9 +268,7 @@ function readTrait(
       ...(kind ? { kind } : {}),
     });
   }
-  const found = traits.filter((trait) =>
-    labelsOf(trait).some((label) => fold(label) === fold(part.text)),
-  );
+  const found = traits.byLabel.get(fold(part.text)) ?? [];
   if (found.length === 1 && found[0]) return understood(found[0].reference);
   if (found.length)
     return fail(
@@ -216,16 +277,21 @@ function readTrait(
         const label = traitText(trait.reference, context, traits);
         return label ? [{ label, text: label }] : [];
       }),
+      'Which one?',
     );
-  return fail(`${part.text} is not a trait in this library.`, [
-    ...similarNames(part.text, [
-      ...context.names.traits,
-      ...Object.values(KIND_WORDS).map(([, all]) => all),
-    ]).map((name) => ({ label: `Use ${name}`, text: name })),
-    ...(part.text.includes('"')
-      ? []
-      : [{ label: `Traits tagged ${part.text}`, text: `traits tagged ${part.text}` }]),
-  ]);
+  return fail(
+    `${part.text} is not a trait in this library.`,
+    [
+      ...similarNames(part.text, traits.offered).map((name) => ({
+        label: `Use ${name}`,
+        text: name,
+      })),
+      ...(part.text.includes('"')
+        ? []
+        : [{ label: `Traits tagged ${part.text}`, text: `traits tagged ${part.text}` }]),
+    ],
+    NOT_HERE,
+  );
 }
 const appliesOf = (entry: EntryFields): Applies => {
   const stored = entry.applicability as Partial<Applicability> | null | undefined;
@@ -236,6 +302,37 @@ const appliesOf = (entry: EntryFields): Applies => {
     traits: stored?.traits ?? [],
   };
 };
+function appliedTo(
+  { universal, traitKinds, traitTags, traits }: Applies,
+  context?: EntryContext,
+): readonly Part[] {
+  const known = context && traits.length ? namedTraits(context).byKey : null;
+  return [
+    ...(universal ? [what('All', 'traits')] : []),
+    ...traitKinds.map((kind) => what(KIND_WORDS[kind][1], 'traits')),
+    ...traitTags.map((tag) => what(tag, 'traits tagged')),
+    ...traits.map((reference) => {
+      const { kind: _kind, ...bare } = reference;
+      const name = known?.get(referenceKey(bare))?.name ?? reference.key.replaceAll('_', ' ');
+      return what(name, 'trait', { section: 'traits', name });
+    }),
+  ];
+}
+/** "advantages and perks" lists two; a trait may also have "and" in its name. */
+function* cutApplies({ text, read }: Written<Applies>): Iterable<Range> {
+  for (const range of cutAt(text, /[,;]/)) {
+    const part = text.slice(range.start, range.end);
+    const items = cutAt(part, /\s+(?:and|or)\s+/i, /^(?:and|or)\s+/i);
+    const alone = read(part);
+    const several = alone.ok
+      ? appliedTo(alone.value).length > 1
+      : items.slice(0, MOST_PROBLEMS).some(({ start, end }) => read(part.slice(start, end)).ok);
+    if (several)
+      for (const { start, end } of items)
+        yield { start: start + range.start, end: end + range.start };
+    else yield range;
+  }
+}
 const appliesLine = exactLine<Applies>({
   id: 'applies',
   label: 'Applies to',
@@ -247,6 +344,9 @@ const appliesLine = exactLine<Applies>({
     { text: 'traits tagged beacon', means: 'Offered for every trait with this tag.' },
     { text: 'Magery', means: 'Offered for this one trait.' },
   ],
+  marks: byClause(cutApplies, (applies, { context }) =>
+    explain(appliedTo(applies, context).map((part) => [part])),
+  ),
   rules: (entry) => {
     const applies = appliesOf(entry);
     return applies.universal ||
@@ -257,8 +357,7 @@ const appliesLine = exactLine<Applies>({
       : [];
   },
   forms: ({ universal, traitKinds, traitTags, traits }, context) => {
-    const library = traits.length ? namedTraits(context) : [];
-    const named = traits.map((reference) => traitText(reference, context, library));
+    const named = traits.map((reference) => traitText(reference, context, namedTraits(context)));
     if (named.some((name) => name === null)) return [];
     return [
       [
@@ -310,7 +409,7 @@ const appliesLine = exactLine<Applies>({
       return null;
     };
     for (const part of pieces(text, /[,;]/)) {
-      if (!part.text) return refused(written, 'Remove the extra comma.', [], part.start - 1);
+      if (!part.text) return extraSeparator(written, part);
       const problem = add(part);
       if (!problem) continue;
       // "advantages and perks" lists two; a trait may also have "and" in its name.
@@ -351,6 +450,7 @@ const adviceLine = exactLine<string>({
       means: 'Shown when a player picks the modifier. Nothing enforces it.',
     },
   ],
+  marks: { plain: 'Shown when a player picks the modifier. Nothing enforces it.' },
   rules: (entry) => {
     const { advisory } = (entry.applicability as Partial<Applicability> | undefined) ?? {};
     return advisory?.trim() ? [advisory] : [];
@@ -382,6 +482,7 @@ export const modifierLines: readonly EntryLine[] = [
     examples: [
       { text: 'range', means: 'A trait can take only one modifier of the group “range”.' },
     ],
+    marks: oneClause((group) => explain([[when(group, 'one of')]])),
   }),
   tagsLine,
   ...publicationLines,

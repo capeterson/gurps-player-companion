@@ -1,5 +1,6 @@
 import type { CalculationDefinitionV1 } from '../../../schemas/calculation.ts';
 import { evaluateCalculation, fixedCalculation, nodeChildren } from '../../calculation.ts';
+import { amount as box, explain, oneClause } from '../clauses.ts';
 import { refused, understood } from '../common.ts';
 import type { EntryFields, EntryLine } from '../contract.ts';
 import { exactLine } from '../exactLine.ts';
@@ -78,6 +79,9 @@ const costLine = exactLine<number | null>({
     { text: '$0.50', means: 'Cents are fine.' },
     { text: '$20K', means: 'K is thousands, as books print it.' },
   ],
+  marks: oneClause((cost) =>
+    cost === null ? null : explain([[box(`$${amountText(cost)}`, 'cost')]]),
+  ),
   rules: (entry) => [amountIn(entry, 'cost')],
   forms: (cost) => (cost === null ? [] : [`$${amountText(cost)}`]),
   read: (text) => {
@@ -110,6 +114,9 @@ const weightLine = exactLine<number | null>({
     { text: '13.5 lb', means: 'What one weighs, in pounds.' },
     { text: 'neg.', means: 'Too light to count.' },
   ],
+  marks: oneClause((weight) =>
+    weight === null ? null : explain([[box(`${amountText(weight)} lb`, 'weight')]]),
+  ),
   rules: (entry) => [amountIn(entry, 'weightLbs')],
   forms: (weight) => (weight === null ? [] : [`${amountText(weight)} lb`]),
   read: (text) => {
@@ -149,6 +156,7 @@ const quantityLine = exactLine<number>({
   examples: [
     { text: '20', means: 'Added twenty at a time, such as arrows. Cost and weight stay per item.' },
   ],
+  marks: oneClause((quantity) => explain([[box(amountText(quantity), 'at a time')]])),
   rules: (entry) => {
     const quantity = Number(entry.defaultQuantity ?? 1);
     return quantity === 1 ? [] : [quantity];

@@ -61,7 +61,11 @@ function comparison({ operator, value }: Predicate): string | null {
   if (typeof value === 'string' && operator !== 'equals') return null;
   return `is ${words}${ORDER[operator]}`;
 }
-function predicateText(item: Predicate, context: SkillNames, quoted: boolean): string | null {
+export function predicateText(
+  item: Predicate,
+  context: SkillNames,
+  quoted: boolean,
+): string | null {
   if (typeof item.value !== 'boolean') {
     const name = inputText(item.input, context, quoted);
     const rest = comparison(item);
@@ -89,7 +93,7 @@ export function conditionText(
   return parts.includes(null) ? null : parts.join(', and when ') || 'always';
 }
 /** The name players see for a modifier that is not given another. */
-function conditionLabel(when: readonly Predicate[]): string {
+export function conditionLabel(when: readonly Predicate[]): string {
   const parts = when.map((item) => {
     const { input, value } = item;
     if (value === true) return input.label;
@@ -199,7 +203,7 @@ const TARGETS = [
 ] as const satisfies readonly (readonly [SkillModifierRule['appliesTo'], string, RegExp])[];
 
 const EXTREME = 10000;
-const rowText = (minimum: number, maximum: number) =>
+export const rowText = (minimum: number, maximum: number) =>
   minimum === maximum
     ? plain(minimum)
     : maximum === EXTREME && minimum !== -EXTREME
@@ -330,10 +334,8 @@ function refuseEffect(part: Span): never {
     return fail(
       part,
       `Say what ${amount} changes: the roll, the skill level, the contest, damage or the time.`,
-      ['the roll', 'the skill level'].map((target) => ({
-        label: `Use “${amount} to ${target}”`,
-        text: `${amount} to ${target}`,
-      })),
+      [{ label: `Use “${amount} to the roll”`, text: `${amount} to the roll` }],
+      'To what?',
     );
   }
   return fail(part, EFFECT_HELP);

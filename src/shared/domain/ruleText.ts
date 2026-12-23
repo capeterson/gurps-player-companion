@@ -29,6 +29,8 @@ export interface RuleNote {
   readonly start: number;
   readonly end: number;
   readonly message: string;
+  /** The message in a few words, for beside corrections that say the rest. */
+  readonly brief?: string;
   readonly fixes: readonly RuleFix[];
 }
 export interface RuleLink {
@@ -50,9 +52,17 @@ class Problem extends Error {
     super(note.message);
   }
 }
-const fail = (start: number, end: number, message: string, fixes: RuleFix[] = []): never => {
-  throw new Problem({ start, end, message, fixes });
+const fail = (
+  start: number,
+  end: number,
+  message: string,
+  fixes: RuleFix[] = [],
+  brief?: string,
+): never => {
+  throw new Problem({ start, end, message, fixes, ...(brief ? { brief } : {}) });
 };
+/** Said beside the corrections for a name the library lacks. */
+export const NOT_HERE = 'Not in this library';
 
 const MINUS = '−';
 const signed = (value: number) => (value < 0 ? `${MINUS}${-value}` : `+${value}`);
@@ -70,7 +80,7 @@ const has = (names: readonly string[], name: string) =>
   names.some((item) => fold(item) === fold(name));
 
 /** Pasted full-width and typographic characters as typed ones, position for position. */
-const typed = (text: string) =>
+export const typed = (text: string) =>
   text.replace(/"(?:[^"\\]|\\.)*"|[\u2010-\u2012\u2014\ufe63\u3000\uff01-\uff5e]/g, (found) =>
     found.startsWith('"')
       ? found
@@ -110,14 +120,23 @@ function distance(a: string, b: string, most: number): number {
   }
   return row[b.length] ?? 0;
 }
+const foldedNames = new WeakMap<
+  readonly string[],
+  readonly (readonly [name: string, folded: string])[]
+>();
 /** Library names a typed name probably meant, closest first. */
 export function similarNames(typed: string, names: readonly string[], limit = 3): string[] {
   // No name is this long, and the text may be a whole passage.
   if (typed.length > 250) return [];
   const wanted = fold(typed);
   const allowed = Math.max(1, Math.floor(wanted.length / 4));
-  return [...new Set(names)]
-    .map((name) => ({ name, d: distance(wanted, fold(name), allowed) }))
+  let known = foldedNames.get(names);
+  if (!known) {
+    known = [...new Set(names)].map((name) => [name, fold(name)] as const);
+    foldedNames.set(names, known);
+  }
+  return known
+    .map(([name, folded]) => ({ name, d: distance(wanted, folded, allowed) }))
     .filter(({ d }) => d <= allowed)
     .sort((a, b) => a.d - b.d || (a.name < b.name ? -1 : 1))
     .slice(0, limit)
@@ -238,10 +257,16 @@ class Reader {
     if (has(names, read.name))
       this.links.push({ kind, name: read.name, start: read.start, end: read.end });
     else if (!read.quoted)
-      fail(read.start, read.end, `${read.name} is not in this library.`, [
-        ...similarNames(read.name, names).map((name) => ({ label: `Use ${name}`, text: name })),
-        { label: `Keep “${read.name}”`, text: quote(read.name) },
-      ]);
+      fail(
+        read.start,
+        read.end,
+        `${read.name} is not in this library.`,
+        [
+          ...similarNames(read.name, names).map((name) => ({ label: `Use ${name}`, text: name })),
+          { label: `Keep “${read.name}”`, text: quote(read.name) },
+        ],
+        NOT_HERE,
+      );
   }
   /** "(Pistol)", "(any)" or "(same)" after a skill name. */
   specialty(): { kind: 'exact'; value: string } | { kind: 'any' } | { kind: 'same' } | undefined {
@@ -609,6 +634,7 @@ function leaf(reader: Reader): Leaf {
           { label: `Skill “${read.name}”`, text: `skill ${kept}` },
           { label: `Trait “${read.name}”`, text: `trait ${kept}` },
         ],
+        inSkills ? 'Which one?' : NOT_HERE,
       );
     }
   }
@@ -686,10 +712,16 @@ function expression(reader: Reader, kept: Map<string, Leaf[]>, depth: number): S
   const source = reader.text;
   if (used.size === 0) {
     const parts = terms.map((term) => source.slice(term.start, term.end));
-    fail(from, reader.pos, 'Are all of these required, or any one?', [
-      { label: 'All of them', text: joined(parts, 'and') },
-      { label: 'Any one', text: joined(parts, 'or') },
-    ]);
+    fail(
+      from,
+      reader.pos,
+      'Are all of these required, or any one?',
+      [
+        { label: 'All of them', text: joined(parts, 'and') },
+        { label: 'Any one', text: joined(parts, 'or') },
+      ],
+      'All, or any one?',
+    );
   }
   if (used.size === 2) {
     const full = words.map((word, i) => word ?? words.slice(i).find((next) => next) ?? 'and');
@@ -710,6 +742,7 @@ function expression(reader: Reader, kept: Map<string, Leaf[]>, depth: number): S
       reader.pos,
       'This can be read two ways.',
       [reading('or'), reading('and')].map((text) => ({ label: text, text })),
+      'Which one?',
     );
   }
   return { kind: used.has('or') ? 'any' : 'all', children: terms.map((term) => term.value) };
@@ -894,9 +927,11 @@ function attackText(mode: WeaponMode, quoted: boolean): string {
   const free = (label: string, value: string, bare: boolean) =>
     quoted ? `${label} ${quote(value)}` : bare ? value : `${label} ${value}`;
   const parts: string[] = [];
-  if (mode.damage !== undefined) parts.push(free('damage', mode.damage, true));
+  // Printed with a real minus sign, though it is stored with a hyphen.
+  const minus = (value: string) => (quoted ? value : value.replace(/-(?=\s*\d)/g, MINUS));
+  if (mode.damage !== undefined) parts.push(free('damage', minus(mode.damage), true));
   if (mode.reach != null) parts.push(free('reach', mode.reach, false));
-  if (mode.parry != null) parts.push(free('parry', mode.parry, false));
+  if (mode.parry != null) parts.push(free('parry', minus(mode.parry), false));
   const ranged = mode.ranged;
   if (ranged?.acc != null) parts.push(`Acc ${ranged.acc}`);
   if (ranged?.range != null) parts.push(rangeText(ranged.range));
@@ -909,6 +944,10 @@ function attackText(mode: WeaponMode, quoted: boolean): string {
   if (mode.skill != null) parts.push(free('skill', mode.skill, true));
   return `${quoted ? quote(mode.name) : mode.name}: ${parts.join(', ')}`;
 }
+
+/** Damage and Parry as the sheet reads them: a hyphen for any minus sign, close to its number. */
+export const plainMinus = (text: string) =>
+  text.replace(/[−–‐‑]/g, '-').replace(/(?<=^|sw|thr|\d+d)\s*([+-])\s*(?=\d)/gi, '$1');
 
 interface AttackLine {
   name: string;
@@ -988,13 +1027,14 @@ function attackLine(reader: Reader): AttackLine {
       once(label, at);
       if (quoted) return (quoted[1] ?? '').replace(/\\(.)/g, '$1');
       // "C, 1" is one reach: a comma belongs to it when another reach follows.
-      const value = reader
+      const taken = reader
         .take(
           label === 'reach'
             ? /[^,;"]+(?:,\s*(?:C|\d+)(?:\s*[-–]\s*\d+)?\*?(?=\s*(?:$|[,;])))*/iy
             : /[^,;"]+/y,
         )?.[0]
         .trim();
+      const value = taken && (label === 'damage' || label === 'parry') ? plainMinus(taken) : taken;
       if (!value || !BARE[label].test(value))
         fail(at, Math.max(reader.pos, at + 1), EXAMPLE[label]);
       return value ?? '';
@@ -1142,7 +1182,11 @@ export function writeAttack(mode: WeaponMode, library: RuleNames): string | null
     const line = back.value as unknown as Record<string, unknown>;
     const same =
       back.value.name === mode.name &&
-      SHOWN.every((key) => sameRule(line[key], mode[key] ?? undefined)) &&
+      SHOWN.every((key) => {
+        const stored = mode[key] ?? undefined;
+        const typedSign = (key === 'damage' || key === 'parry') && typeof stored === 'string';
+        return sameRule(line[key], typedSign && !quoted ? plainMinus(stored) : stored);
+      }) &&
       SHOWN_RANGED.every((key) =>
         sameRule(back.value.ranged?.[key], mode.ranged?.[key] ?? undefined),
       );

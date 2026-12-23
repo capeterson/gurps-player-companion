@@ -1191,16 +1191,16 @@ update reactively in player and GM views when the campaign cursor changes.
 ## Active effects
 
 The owner-only `experimentalActiveEffects` campaign setting is an online campaign
-PATCH, mirrored by REST/cursor into Dexie. Missing/false settings hide active and
-conditional controls and suppress their contributions in player/GM local builders,
-matching the server builder. Disabled campaigns keep stored definitions, instances
-and groups; local instance/group mutations check the latest campaign row inside
+PATCH, mirrored by REST/cursor into Dexie. Missing/false settings hide active-effect
+controls and suppress their contributions in player/GM local builders,
+matching the server builder. Disabled campaigns keep stored definitions and
+instances; local instance mutations check the latest campaign row inside
 their outbox transaction, and shared server REST/sync handlers reject dedicated
-instance/group/definition writes while disabled. YAML archive transfer does not opt in.
+instance/definition writes while disabled. YAML archive transfer does not opt in.
 
 `characters.activeEffects` is a validated root-field outbox surface, independent
 of manual `tempEffects`. Its transactional helper composes current local arrays
-before enqueueing. Condition groups now use the outbox too. Existing character
+before enqueueing. Situations left on (`activeConditionGroups`) use the outbox in every campaign. Existing character
 cursor protection, toast/flash rejection, transfer undo, privacy masking and purge
 apply. Campaign cursor rows additionally carry read-only active-effect definitions
 for offline selection; calculation uses each instance's owned snapshot. Wall-clock

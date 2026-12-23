@@ -241,9 +241,8 @@ it('defaults active effects off, preserves saved rows while disabled, and applie
     source: 'Rules reference',
   });
   expect((await sync('activeEffects', [])).outcomes[0].status).toBe('unauthorized');
-  expect((await sync('activeConditionGroups', ['focused'])).outcomes[0].status).toBe(
-    'unauthorized',
-  );
+  // A situation is the player's to judge in every campaign.
+  expect((await sync('activeConditionGroups', ['focused'])).outcomes[0].status).toBe('applied');
 
   await request(token, `/campaigns/${campaign.id}`, 'PATCH', { experimentalActiveEffects: true });
   const saved = savedWhileDisabled;

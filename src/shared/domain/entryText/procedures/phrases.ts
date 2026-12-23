@@ -7,6 +7,7 @@ import {
 } from '../../../schemas/skillProcedures.ts';
 import {
   LOOSE_SPECIALTY,
+  NOT_HERE,
   type RuleFix,
   type RuleLink,
   type RuleNote,
@@ -32,12 +33,18 @@ export const span = (text: string, at = 0): Span => ({
   text: text.trim(),
   at: at + text.length - text.trimStart().length,
 });
-export const fail = (part: Span, message: string, fixes: readonly RuleFix[] = []): never => {
+export const fail = (
+  part: Span,
+  message: string,
+  fixes: readonly RuleFix[] = [],
+  brief?: string,
+): never => {
   throw new LineProblem({
     start: part.at,
     end: part.at + part.text.length,
     message,
     fixes: [...fixes],
+    ...(brief ? { brief } : {}),
   });
 };
 export const failWith = (note: RuleNote): never => {
@@ -183,11 +190,16 @@ export function readName(
     if (!specialty || LOOSE_SPECIALTY.test(specialty)) fail(part, 'Name one specialty here.');
     return `${link(base, (special[1] ?? '').length)}/${specialty}`;
   }
-  return fail(part, `${part.text || 'This'} is not a ${kind} in this library.`, [
-    ...similarNames(typed, names).map((name) => ({ label: `Use ${name}`, text: name })),
-    ...fixes,
-    ...(part.text ? [{ label: `Keep “${part.text}”`, text: quote(part.text) }] : []),
-  ]);
+  return fail(
+    part,
+    `${part.text || 'This'} is not a ${kind} in this library.`,
+    [
+      ...similarNames(typed, names).map((name) => ({ label: `Use ${name}`, text: name })),
+      ...fixes,
+      ...(part.text ? [{ label: `Keep “${part.text}”`, text: quote(part.text) }] : []),
+    ],
+    NOT_HERE,
+  );
 }
 export function nameText(name: string, names: readonly string[], quoted: boolean): string {
   if (quoted) return quote(name);

@@ -90,7 +90,7 @@ function makeCharacter(
 /** Read the baseTarget from a RollableRow by clicking it and inspecting openRoll. */
 function targetFor(openRoll: ReturnType<typeof vi.fn>, index: number): number {
   const call = openRoll.mock.calls[index] as [RollRequest];
-  return call[0].baseTarget;
+  return call[0].baseTarget as number;
 }
 
 describe('DefensesCard', () => {

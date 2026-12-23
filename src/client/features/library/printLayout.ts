@@ -102,11 +102,16 @@ const LAYOUTS: Readonly<Record<LibrarySectionKey, Layout>> = {
   },
 };
 
+/** Several clauses on one row stand close together; a single value has room around its mark. */
+const SEVERAL: readonly string[] = ['attributes', 'armor', 'covers', 'duration'];
+
 export interface PrintedLine {
   readonly line: EntryLine;
   readonly lead: string | null;
   readonly named: ':' | ',' | null;
   readonly inset: boolean;
+  /** Printed alone among others on its row, so its mark is set a little wider. */
+  readonly wide: boolean;
 }
 export interface PrintedRow {
   readonly lines: readonly PrintedLine[];
@@ -125,10 +130,16 @@ function arrange(section: LibrarySectionKey): PrintedPage {
   const printed = (id: string): PrintedLine | null => {
     const line = all.find((item) => item.id === id);
     if (!line) return null;
-    const lead = leads[id];
+    const lead = id === heading ? null : leads[id];
     return {
       line,
       lead: lead === undefined ? `${line.label}:` : lead,
+      wide:
+        lead === null &&
+        typeof line.marks === 'function' &&
+        !named[id] &&
+        !SEVERAL.includes(id) &&
+        (id === heading || together.some(({ lines }) => lines.includes(id))),
       named: named[id] ?? null,
       inset: inset.includes(id),
     };
@@ -153,10 +164,12 @@ const PAGES = Object.fromEntries(
 ) as Readonly<Record<LibrarySectionKey, PrintedPage>>;
 export const printedPage = (section: LibrarySectionKey): PrintedPage => PAGES[section];
 
-/** Where a line's own name ends, such as "Swing" in "Swing: sw+1 cut". */
+/** Where a line's own name ends, such as "Swing:" in "Swing: sw+1 cut". */
 export function nameEnd(text: string, mark: ':' | ',' | null): number {
   const row = text.split('\n', 1)[0] ?? '';
-  return mark ? Math.max(0, row.indexOf(mark)) : 0;
+  if (!mark) return 0;
+  const at = row.indexOf(mark);
+  return mark === ':' ? at + 1 : Math.max(0, at);
 }
 
 /** What follows one of several lines on a row: the join, or a full stop at the end. */

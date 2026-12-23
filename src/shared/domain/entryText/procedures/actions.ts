@@ -1,8 +1,10 @@
 /** "Action: Examine a beacon pulse: takes 10 minutes; roll the skill; success: …". */
 import { type SkillAction, skillAction } from '../../../schemas/skillProcedures.ts';
 import { type RuleRead, similarNames } from '../../ruleText.ts';
+import { type Clause, type Range, type Written, trimmed } from '../clauses.ts';
 import type { EntryContext } from '../contract.ts';
 import { quote, signed } from '../effects.ts';
+import type { actionBreakdown } from './marks.ts';
 import {
   DIGITS,
   NUMBER,
@@ -50,7 +52,7 @@ const UNITS = [
 const FIXED = new RegExp(`^(an?|${NUMBER})\\s*(\\p{L}+)\\.?$`, 'iu');
 const EQUAL = new RegExp(`^(${QUOTED}|.*\\S)\\s+equal\\s+to\\s+(.*)$`, 'dsiu');
 
-function timeText({ amount, unit }: Time, context: EntryContext, quoted: boolean) {
+export function timeText({ amount, unit }: Time, context: EntryContext, quoted: boolean) {
   const words = amountText(amount, context, quoted);
   if (words === null) return null;
   if (amount.kind === 'input') return `takes ${unit} equal to ${words}`;
@@ -109,7 +111,11 @@ function readRoll(part: Span, reading: Reading): Roll {
 const NOT_A_THING =
   /^(?:sec(?:ond)?s?|min(?:ute)?s?|hours?|hrs?|days?|weeks?|points?|fatigue(?: points?)?|hit points?|health|fp|hp|uses?)$/i;
 const BARE_THING = /^(?!.*\band\b)\p{L}[\p{L}\p{N}\s'’-]*$/iu;
-function costText({ resource, amount, label }: Cost, context: EntryContext, quoted: boolean) {
+export function costText(
+  { resource, amount, label }: Cost,
+  context: EntryContext,
+  quoted: boolean,
+) {
   const words = amountText(amount, context, quoted);
   if (words === null) return null;
   const one = amount.kind === 'constant' && amount.value === 1;
@@ -238,7 +244,11 @@ const MARK = `(?:on\\s+)?(?:an?\\s+)?(critical\\s+)?(success|failure)\\b((?:${QU
 const BOUNDARY = `(?:^\\s*|;\\s*|(?<=[.!?])\\s+)(?=${MARK})`;
 const AT_MARK = new RegExp(MARK, 'diuy');
 
-function marginText({ on, minimumMargin: low, maximumMargin: high }: Outcome): string | null {
+export function marginText({
+  on,
+  minimumMargin: low,
+  maximumMargin: high,
+}: Pick<Outcome, 'on' | 'minimumMargin' | 'maximumMargin'>): string | null {
   if (low === undefined && high === undefined) return '';
   const failure = on.endsWith('failure');
   // A failure's margin is stored below zero; "by 3 or more" is −3 or less.
@@ -402,6 +412,70 @@ export function readAction(
       ...(stored?.sourceText === undefined ? {} : { sourceText: stored.sourceText }),
     };
   });
+}
+
+/**
+ * An action's clauses: from its name to the last words before the outcomes,
+ * then the opening of each outcome. What an outcome says is plain text.
+ */
+export function markAction(
+  { text, context, whole, entry }: Written<SkillAction>,
+  explained: typeof actionBreakdown,
+): readonly Clause[] {
+  const line = span(text);
+  const reading: Reading = { context, inputs: [], links: [] };
+  const title = attempt(reading, () => readTitle(line, 'action'));
+  if (isProblem(title)) return [];
+  const { rest } = title;
+  const ranges: (Range & { readonly problem?: Clause['problem'] })[] = [];
+  const first = outsideQuotes(rest.text, BOUNDARY)[0];
+  const from = first ? first.index + first[0].length : rest.text.length;
+  const header = span(rest.text.slice(0, from), rest.at);
+  const read = attempt(reading, () => readHeader(header, reading));
+  const opening = trimmed(text.slice(0, header.at + header.text.replace(/\s*;$/, '').length));
+  ranges.push({ ...opening, ...(isProblem(read) ? { problem: read.note } : {}) });
+  const outcomes: Omit<Outcome, 'text'>[] = [];
+  let at = from;
+  while (at < rest.text.length) {
+    AT_MARK.lastIndex = at;
+    const mark = AT_MARK.exec(rest.text);
+    if (!mark) break;
+    const start = rest.at + at;
+    const end = start + mark[0].length;
+    const outcome = attempt(reading, () =>
+      readMark(group(rest, mark, 3), Boolean(mark[1]), mark[2] ?? '', reading),
+    );
+    const prose = attempt(reading, () => readProse(rest, at + mark[0].length, reading));
+    const wrong = [outcome, prose].find(isProblem);
+    if (!isProblem(outcome)) outcomes.push(outcome);
+    ranges.push({
+      start,
+      end: isProblem(prose) ? Math.max(end, prose.note.end) : end,
+      ...(wrong ? { problem: wrong.note } : {}),
+    });
+    if (!isProblem(prose)) at = prose.next;
+    else {
+      // The words that cannot be read end where the next outcome begins.
+      const next = new RegExp(`(?:;\\s*|(?<=[.!?])\\s+)(?=${MARK})`, 'giu');
+      next.lastIndex = at + mark[0].length;
+      const found = next.exec(rest.text);
+      at = found ? found.index + found[0].length : rest.text.length;
+    }
+  }
+  const action = whole.ok
+    ? whole.value
+    : {
+        costs: [],
+        ...(isProblem(read) ? { roll: { basis: 'skill' as const, modifier: 0 } } : read),
+        outcomes,
+      };
+  const breakdown = explained(action, entry, context);
+  return ranges.map(({ start, end, problem }) => ({
+    start,
+    end,
+    ...(problem && !whole.ok ? { problem } : { breakdown }),
+    set: 'action',
+  }));
 }
 
 function actionText(action: SkillAction, context: EntryContext, quoted: boolean): string | null {

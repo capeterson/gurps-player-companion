@@ -5,15 +5,26 @@ import {
   type SkillDifficulty,
 } from '../../constants/skills.ts';
 import type {
+  SkillDefault,
   SkillDefaults,
   SkillPrerequisite,
   SkillTechLevelPolicy,
 } from '../../schemas/skillRules.ts';
 import { readDefaults, readRequirement, writeDefaults, writeRequirement } from '../ruleText.ts';
-import { listLine, plainLine, publicationLines, refused, tagsLine, understood } from './common.ts';
-import { type EntryLine, entryLine } from './contract.ts';
+import { amount, byClause, explain, oneClause, what, when } from './clauses.ts';
+import {
+  listLine,
+  markListed,
+  plainLine,
+  publicationLines,
+  refused,
+  ruleTagsLine,
+  understood,
+} from './common.ts';
+import { type EntryContext, type EntryLine, entryLine } from './contract.ts';
 import { givesLines } from './effects.ts';
 import { procedureLines } from './procedures.ts';
+import { cutDefaults, defaultRows, requirementRows } from './skillParts.ts';
 import { specialtyLines } from './specialties.ts';
 
 export const DIFFICULTY_NAMES: Readonly<Record<SkillDifficulty, string>> = {
@@ -35,6 +46,14 @@ const ratingLine = entryLine<Rating>({
     { text: 'IQ/Very Hard', means: 'Learned from IQ, at Very Hard difficulty.' },
     { text: 'DX/A', means: 'The short form works too.' },
   ],
+  marks: oneClause(({ attribute, difficulty }) =>
+    explain([
+      [
+        what(attribute === 'Per' ? 'Perception' : attribute, 'attribute'),
+        amount(DIFFICULTY_NAMES[difficulty], 'difficulty'),
+      ],
+    ]),
+  ),
   rules: (entry) =>
     [entry as unknown as Rating].map(({ attribute, difficulty }) => ({ attribute, difficulty })),
   write: ({ attribute, difficulty }) =>
@@ -70,6 +89,19 @@ const techLevelLine = entryLine<SkillTechLevelPolicy>({
     { text: 'chosen when learned', means: 'A /TL skill: each learner picks a tech level.' },
     { text: '8', means: 'Always learned at TL8.' },
   ],
+  marks: oneClause((policy) => {
+    if (policy.kind === 'fixed')
+      return explain([[what('Tech level', 'skill'), amount(policy.techLevel, 'always')]]);
+    const suggested = policy.kind === 'required' ? policy.suggestedFrom : 'campaign';
+    return explain(
+      [[what('Tech level', 'skill'), when('when learned', 'chosen')]],
+      suggested === 'character'
+        ? ['usually the character’s own']
+        : suggested === 'none'
+          ? ['no suggestion']
+          : [],
+    );
+  }),
   rules: (entry) => {
     const policy =
       (entry.techLevelPolicy as SkillTechLevelPolicy | undefined) ??
@@ -116,6 +148,10 @@ export const defaultsLine = entryLine<NonNullable<SkillDefaults>>({
     },
     { text: 'None', means: 'Cannot be tried without learning it.' },
   ],
+  marks: byClause(
+    ({ text, context, stored }) => cutDefaults(text, context, stored),
+    (defaults) => ({ rows: defaultRows(defaults), shown: [] }),
+  ),
   rules: (entry) => (entry.defaults ? [entry.defaults as NonNullable<SkillDefaults>] : []),
   write: (defaults, context) => writeDefaults(defaults, context.names),
   read: (text, context, stored) => {
@@ -136,6 +172,10 @@ export const prerequisitesLine = entryLine<SkillPrerequisite>({
     { text: '(First Aid or Physician) and TL 6+', means: 'Brackets keep a choice together.' },
     { text: '1 point in First Aid', means: 'At least one point must be spent on the skill.' },
   ],
+  marks: oneClause(
+    (rule) => ({ rows: requirementRows(rule), shown: [] }),
+    /^\s*(?:prerequisites?\s*:|requires\b\s*:?)/i,
+  ),
   rules: (entry) => (entry.prerequisiteRules ? [entry.prerequisiteRules as SkillPrerequisite] : []),
   write: (rule, context) => writeRequirement(rule, context.names),
   read: (text, context, stored) => {
@@ -153,12 +193,29 @@ const wordingLine = entryLine<string>({
   label: 'Prerequisite wording',
   owns: ['prerequisites'],
   examples: [],
+  marks: { plain: 'The book’s wording, kept beside the rule. Nothing reads it.' },
   rules: (entry) => (entry.prerequisites ? [String(entry.prerequisites)] : []),
   write: (text) => (/\n/.test(text.trim()) ? null : text.trim()),
   read: (text, _context, stored) =>
     understood(stored?.trim() === text.trim() ? stored : text.trim()),
   fields: ([text]) => ({ prerequisites: text ?? null }),
 });
+
+/** Skills with a default from any skill of this group or tag. */
+const skillsNaming =
+  (kind: 'skill_group' | 'skill_tag') => (listed: string, context: EntryContext) =>
+    context.entries('skills').flatMap(({ name, defaults, specializationPolicy }) => {
+      const { options = [] } = (specializationPolicy ?? {}) as {
+        options?: readonly { defaults?: SkillDefaults }[];
+      };
+      const all = [defaults as SkillDefaults, ...options.map((option) => option.defaults)];
+      const names = (item: SkillDefault) =>
+        (item.kind === 'skill_group' && kind === 'skill_group' && item.group === listed) ||
+        (item.kind === 'skill_tag' && kind === 'skill_tag' && item.tag === listed);
+      return all.some((list) => list?.some(names))
+        ? [{ text: String(name), link: { section: 'skills' as const, name: String(name) } }]
+        : [];
+    });
 
 export const skillLines: readonly EntryLine[] = [
   ratingLine,
@@ -174,7 +231,8 @@ export const skillLines: readonly EntryLine[] = [
     label: 'Groups',
     field: 'groups',
     examples: [{ text: 'Melee Weapon', means: 'Rules can name the whole group.' }],
+    marks: markListed('group', skillsNaming('skill_group')),
   }),
-  tagsLine,
+  ruleTagsLine(skillsNaming('skill_tag')),
   ...publicationLines,
 ];

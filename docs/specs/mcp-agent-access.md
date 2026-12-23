@@ -592,7 +592,7 @@ of external requests that lack trusted execution authority.
 ## Active effects and skill procedures
 
 The `library_active_effect` tool includes `create`, `update`, and `delete` actions. Character
-active effects and condition groups use the existing character write tools. Skill
+active effects and situations left on (`activeConditionGroups`) use the existing character write tools. Skill
 procedure schemas and owned snapshots are exposed by the existing library/skill
 operations. All share REST validation and authorization; the per-operation parity
 matrix includes active-effect CRUD and the generated catalogs reflect YAML v11.

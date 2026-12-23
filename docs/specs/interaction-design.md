@@ -324,23 +324,31 @@ wide for its cell wraps the button below it rather than overlapping. On coarse
 pointers the ✦ button draws a 32px box with an invisible 44px touch target, so
 values keep room beside it in three-column phone cells.
 The utility column holds the non-folding Points card (a header-only data card
-whose total opens the bucket breakdown in a tooltip), the non-folding
+whose total opens the bucket breakdown in a tooltip) and the non-folding
 Encumbrance card (the same stat-card chrome, with its tier badge in the header
-and the carry bar inside), and Conditional effects, which shows only its heading
-when folded. Status uses single-line labels in two columns on phones, four in the
+and the carry bar inside). Status uses single-line labels in two columns on phones, four in the
 full-width card from 640px, two in the half-width card from 768px, three from
 1024px and four from 1280px, so values such as Thr / Sw stay on one line; Parry + and
-Block + are shown only when nonzero. In two
+Block + are shown only when nonzero or when a situation would change them. In two
 columns, Status and the utility column end on the same line: the Encumbrance
-card stretches to fill the remaining column height while Points and Conditional
-effects keep their content height. Conditional effects owns its fold and
-is absent unless the campaign active-effects experiment is enabled and condition
-groups are declared. The controls omit explanatory source captions.
+card stretches to fill the remaining column height while Points keeps its content height.
+
+**Situations** use one sign, a hexagon, outlined when off and filled when on, and one
+control per place:
+
+- Beside a number, only when a situation could change it. It opens a small switch list
+  and, when on, shows the arithmetic ("10 −1"). Amber means a situation is raising the
+  number; a lowering one stays in the text color.
+- In the header, a chip for each one left on; pressing it ends it. One sits in the header
+  row, several take their own line. The Conditions menu lists all of them.
+- In a roll, chips with their change ("in the dark −3", "dressing wounds level 11"). A
+  number or a chosen amount opens a stepper inside its chip. A roll with nothing to say
+  has no chips. No captions explain any of this.
+
 Campaign settings has the owner-only **Enable active effects** experiment, off by
-default. Disabled campaigns hide character activation/conditional tools, and members
-do not see the library's Active Effects. Owners can still write effects and conditional
-bonuses there; they do not apply while activation is disabled.
-Rollback feedback flashes that panel even while its content is folded.
+default. Disabled campaigns hide character activation, and members do not see the
+library's Active Effects. Owners can still write effects there.
+A rejected switch shows the toast and flashes both the sign and the header chips.
 
 Identity's Description defaults to sanitized markdown with navigable links.
 Owners open the existing rich/source editor through a labeled pencil action;
@@ -1265,8 +1273,8 @@ in the others under **Matches in N other categories**. Bulk actions span the wor
 above the selected rows. When filters hide an entry that was just
 saved, the list says so and offers **Show it**.
 
-**Reading.** An entry shows its lines as a book prints them, with named skills and
-traits as links, then its description. Only the owner sees the Edition line, notes
+**Reading.** An entry shows its lines as a book prints them, with its rules outlined,
+then its description. Only the owner sees the Edition line, notes
 kept from an import and, when access is limited, the player-access sentence.
 
 ### Entry lines
@@ -1287,21 +1295,56 @@ behind it. The wording, its limits and the rules that stay YAML are in
   assigned to a rule stays in the draft and blocks Save until resolved.
 - When a race changes, each affected variant and form shows what it will inherit
   before Save. **Keep** writes the previous value into its own line.
-- Wording that is not understood gets a wavy underline, a sentence saying what to
-  write, and buttons for likely corrections. The end of a line still being typed is
-  not marked.
+- Wording that is not understood is explained in a few words below the line, beside
+  buttons that show the likely corrections as they will read.
+- A contradiction with another line is marked as soon as the line that causes it is
+  left. Text left in **Write a rule** is marked too, since it blocks Save.
 - The **Covers** line opens the body figure while it has focus. Text and figure change
   each other; while the text is unfinished the figure keeps the last coverage it
   understood.
 - Examples for the current line sit beside the entry when it is wide enough;
   otherwise they appear below the rules or open from **Examples** on the keyboard strip.
-- A sentence at the end says what players can do, such as “Players can see this and
-  add it.” The buttons beside it change it: **Hide from players** or **Show to
-  players**, **Hold for review** or **Allow adding it**, and **Keep as reference**.
+- One button, in the footer beside **Close** and **Save changes** or at the end of the
+  entry on a narrow screen, names what players can do: **Players can add**, **Needs
+  review**, **Reference only** or **Hidden**. Its menu holds the two independent
+  choices, **Players** (Visible, Hidden) and **Characters** (Can add, Needs review,
+  Reference only). Reading shows the same words.
 - **Edit as YAML**, in the entry's menu, shows the whole entry in place of the lines,
   naming books by portable labels. A rule no line can say shows a summary with the
   same action. **Edit as lines** returns; unreadable YAML stays until it is repaired
   or dropped with **Drop the YAML changes**.
+
+### Rules marks
+
+Reading and editing draw the same marks. What counts as a rule is in
+[library-entry-text.md](library-entry-text.md#rules-marks).
+
+| Look | Meaning |
+|---|---|
+| Thin solid rounded outline, faint fill | A rule the app acts on. The pressed one is heavier. |
+| Thick dashed square outline | Not understood, with a wavy line under the exact words. |
+| Dotted underline | Still being typed. It is judged when the caret leaves the clause. |
+| Nothing | Text. An outline never means only "the app read this". |
+
+Marks take no width or height, so the editor's drawn copy keeps every letter where the
+text area has it. Line labels are small capitals in the display face and accent color,
+never bold body text; a bar at the row's edge shows the line being written. Marks and
+breakdown shapes differ without color.
+
+- **Pressing a rule** opens its breakdown: filled pills for what it changes, square
+  boxes for how much, pointed tags for when or against what, each with a one-word
+  caption. Values the app never uses follow **Shown only:**. An arrow on a pill leads
+  to that entry; from the editor the draft is stored first. No other explanation,
+  legend or caption is added.
+- **Reading:** a second press, a press elsewhere or Escape closes it. Enter and Space
+  work too, and Tab then goes through its links before it reaches the next rule.
+  Selecting words opens nothing.
+- **Editing:** a press places the caret as always and opens the breakdown; typing
+  closes it, and so do Escape and leaving the line. Alt+Down opens it at the caret.
+  Blank paper, a drag, a double press and a Shift press open nothing. While names are
+  suggested it stays closed.
+- It lies below the rule, or above it when there is more room, and never over it. On a
+  narrow screen the editor shows it alone in the strip above the keyboard.
 
 **Saving.** **Save changes** and **Add {noun}** stay available. If something is wrong,
 the caret moves to the first problem and a list above the buttons links to each one. A

@@ -71,7 +71,7 @@ describe('EffectsEditor', () => {
     ]);
   });
 
-  it('keeps condition editing behind the experiment gate', async () => {
+  it('writes a situation without the campaign’s timed effects', async () => {
     renderWithQuery(
       <EffectsEditor
         effects={[
@@ -86,8 +86,8 @@ describe('EffectsEditor', () => {
         onChange={vi.fn()}
       />,
     );
-    expect(screen.queryByText('Condition', { selector: 'summary' })).not.toBeInTheDocument();
-    expect(screen.queryByPlaceholderText('focused')).not.toBeInTheDocument();
+    expect(await screen.findByText('Condition', { selector: 'summary' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Focused')).toBeInTheDocument();
   });
 
   it('retains blank numeric and label-first drafts while reporting field errors', async () => {

@@ -13,6 +13,7 @@ import {
 } from '../../schemas/effects.ts';
 import {
   LOOSE_SPECIALTY,
+  NOT_HERE,
   type RuleFix,
   type RuleLink,
   type RuleNote,
@@ -20,6 +21,8 @@ import {
   sameRule,
   similarNames,
 } from '../ruleText.ts';
+import { ruleKey, situationKey } from '../situations.ts';
+import { markBonuses } from './bonusParts.ts';
 import { type EntryContext, type EntryLine, entryLine } from './contract.ts';
 
 // ------------------------------------------------------------ reading a line
@@ -91,8 +94,20 @@ export class LineReader {
     if (found) this.pos = pattern.lastIndex;
     return found;
   }
-  fail(message: string, start = this.pos, end = this.end, fixes: readonly RuleFix[] = []): never {
-    throw new Problem({ start: Math.min(start, end), end, message, fixes });
+  fail(
+    message: string,
+    start = this.pos,
+    end = this.end,
+    fixes: readonly RuleFix[] = [],
+    brief?: string,
+  ): never {
+    throw new Problem({
+      start: Math.min(start, end),
+      end,
+      message,
+      fixes,
+      ...(brief ? { brief } : {}),
+    });
   }
   /** Text in double quotes, exactly as written. */
   quoted(): string | undefined {
@@ -155,6 +170,7 @@ export class LineReader {
               },
             ]),
       ],
+      NOT_HERE,
     );
   }
   /** "+2" or "−1", as a whole number the rules accept. */
@@ -203,30 +219,6 @@ export function readLine<T>(text: string, body: (reader: LineReader) => T): Rule
 
 // ----------------------------------------------------------- generated keys
 
-const hash = (text: string) => {
-  let value = 0x811c9dc5;
-  for (const char of text) value = Math.imul(value ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0;
-  return value.toString(36).padStart(6, '0').slice(-6);
-};
-/**
- * The stored key behind a printed name: "Beacon Ward" is beacon_ward. Words a
- * plain key cannot tell apart, such as "HP < 5" and "HP > 5", stay different.
- */
-export function ruleKey(name: string, max: number): string {
-  const text = name
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .replace(/[‐‑–−]/g, '-')
-    .toLowerCase()
-    .trim();
-  const key = text
-    .replace(/['‘’]/g, '')
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  const exact = !/[^a-z0-9\s.,'‘’()/:;!?"“”_-]|(?:^|\s)-\s*\d/.test(text);
-  if (key && exact && key.length <= max) return key;
-  return `${key.slice(0, max - 7).replace(/_+$/, '') || 'x'}_${hash(text)}`;
-}
 /** A generated key as words, or the key itself in quotes when words would lose something. */
 export const keyWords = (key: string, max: number) => {
   const words = key.replaceAll('_', ' ');
@@ -239,10 +231,6 @@ export interface Conditional {
   readonly conditionGroup?: string | undefined;
   readonly conditionLabel?: string | undefined;
 }
-const groupOf = (label: string) => {
-  const key = ruleKey(label, 40);
-  return /^[a-z]/.test(key) ? key : ruleKey(`when ${label}`, 40);
-};
 /** What a stored situation is called; an older one without a label shows its group. */
 const situation = ({ conditionGroup, conditionLabel }: Conditional) =>
   conditionLabel ?? conditionGroup?.replace(/_+/g, ' ').trim();
@@ -290,7 +278,7 @@ export function readCondition(reader: LineReader): Conditional {
   }
   if (label.length > 120)
     reader.fail('Describe the situation in at most 120 characters.', start, reader.pos);
-  return { conditionGroup: groupOf(label), conditionLabel: label };
+  return { conditionGroup: situationKey(label), conditionLabel: label };
 }
 /** Keeps the stored group of a situation, and never lets two situations share one. */
 export function keepCondition<T extends Conditional>(rule: T, stored: readonly Conditional[]): T {
@@ -303,7 +291,7 @@ export function keepCondition<T extends Conditional>(rule: T, stored: readonly C
     return rule;
   const same =
     has.find((item) => situation(item) === label) ??
-    has.find((item) => groupOf(situation(item) ?? '') === groupOf(label));
+    has.find((item) => situationKey(situation(item) ?? '') === situationKey(label));
   if (same) {
     const { conditionLabel: _label, ...rest } = rule;
     return {
@@ -314,9 +302,9 @@ export function keepCondition<T extends Conditional>(rule: T, stored: readonly C
         : { conditionLabel: label }),
     } as T;
   }
-  let group = rule.conditionGroup ?? groupOf(label);
+  let group = rule.conditionGroup ?? situationKey(label);
   for (let n = 2; has.some((item) => item.conditionGroup === group); n++)
-    group = `${groupOf(label).slice(0, 36)}_${n}`;
+    group = `${situationKey(label).slice(0, 36)}_${n}`;
   return { ...rule, conditionGroup: group };
 }
 
@@ -578,6 +566,7 @@ function readScope(reader: LineReader, names: Names): Scope | null {
           ? [{ label: 'The item', text: ` with the item ${name}` }]
           : []),
       ],
+      'Skill or item?',
     );
   }
   return { attacks, selector: { kind: 'weapon_skill', ...(skill as SkillRef), ...mode } };
@@ -749,6 +738,7 @@ function readBonuses(
           ...both.map((text) => ({ label: 'Both', text })),
           { label: 'Only the last', text: `${first}; ${second}` },
         ],
+        'Which one?',
       );
     }
     effects.push(...bonus.effects);
@@ -808,7 +798,7 @@ function keepDetails(
 }
 
 /** Bonuses that one phrase can carry: the same amount, situation and weapons. */
-function together(a: TraitEffect, b: TraitEffect): boolean {
+export function together(a: TraitEffect, b: TraitEffect): boolean {
   const family = ({ target, hitLocation }: TraitEffect) =>
     target === 'dr'
       ? hitLocation === undefined
@@ -957,6 +947,7 @@ const givesLine = entryLine<readonly LibraryTraitEffect[]>({
       means: 'Protects one place, and only while the player switches that situation on.',
     },
   ],
+  marks: markBonuses,
   rules: (entry) => phrases((entry.effects as LibraryTraitEffect[] | undefined) ?? [], together),
   write: writeGives,
   read: readGives,

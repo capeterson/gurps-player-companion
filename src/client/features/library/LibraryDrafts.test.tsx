@@ -439,7 +439,7 @@ describe('editing as YAML', () => {
     openLibrary();
     const entry = await editNight();
     expect(entry).toHaveTextContent(
-      'Cost:Custom formula using Quality. 12 points at the starting values.',
+      'Cost: Custom formula using Quality. 12 points at the starting values.',
     );
     expect(screen.queryByRole('combobox', { name: 'Cost' })).toBeNull();
     // Beside the price, besides the entry's menu.

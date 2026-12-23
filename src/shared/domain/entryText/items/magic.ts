@@ -1,7 +1,10 @@
+import { LEAST_POWER } from '../../../constants/magic.ts';
 import type { LibraryEnchantmentOut } from '../../../schemas/campaignLibrary.ts';
 import type { EnchantmentRef, MagicItemData, PowerstoneData } from '../../../schemas/inventory.ts';
 import { canAdoptLibraryEntry } from '../../libraryIdentity.ts';
-import { type RuleRead, similarNames } from '../../ruleText.ts';
+import { NOT_HERE, type RuleRead, similarNames } from '../../ruleText.ts';
+import { enchantmentParts } from '../bonusParts.ts';
+import { type Part, amount, beforeNotes, explain, what, when } from '../clauses.ts';
 import { plainLine, refused, understood } from '../common.ts';
 import { type EntryContext, type EntryLine, entriesNamed } from '../contract.ts';
 import { QUOTED, exactLine, quoted, sameName, unquoted } from '../exactLine.ts';
@@ -23,6 +26,17 @@ const powerstoneLine = exactLine<PowerstoneData>({
     { text: 'holds up to 10 energy', means: 'Starts full.' },
     { text: 'holds up to 5 energy, starts empty', means: 'Has to be charged before use.' },
   ],
+  marks: beforeNotes(
+    ({ notes }) => notes,
+    ({ maxEnergy, currentEnergy }) =>
+      explain([
+        [
+          what('Energy', 'powerstone'),
+          amount(maxEnergy, 'holds'),
+          amount(currentEnergy, 'starts with'),
+        ],
+      ]),
+  ),
   rules: (entry) => (entry.powerstoneData ? [entry.powerstoneData as PowerstoneData] : []),
   forms: ({ maxEnergy, currentEnergy, notes }) =>
     notedForms(
@@ -88,18 +102,25 @@ function castsHead(head: string, context: EntryContext): RuleRead<MagicItemData>
   const rest = after.slice(1).trim();
   const spellName = literal ? unquoted(words.slice(1, -1)).trim() : words.trim();
   const start = head.indexOf(words);
-  const problem = (message: string, fixes: { label: string; text: string }[] = []) =>
-    refused(head, message, fixes, start, start + words.length);
+  const problem = (
+    message: string,
+    fixes: { label: string; text: string }[] = [],
+    brief?: string,
+  ) => refused(head, message, fixes, start, start + words.length, brief);
   if (!spellName) return problem('Name the spell.');
   const known = context.names.spells.find((name) => sameName(name, spellName));
   if (!literal && !known)
-    return problem(`${spellName} is not a spell in this library.`, [
-      ...similarNames(spellName, context.names.spells).map((name) => ({
-        label: `Use ${name}`,
-        text: name,
-      })),
-      { label: `Keep “${spellName}”`, text: quoted(spellName) },
-    ]);
+    return problem(
+      `${spellName} is not a spell in this library.`,
+      [
+        ...similarNames(spellName, context.names.spells).map((name) => ({
+          label: `Use ${name}`,
+          text: name,
+        })),
+        { label: `Keep “${spellName}”`, text: quoted(spellName) },
+      ],
+      NOT_HERE,
+    );
   if (Number(skill) > 40) return refused(head, 'The highest skill is 40.');
   let mode: MagicItemData['mode'] = 'powered';
   let energyCost: number | undefined;
@@ -141,6 +162,18 @@ const castsLine = exactLine<MagicItemData>({
       means: 'With no cost recorded, the player enters it at each casting.',
     },
   ],
+  marks: beforeNotes(
+    ({ notes }) => notes,
+    ({ spellName, spellSkillLevel, mode, energyCost }) =>
+      explain([
+        [
+          what(spellName, 'spell', { section: 'spells', name: spellName }),
+          amount(spellSkillLevel, 'skill'),
+          ...(energyCost == null ? [] : [amount(energyCost, 'energy')]),
+          ...(mode === 'continuous' ? [when('always', 'on')] : []),
+        ],
+      ]),
+  ),
   rules: (entry) => (entry.magicItemData ? [entry.magicItemData as MagicItemData] : []),
   forms: ({ spellName, spellSkillLevel, mode, energyCost, notes }) =>
     [spellName, quoted(spellName)].flatMap((name) =>
@@ -255,8 +288,11 @@ function enchantmentHead(
     ...context.names.enchantments,
     ...(stored ? [stored.spellName] : []),
   ]);
-  const problem = (message: string, fixes: { label: string; text: string }[] = []) =>
-    refused(head, message, fixes, from, to);
+  const problem = (
+    message: string,
+    fixes: { label: string; text: string }[] = [],
+    brief?: string,
+  ) => refused(head, message, fixes, from, to, brief);
   if (!name) return problem('Name the enchantment.');
   const written = head.slice(from, to).trim();
   const choices = definitionsNamed(context, name);
@@ -296,6 +332,7 @@ function enchantmentHead(
         label: `Use ${item}`,
         text: item,
       })),
+      context.names.enchantments.some((item) => sameName(item, name)) ? undefined : NOT_HERE,
     );
 
   const seen: { level?: number; spellLevel?: number; category?: string } = {};
@@ -361,6 +398,19 @@ function enchantmentHead(
   return understood({ ...hidden, ...blank, ...seen });
 }
 
+/** "To hit +1", for what is only listed. */
+const inWords = (parts: readonly Part[]) =>
+  parts
+    .map((part) =>
+      part.is === 'word'
+        ? part.text
+        : `${part.items.map(({ text }) => text).join(', ')}${
+            part.is === 'amount' && !/^(?:bonus|penalty)$/.test(part.caption)
+              ? ` ${part.caption}`
+              : ''
+          }`,
+    )
+    .join(' ');
 const enchantedLine = exactLine<EnchantmentRef>({
   id: 'enchantments',
   label: 'Enchanted with',
@@ -379,6 +429,36 @@ const enchantedLine = exactLine<EnchantmentRef>({
       means: 'Level 1. Power is the lower of the maker\u2019s Enchant and spell skills.',
     },
   ],
+  marks: beforeNotes(
+    ({ notes }) => notes,
+    (ref) => {
+      const { spellName: name, level, spellLevel, category, mechanics } = ref;
+      const given = [
+        ...(mechanics?.effects ?? []),
+        ...(mechanics?.levels.find((item) => item.level === level)?.effects ?? []),
+      ].map((effect) => enchantmentParts([effect]));
+      // A name that no library entry stands behind does nothing.
+      if (!isLinked(ref) && !given.length) return null;
+      // Without enough Power nothing it gives counts, whatever is worn or wielded.
+      const weak = spellLevel == null || spellLevel < LEAST_POWER;
+      return explain(
+        [
+          [
+            what(name, 'enchantment', { section: 'enchantments', name }),
+            ...(level == null ? [] : [amount(level, 'level')]),
+            ...(spellLevel == null ? [] : [amount(spellLevel, 'Power')]),
+            ...(weak ? [when(`Power ${LEAST_POWER}+`, 'needs')] : []),
+          ],
+          ...(weak ? [] : given.map(({ parts }) => parts)),
+        ],
+        [
+          ...(category ? [category] : []),
+          ...(weak ? given.map(({ parts }) => inWords(parts)) : []),
+          ...given.flatMap(({ shown }) => shown),
+        ],
+      );
+    },
+  ),
   rules: (entry) => (entry.enchantments ?? []) as readonly EnchantmentRef[],
   forms: (ref, context) => {
     const named = isLinked(ref)

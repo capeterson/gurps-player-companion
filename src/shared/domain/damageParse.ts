@@ -58,11 +58,13 @@ const MAX_EXPLICIT_DICE = 100;
 function parseMode(rawMode: string): DamageMode | null {
   const raw = rawMode.trim();
   if (raw === '') return null;
+  // Printed text has a real minus sign; "sw−1" is "sw-1".
+  const typed = raw.replace(/[−–‐‑]/g, '-');
 
   // Pull the armor divisor out first (it can appear anywhere in the string).
-  const divisorMatch = raw.match(ARMOR_DIVISOR_RE);
+  const divisorMatch = typed.match(ARMOR_DIVISOR_RE);
   const armorDivisor = divisorMatch ? (divisorMatch[1] as string).trim() : null;
-  const withoutDivisor = raw.replace(ARMOR_DIVISOR_RE, ' ').trim();
+  const withoutDivisor = typed.replace(ARMOR_DIVISOR_RE, ' ').trim();
 
   const tokens = withoutDivisor.split(/\s+/).filter((t) => t.length > 0);
   if (tokens.length === 0) return null;

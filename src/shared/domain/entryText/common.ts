@@ -1,6 +1,13 @@
 /** Lines every category shares, and small helpers for writing new ones. */
 import { type RuleFix, type RuleRead, similarNames } from '../ruleText.ts';
-import { type EntryContext, type EntryLine, type EntrySource, entryLine } from './contract.ts';
+import { type Marker, type Part, byClause, cutAt, explain, what } from './clauses.ts';
+import {
+  type EntryContext,
+  type EntryLine,
+  type EntrySource,
+  type Plain,
+  entryLine,
+} from './contract.ts';
 
 export const understood = <T>(value: T): RuleRead<T> => ({ ok: true, value, links: [] });
 /** Refuses a whole line, or the part of it from `start` to `end`. */
@@ -10,7 +17,22 @@ export const refused = (
   fixes: readonly RuleFix[] = [],
   start = 0,
   end = text.length,
-): RuleRead<never> => ({ ok: false, problem: { start, end, message, fixes } });
+  brief?: string,
+): RuleRead<never> => ({
+  ok: false,
+  problem: { start, end, message, fixes, ...(brief ? { brief } : {}) },
+});
+/** Refuses the separator around an empty item: the one after it, or the one it ends the list with. */
+export function extraSeparator(
+  text: string,
+  { start }: { readonly start: number },
+  called = 'comma',
+): RuleRead<never> {
+  const next = start + text.slice(start).search(/\S|$/);
+  const before = text.slice(0, start).search(/[,;][^,;]*$/);
+  const at = /[,;]/.test(text[next] ?? '') ? next : Math.max(0, before);
+  return refused(text, `Remove the extra ${called}.`, [], at, Math.min(at + 1, text.length));
+}
 
 /** Text as typed, with a book's typographic dashes made plain and a final full stop dropped. */
 export const plainLine = (text: string) =>
@@ -72,6 +94,7 @@ export const citationLine: EntryLine = entryLine<Citation>({
     { text: 'B223', means: 'Page 223 of the book abbreviated B.' },
     { text: 'MA65-67', means: 'A range of pages.' },
   ],
+  marks: { plain: 'A citation. It tells editions apart but changes no number.' },
   rules: (entry) => {
     const citation = {
       sourceId: (entry.sourceId as string | null | undefined) ?? null,
@@ -158,6 +181,7 @@ export const editionLine: EntryLine = entryLine<true>({
   label: 'Edition',
   owns: ['preferredEdition'],
   examples: [{ text: 'preferred', means: 'Offered first when several books define this.' }],
+  marks: { plain: 'Only picks which book’s copy is offered first.' },
   rules: (entry) => (entry.preferredEdition === true ? [true] : []),
   write: () => 'preferred',
   read: (text) =>
@@ -186,6 +210,7 @@ export const accessLine: EntryLine = entryLine<Access>({
     { text: 'needs review', means: 'Players can read it, but nobody can add it yet.' },
     { text: 'reference only', means: 'For reading. It is never added to a character.' },
   ],
+  marks: { plain: 'Set from a labelled button, not printed as a phrase.' },
   rules: (entry) => {
     const status =
       entry.role === 'example' || entry.role === 'reference'
@@ -233,6 +258,7 @@ export const listLine = (options: {
   label: string;
   field: string;
   examples: EntryLine['examples'];
+  marks: Marker<readonly string[]> | Plain;
   suggests?: EntryLine['suggests'];
 }): EntryLine =>
   entryLine<readonly string[]>({
@@ -240,6 +266,7 @@ export const listLine = (options: {
     label: options.label,
     owns: [options.field],
     examples: options.examples,
+    marks: options.marks,
     ...(options.suggests ? { suggests: options.suggests } : {}),
     rules: (entry) => {
       const list = (entry[options.field] as readonly string[] | undefined) ?? [];
@@ -261,12 +288,37 @@ export const listLine = (options: {
     },
     fields: ([list]) => ({ [options.field]: list ? [...list] : [] }),
   });
-export const tagsLine = listLine({
+/** Each listed word, and the entries here whose rules name it. */
+export const markListed = (
+  caption: string,
+  namedBy: (listed: string, context: EntryContext) => Extract<Part, { is: 'what' }>['items'],
+): Marker<readonly string[]> =>
+  byClause(
+    ({ text }) => cutAt(text, /[,;]/),
+    (list, { context }) =>
+      explain(
+        list.map((item) => {
+          const users = namedBy(item, context);
+          return [
+            what(item, caption),
+            ...(users.length ? [{ is: 'what' as const, items: users, caption: 'used by' }] : []),
+          ];
+        }),
+      ),
+  );
+const tags = {
   id: 'tags',
   label: 'Tags',
   field: 'tags',
   examples: [{ text: 'exotic, mental', means: 'Words that rules and searches can match.' }],
+};
+export const tagsLine = listLine({
+  ...tags,
+  marks: { plain: 'Searched and used as headings. No rule names a tag of this category.' },
 });
+/** Tags of a trait or skill, which modifiers and defaults can name. */
+export const ruleTagsLine = (namedBy: Parameters<typeof markListed>[1]): EntryLine =>
+  listLine({ ...tags, marks: markListed('tag', namedBy) });
 
 /** Closes every category except sourcebooks. */
 export const publicationLines: readonly EntryLine[] = [citationLine, editionLine, accessLine];

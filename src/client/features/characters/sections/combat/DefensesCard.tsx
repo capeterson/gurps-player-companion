@@ -3,34 +3,23 @@ import { useEffect, useState } from 'react';
 import type { ArmorFacing } from '../../../../../shared/domain/armorDr.ts';
 import type { AllOutDefenseOption } from '../../../../../shared/domain/combatAdjustments.ts';
 import {
-  blockFromSkill,
-  parryFromSkill,
-  parseParryString,
-  resolveDodge,
-  resolveWeaponSkill,
-  skillDisplayName,
-  stShortfallPenalty,
-} from '../../../../../shared/domain/defenseCalc.ts';
-import { availableEquipment } from '../../../../../shared/domain/inventoryAvailability.ts';
-import { weaponModes } from '../../../../../shared/domain/weaponModes.ts';
+  type SituationSheet,
+  signed,
+  standingOf,
+} from '../../../../../shared/domain/rollSituations.ts';
 import { formatSigned } from '../../../../../shared/format/number.ts';
-import type {
-  CharacterDetail,
-  ResolvedEffectOut,
-} from '../../../../../shared/schemas/character.ts';
 import { InfoTooltip } from '../../../../components/ui/InfoTooltip.tsx';
 import { InventoryAnchorLink } from '../../InventoryAnchorLink.tsx';
 import type { RollRequest } from '../rollTypes.ts';
-import {
-  ModifierBreakdownContent,
-  WeaponEffectDiagnostics,
-  effectTotal,
-  skillEffectsForRow,
-  weaponEffectsForRow,
-} from './weaponEffectView.tsx';
+import { SituationTag, isOn } from '../situations/SituationTag.tsx';
+import { skillNamed } from './attackLine.ts';
+import { type DefenseContext, type DefenseRow, defenseRows, defenseTarget } from './defenseRows.ts';
+import { ModifierBreakdownContent, WeaponEffectDiagnostics } from './weaponEffectView.tsx';
 
 export interface DefensesCardProps {
-  character: CharacterDetail;
+  character: SituationSheet;
+  /** Situations can be left on only by someone who can change the sheet. */
+  canWrite?: boolean;
   openRoll: (req: RollRequest) => void;
   onDefenseUsed?: (defense: { id: string; label: string; target: number }) => void;
   selectedDefenseId?: string | null;
@@ -41,34 +30,7 @@ export interface DefensesCardProps {
   facing?: ArmorFacing | undefined;
 }
 
-interface ParryRow {
-  itemId: string;
-  readonly key: string;
-  readonly name: string;
-  readonly skill: string;
-  readonly value: number | null;
-  readonly caption: string | undefined;
-  readonly unavailableReason?: string;
-  readonly baseValue?: number;
-  readonly skillEffects: readonly ResolvedEffectOut[];
-  readonly weaponEffects: readonly ResolvedEffectOut[];
-}
-
-interface DefenseRow {
-  id: string;
-  itemId?: string;
-  label: string;
-  skill: string;
-  beforeDb: number | string;
-  final: number | string;
-  rollTarget?: number | undefined;
-  reason?: string | null;
-  detail?: ReactNode;
-}
-
-function modifierCaption(value: number): string {
-  return value ? ` ${value > 0 ? '+' : '−'} ${Math.abs(value)} defense modifiers` : '';
-}
+const BASE_LABELS = { parry: 'Weapon Parry', block: 'Shield Block' } as const;
 
 export function DefensesCard(props: DefensesCardProps) {
   return <DefenseList key={props.character.id} {...props} />;
@@ -76,6 +38,7 @@ export function DefensesCard(props: DefensesCardProps) {
 
 function DefenseList({
   character,
+  canWrite = false,
   openRoll,
   onDefenseUsed,
   selectedDefenseId,
@@ -92,10 +55,9 @@ function DefenseList({
     setDefenseOption(null);
   }, [character.id, character.combat?.maneuver]);
 
-  const { state, shield, shieldDb, armorDbSource, magicalDb, db, dodgeBeforeDb, dodge } =
-    resolveDodge(character, hitLocation, facing, defenseOption);
-  const equippedItems = availableEquipment(character.inventory);
-  const weapons = equippedItems.filter((item) => item.weaponData != null);
+  const context: DefenseContext = { hitLocation, facing, option: defenseOption };
+  const { state, shield, shieldDb, armorDbSource, magicalDb, db, rows, blockResolution } =
+    defenseRows(character, context);
   const dbCaption = (
     <>
       {shield && shieldDb > 0 && (
@@ -124,181 +86,34 @@ function DefenseList({
     </>
   );
 
-  const skillCandidates = character.skills.map((skill) => ({
-    name: skillDisplayName(skill.name, skill.specialization),
-    level: skill.effectiveLevel ?? skill.level,
-  }));
-
-  const parryRows: ParryRow[] = weapons
-    .flatMap((item) => {
-      if (!item.weaponData) return [];
-      const distinct = new Map(
-        weaponModes(item.weaponData)
-          .filter((mode) => mode.parry != null && mode.parry.trim() !== '')
-          .map((mode) => [JSON.stringify([mode.skill, mode.parry, mode.stRequired]), mode]),
-      );
-      return [...distinct.values()].map((mode) => ({
-        ...item,
-        defenseKey: `${item.id}:${mode.key}`,
-        defenseName: distinct.size > 1 ? `${item.name} (${mode.name})` : item.name,
-        weaponData: { ...item.weaponData, ...mode },
-      }));
-    })
-    .filter((item) => item.weaponData?.parry != null && item.weaponData.parry.trim() !== '')
-    .map((item) => {
-      const weaponData = item.weaponData;
-      const raw = (weaponData?.parry ?? '').trim();
-      const parsed = parseParryString(raw);
-      if (parsed == null || parsed.kind === 'no') {
-        return {
-          key: item.defenseKey,
-          itemId: item.id,
-          name: item.defenseName,
-          skill: weaponData?.skill?.trim() || '—',
-          value: null,
-          caption: undefined,
-          unavailableReason: parsed
-            ? `${item.defenseName} lists Parry as “No”. This mode does not allow a parry roll.`
-            : `The Parry entry “${raw}” is not a recognized modifier.`,
-          skillEffects: [],
-          weaponEffects: [],
-        };
-      }
-      const resolution = resolveWeaponSkill(item.name, weaponData?.skill, skillCandidates);
-      if (resolution.kind === 'matched') {
-        const adjusted =
-          resolution.level -
-          stShortfallPenalty(weaponData?.stRequired, state.strength(character.derived.effectiveSt));
-        const weaponEffects = weaponEffectsForRow(
-          effects,
-          item.id,
-          'weapon_parry',
-          weaponData?.name,
-          weaponData?.key,
-          weaponData?.skill ?? null,
-        );
-        const skillEffects = skillEffectsForRow(effects, resolution.name);
-        const fencingPenalty = parsed.fencing ? (character.encumbrance.level ?? 0) : 0;
-        const baseValue = parryFromSkill(adjusted, parsed.mod) - fencingPenalty;
-        return {
-          key: item.defenseKey,
-          itemId: item.id,
-          name: item.defenseName,
-          skill: resolution.name,
-          value: parryFromSkill(
-            adjusted,
-            parsed.mod,
-            (character.derived.parryMod ?? 0) + effectTotal(weaponEffects) - fencingPenalty,
-          ),
-          caption: `via ${resolution.name}–${adjusted}${modifierCaption(character.derived.parryMod)}${fencingPenalty ? ` −${fencingPenalty} fencing encumbrance (B376)` : ''}`,
-          baseValue,
-          skillEffects,
-          weaponEffects,
-        };
-      }
-      return {
-        key: item.defenseKey,
-        itemId: item.id,
-        name: item.defenseName,
-        skill: resolution.kind === 'missing' ? resolution.skillName : '—',
-        value: null,
-        caption: undefined,
-        unavailableReason:
-          resolution.kind === 'missing'
-            ? `No usable level for ${resolution.skillName} on this sheet.`
-            : 'No matching skill was found. Choose a governing skill in Inventory.',
-        skillEffects: [],
-        weaponEffects: [],
-      };
-    });
-
-  const blockResolution = shield
-    ? resolveWeaponSkill(shield.name, shield.weaponData.skill, skillCandidates)
-    : null;
-
-  const rows: DefenseRow[] = [
-    {
-      id: 'dodge',
-      label: 'Dodge',
-      skill: 'Basic Speed',
-      beforeDb: dodgeBeforeDb,
-      final: dodge ?? '—',
-      rollTarget: dodge ?? undefined,
-      reason: state.reason('dodge'),
-      detail:
-        character.encumbrance.dodgePenalty !== 0
-          ? `${character.derived.dodge} base − ${-character.encumbrance.dodgePenalty} ${character.encumbrance.label} encumbrance`
-          : null,
-    },
-    ...parryRows.map((row): DefenseRow => {
-      const final =
-        row.value == null ? '—' : (state.defense('parry', row.value, defenseOption, db) ?? '—');
-      const reason = row.unavailableReason ?? state.reason('parry');
-      return {
-        id: `parry:${row.key}`,
-        itemId: row.itemId,
-        label: `Parry (${row.name})`,
-        skill: row.skill,
-        beforeDb: row.value ?? '—',
-        final,
-        rollTarget: typeof final === 'number' && !reason ? final : undefined,
-        reason,
-        detail: (
-          <>
-            {row.caption}
-            {row.value != null && (
-              <ModifierBreakdownContent
-                baseLabel="Weapon Parry"
-                baseValue={row.baseValue ?? row.value}
-                inputEffects={row.skillEffects}
-                globalEffects={effects.filter(
-                  (effect) => effect.target === 'parry' && effect.active,
-                )}
-                weaponEffects={row.weaponEffects}
-                finalValue={final}
-              />
-            )}
-          </>
-        ),
-      };
-    }),
-  ];
-
-  if (shield && blockResolution?.kind === 'matched') {
-    const weaponEffects = weaponEffectsForRow(effects, shield.id ?? '', 'weapon_block');
-    const beforeDb = blockFromSkill(
-      blockResolution.level,
-      (character.derived.blockMod ?? 0) + effectTotal(weaponEffects),
-    );
-    const final = state.defense('block', beforeDb, defenseOption, db) ?? '—';
-    const reason = state.reason('block');
-    rows.push({
-      id: `block:${shield.id}`,
-      ...(shield.id ? { itemId: shield.id } : {}),
-      label: `Block (${shield.name})`,
-      skill: blockResolution.name,
-      beforeDb,
-      final,
-      rollTarget: typeof final === 'number' && !reason ? final : undefined,
-      reason,
-      detail: (
-        <>
-          via {blockResolution.name}–{blockResolution.level}
-          {modifierCaption(character.derived.blockMod)}
+  const detailOf = ({
+    kind,
+    caption,
+    beforeDb,
+    baseValue,
+    skillEffects,
+    weaponEffects,
+    final,
+  }: DefenseRow) =>
+    kind === 'dodge' ? (
+      caption
+    ) : (
+      <>
+        {caption}
+        {beforeDb !== null && (
           <ModifierBreakdownContent
-            baseLabel="Shield Block"
-            baseValue={blockFromSkill(blockResolution.level)}
-            inputEffects={skillEffectsForRow(effects, blockResolution.name)}
-            globalEffects={effects.filter((effect) => effect.target === 'block' && effect.active)}
-            weaponEffects={weaponEffects}
-            finalValue={final}
+            baseLabel={BASE_LABELS[kind]}
+            baseValue={baseValue ?? beforeDb}
+            inputEffects={skillEffects ?? []}
+            globalEffects={effects.filter((effect) => effect.target === kind && effect.active)}
+            weaponEffects={weaponEffects ?? []}
+            finalValue={final ?? '—'}
           />
-        </>
-      ),
-    });
-  }
+        )}
+      </>
+    );
 
-  const selectedRowTarget = rows.find((row) => row.id === selectedDefenseId)?.rollTarget;
+  const selectedRowTarget = rows.find((row) => row.id === selectedDefenseId)?.target;
   useEffect(() => {
     if (
       selectedDefenseId &&
@@ -311,7 +126,17 @@ function DefenseList({
   const available: ReactNode[] = [];
   const unavailable: ReactNode[] = [];
   for (const row of rows) {
-    const target = row.rollTarget;
+    const { target } = row;
+    const detail = detailOf(row);
+    const standing = standingOf(character, (sheet) => defenseTarget(sheet, context, row.id));
+    const tag = (
+      <SituationTag
+        character={character}
+        canWrite={canWrite}
+        name={row.label}
+        standing={standing}
+      />
+    );
     const label = row.itemId ? (
       <InventoryAnchorLink itemId={row.itemId} className="link link-hover font-medium">
         {row.label}
@@ -331,9 +156,8 @@ function DefenseList({
           >
             Unavailable
           </InfoTooltip>
-          {row.beforeDb !== '—' && row.detail && (
-            <div className="text-xs text-muted">{row.detail}</div>
-          )}
+          {tag}
+          {row.beforeDb !== null && detail && <div className="text-xs text-muted">{detail}</div>}
         </li>,
       );
       continue;
@@ -354,21 +178,39 @@ function DefenseList({
                 Base {row.beforeDb}
                 {db !== 0 && ` · DB ${formatSigned(db)}`}
               </p>
-              {row.detail}
+              {detail}
             </div>
           </details>
         </div>
-        <button
-          type="button"
-          className="btn btn-soft btn-primary num min-h-11 min-w-11 text-lg font-bold"
-          aria-label={`${row.label} ${target}`}
-          onClick={() => {
-            onDefenseUsed?.({ id: row.id, label: row.label, target });
-            openRoll({ label: row.label, baseTarget: target });
-          }}
-        >
-          {target}
-        </button>
+        <div className="flex items-center gap-0.5">
+          {standing.added !== 0 && (
+            <span
+              className={`num text-xs ${standing.added > 0 ? 'situation-raised' : 'text-muted'}`}
+            >
+              {target - standing.added} {signed(standing.added)}
+            </span>
+          )}
+          {tag}
+          <button
+            type="button"
+            className={`btn btn-soft btn-primary num min-h-11 min-w-11 text-lg font-bold ${isOn(standing) && standing.added > 0 ? 'text-warning' : ''}`}
+            aria-label={`${row.label} ${target}`}
+            onClick={() => {
+              onDefenseUsed?.({ id: row.id, label: row.label, target });
+              openRoll({
+                label: row.label,
+                baseTarget: target,
+                defense: true,
+                from: (sheet) => ({
+                  target: defenseTarget(sheet, context, row.id),
+                  skill: skillNamed(sheet, row.skill),
+                }),
+              });
+            }}
+          >
+            {target}
+          </button>
+        </div>
       </li>,
     );
   }

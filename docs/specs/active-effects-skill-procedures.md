@@ -1,26 +1,26 @@
 # Active effects and skill procedures
 
-Active effects are an experimental campaign feature. The owner opts in through
+Timed active effects are an experimental campaign feature; [situations](#situations)
+and skill procedures work in every campaign. The owner opts in through
 **Campaign settings → Rules → Experimental features → Enable active effects**
 (`experimentalActiveEffects`). Migration `0064_experimental_active_effects.sql`
 adds a non-null boolean defaulting to false for every existing campaign; new
 campaigns also default false. Missing cached flags, unresolved campaigns, and
 campaignless characters are disabled.
 
-While disabled, Overview's Conditional effects, Combat's Active Effects and character
-pickers are hidden, and members do not see Library → Active Effects. Owners can still
-write definitions there and conditional library mechanics. Shared server/player/GM calculations ignore
-active instances and condition-gated declarations (including their capabilities),
+While disabled, Combat's Active Effects and character pickers are hidden, and members
+do not see Library → Active Effects. Owners can still write definitions there. Shared
+server/player/GM calculations ignore active instances and their capabilities,
 regardless of stored state. Automatic expiry and solo-turn instance advancement
-stop. Manual `tempEffects`, permanent mechanics, skill procedures, and the
+stop. Situations, manual `tempEffects`, permanent mechanics, skill procedures and the
 separately gated turn tracker remain independent.
 
 The setting is owner-only, online-only, audited, and propagated through REST and
 the read-only campaign cursor into Dexie. Turning it off retains definitions,
-instances, and selected condition groups. Re-enabling resolves saved state against
+and instances. Re-enabling resolves saved state against
 the current time; wall-clock durations are not paused. Owner-only definition CRUD
 remains available through the ordinary library REST/sync/MCP handlers while
-disabled. Character instance/group writes reject with 403 through shared
+disabled. Character instance writes reject with 403 through shared
 REST/sync/MCP handlers. Empty defaults on ordinary character creation remain valid.
 YAML import/export and read/history/sync payloads retain stored data without enabling
 the experiment; import previews include archived definitions. Archived conditional
@@ -94,21 +94,52 @@ projection. This uses the existing campaign store, revision invalidation, access
 pruning and logout purge. The picker can use those saved templates after an offline
 reload. Enabled applied instances calculate from their own saved mechanics.
 
+## Situations
+
+A situation is anything a stored rule waits for: "when mounted" on a trait, an item or
+an effect, a skill's **When** line, or a default that serves one task. They are not
+gated by any campaign setting. `domain/situations.ts` is the one place that decides
+whether such a rule applies; `domain/rollSituations.ts` works out what a roll offers.
+
+- **Identity is the words.** `situationKey` ignores case and punctuation, so the same
+  situation written on two entries is one switch. A stored `conditionGroup` is an older
+  name for it and still turns it on. Switching one writes the word key and removes its
+  older names, while another situation that shared such a name stays as it was. The sheet
+  and the REST switches both go through `storedAfter`. "unless X" is its own situation, the alternative to X.
+- **Left on from the sheet** they are saved in `characters.activeConditionGroups` through
+  the root outbox, and count everywhere until ended. The sign beside a number opens the
+  switches that would change it; the header lists what is on, and the Conditions menu
+  lists every situation.
+- **Pressed in a roll** they apply to that roll and carry to its damage roll. A situation
+  left on or ended on the sheet in between counts there too, as the newer choice. Nothing is
+  saved. Chips also hold numbers ("helpers") and amounts the player picks.
+- `buildCharacterDetail(input, state?)` calculates the sheet for any set of situations.
+  A roll rebuilds it through the client-only `rebuild`, so a chip shows the change the
+  whole sheet would show, and a rule never counts twice. `detail.situations` lists them.
+  These sheets are kept while the calculation's inputs stay the same (`sameCalculation`);
+  the combat row, with HP and FP, is not one of them. The agent character view has no
+  `rebuild`, so it offers only rules for the roll, its damage and its time.
+- Under an attack the base is the level with whatever situation gives one, and each other
+  situation is named with what it adds.
+- Alternatives release each other: other values of one question, the tasks of one skill's
+  defaults, and rules in one exclusive group, by the first thing the player answers that
+  tells two of them apart.
+- "to the roll" reaches skill, action, technique and attack rolls. "to the skill level"
+  also reaches defenses and anything defaulting from the skill. Time is shown, never
+  calculated. Contest amounts are offered on a plain roll but start off.
+- Something the sheet already knows (skill and trait levels, TL, campaign facts) is not
+  asked. A rule comparing with a trait or skill the character lacks does not apply.
+- Left on from the sheet, a chosen amount counts at its mildest value and a number at the
+  smallest that makes the rule true; the roll sets either.
+
 ## Resolution and duration
 
 `domain/activeEffects.ts` is shared by server and browser. Active, non-expired
 numeric declarations enter the same attribute/skill/weapon pipeline as traits.
 Capabilities have stable keys, labels, optional parameters and sense/resistance/
 capability kinds; they appear in a separate summary, never as guessed numeric stats.
-Overview → Conditional effects lists named condition groups declared by owned
-trait effects and active-effect numeric/capability declarations. It is absent
-when there are no groups, and its compact disclosure explains these sources.
-Checking a group saves `activeConditionGroups` through the root character outbox
-and enables declarations requiring that group; unchecking disables them. This
-same control is also available inside Combat → Active Effects. The condition
-group is a player-controlled rules gate, independent of Current Status conditions such
-as Stunned. An inactive or expired active-effect instance still requires
-activation in Combat → Active Effects before its checked group can contribute.
+An inactive or expired instance still needs activating in Combat → Active Effects
+before a situation it names can contribute.
 
 Stacking uses explicit keys, never display names. Additive keeps every contribution.
 Highest selects the greatest signed value per exact target/selector and deduplicates
@@ -161,19 +192,17 @@ fixed TL and `chosen when learned` a required one.
   remain unapplied until the player/GM supplies one.
 - Bounded predicates over task, equipment, environment, familiarity, movement, TL,
   character, skill, trait and campaign inputs. Unknown or false context never
-  silently applies a rule. No arbitrary formulas, scripts or prose are executed.
+  silently applies a rule: the roll asks for it instead. No arbitrary formulas, scripts or prose are executed.
 - Per-rule and accumulated-group floors/caps and deterministic additive, highest, lowest or explicitly
   chosen exclusive groups. Mixed group policies remain unapplied with a diagnostic.
   Fractional calculated modifiers truncate toward zero before becoming skill levels.
 - Separate base-level, task-roll, contest, damage and time destinations. Task and
-  contest modifiers affect the roll preview only. Damage/time declarations are
-  displayed for adjudication; they do not silently mutate other character fields.
+  contest modifiers affect rolls only, and damage modifiers the damage roll. Time is
+  displayed for adjudication.
 
 Skill actions appear separately from notes and describe skill/attribute/other-skill
 roll bases, time, resource costs, contests and bounded outcomes. Numeric actions
-open the shared roll sheet with source text and required-context controls. Roll
-previews retain the base target, per-rule provenance, applicability and choice
-status. Time/cost/outcome previews do not automatically spend resources or adjudicate
+open the shared roll sheet with the same chips as the skill. Time/cost/outcome previews do not automatically spend resources or adjudicate
 an opponent's contest; prose-only procedures remain explicit and expose their
 structured details without offering a fabricated roll. After a roll, the shared
 outcome evaluator selects matching success/failure/critical and signed-margin

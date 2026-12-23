@@ -6,6 +6,7 @@
 import type { LibrarySectionKey } from '../../schemas/campaignLibrary.ts';
 import { canonicalLibraryKey } from '../libraryIdentity.ts';
 import type { RuleFix, RuleNote, RuleRead } from '../ruleText.ts';
+import type { Marker } from './clauses.ts';
 
 export interface EntrySource {
   readonly id: string;
@@ -54,6 +55,14 @@ export interface Misfit {
   readonly start?: number;
   readonly end?: number;
   readonly fixes?: readonly RuleFix[];
+  /** Another line is still to be written, which is no mistake before Save. */
+  readonly missing?: true;
+}
+
+/** Why a line is plain text; `listed` separates items that are each checked on their own. */
+export interface Plain {
+  readonly plain: string;
+  readonly listed?: RegExp;
 }
 
 /**
@@ -85,6 +94,11 @@ export interface EntryLineOf<T> {
   /** Categories whose names are offered while typing. */
   readonly suggests?: readonly LibrarySectionKey[];
   readonly examples: readonly EntryExample[];
+  /**
+   * How the text divides into the clauses the app acts on, or why nothing in it
+   * changes a character.
+   */
+  readonly marks: Marker<T> | Plain;
   readonly rules: (entry: EntryFields, context: EntryContext) => readonly T[];
   readonly write: (rule: T, context: EntryContext) => string | null;
   readonly read: (text: string, context: EntryContext, stored: T | undefined) => RuleRead<T>;
@@ -128,6 +142,7 @@ export interface EntryProblem extends RuleNote {
   readonly line: string;
   readonly label: string;
   readonly index: number;
+  readonly missing?: true;
 }
 export type EntryRead =
   | { readonly ok: true; readonly body: Record<string, unknown> }

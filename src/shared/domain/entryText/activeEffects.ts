@@ -6,6 +6,8 @@ import type {
   activeEffectStacking,
 } from '../../schemas/activeEffects.ts';
 import { sameRule } from '../ruleText.ts';
+import { ruleKey } from '../situations.ts';
+import { amount, explain, oneClause, what, when } from './clauses.ts';
 import { plainLine, publicationLines, refused, tagsLine, understood } from './common.ts';
 import { type EntryFields, type EntryLine, entryLine } from './contract.ts';
 import {
@@ -17,13 +19,16 @@ import {
   quote,
   readCondition,
   readLine,
-  ruleKey,
   writeCondition,
 } from './effects.ts';
 
 // ---------------------------------------------------------------- duration
 
 type Duration = z.infer<typeof activeEffectDuration>;
+const durationText = (duration: Duration) =>
+  duration.kind === 'indefinite'
+    ? 'until ended'
+    : `${duration.amount} ${duration.amount === 1 ? duration.kind.slice(0, -1) : duration.kind}`;
 const lastsLine = entryLine<Duration>({
   id: 'lasts',
   label: 'Lasts',
@@ -33,11 +38,17 @@ const lastsLine = entryLine<Duration>({
     { text: '10 minutes', means: 'Ends by itself after that much time; hours work too.' },
     { text: 'until ended', means: 'Stays until someone switches it off.' },
   ],
+  marks: oneClause((duration) =>
+    explain([
+      [
+        duration.kind === 'indefinite'
+          ? when('ended', 'until')
+          : amount(durationText(duration), 'lasts'),
+      ],
+    ]),
+  ),
   rules: (entry) => (entry.duration ? [entry.duration as Duration] : []),
-  write: (duration) =>
-    duration.kind === 'indefinite'
-      ? 'until ended'
-      : `${duration.amount} ${duration.amount === 1 ? duration.kind.slice(0, -1) : duration.kind}`,
+  write: durationText,
   read: (text) => {
     const typed = plainLine(text).toLowerCase();
     if (/^(?:until (?:ended|removed|cancell?ed|switched off)|indefinite(?:ly)?)$/.test(typed))
@@ -183,6 +194,23 @@ const grantsLine = entryLine<Capability>({
       means: 'A range, and a situation the player switches on.',
     },
   ],
+  marks: oneClause(({ kind, label, parameters = {}, conditionLabel, conditionGroup }) => {
+    const { type, range, notes } = parameters;
+    const situation = conditionLabel ?? conditionGroup?.replaceAll('_', ' ');
+    return explain(
+      [
+        [
+          what(label, KINDS.find(([value]) => value === kind)?.[1] ?? 'ability'),
+          ...(situation ? [when(situation, 'when')] : []),
+        ],
+      ],
+      [
+        ...(type ? [`type ${type}`] : []),
+        ...(range === undefined ? [] : [`${range} ${range === 1 ? 'yard' : 'yards'}`]),
+        ...(notes ? [notes] : []),
+      ],
+    );
+  }),
   rules: (entry) => (entry.capabilities as Capability[] | undefined) ?? [],
   write: (rule) => {
     if (rule.conditionLabel !== undefined && !rule.conditionGroup) return null;
@@ -289,6 +317,17 @@ export function repeatLine(options: {
     label: 'With other',
     owns: [field],
     examples: options.examples,
+    marks: oneClause(({ kind, key, own }) =>
+      explain([
+        [
+          what(key === null ? 'this name' : (own ?? key.replaceAll('_', ' ')), noun),
+          when(
+            { highest: 'the highest', additive: 'all of them', replace: 'the newest' }[kind],
+            'counts',
+          ),
+        ],
+      ]),
+    ),
     rules: (entry) => {
       if (entry[field] == null) return [];
       const repeat = stored(entry, ownKey(entry));

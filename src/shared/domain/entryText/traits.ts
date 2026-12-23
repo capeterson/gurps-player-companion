@@ -1,9 +1,11 @@
 import { legacyTraitCalculation } from '../calculation.ts';
 import { type TraitCostLine, readTraitCost, sameRule, writeTraitCost } from '../ruleText.ts';
-import { plainLine, publicationLines, refused, tagsLine, understood } from './common.ts';
+import { amount, explain, oneClause, what, when, word } from './clauses.ts';
+import { plainLine, publicationLines, refused, ruleTagsLine, understood } from './common.ts';
 import { type EntryFields, type EntryLine, entryLine } from './contract.ts';
 import { givesLines } from './effects.ts';
 import { traitOptionLines } from './traitOptions.ts';
+import { plain } from './words.ts';
 
 const KINDS = [
   ['advantage', 'Advantage'],
@@ -19,6 +21,9 @@ const kindLine = entryLine<string>({
   owns: ['kind'],
   required: 'Advantage',
   examples: KINDS.map(([, label]) => ({ text: label, means: `Listed among ${label}s.` })),
+  marks: oneClause((kind) =>
+    explain([[what(KINDS.find(([value]) => value === kind)?.[1] ?? '', 'type')]]),
+  ),
   rules: (entry) => [String(entry.kind)],
   write: (kind) => KINDS.find(([value]) => value === kind)?.[1] ?? null,
   read: (text) => {
@@ -66,6 +71,18 @@ const costLine = entryLine<TraitCostLine | null>({
     { text: '5 points + 10/level', means: '5 points at level 0, then 10 for each level.' },
     { text: '2/level, up to level 4', means: 'Bought in levels, with a limit.' },
   ],
+  marks: oneClause((cost) => {
+    if (!cost) return null;
+    const { basePoints, pointsPerLevel, maxLevel } = cost;
+    return explain([
+      [
+        ...(basePoints || pointsPerLevel === null ? [amount(plain(basePoints), 'points')] : []),
+        ...(basePoints && pointsPerLevel !== null ? [word('+')] : []),
+        ...(pointsPerLevel === null ? [] : [amount(plain(pointsPerLevel), 'each level')]),
+        ...(maxLevel === null ? [] : [when(`level ${maxLevel}`, 'up to')]),
+      ],
+    ]);
+  }),
   rules: (entry) => [costOf(entry)],
   write: (cost) => (cost ? writeTraitCost(cost) : null),
   read: (text) => readTraitCost(text),
@@ -102,6 +119,16 @@ export const traitLines: readonly EntryLine[] = [
   costLine,
   ...traitOptionLines,
   ...givesLines,
-  tagsLine,
+  ruleTagsLine((tag, context) =>
+    context
+      .entries('modifiers')
+      .flatMap(({ name, applicability }) =>
+        (
+          applicability as { traitTags?: readonly string[] } | null | undefined
+        )?.traitTags?.includes(tag)
+          ? [{ text: String(name), link: { section: 'modifiers' as const, name: String(name) } }]
+          : [],
+      ),
+  ),
   ...publicationLines,
 ];

@@ -1,6 +1,13 @@
 import { sameRule } from '../ruleText.ts';
+import { type Marker, amount, explain, oneClause } from './clauses.ts';
 import { LEAVE_OUT, refused, saysNothing, understood } from './common.ts';
-import { type EntryContext, type EntryLine, type EntryLineOf, entryLine } from './contract.ts';
+import {
+  type EntryContext,
+  type EntryLine,
+  type EntryLineOf,
+  type Plain,
+  entryLine,
+} from './contract.ts';
 
 const fold = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 export const sameName = (a: string, b: string) => fold(a) === fold(b);
@@ -64,6 +71,7 @@ export const proseLine = (options: {
   /** The text is a name others match, so "none" would be one. */
   isName?: true;
   examples: EntryLine['examples'];
+  marks: Marker<string> | Plain;
 }): EntryLine =>
   exactLine<string>({
     id: options.id,
@@ -71,6 +79,7 @@ export const proseLine = (options: {
     owns: [options.field],
     block: true,
     examples: options.examples,
+    marks: options.marks,
     rules: (entry) => {
       const text = entry[options.field];
       return typeof text === 'string' && text.trim() ? [text] : [];
@@ -94,6 +103,8 @@ export const choiceLine = <T extends string>(options: {
   required: string;
   choices: readonly (readonly [T, string])[];
   examples: EntryLine['examples'];
+  /** What the choice settles, in a word. */
+  caption: string;
 }): EntryLine =>
   exactLine<T>({
     id: options.id,
@@ -101,6 +112,11 @@ export const choiceLine = <T extends string>(options: {
     owns: [options.field],
     required: options.required,
     examples: options.examples,
+    marks: oneClause((value) =>
+      explain([
+        [amount(options.choices.find(([choice]) => choice === value)?.[1] ?? '', options.caption)],
+      ]),
+    ),
     rules: (entry) => [entry[options.field] as T],
     forms: (value) =>
       options.choices.filter(([choice]) => choice === value).map(([, words]) => words),
