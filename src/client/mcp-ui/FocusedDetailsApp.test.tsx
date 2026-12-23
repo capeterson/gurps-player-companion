@@ -42,6 +42,24 @@ describe('focused MCP cards', () => {
     expect(screen.queryByRole('button', { name: `Edit ${bladeName}` })).toBeNull();
   });
 
+  it('applies the campaign LC setting to both the focused item and its nested disclosures', () => {
+    const data = mcpInventoryItem();
+    show({
+      ...data,
+      enforceLegalityClass: false,
+      item: { ...data.item, techLevel: { min: 0, max: 0 }, legalityClass: 0 },
+      contents: data.contents.map((item) => ({
+        ...item,
+        superscience: true,
+        legalityClass: 4,
+      })),
+    });
+    expect(screen.getByText('TL 0')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: `View ${bladeName}` }));
+    expect(screen.getByText('Superscience')).toBeVisible();
+    expect(screen.queryByText(/LC [04]/)).toBeNull();
+  });
+
   it('distinguishes an empty container from a leaf item', () => {
     const data = mcpInventoryItem();
     show({ ...data, contents: [] });

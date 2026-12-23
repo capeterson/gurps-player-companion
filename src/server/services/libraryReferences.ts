@@ -239,6 +239,11 @@ export async function prepareLibraryReference<T extends Record<string, unknown>>
       message: 'Resolved modifiers must be saved with a pricing resolution',
     });
   const { parent, campaign, membership } = await lockLibraryReferenceScope(tx, characterId, userId);
+  // A queued acquisition or edit can arrive after the GM turns LC off.
+  // Omit the column so inserts default to null and updates keep saved LC.
+  // Group gear takes bypass adoption and copy the already-owned item.
+  if (kind === 'items' && campaign?.enforceLegalityClass === false)
+    (values as Record<string, unknown>).legalityClass = undefined;
   if (
     values[cfg.field] === undefined &&
     values.pricingResolution === undefined &&

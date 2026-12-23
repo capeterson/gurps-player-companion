@@ -1,4 +1,5 @@
 import { promotedInventoryLocation } from '../../shared/domain/inventoryAvailability.ts';
+import { sharedGearRatings } from '../../shared/domain/sharedGear.ts';
 import { campaignMediaPatch } from '../../shared/schemas/media.ts';
 import { prepareActiveEffects } from './activeEffects.ts';
 import {
@@ -1167,6 +1168,11 @@ async function dispatchLoadout(
 
 const reviewedRemoval = sharedGearOut.omit({ revision: true, createdAt: true, updatedAt: true });
 
+function sharedGearRemovalSnapshot(value: unknown) {
+  const entry = reviewedRemoval.parse(value);
+  return { ...entry, ...sharedGearRatings(entry) };
+}
+
 /**
  * Group gear writes share REST's services (services/sharedGear.ts). Any
  * campaign member may write while the campaign has group gear turned on; the
@@ -1237,7 +1243,10 @@ async function dispatchSharedGear(
         if (
           (op.baseRevision !== undefined && op.baseRevision !== latest.revision) ||
           (op.prevValue !== undefined &&
-            !isDeepStrictEqual(reviewedRemoval.parse(op.prevValue), reviewedRemoval.parse(latest)))
+            !isDeepStrictEqual(
+              sharedGearRemovalSnapshot(op.prevValue),
+              sharedGearRemovalSnapshot(latest),
+            ))
         )
           return {
             clientOpId: op.clientOpId,
@@ -1268,13 +1277,16 @@ async function dispatchSharedGear(
       ? appliedOutcome(op, Number(entry.revision))
       : { clientOpId: op.clientOpId, status: 'applied' };
   }
-  await lockGroupGearCampaign(tx, campaignId, ctx.userId);
+  const campaign = await lockGroupGearCampaign(tx, campaignId, ctx.userId);
   return patchEntity({
     op,
     userId: ctx.userId,
     entityClass: 'campaign_shared_item',
     tx,
     table: campaignSharedItems,
+    prepareUpdates: async (updates) => {
+      if (!campaign.enforceLegalityClass) updates.legalityClass = undefined;
+    },
     childWhere: () => sharedGearWhere(campaignId, op.entityId),
     valueTransform: (field, value) => (NUMERIC_INVENTORY_FIELDS.has(field) ? String(value) : value),
     latestEntityOut: sharedGearRowOut,

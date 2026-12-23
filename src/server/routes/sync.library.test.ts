@@ -501,7 +501,11 @@ describe('library classes through /sync/cursor', () => {
     const campaignId = await createCampaign(owner.accessToken, true);
     const creates: Array<[string, string, Record<string, unknown>]> = [
       ['campaign_library_trait', 'traits', { name: 'Luck', kind: 'advantage' }],
-      ['campaign_library_spell', 'spells', { name: 'Light' }],
+      [
+        'campaign_library_spell',
+        'spells',
+        { name: 'Test Ward', spellClasses: ['Resisted', 'Area'], resistedBy: 'Will−2;  HT' },
+      ],
       ['campaign_library_item', 'items', { name: 'Rope', weightLbs: 1.5, cost: 5 }],
       ['campaign_library_enchantment', 'enchantments', { name: 'Accuracy' }],
       [
@@ -526,9 +530,16 @@ describe('library classes through /sync/cursor', () => {
       expect(changes).toEqual([
         expect.objectContaining({ data: expect.objectContaining({ name: body.name, campaignId }) }),
       ]);
+      if (entityClass === 'campaign_library_spell') {
+        expect(changes[0]?.data).toMatchObject({
+          spellClasses: body.spellClasses,
+          resistedBy: body.resistedBy,
+        });
+      }
+      if (entityClass === 'campaign_library_item') {
+        // Decimal columns arrive as numbers, matching the REST projection.
+        expect(changes[0]?.data).toMatchObject({ weightLbs: 1.5, cost: 5 });
+      }
     }
-    const [item] = (await pull(owner.accessToken, 'campaign_library_item')).changes;
-    // Decimal columns arrive as numbers, matching the REST projection.
-    expect(item?.data).toMatchObject({ weightLbs: 1.5, cost: 5 });
   });
 });

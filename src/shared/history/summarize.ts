@@ -81,6 +81,7 @@ const CAMPAIGN_FIELD_LABELS: Record<string, string> = {
   disadvantageCap: 'Disadvantage cap',
   quirkCap: 'Quirk cap',
   enforceAttributeCaps: 'Attribute caps',
+  enforceLegalityClass: 'Legality Class',
   shareCharacterSheets: 'Sheet sharing',
   allowGmCharacterEditing: 'GM character editing',
   experimentalTurnTracker: 'Experimental turn tracker',
@@ -568,8 +569,8 @@ function summarizeCampaign(
       msgs.push(`Experimental turn tracker ${c.newValue ? 'enabled' : 'disabled'}`);
     } else if (c.field === 'experimentalActiveEffects') {
       msgs.push(`Experimental active effects ${c.newValue ? 'enabled' : 'disabled'}`);
-    } else if (c.field === 'enforceAttributeCaps') {
-      msgs.push(`Attribute caps ${c.newValue ? 'enabled' : 'disabled'}`);
+    } else if (c.field === 'enforceAttributeCaps' || c.field === 'enforceLegalityClass') {
+      msgs.push(`${label} ${c.newValue !== false ? 'enabled' : 'disabled'}`);
     } else {
       msgs.push(`${label} ${displayValue(c.oldValue)} → ${displayValue(c.newValue)}`);
     }

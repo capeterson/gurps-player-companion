@@ -97,6 +97,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   houseRules: 'House rules',
   skillPrerequisitePolicy: 'Skill prerequisite policy',
   enforceAttributeCaps: 'Attribute caps',
+  enforceLegalityClass: 'Legality Class',
   shareCharacterSheets: 'Sheet sharing',
   allowGmCharacterEditing: 'GM character editing',
   pointTarget: 'Point target',

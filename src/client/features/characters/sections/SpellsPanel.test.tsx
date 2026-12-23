@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildSpellOut } from '../../../../shared/domain/characterDetail.ts';
+import type { LibrarySpellOut } from '../../../../shared/schemas/campaignLibrary.ts';
 import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
-import type { SpellOut } from '../../../../shared/schemas/spell.ts';
+import { MAX_SPELL_RESISTANCE_LENGTH, type SpellOut } from '../../../../shared/schemas/spell.ts';
 import { getLocalDb } from '../../../db/dexie.ts';
 import { ToastProvider } from '../../../lib/toast.tsx';
 import { enqueueCreate, enqueueDelete, enqueueFieldPatch } from '../../../sync/outbox.ts';
@@ -19,8 +21,9 @@ vi.mock('../../../sync/outbox.ts', async (importOriginal) => ({
   enqueueDelete: enqueueDeleteMock,
   enqueueFieldPatch: enqueueFieldPatchMock,
 }));
+const fetchLibrarySpellsMock = vi.hoisted(() => vi.fn<() => Promise<LibrarySpellOut[]>>());
 vi.mock('./useLibraryFetcher.ts', () => ({
-  useLibraryFetcher: () => ({ fetchOptions: async () => [] }),
+  useLibraryFetcher: () => ({ fetchOptions: fetchLibrarySpellsMock }),
 }));
 
 const CHARACTER_ID = '0193b3c0-f1f0-7000-8000-00000000a201';
@@ -121,6 +124,7 @@ beforeEach(() => {
   enqueueCreateMock.mockReset().mockResolvedValue(undefined);
   enqueueDeleteMock.mockReset().mockResolvedValue(undefined);
   enqueueFieldPatchMock.mockReset().mockResolvedValue(undefined);
+  fetchLibrarySpellsMock.mockReset().mockResolvedValue([]);
 });
 afterEach(async () => {
   await getLocalDb().characterSpells.delete(SPELL_ONE);
@@ -141,6 +145,8 @@ describe('SpellsPanel reading and table controls', () => {
     expect(dialog).toBeVisible();
     expect(within(dialog).getByText('Casting cost')).toBeVisible();
     expect(within(dialog).getByText('Duration')).toBeVisible();
+    expect(within(dialog).queryByText(/Class:/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Resisted by:/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Fireball name')).not.toBeVisible();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close spell reference' }));
     expect(dialog).not.toBeVisible();
@@ -268,6 +274,46 @@ describe('SpellsPanel reading and table controls', () => {
     );
   });
 
+  it('snapshots the ordered classes and resistance wording of a spell acquired from the library', async () => {
+    const user = userEvent.setup();
+    const library: LibrarySpellOut = {
+      id: SPELL_TWO,
+      campaignId: '0193b3c0-f1f0-7000-8000-00000000a205',
+      name: 'Glass Signal',
+      college: 'Light',
+      spellClasses: ['Information', 'Area'],
+      resistedBy: 'Will−2;  or HT (see text).',
+      difficulty: 'H',
+      baseEnergyCost: 2,
+      maintenanceCost: null,
+      castingTime: null,
+      duration: null,
+      prerequisites: null,
+      description: null,
+      source: null,
+      createdAt: '2026-09-29T00:00:00.000Z',
+      updatedAt: '2026-09-29T00:00:00.000Z',
+    };
+    fetchLibrarySpellsMock.mockResolvedValue([library]);
+    renderPanel(makeCharacter([], { campaignId: library.campaignId }));
+    await user.click(screen.getByRole('button', { name: '+ Add spell' }));
+    await user.type(screen.getByRole('combobox', { name: 'Spell' }), 'Glass');
+    await user.click(await screen.findByRole('option', { name: /Glass Signal/ }));
+    await user.click(screen.getByRole('button', { name: /^Add$/ }));
+    await waitFor(() =>
+      expect(enqueueCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entityClass: 'character_spell',
+          attemptedValue: expect.objectContaining({
+            librarySpellId: library.id,
+            spellClasses: ['Information', 'Area'],
+            resistedBy: 'Will−2;  or HT (see text).',
+          }),
+        }),
+      ),
+    );
+  });
+
   it.each([
     { field: 'Pts', value: '0', issue: /points/ },
     { field: 'Cost', value: '-1', issue: /baseEnergyCost/ },
@@ -293,6 +339,222 @@ describe('SpellsPanel reading and table controls', () => {
 });
 
 describe('SpellsPanel row drafts', () => {
+  it('keeps invalid resistance drafts, saves the wording, and removes the reference when cleared', async () => {
+    const original = makeSpell(SPELL_ONE, 'Glass Signal', 2, 3, 1, {
+      spellClasses: ['Regular'],
+      resistedBy: 'Will',
+    });
+    const spells = getLocalDb().characterSpells;
+    await spells.put({ ...original, revision: 1 });
+    enqueueFieldPatchMock.mockImplementation(async ({ entityId, fieldPath, attemptedValue }) => {
+      await spells.update(entityId, { [fieldPath]: attemptedValue });
+    });
+    const { rerender } = renderPanel(makeCharacter([original]));
+    editSpell('Glass Signal');
+    const input = screen.getByRole('textbox', { name: 'Glass Signal resisted by' });
+    expect(input).toHaveValue('Will');
+
+    for (const [invalid, error] of [
+      ['Will\nor HT', /one line/],
+      ['a'.repeat(MAX_SPELL_RESISTANCE_LENGTH + 1), new RegExp(`${MAX_SPELL_RESISTANCE_LENGTH}`)],
+    ] as const) {
+      fireEvent.change(input, { target: { value: invalid } });
+      fireEvent.blur(input);
+      expect(input).toHaveAccessibleDescription(error);
+      expect(input).toHaveValue(invalid);
+      expect(enqueueFieldPatch).not.toHaveBeenCalled();
+    }
+    clickOneOfDuplicateActions('Done editing Glass Signal');
+    editSpell('Glass Signal');
+    expect(input).toHaveValue('a'.repeat(MAX_SPELL_RESISTANCE_LENGTH + 1));
+
+    const wording = 'Will−2;  or HT (see text).';
+    fireEvent.change(input, { target: { value: ` ${wording} ` } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(input).toHaveValue(wording));
+    const saved = await spells.get(SPELL_ONE);
+    expect(saved?.resistedBy).toBe(wording);
+    expect(enqueueFieldPatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ humanName: 'Glass Signal resisted by' }),
+    );
+    rerender(
+      <MagicSection
+        character={makeCharacter([{ ...original, resistedBy: saved?.resistedBy }])}
+        canWrite
+      />,
+    );
+    expect(input).toHaveAttribute('aria-invalid', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Read Glass Signal' }));
+    const reference = screen.getByRole('dialog', { name: 'Spell reference: Glass Signal' });
+    const resistance = within(reference).getByText(/^Resisted by:/);
+    expect(resistance).toBeVisible();
+    expect(resistance.textContent).toBe(`Resisted by: ${wording}`);
+    expect(resistance.previousElementSibling).toHaveTextContent('Class: Regular');
+    fireEvent.click(within(reference).getByRole('button', { name: 'Close spell reference' }));
+
+    fireEvent.change(input, { target: { value: '  ' } });
+    fireEvent.blur(input);
+    await waitFor(async () => expect((await spells.get(SPELL_ONE))?.resistedBy).toBeNull());
+    rerender(
+      <MagicSection character={makeCharacter([{ ...original, resistedBy: null }])} canWrite />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Read Glass Signal' }));
+    expect(
+      within(screen.getByRole('dialog', { name: 'Spell reference: Glass Signal' })).queryByText(
+        /^Resisted by:/,
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it('flashes and explains a failed resistance save and restores the recorded wording', async () => {
+    const original = makeSpell(SPELL_ONE, 'Glass Signal', 2, 3, 1, { resistedBy: 'Will' });
+    await getLocalDb().characterSpells.put({ ...original, revision: 1 });
+    enqueueFieldPatchMock.mockRejectedValueOnce(new Error('storage unavailable'));
+    renderPanel(makeCharacter([original]));
+    editSpell('Glass Signal');
+    const input = screen.getByRole('textbox', { name: 'Glass Signal resisted by' });
+    fireEvent.change(input, { target: { value: 'HT' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(input).toHaveValue('Will'));
+    expect(input).toHaveAttribute('data-flashing', 'true');
+    expect(
+      screen.getByText("Couldn't save Glass Signal resisted by — storage unavailable"),
+    ).toBeVisible();
+  });
+
+  it('queues a later resistance edit without blocking an independent points edit', async () => {
+    const original = makeSpell(SPELL_ONE, 'Glass Signal', 2, 3, 1, { resistedBy: 'Will' });
+    const spells = getLocalDb().characterSpells;
+    await spells.put({ ...original, revision: 1 });
+    const firstSave = Promise.withResolvers<void>();
+    enqueueFieldPatchMock.mockImplementation(async ({ entityId, fieldPath, attemptedValue }) => {
+      if (fieldPath === 'resistedBy' && attemptedValue === 'HT') await firstSave.promise;
+      await spells.update(entityId, { [fieldPath]: attemptedValue });
+    });
+    renderPanel(makeCharacter([original]));
+    editSpell('Glass Signal');
+    const resistance = screen.getByRole('textbox', { name: 'Glass Signal resisted by' });
+    fireEvent.change(resistance, { target: { value: 'HT' } });
+    fireEvent.blur(resistance);
+    fireEvent.change(resistance, { target: { value: 'IQ or Will' } });
+    fireEvent.blur(resistance);
+    const points = screen.getByRole('textbox', { name: 'Glass Signal points' });
+    fireEvent.change(points, { target: { value: '4' } });
+    fireEvent.blur(points);
+
+    try {
+      await waitFor(async () => expect((await spells.get(SPELL_ONE))?.points).toBe(4));
+      expect(resistance).toHaveValue('IQ or Will');
+      expect((await spells.get(SPELL_ONE))?.resistedBy).toBe('Will');
+    } finally {
+      await act(async () => firstSave.resolve());
+    }
+    await waitFor(async () => expect((await spells.get(SPELL_ONE))?.resistedBy).toBe('IQ or Will'));
+  });
+
+  it('preserves invalid class text, saves a correction, and clears the class with blank input', async () => {
+    const original = makeSpell(SPELL_ONE, 'Glass Signal', 2, 3, 1, {
+      spellClasses: ['Regular'],
+    });
+    const spells = getLocalDb().characterSpells;
+    await spells.put({ ...original, revision: 1 });
+    enqueueFieldPatchMock.mockImplementation(async ({ entityId, fieldPath, attemptedValue }) => {
+      await spells.update(entityId, { [fieldPath]: attemptedValue });
+    });
+    const { rerender } = renderPanel(makeCharacter([original]));
+    editSpell('Glass Signal');
+    const input = screen.getByRole('textbox', { name: 'Glass Signal spell class' });
+    expect(input).toHaveValue('Regular');
+
+    fireEvent.change(input, { target: { value: 'Regular, unknown' } });
+    fireEvent.blur(input);
+    expect(input).toHaveAccessibleDescription(/Unknown spell class/);
+    expect(input).toHaveValue('Regular, unknown');
+    expect(enqueueFieldPatch).not.toHaveBeenCalled();
+    clickOneOfDuplicateActions('Done editing Glass Signal');
+    editSpell('Glass Signal');
+    expect(input).toHaveValue('Regular, unknown');
+
+    fireEvent.change(input, { target: { value: 'information, area' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(input).toHaveValue('Information, Area'));
+    const corrected = (await spells.get(SPELL_ONE))?.spellClasses;
+    rerender(
+      <MagicSection
+        character={makeCharacter([{ ...original, spellClasses: corrected }])}
+        canWrite
+      />,
+    );
+    expect(input).toHaveAttribute('aria-invalid', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Read Glass Signal' }));
+    const reference = screen.getByRole('dialog', { name: 'Spell reference: Glass Signal' });
+    expect(within(reference).getByText('Class: Information, Area')).toBeVisible();
+    fireEvent.click(within(reference).getByRole('button', { name: 'Close spell reference' }));
+
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    await waitFor(async () => expect((await spells.get(SPELL_ONE))?.spellClasses).toBeNull());
+    rerender(
+      <MagicSection character={makeCharacter([{ ...original, spellClasses: null }])} canWrite />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Read Glass Signal' }));
+    expect(
+      within(screen.getByRole('dialog', { name: 'Spell reference: Glass Signal' })).queryByText(
+        /Class:/,
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it('flashes and explains a failed class save and restores the recorded class', async () => {
+    const original = makeSpell(SPELL_ONE, 'Glass Signal', 2, 3, 1, {
+      spellClasses: ['Regular'],
+    });
+    await getLocalDb().characterSpells.put({ ...original, revision: 1 });
+    enqueueFieldPatchMock.mockRejectedValueOnce(new Error('storage unavailable'));
+    renderPanel(makeCharacter([original]));
+    editSpell('Glass Signal');
+    const input = screen.getByRole('textbox', { name: 'Glass Signal spell class' });
+    fireEvent.change(input, { target: { value: 'Area' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(input).toHaveValue('Regular'));
+    expect(input).toHaveAttribute('data-flashing', 'true');
+    expect(
+      screen.getByText("Couldn't save Glass Signal spell class — storage unavailable"),
+    ).toBeVisible();
+  });
+
+  it('queues a later class correction without blocking an independent points edit', async () => {
+    const original = makeSpell(SPELL_ONE, 'Glass Signal');
+    const spells = getLocalDb().characterSpells;
+    await spells.put({ ...original, revision: 1 });
+    const firstSave = Promise.withResolvers<void>();
+    enqueueFieldPatchMock.mockImplementation(async ({ entityId, fieldPath, attemptedValue }) => {
+      if (fieldPath === 'spellClasses' && attemptedValue[0] === 'Area') await firstSave.promise;
+      await spells.update(entityId, { [fieldPath]: attemptedValue });
+    });
+    renderPanel(makeCharacter([original]));
+    editSpell('Glass Signal');
+    const classes = screen.getByRole('textbox', { name: 'Glass Signal spell class' });
+    fireEvent.change(classes, { target: { value: 'Area' } });
+    fireEvent.blur(classes);
+    fireEvent.change(classes, { target: { value: 'Information, Area' } });
+    fireEvent.blur(classes);
+    const points = screen.getByRole('textbox', { name: 'Glass Signal points' });
+    fireEvent.change(points, { target: { value: '4' } });
+    fireEvent.blur(points);
+
+    try {
+      await waitFor(async () => expect((await spells.get(SPELL_ONE))?.points).toBe(4));
+      expect(classes).toHaveValue('Information, Area');
+      expect((await spells.get(SPELL_ONE))?.spellClasses).toBeNull();
+    } finally {
+      await act(async () => firstSave.resolve());
+    }
+    await waitFor(async () =>
+      expect((await spells.get(SPELL_ONE))?.spellClasses).toEqual(['Information', 'Area']),
+    );
+  });
+
   it('retains row drafts when editing is closed and reopened, and commits a successful field patch', async () => {
     renderPanel(makeCharacter([makeSpell(SPELL_ONE, 'Fireball')]));
     editSpell();
@@ -594,6 +856,25 @@ describe('SpellsPanel row layout', () => {
 });
 
 describe('SpellsPanel casting availability', () => {
+  it('keeps class and resistance off the summary and out of the unchanged energy payment dialog', () => {
+    renderPanel(
+      makeCharacter([
+        makeSpell(SPELL_ONE, 'Glass Signal', 2, 3, 1, {
+          spellClasses: ['Blocking', 'Information'],
+          resistedBy: 'Will−2 (see text)',
+        }),
+      ]),
+    );
+    const row = screen.getByRole('rowgroup', { name: 'Glass Signal' });
+    const [summary] = within(row).getAllByRole('row');
+    if (!summary) throw new Error('Missing Glass Signal summary row');
+    expect(summary).not.toHaveTextContent(/Blocking|Information|Will−2/);
+    clickOneOfDuplicateActions('Cast Glass Signal');
+    const payment = screen.getByRole('dialog', { name: 'Cast Glass Signal' });
+    expect(within(payment).getByRole('button', { name: 'Pay 3 energy' })).toBeVisible();
+    expect(within(payment).queryByText(/Blocking|Information|Will−2/)).not.toBeInTheDocument();
+  });
+
   it('keeps Cast unavailable for legacy no-default spells and unknown/no mana', () => {
     const zeroPoint = makeSpell(SPELL_ZERO, 'Unlearned', 0, 1, null, { level: null });
     const normal = renderPanel(makeCharacter([makeSpell(SPELL_ONE, 'Fireball'), zeroPoint]));

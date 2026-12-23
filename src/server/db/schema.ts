@@ -17,6 +17,7 @@ import {
   bigint,
   bigserial,
   boolean,
+  check,
   date,
   doublePrecision,
   foreignKey,
@@ -51,6 +52,7 @@ import type {
 import type { TempEffect } from '../../shared/schemas/character.ts';
 import type { TraitEffect } from '../../shared/schemas/effects.ts';
 import type { CombatantConditionsField, EffectDuration } from '../../shared/schemas/encounter.ts';
+import type { ItemTechLevel } from '../../shared/schemas/equipmentRatings.ts';
 import type {
   ArmorData,
   EnchantmentApplicability,
@@ -74,6 +76,7 @@ import type { SharedGearDetails } from '../../shared/schemas/sharedGear.ts';
 import type { SkillPrerequisite, SkillTechLevelPolicy } from '../../shared/schemas/skill.ts';
 import type { SituationalModifier } from '../../shared/schemas/skill.ts';
 import type { SkillProcedures } from '../../shared/schemas/skillProcedures.ts';
+import type { SpellClasses } from '../../shared/schemas/spellClasses.ts';
 import { TECHNIQUE_DIFFICULTIES } from '../../shared/schemas/technique.ts';
 import {
   DEFAULT_DARK_THEME,
@@ -494,6 +497,7 @@ export const campaigns = pgTable(
       .default('normal'),
     /** Campaign-wide tech level (Basic Set p. 513); characters no longer set their own. */
     techLevel: smallint('tech_level'),
+    enforceLegalityClass: boolean('enforce_legality_class').notNull().default(true),
     /** Enforce purchased DX/IQ/HT and Will/Per caps from Basic Set pp. B14-B16. */
     enforceAttributeCaps: boolean('enforce_attribute_caps').notNull().default(true),
     /**
@@ -901,6 +905,9 @@ export const inventoryItems = pgTable(
     quantity: integer('quantity').notNull().default(1),
     weightLbs: numeric('weight_lbs').notNull().default('0'),
     cost: numeric('cost').notNull().default('0'),
+    techLevel: jsonb('tech_level').$type<ItemTechLevel>(),
+    superscience: boolean('superscience').notNull().default(false),
+    legalityClass: smallint('legality_class'),
     notes: text('notes'),
     /** Self-references inventory_items.id; FK added by migration (see 0001). */
     parentId: uuid('parent_id'),
@@ -941,6 +948,10 @@ export const inventoryItems = pgTable(
       t.revision,
     ),
     parentIdx: index('inventory_items_parent_idx').on(t.parentId),
+    legalityClassCheck: check(
+      'inventory_items_legality_class_check',
+      sql`${t.legalityClass} BETWEEN 0 AND 4`,
+    ),
   }),
 );
 
@@ -990,6 +1001,8 @@ export const characterSpells = pgTable(
       .references(() => characters.id, { onDelete: 'cascade' }),
     name: varchar('name', { length: 160 }).notNull(),
     college: varchar('college', { length: 80 }),
+    spellClasses: text('spell_classes').array().$type<SpellClasses>(),
+    resistedBy: text('resisted_by'),
     difficulty: varchar('difficulty', { length: 2, enum: ['H', 'VH'] })
       .notNull()
       .default('H'),
@@ -1319,6 +1332,8 @@ export const campaignLibrarySpells = pgTable(
       .references(() => campaigns.id, { onDelete: 'cascade' }),
     name: varchar('name', { length: 160 }).notNull(),
     college: varchar('college', { length: 80 }),
+    spellClasses: text('spell_classes').array().$type<SpellClasses>(),
+    resistedBy: text('resisted_by'),
     difficulty: varchar('difficulty', { length: 2, enum: ['H', 'VH'] })
       .notNull()
       .default('H'),
@@ -1542,6 +1557,9 @@ export const campaignLibraryItems = pgTable(
     defaultQuantity: integer('default_quantity').notNull().default(1),
     weightLbs: numeric('weight_lbs').notNull().default('0'),
     cost: numeric('cost').notNull().default('0'),
+    techLevel: jsonb('tech_level').$type<ItemTechLevel>(),
+    superscience: boolean('superscience').notNull().default(false),
+    legalityClass: smallint('legality_class'),
     description: text('description'),
     source: varchar('source', { length: 40 }),
     isArmor: boolean('is_armor').notNull().default(false),
@@ -1579,6 +1597,10 @@ export const campaignLibraryItems = pgTable(
     campaignRevisionIdx: index('campaign_library_items_campaign_revision_idx').on(
       t.campaignId,
       t.revision,
+    ),
+    legalityClassCheck: check(
+      'campaign_library_items_legality_class_check',
+      sql`${t.legalityClass} BETWEEN 0 AND 4`,
     ),
   }),
 );
@@ -1949,6 +1971,9 @@ export const campaignSharedItems = pgTable(
     quantity: integer('quantity').notNull().default(1),
     weightLbs: numeric('weight_lbs').notNull().default('0'),
     cost: numeric('cost').notNull().default('0'),
+    techLevel: jsonb('tech_level').$type<ItemTechLevel>(),
+    superscience: boolean('superscience').notNull().default(false),
+    legalityClass: smallint('legality_class'),
     notes: text('notes'),
     /** Preserved item data and nested contents, validated by `sharedGearDetails`
      * (src/shared/schemas/sharedGear.ts). */
@@ -1962,6 +1987,10 @@ export const campaignSharedItems = pgTable(
     campaignRevisionIdx: index('campaign_shared_items_campaign_revision_idx').on(
       t.campaignId,
       t.revision,
+    ),
+    legalityClassCheck: check(
+      'campaign_shared_items_legality_class_check',
+      sql`${t.legalityClass} BETWEEN 0 AND 4`,
     ),
   }),
 );

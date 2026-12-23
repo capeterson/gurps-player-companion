@@ -80,6 +80,8 @@ export const campaignOut = z.object({
   techLevel: z.number().int().min(0).max(12).nullable(),
   /** Enforce the purchased-attribute limits from Basic Set pp. B14-B16. */
   enforceAttributeCaps: z.boolean(),
+  /** Whether the campaign uses equipment Legality Class. Omitted legacy values mean enabled. */
+  enforceLegalityClass: z.boolean().optional(),
   /**
    * When false, non-owner members get the minimal "readily apparent"
    * view of other players' character sheets instead of the full
@@ -110,6 +112,7 @@ export const campaignCreate = z.object({
   manaLevel: z.enum(MANA_LEVELS).optional(),
   techLevel: z.number().int().min(0).max(12).nullable().optional(),
   enforceAttributeCaps: z.boolean().optional(),
+  enforceLegalityClass: z.boolean().optional(),
   shareCharacterSheets: z.boolean().optional(),
   allowGmCharacterEditing: z.boolean().optional(),
   skillPrerequisitePolicy: z.enum(['block', 'warn']).optional(),

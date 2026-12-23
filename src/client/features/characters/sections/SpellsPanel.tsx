@@ -7,9 +7,17 @@ import {
   hasMagery,
   mageryLevel,
 } from '../../../../shared/domain/spellCalc.ts';
+import {
+  formatSpellClasses,
+  parseSpellClassText,
+} from '../../../../shared/domain/spellClassText.ts';
 import type { LibrarySpellOut } from '../../../../shared/schemas/campaignLibrary.ts';
 import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
-import { type SpellOut, spellCreate } from '../../../../shared/schemas/spell.ts';
+import {
+  type SpellOut,
+  spellCreate,
+  spellResistanceText,
+} from '../../../../shared/schemas/spell.ts';
 import { Markdown } from '../../../components/markdown/Markdown.tsx';
 import { AppIcon } from '../../../components/ui/AppIcon.tsx';
 import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.tsx';
@@ -119,6 +127,8 @@ function AddSpellForm({
       baseEnergyCost: Number(snapshot.baseEnergyCost),
       ...(library
         ? {
+            spellClasses: library.spellClasses ?? null,
+            ...(library.resistedBy !== undefined ? { resistedBy: library.resistedBy } : {}),
             maintenanceCost: library.maintenanceCost,
             castingTime: library.castingTime,
             duration: library.duration,
@@ -285,6 +295,12 @@ function pluralPoints(points: number) {
   return `${points} ${points === 1 ? 'pt' : 'pts'}`;
 }
 
+function parseResistanceDraft(raw: string) {
+  return !/[\r\n]/.test(raw) && raw.trim() === ''
+    ? { success: true as const, data: null }
+    : spellResistanceText.safeParse(raw);
+}
+
 function SpellRow({
   characterId,
   spell,
@@ -328,6 +344,30 @@ function SpellRow({
     },
     ...rowPatch.draftOptions<number>('baseEnergyCost'),
   });
+  const classErrorId = useId();
+  const [classValidation, setClassValidation] = useState<string | null>(null);
+  const classesField = useDraftField<SpellOut['spellClasses']>({
+    name: `${spell.name} spell class`,
+    serverValue: spell.spellClasses,
+    format: formatSpellClasses,
+    parse: parseSpellClassText,
+    ...rowPatch.draftOptions<SpellOut['spellClasses']>('spellClasses'),
+  });
+  const classError = classValidation ?? classesField.error;
+  const resistanceErrorId = useId();
+  const [resistanceValidation, setResistanceValidation] = useState<string | null>(null);
+  const resistanceField = useDraftField<SpellOut['resistedBy']>({
+    name: `${spell.name} resisted by`,
+    serverValue: spell.resistedBy,
+    format: (value) => value ?? '',
+    parse: (raw) => {
+      const result = parseResistanceDraft(raw);
+      if (!result.success) throw new Error(result.error.issues[0]?.message);
+      return result.data;
+    },
+    ...rowPatch.draftOptions<SpellOut['resistedBy']>('resistedBy', 'resisted by'),
+  });
+  const resistanceError = resistanceValidation ?? resistanceField.error;
   const notesField = useDraftField<string | null>({
     name: `${spell.name} notes`,
     serverValue: spell.notes,
@@ -342,6 +382,8 @@ function SpellRow({
     pointsField.inputProps,
     costField.inputProps,
     difficultyField.selectProps,
+    classesField.inputProps,
+    resistanceField.inputProps,
     notesField.inputProps,
   ]);
   const deletion = useConfirmedEntityDelete({
@@ -525,6 +567,85 @@ function SpellRow({
                 />
               </label>
             </div>
+            <div className="mt-3">
+              <label className="form-control">
+                <span className="label-text text-xs">Class</span>
+                <input
+                  aria-label={`${spell.name} spell class`}
+                  aria-invalid={classError != null}
+                  aria-describedby={classError ? classErrorId : undefined}
+                  className={`${DRAFT_FIELD_CLASS} input input-sm w-full`}
+                  {...classesField.inputProps}
+                  onChange={(event) => {
+                    setClassValidation(null);
+                    classesField.inputProps.onChange(event);
+                  }}
+                  onBlur={(event) => {
+                    try {
+                      parseSpellClassText(event.currentTarget.value);
+                    } catch (error) {
+                      if (!(error instanceof Error)) throw error;
+                      setClassValidation(error.message);
+                      return;
+                    }
+                    setClassValidation(null);
+                    classesField.commit();
+                  }}
+                  onKeyDown={(event) => {
+                    classesField.inputProps.onKeyDown(event);
+                    if (event.defaultPrevented && event.key === 'Escape') setClassValidation(null);
+                  }}
+                />
+              </label>
+              {classError && (
+                <p id={classErrorId} role="alert" className="mt-1 text-xs text-error">
+                  {classError}
+                </p>
+              )}
+            </div>
+            <div className="mt-3">
+              <label className="form-control">
+                <span className="label-text text-xs">Resisted by</span>
+                <textarea
+                  rows={1}
+                  aria-label={`${spell.name} resisted by`}
+                  aria-invalid={resistanceError != null}
+                  aria-describedby={resistanceError ? resistanceErrorId : undefined}
+                  className={`${DRAFT_FIELD_CLASS} textarea textarea-sm w-full`}
+                  value={resistanceField.value}
+                  data-flashing={resistanceField.inputProps['data-flashing']}
+                  data-flash-parity={resistanceField.inputProps['data-flash-parity']}
+                  onChange={(event) => {
+                    setResistanceValidation(null);
+                    resistanceField.setValue(event.currentTarget.value);
+                  }}
+                  onBlur={(event) => {
+                    const result = parseResistanceDraft(event.currentTarget.value);
+                    if (!result.success) {
+                      setResistanceValidation(result.error.issues[0]?.message ?? null);
+                      return;
+                    }
+                    setResistanceValidation(null);
+                    resistanceField.commit();
+                  }}
+                  onKeyDown={(event) => {
+                    resistanceField.inputProps.onKeyDown(event);
+                    if (event.defaultPrevented && event.key === 'Escape') {
+                      setResistanceValidation(null);
+                    }
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    }
+                  }}
+                />
+              </label>
+              {resistanceError && (
+                <p id={resistanceErrorId} role="alert" className="mt-1 text-xs text-error">
+                  {resistanceError}
+                </p>
+              )}
+            </div>
             <label className="form-control mt-3">
               <span className="label-text text-xs">Description &amp; notes (Markdown)</span>
               <textarea
@@ -564,6 +685,7 @@ function SpellReferenceDialog({
   const ref = useDialogState(true);
   const bonusEffects = skillEffectsForRow(effects, spell.name);
   const effectBonus = bonusEffects.reduce((sum, effect) => sum + effect.value, 0);
+  const spellClassText = formatSpellClasses(spell.spellClasses);
   return (
     <dialog
       ref={ref}
@@ -586,8 +708,20 @@ function SpellReferenceDialog({
         <div className="mb-5 min-w-0 [overflow-wrap:anywhere]">
           <h3 className="break-words font-display text-xl">{spell.name}</h3>
           <p className="mt-1 text-xs text-base-content/70">
-            {spell.college ?? 'No college'} · IQ/{spell.difficulty} · {spell.points} points
+            {spell.college ?? 'No college'}
+            {spellClassText && (
+              <>
+                {' · '}
+                <span>Class: {spellClassText}</span>
+              </>
+            )}
+            {' · '}IQ/{spell.difficulty} · {spell.points} points
           </p>
+          {spell.resistedBy != null && (
+            <p className="mt-1 text-xs whitespace-pre-wrap text-base-content/70">
+              Resisted by: {spell.resistedBy}
+            </p>
+          )}
         </div>
         <dl className="my-5 grid grid-cols-2 gap-4 text-sm [overflow-wrap:anywhere]">
           <div>

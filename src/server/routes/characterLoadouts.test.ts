@@ -633,6 +633,8 @@ describe('included loadouts', () => {
 });
 
 describe('loadout quantities', () => {
+  const potionRatings = { techLevel: { min: 5, max: 8 }, superscience: true, legalityClass: 0 };
+
   async function withPotions(label: string) {
     const s = await setup(label);
     const potion = (
@@ -640,7 +642,7 @@ describe('loadout quantities', () => {
         s.token,
         `/characters/${s.characterId}/inventory`,
         'POST',
-        { name: 'Potion', quantity: 5, worn: true },
+        { name: 'Potion', quantity: 5, worn: true, ...potionRatings },
       )
     ).item;
     return { ...s, potion };
@@ -670,12 +672,44 @@ describe('loadout quantities', () => {
     expect(stack).toHaveLength(2);
     const source = stack.find((row) => row.id === s.potion.id);
     const rest = stack.find((row) => row.id !== s.potion.id);
-    expect(source).toMatchObject({ quantity: 2, worn: true, splitFromId: null });
-    expect(rest).toMatchObject({ quantity: 3, externalLocation: 'Inn', splitFromId: s.potion.id });
+    expect(source).toMatchObject({ quantity: 2, worn: true, splitFromId: null, ...potionRatings });
+    expect(rest).toMatchObject({
+      quantity: 3,
+      externalLocation: 'Inn',
+      splitFromId: s.potion.id,
+      ...potionRatings,
+    });
     await ok(s.token, `${path}/restore-last-equipped`, 'POST');
     stack = (await rows(s.characterId)).filter((row) => row.name === 'Potion');
     expect(stack).toHaveLength(1);
-    expect(stack[0]).toMatchObject({ id: s.potion.id, quantity: 5, worn: true });
+    expect(stack[0]).toMatchObject({ id: s.potion.id, quantity: 5, worn: true, ...potionRatings });
+  });
+
+  it('does not merge a split stack whose remainder has a different legality class', async () => {
+    const s = await withPotions('qty-ratings');
+    const path = `/characters/${s.characterId}/loadouts`;
+    const kit = await ok<LoadoutOut>(s.token, path, 'POST', {
+      name: 'Potions',
+      mode: 'partial',
+      itemIds: [{ itemId: s.potion.id, action: 'carry', quantity: 2, location: 'Inn' }],
+    });
+    await ok(s.token, `${path}/${kit.id}/equip`, 'POST');
+    const rest = (await rows(s.characterId)).find((row) => row.splitFromId === s.potion.id);
+    if (!rest) throw new Error('expected a split remainder');
+    await ok(s.token, `/characters/${s.characterId}/inventory/${rest.id}`, 'PATCH', {
+      legalityClass: 1,
+    });
+    await ok(s.token, `${path}/restore-last-equipped?preserveChanges=true`, 'POST');
+    const stack = (await rows(s.characterId)).filter((row) => row.name === 'Potion');
+    expect(stack).toHaveLength(2);
+    expect(stack.find((row) => row.id === s.potion.id)).toMatchObject({
+      quantity: 2,
+      legalityClass: 0,
+    });
+    expect(stack.find((row) => row.id === rest.id)).toMatchObject({
+      quantity: 3,
+      legalityClass: 1,
+    });
   });
 
   function record(s: { sword: Item; shield: Item }, changes: unknown[]) {

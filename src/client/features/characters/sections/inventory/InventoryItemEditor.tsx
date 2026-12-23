@@ -42,7 +42,11 @@ const check = (path: string, label: string, advanced = false): ItemFieldSpec => 
   advanced,
 });
 
-function fieldSpecs(item: InventoryItemOut, section: ItemSection): ItemFieldSpec[] {
+function fieldSpecs(
+  item: InventoryItemOut,
+  section: ItemSection,
+  enforceLegalityClass: boolean,
+): ItemFieldSpec[] {
   switch (section) {
     case 'basics':
       return [
@@ -52,6 +56,21 @@ function fieldSpecs(item: InventoryItemOut, section: ItemSection): ItemFieldSpec
         number('cost', 'Cost'),
         { path: 'location', label: 'Location', kind: 'location' },
         text('notes', 'Notes', true),
+        { path: 'techLevel', label: 'Tech level', kind: 'techLevel', advanced: 'more-only' },
+        { path: 'superscience', label: 'Superscience', kind: 'boolean', advanced: 'more-only' },
+        ...(enforceLegalityClass
+          ? [
+              {
+                path: 'legalityClass',
+                label: 'Legality Class',
+                kind: 'number',
+                choices: ['0', '1', '2', '3', '4'],
+                choiceLabels: { '0': 'LC 0', '1': 'LC 1', '2': 'LC 2', '3': 'LC 3', '4': 'LC 4' },
+                optional: true,
+                advanced: 'more-only',
+              } satisfies ItemFieldSpec,
+            ]
+          : []),
       ];
     case 'armor':
       return [
@@ -106,6 +125,7 @@ function fieldSpecs(item: InventoryItemOut, section: ItemSection): ItemFieldSpec
         text('weaponData.ranged.shots', 'Shots', true),
         number('weaponData.ranged.bulk', 'Bulk', true, true),
         number('weaponData.ranged.recoil', 'Recoil', true, true),
+        { path: 'weaponData.ammoWeight', label: 'Ammo weight', kind: 'ammoWeight', advanced: true },
         text('weaponData.notes', 'Weapon notes', true),
       ];
     case 'container':
@@ -261,6 +281,12 @@ function ItemListEditor({
               text(`${prefix}.ranged.shots`, 'Shots', true),
               number(`${prefix}.ranged.bulk`, 'Bulk', true, true),
               number(`${prefix}.ranged.recoil`, 'Recoil', true, true),
+              {
+                path: `${prefix}.ammoWeight`,
+                label: 'Ammo weight',
+                kind: 'ammoWeight',
+                advanced: true,
+              },
               text(`${prefix}.sourceRow`, 'Source reference', true),
               { path: `${prefix}.damage`, label: 'Damage' },
               text(`${prefix}.reach`, 'Reach', true),
@@ -482,6 +508,7 @@ export function InventoryItemEditor({
   section,
   skillNames = [],
   campaignId,
+  enforceLegalityClass,
   fetchEnchantmentOptions,
   hasChildren,
   onSection,
@@ -491,6 +518,7 @@ export function InventoryItemEditor({
   section: ItemSection;
   skillNames?: readonly string[];
   campaignId?: string | null | undefined;
+  enforceLegalityClass: boolean;
   fetchEnchantmentOptions?: (query: string) => Promise<LibraryEnchantmentOut[]>;
   hasChildren: boolean;
   onSection: (section: ItemSection) => void;
@@ -502,7 +530,7 @@ export function InventoryItemEditor({
   const [spellName, setSpellName] = useState('');
   const { run, pending, flash } = useItemAction(item);
   const active = categories(item);
-  const specs = fieldSpecs(item, section);
+  const specs = fieldSpecs(item, section, enforceLegalityClass);
   const category = section === 'basics' || section === 'add' ? null : section;
   let content: ReactNode;
   if (section === 'add') {

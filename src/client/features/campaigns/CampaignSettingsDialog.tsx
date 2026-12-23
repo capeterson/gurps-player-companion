@@ -101,6 +101,9 @@ export function CampaignSettingsDialog({
   const [enforceAttributeCaps, setEnforceAttributeCaps] = useState(
     campaign.enforceAttributeCaps ?? true,
   );
+  const [enforceLegalityClass, setEnforceLegalityClass] = useState(
+    campaign.enforceLegalityClass !== false,
+  );
   const [shareSheets, setShareSheets] = useState(campaign.shareCharacterSheets ?? true);
   const [allowGmEditing, setAllowGmEditing] = useState(campaign.allowGmCharacterEditing ?? false);
   const [skillPrerequisitePolicy, setSkillPrerequisitePolicy] = useState(
@@ -152,6 +155,7 @@ export function CampaignSettingsDialog({
     setManaLevel(campaign.manaLevel ?? 'normal');
     setTechLevel(campaign.techLevel == null ? '' : String(campaign.techLevel));
     setEnforceAttributeCaps(campaign.enforceAttributeCaps ?? true);
+    setEnforceLegalityClass(campaign.enforceLegalityClass !== false);
     setShareSheets(campaign.shareCharacterSheets ?? true);
     setAllowGmEditing(campaign.allowGmCharacterEditing ?? false);
     setSkillPrerequisitePolicy(campaign.skillPrerequisitePolicy ?? 'block');
@@ -295,6 +299,7 @@ export function CampaignSettingsDialog({
       manaLevel,
       techLevel: tl,
       enforceAttributeCaps,
+      enforceLegalityClass,
       shareCharacterSheets: shareSheets,
       allowGmCharacterEditing: allowGmEditing,
       skillPrerequisitePolicy,
@@ -655,6 +660,25 @@ export function CampaignSettingsDialog({
                     </details>
                   ),
                 )}
+              </fieldset>
+
+              <fieldset
+                disabled={!canEditSettings || update.isPending}
+                className="min-w-0 border-t border-base-300 pt-3"
+              >
+                <label className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    className="checkbox checkbox-sm mt-0.5"
+                    checked={enforceLegalityClass}
+                    onChange={(e) => setEnforceLegalityClass(e.target.checked)}
+                    aria-describedby="settings-legality-class-help"
+                  />
+                  <span className="block text-sm font-medium">Enforce Legality Class</span>
+                </label>
+                <p id="settings-legality-class-help" className="mt-1 text-xs text-base-content/60">
+                  Turning this off hides Legality Class on equipment without deleting saved values.
+                </p>
               </fieldset>
 
               <fieldset

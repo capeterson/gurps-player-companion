@@ -488,6 +488,7 @@ router.openapi(
               techLevel: campaign.techLevel,
               skillPrerequisitePolicy: campaign.skillPrerequisitePolicy,
               enforceAttributeCaps: campaign.enforceAttributeCaps,
+              enforceLegalityClass: campaign.enforceLegalityClass,
             },
           }
         : {}),
@@ -610,6 +611,7 @@ router.openapi(
         skillPrerequisitePolicy,
         houseRules,
         enforceAttributeCaps,
+        enforceLegalityClass,
       } = doc.campaign;
       const checked = campaignUpdate.safeParse({
         description,
@@ -621,6 +623,7 @@ router.openapi(
         skillPrerequisitePolicy,
         houseRules,
         enforceAttributeCaps,
+        enforceLegalityClass,
       });
       if (!checked.success) {
         throw new HTTPException(400, {

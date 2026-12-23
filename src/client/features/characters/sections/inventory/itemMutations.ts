@@ -158,6 +158,7 @@ export function writeItemPath(id: string, path: string, value: unknown, label: s
             'weaponSt',
             'strengthKind',
             'ranged',
+            'ammoWeight',
             'notes',
           ].includes(primaryField)
         )

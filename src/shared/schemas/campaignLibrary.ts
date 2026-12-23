@@ -6,6 +6,7 @@ import { calculationDefinition } from './calculation.ts';
 import { campaignHouseRules } from './campaign.ts';
 import { patchOf, timestamps, uuid } from './common.ts';
 import { libraryTraitEffect } from './effects.ts';
+import { itemTechLevel, legalityClass } from './equipmentRatings.ts';
 import {
   armorData,
   enchantmentApplicability,
@@ -33,7 +34,8 @@ import {
   skillTechLevelPolicy,
 } from './skill.ts';
 import { skillProcedures } from './skillProcedures.ts';
-import { spellDifficulty } from './spell.ts';
+import { spellDifficulty, spellResistanceText } from './spell.ts';
+import { spellClassesSchema } from './spellClasses.ts';
 import { techniqueDifficulty } from './technique.ts';
 import { libraryTraitModifier, traitKindEnum, traitVariant } from './trait.ts';
 
@@ -219,6 +221,8 @@ export const librarySpellOut = libraryMetadata.extend({
   campaignId: uuid,
   name: z.string().min(1).max(160),
   college: z.string().max(80).nullable(),
+  spellClasses: spellClassesSchema.nullable().optional(),
+  resistedBy: spellResistanceText.nullable().optional(),
   difficulty: spellDifficulty,
   baseEnergyCost: z.number().int().min(0).max(99),
   maintenanceCost: z.number().int().min(0).max(99).nullable(),
@@ -239,6 +243,8 @@ export const librarySpellCreate = z
     ...libraryMetadataShape,
     name: z.string().min(1).max(160).trim(),
     college: z.string().max(80).trim().nullable().optional(),
+    spellClasses: spellClassesSchema.nullable().optional(),
+    resistedBy: spellResistanceText.nullable().optional(),
     difficulty: spellDifficulty.default('H'),
     baseEnergyCost: z.number().int().min(0).max(99).default(1),
     maintenanceCost: z.number().int().min(0).max(99).nullable().optional(),
@@ -386,6 +392,9 @@ export const libraryItemOut = libraryMetadata.extend({
   defaultQuantity: z.number().int().min(0).max(1_000_000),
   weightLbs: z.number().min(0).max(1_000_000),
   cost: z.number().min(0).max(100_000_000_000),
+  techLevel: itemTechLevel.nullable().optional(),
+  superscience: z.boolean().optional(),
+  legalityClass: legalityClass.nullable().optional(),
   description: z.string().max(20_000).nullable(),
   source: z.string().max(40).nullable(),
   isArmor: z.boolean(),
@@ -410,6 +419,9 @@ export const libraryItemCreate = z
     defaultQuantity: z.number().int().min(0).max(1_000_000).default(1),
     weightLbs: z.number().min(0).max(1_000_000).default(0),
     cost: z.number().min(0).max(100_000_000_000).default(0),
+    techLevel: itemTechLevel.nullable().optional(),
+    superscience: z.boolean().optional(),
+    legalityClass: legalityClass.nullable().optional(),
     description: z.string().max(20_000).nullable().optional(),
     source: z.string().max(40).trim().nullable().optional(),
     isArmor: z.boolean().default(false),
@@ -499,6 +511,7 @@ export const LIBRARY_IMPORT_CAMPAIGN_SETTINGS = [
   'skillPrerequisitePolicy',
   'houseRules',
   'enforceAttributeCaps',
+  'enforceLegalityClass',
 ] as const;
 export type LibraryImportCampaignSetting = (typeof LIBRARY_IMPORT_CAMPAIGN_SETTINGS)[number];
 
@@ -536,10 +549,8 @@ export const libraryImportRequest = z.object({
     .max(20 * 1024 * 1024),
   mode: importMode.default('merge'),
   sourceKeys: z.array(z.string().min(1).max(160)).min(1).max(30).optional(),
-  /** Opt-in: apply the doc's `campaign` block (description/pointTarget/
-   * disadvantageCap/quirkCap/manaLevel/techLevel/enforceAttributeCaps) to the campaigns row. Never
-   * touches `name`.  Default off so a routine content import can't
-   * silently rewrite campaign settings. */
+  /** Opt-in: apply settings from the doc's `campaign` block, never its `name`.
+   * Default off so a routine content import can't silently rewrite campaign settings. */
   applyCampaignSettings: z.boolean().default(false),
   /**
    * Categories left exactly as they are at apply time, whatever the document
@@ -623,6 +634,7 @@ export const libraryYamlDoc = z
         skillPrerequisitePolicy: z.enum(['block', 'warn']).optional(),
         /** Purchased-attribute cap enforcement (Basic Set pp. B14-B16). */
         enforceAttributeCaps: z.boolean().optional(),
+        enforceLegalityClass: z.boolean().optional(),
       })
       .strict()
       .optional(),
@@ -773,6 +785,7 @@ export const libraryPortableFieldManifest = {
     techLevel: true,
     skillPrerequisitePolicy: true,
     enforceAttributeCaps: true,
+    enforceLegalityClass: true,
   } satisfies Record<keyof NonNullable<LibraryYamlDoc['campaign']>, true>,
   traits: {
     calculation: true,
@@ -834,6 +847,8 @@ export const libraryPortableFieldManifest = {
     extraction: true,
     name: true,
     college: true,
+    spellClasses: true,
+    resistedBy: true,
     difficulty: true,
     baseEnergyCost: true,
     maintenanceCost: true,
@@ -858,6 +873,9 @@ export const libraryPortableFieldManifest = {
     defaultQuantity: true,
     weightLbs: true,
     cost: true,
+    techLevel: true,
+    superscience: true,
+    legalityClass: true,
     description: true,
     source: true,
     isArmor: true,

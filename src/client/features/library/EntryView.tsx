@@ -1,7 +1,7 @@
 /** A library entry to read: the lines it prints, then its description. */
 import { useMemo } from 'react';
 import type { PartLink } from '../../../shared/domain/entryText/clauses.ts';
-import type { EntryContext } from '../../../shared/domain/entryText/contract.ts';
+import { type EntryContext, entryLineEnabled } from '../../../shared/domain/entryText/contract.ts';
 import { markLine } from '../../../shared/domain/entryText/markLine.ts';
 import { ENTRY_LINES } from '../../../shared/domain/entryText/sections.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
@@ -57,8 +57,11 @@ export function EntryView({
   const prose = 'notes' in row ? row.notes : 'description' in row ? row.description : null;
   const evidence = 'extraction' in row && isOwner ? row.extraction : null;
   const lines = useMemo(
-    () => ENTRY_LINES[section].filter((line) => isOwner || !OWNER_LINES.includes(line.id)),
-    [section, isOwner],
+    () =>
+      ENTRY_LINES[section].filter(
+        (line) => entryLineEnabled(line.id, context) && (isOwner || !OWNER_LINES.includes(line.id)),
+      ),
+    [context, section, isOwner],
   );
   const written = useMemo(
     () =>

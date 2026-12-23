@@ -18,6 +18,11 @@ const itemQuantity = z.number().int().min(1).max(1_000_000);
 const unitWeight = inventoryItemCreate.shape.weightLbs.unwrap();
 const unitCost = inventoryItemCreate.shape.cost.unwrap();
 const itemNotes = inventoryItemCreate.shape.notes.unwrap();
+const equipmentRatings = inventoryItemCreate.pick({
+  techLevel: true,
+  superscience: true,
+  legalityClass: true,
+}).shape;
 
 /**
  * Everything an inventory row carries besides its name, quantity, unit weight,
@@ -52,6 +57,7 @@ export const sharedGearContent = z
     quantity: z.number().int().min(0).max(1_000_000),
     weightLbs: unitWeight,
     cost: unitCost,
+    ...equipmentRatings,
     notes: itemNotes.default(null),
     ...sharedGearItemData,
   })
@@ -123,6 +129,7 @@ const sharedGearFields = {
   quantity: itemQuantity.default(1),
   weightLbs: unitWeight.default(0),
   cost: unitCost.default(0),
+  ...equipmentRatings,
   notes: itemNotes.optional(),
 };
 
@@ -147,6 +154,7 @@ export const sharedGearUpdate = z
     quantity: itemQuantity.optional(),
     weightLbs: unitWeight.optional(),
     cost: unitCost.optional(),
+    ...equipmentRatings,
     notes: itemNotes.optional(),
   })
   .strict();
@@ -177,6 +185,7 @@ export const sharedGearOut = z.object({
   quantity: z.number().int(),
   weightLbs: z.number(),
   cost: z.number(),
+  ...equipmentRatings,
   notes: z.string().nullable(),
   details: sharedGearDetails,
   ...timestamps,
@@ -208,6 +217,7 @@ const localGivenItem = z.object({
   quantity: inventoryItemCreate.shape.quantity,
   weightLbs: z.coerce.number().pipe(unitWeight),
   cost: z.coerce.number().pipe(unitCost),
+  ...equipmentRatings,
   hideawayCapacityLbs: z.coerce.number().pipe(unitWeight),
   notes: itemNotes,
   externalLocation: inventoryItemCreate.shape.externalLocation.unwrap(),

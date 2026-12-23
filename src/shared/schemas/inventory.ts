@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { pricingResolution } from './calculation.ts';
 import { patchOf, timestamps, uuid } from './common.ts';
+import { itemTechLevel, legalityClass } from './equipmentRatings.ts';
 
 /**
  * Per-damage-type DR overrides (GURPS B378, Martial Arts p. 100).
@@ -118,6 +119,15 @@ export const rangedRange = z
   })
   .openapi('RangedRange');
 
+/** Informational weight of ammunition for one attack mode, in pounds. */
+export const ammoWeight = z
+  .object({
+    weightLbs: z.number().positive().max(1_000_000),
+    per: z.enum(['reload', 'projectile', 'power_cell', 'pack']),
+  })
+  .strict()
+  .openapi('AmmoWeight');
+
 export const rangedData = z
   .object({
     acc: z.number().int().min(0).max(20).nullable().optional(),
@@ -144,6 +154,7 @@ export const weaponMode = z
     weaponSt: z.number().int().min(1).max(999).nullable().optional(),
     strengthKind: z.enum(['ordinary', 'bow', 'crossbow', 'natural']).nullable().optional(),
     ranged: rangedData.nullable().optional(),
+    ammoWeight: ammoWeight.nullable().optional(),
     sourceRow: z.string().max(2000).nullable().optional(),
     /** "Swing", "Thrust", "Thrown", ... */
     name: z.string().min(1).max(40).trim(),
@@ -165,6 +176,8 @@ export const weaponData = z
         'Mode keys must be unique',
       )
       .optional(),
+    /** Compatibility projection of the primary mode's informational ammo weight. */
+    ammoWeight: ammoWeight.nullable().optional(),
     damage: z.string().max(160).optional(),
     reach: z.string().max(40).nullable().optional(),
     parry: z.string().max(40).nullable().optional(),
@@ -421,6 +434,9 @@ export const inventoryItemOut = z.object({
   quantity: z.number().int().min(0).max(1_000_000),
   weightLbs: z.number().min(0).max(1_000_000),
   cost: z.number().min(0).max(100_000_000_000),
+  techLevel: itemTechLevel.nullable().optional(),
+  superscience: z.boolean().optional(),
+  legalityClass: legalityClass.nullable().optional(),
   notes: z.string().max(20_000).nullable(),
   parentId: uuid.nullable(),
   externalLocation: z.string().max(160).nullable(),
@@ -457,6 +473,9 @@ export const inventoryItemCreate = z.object({
   quantity: z.number().int().min(0).max(1_000_000).default(1),
   weightLbs: z.number().min(0).max(1_000_000).default(0),
   cost: z.number().min(0).max(100_000_000_000).default(0),
+  techLevel: itemTechLevel.nullable().optional(),
+  superscience: z.boolean().optional(),
+  legalityClass: legalityClass.nullable().optional(),
   notes: z.string().max(20_000).nullable().optional(),
   parentId: uuid.nullable().optional(),
   externalLocation: z.string().max(160).trim().nullable().optional(),
@@ -487,6 +506,7 @@ export type ArmorData = z.infer<typeof armorData>;
 export type WeaponData = z.infer<typeof weaponData>;
 export type WeaponMode = z.infer<typeof weaponMode>;
 export type RangedData = z.infer<typeof rangedData>;
+export type AmmoWeight = z.infer<typeof ammoWeight>;
 export type RangedRange = z.infer<typeof rangedRange>;
 export type PowerstoneData = z.infer<typeof powerstoneData>;
 export type MagicItemData = z.infer<typeof magicItemData>;

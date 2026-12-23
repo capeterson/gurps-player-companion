@@ -1296,7 +1296,7 @@ describe('delegated operation behavioral parity', () => {
       await call<{ item: { id: string } }>(owner, 'character_inventory', {
         action: 'create',
         ...path(character.id),
-        body: { name: 'Private case', isContainer: true },
+        body: { name: 'Private case', isContainer: true, legalityClass: 3 },
       })
     ).body.item;
     const inventoryArgs = path(character.id, { itemId: privateItem.id });
@@ -1307,7 +1307,17 @@ describe('delegated operation behavioral parity', () => {
     );
     expect(itemRead.body).toMatchObject({
       kind: 'inventory_item',
-      item: { id: privateItem.id, name: 'Private case' },
+      enforceLegalityClass: true,
+      item: { id: privateItem.id, name: 'Private case', legalityClass: 3 },
+    });
+    await call(gm, 'campaign', {
+      action: 'update',
+      ...path(campaign.id),
+      body: { enforceLegalityClass: false },
+    });
+    expect((await call(owner, 'get_character_inventory_item', inventoryArgs)).body).toMatchObject({
+      enforceLegalityClass: false,
+      item: { id: privateItem.id, legalityClass: 3 },
     });
     const privateItemRest = await previewRest(
       viewer,

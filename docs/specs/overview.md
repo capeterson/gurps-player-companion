@@ -614,8 +614,11 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   duration, and Maintain/Cast buttons that carry the discounted upkeep and cost,
   with sorting and column filters. One search box above the Spells heading
   filters both spells and item spells. Names open read-only Markdown
-  reference dialogs; pencils open retained inline editors. Add spell starts
-  closed. Spell anchors reveal filtered rows without opening editing.
+  reference dialogs; pencils open retained inline editors. Recorded spell classes
+  and resistance wording appear in references and public sheets, not in the
+  spell table or casting controls. Picking a library spell copies both onto the
+  owned spell. Sunbolt does not resolve resistance.
+  Add spell starts closed. Spell anchors reveal filtered rows without opening editing.
   Below 640px names/levels remain aligned, time/duration become metadata, and
   right-aligned actions share a horizontal row. Item spells roll at the item's
   Power (−5 in low mana, M19). Using an item costs the same energy as a normal
@@ -716,12 +719,16 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   Fields save on blur through `useDraftField` and the local outbox. JSON leaf
   edits merge with the latest stored item inside a Dexie transaction so rapid
   edits to different armor/weapon properties cannot overwrite each other.
+  Item Tech Level, Superscience, and Legality Class copy from the library on
+  acquisition and can be overridden at the end of **More options**. The campaign
+  **Enforce Legality Class** toggle defaults on and hides LC when off without
+  deleting saved ratings. These are item ratings, not purchase checks.
   **More options** reveals unused advanced fields. Any populated optional
   field is visible even with the disclosure closed, including numeric zero and
   checked flags; blank/unchecked fields can hide again after focus leaves.
   The field stays mounted in place so promotion does not steal focus. This
   applies to armor typed DR, crushing DR, defense bonus and notes;
-  weapon ST, shield DB, structured ranged range (fixed yards or ST multiplier), alternate modes and notes; powerstone and
+  weapon ST, shield DB, structured ranged range (fixed yards or ST multiplier), ammo weight per attack mode, alternate modes and notes; powerstone and
   magic-item notes; enchantment details; and basic notes. Item details hold one **Location** select (On the player, Stashed
   with its stash location combobox, or In a container) sharing the bulk Move menu's checks
   and unequip rules. Linked
@@ -736,7 +743,9 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   Custom locations remain editable, and one directional choice controls
   whether coverage is unrestricted, front only or back only. Weapons retain
   damage, reach, parry, governing skill, optional shield side, ranged stats,
-  and alternate attack modes. Powerstones and magic items retain their charge/energy state
+  and alternate attack modes. Recorded ammo weight appears in attack details,
+  including public shares, standalone HTML and print; it does not change item
+  weight or encumbrance. Powerstones and magic items retain their charge/energy state
   and shared validation. Legacy enchantment rows remain display metadata, while
   typed campaign or character-local enchantments contribute attack, damage, Accuracy,
   Parry/Block/DB, DR, armor divisor, weight reduction, or skill modifiers only under

@@ -23,6 +23,7 @@ import type {
   EntryProblem,
   WrittenLine,
 } from '../../../shared/domain/entryText/contract.ts';
+import { entryLineEnabled } from '../../../shared/domain/entryText/contract.ts';
 import { readEntry, writeEntry } from '../../../shared/domain/entryText/entryText.ts';
 import { type MarkPlace, markLine } from '../../../shared/domain/entryText/markLine.ts';
 import {
@@ -115,6 +116,7 @@ export function EntryEditor({
   library,
   campaignId,
   start,
+  enforceLegalityClass = true,
   publication = true,
   actions = [],
   onSave,
@@ -131,6 +133,7 @@ export function EntryEditor({
   /** The campaign whose library keeps the draft. Without one it lives as long as the editor. */
   campaignId: string | null;
   start?: EntryStart | undefined;
+  enforceLegalityClass?: boolean;
   /** False where the entry has no book or readers of its own, as in a sheet's own effect. */
   publication?: boolean;
   actions?: readonly MenuAction[];
@@ -146,7 +149,7 @@ export function EntryEditor({
   back?: EntryBack | undefined;
 }) {
   const { noun } = sectionInfo(section);
-  const context = useEntryContext(library);
+  const context = useEntryContext(library, enforceLegalityClass);
   const suggestions = useLineSuggestions(section, library);
   const root = useRef<HTMLElement>(null);
   const printed = useMemo(() => printedDraft(section, entry, context), [section, entry, context]);
@@ -257,6 +260,7 @@ export function EntryEditor({
   );
   /** What each kind of line shows: its drafts, and the rules without text in their place. */
   function itemsOf(id: string): readonly PrintedItem[] {
+    if (!entryLineEnabled(id, context)) return [];
     const drafts = values ? linesOf(values, id) : [];
     const line = ENTRY_LINES[section].find((item) => item.id === id);
     // A line written in place of such a rule replaces it, unless there may be several.
@@ -316,7 +320,9 @@ export function EntryEditor({
     const read = readEntryYaml(section, yamlText, context);
     if (!read.ok) return read.error;
     if (!attempted) return null;
-    const checked = entrySchema(section).safeParse(entrySaveBody(section, read.entry, entry));
+    const checked = entrySchema(section).safeParse(
+      entrySaveBody(section, read.entry, entry, context),
+    );
     return checked.success ? null : libraryFormError(checked.error);
   }, [asYaml, section, yamlText, context, attempted, entry]);
 
@@ -505,7 +511,7 @@ export function EntryEditor({
     if (asYaml) {
       const read = readEntryYaml(section, yamlText, context);
       const checked = read.ok
-        ? entrySchema(section).safeParse(entrySaveBody(section, read.entry, entry))
+        ? entrySchema(section).safeParse(entrySaveBody(section, read.entry, entry, context))
         : null;
       if (!checked?.success) {
         setAttempted('save');
@@ -521,7 +527,7 @@ export function EntryEditor({
         if (first) goTo(first);
         return;
       }
-      body = entrySaveBody(section, read.body, entry);
+      body = entrySaveBody(section, read.body, entry, context);
     }
     // The draft takes the wording the saved entry will print, so that typing
     // which continues during the save is compared with what was saved.
@@ -624,10 +630,13 @@ export function EntryEditor({
     (line) =>
       line.examples.length > 0 &&
       line.id !== 'access' &&
+      entryLineEnabled(line.id, context) &&
       (publication || !PUBLICATION.includes(line.id)) &&
       (line.repeats || !itemsOf(line.id).length),
   );
-  const helped = ENTRY_LINES[section].find((line) => line.id === focused && line.examples.length);
+  const helped = ENTRY_LINES[section].find(
+    (line) => line.id === focused && line.examples.length && entryLineEnabled(line.id, context),
+  );
   const listed = typeof failure === 'object' && failure ? [...problems, failure] : problems;
   const hasAccess = publication && ENTRY_LINES[section].some((line) => line.id === 'access');
   const examples = helped && (

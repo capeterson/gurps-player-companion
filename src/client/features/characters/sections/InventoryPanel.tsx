@@ -196,6 +196,7 @@ export function InventoryPanel({
 }) {
   const characterId = character.id;
   const campaignId = character.campaignId ?? null;
+  const enforceLegalityClass = character.enforceLegalityClass !== false;
   const encumbrance = character.encumbrance;
   const items = character.inventory;
   const toasts = useToasts();
@@ -617,34 +618,21 @@ export function InventoryPanel({
     const parent = newLocation === '' || newLocation === 'stashed' ? null : newLocation;
     // If a library item was picked AND the user hasn't deviated from the
     // pick's name, link the new row back to the library entry.
-    const linkedLibraryId =
-      pickedLibraryItem && pickedLibraryItem.name === name.trim() ? pickedLibraryItem.id : null;
-    const armorFromLibrary =
-      linkedLibraryId && pickedLibraryItem?.isArmor && pickedLibraryItem.armor
-        ? pickedLibraryItem.armor
-        : null;
-    const weaponFromLibrary =
-      linkedLibraryId && pickedLibraryItem?.weaponData ? pickedLibraryItem.weaponData : null;
-    // Powerstone energy and magic-item data are part of the library template
-    // (authors set currentEnergy to full); copied verbatim,
-    // same as armor/weapon.
-    const powerstoneFromLibrary =
-      linkedLibraryId && pickedLibraryItem?.powerstoneData
-        ? pickedLibraryItem.powerstoneData
-        : null;
-    const magicItemFromLibrary =
-      linkedLibraryId && pickedLibraryItem?.magicItemData ? pickedLibraryItem.magicItemData : null;
-    // Enchantments ride along with the library template like the other
-    // magic metadata; an unlinked (hand-typed) item starts unenchanted.
+    const linkedLibraryItem = pickedLibraryItem?.name === name.trim() ? pickedLibraryItem : null;
+    const linkedLibraryId = linkedLibraryItem?.id ?? null;
+    const armorFromLibrary = linkedLibraryItem?.isArmor ? linkedLibraryItem.armor : null;
+    const weaponFromLibrary = linkedLibraryItem?.weaponData ?? null;
+    // Powerstone energy and magic-item data are copied verbatim, like armor/weapon.
+    const powerstoneFromLibrary = linkedLibraryItem?.powerstoneData ?? null;
+    const magicItemFromLibrary = linkedLibraryItem?.magicItemData ?? null;
     const enchantmentsFromLibrary = [
-      ...(linkedLibraryId && pickedLibraryItem ? pickedLibraryItem.enchantments : []),
+      ...(linkedLibraryItem?.enchantments ?? []),
       ...newEnchantments,
     ];
     const requiresShieldMarker = enchantmentsFromLibrary.some(
       (entry) => entry.mechanics?.applicability === 'shield',
     );
-    const containerFromLibrary =
-      linkedLibraryId && pickedLibraryItem?.isContainer ? pickedLibraryItem : null;
+    const containerFromLibrary = linkedLibraryItem?.isContainer ? linkedLibraryItem : null;
     //  Mirrors the armor-from-library / default-armor fallback: checking
     //  "Weapon" without a library pick still creates a real (empty) weapon
     //  so AttacksCard recognises the row immediately — otherwise the user
@@ -671,6 +659,9 @@ export function InventoryPanel({
         quantity: Math.max(1, parsedQty),
         weightLbs: parsedWeight,
         cost: parsedCost,
+        techLevel: linkedLibraryItem?.techLevel ?? null,
+        superscience: linkedLibraryItem?.superscience ?? false,
+        legalityClass: enforceLegalityClass ? (linkedLibraryItem?.legalityClass ?? null) : null,
         notes: null,
         parentId: parent,
         externalLocation: null,
@@ -843,6 +834,7 @@ export function InventoryPanel({
       onToggleSelect: toggle,
       canEdit: canWrite,
       campaignId,
+      enforceLegalityClass,
       skillNames,
       fetchEnchantmentOptions: fetchEnchantments,
       expandContainers: filterActive,

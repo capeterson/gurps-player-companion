@@ -195,6 +195,33 @@ describe('Group gear pool', () => {
     expect(screen.getByRole('button', { name: 'Edit Healing potion' })).toBeVisible();
   });
 
+  it.each([true, false])(
+    'shows saved ratings only in bundle details and obeys the LC setting (%s)',
+    async (enforceLegalityClass) => {
+      await getLocalDb().campaignSharedItems.update(chest.id, {
+        superscience: true,
+        legalityClass: 0,
+        details: {
+          ...chest.details,
+          contents: chest.details.contents.map((item) =>
+            item.key === 'gem'
+              ? { ...item, techLevel: { min: 8, max: 10 }, legalityClass: 2 }
+              : item,
+          ),
+        },
+      });
+      renderPanel({ enforceLegalityClass });
+      const name = await screen.findByRole('button', { name: 'Travel chest' });
+      expect(screen.queryByText(/Superscience/)).toBeNull();
+      fireEvent.click(name);
+      expect(
+        screen.getByText(enforceLegalityClass ? 'Superscience · LC 0' : 'Superscience'),
+      ).toBeVisible();
+      expect(screen.getByText(enforceLegalityClass ? 'TL 8–10 · LC 2' : 'TL 8–10')).toBeVisible();
+      if (!enforceLegalityClass) expect(screen.queryByText(/LC [02]/)).toBeNull();
+    },
+  );
+
   it('searches nested names, reveals the match with its container and counts bundles', async () => {
     renderPanel();
     const search = await screen.findByRole('searchbox', { name: 'Filter group gear' });

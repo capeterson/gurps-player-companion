@@ -100,11 +100,65 @@ it('retains the draft and displays a save failure so it can be retried', async (
   expect(view.onClose).not.toHaveBeenCalled();
 });
 
-it('lets managers read the rule but reserves edits for the owner', () => {
+it('lets managers read the rules but reserves edits for the owner', () => {
   setup('manager');
   fireEvent.click(screen.getByRole('button', { name: 'Rules' }));
   expect(checkbox()).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: 'Enforce Legality Class' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: /Save/ })).not.toBeInTheDocument();
+});
+
+it('defaults to enforcing Legality Class and preserves the choice independently of presets', async () => {
+  const savedOff = {
+    ...campaign,
+    enforceLegalityClass: false,
+    houseRules: campaignHouseRules.parse({ ruleSet: 'j_talisar' }),
+  };
+  vi.mocked(api)
+    .mockResolvedValueOnce(savedOff)
+    .mockResolvedValueOnce({
+      ...savedOff,
+      enforceLegalityClass: true,
+    });
+  const first = setup();
+  fireEvent.click(screen.getByRole('button', { name: 'Rules' }));
+  const rule = () => screen.getByRole('checkbox', { name: 'Enforce Legality Class' });
+  expect(rule()).toBeChecked();
+  fireEvent.click(rule());
+  const preset = screen.getByRole('combobox', { name: 'House rule set' });
+  fireEvent.change(preset, { target: { value: 'j_talisar' } });
+  expect(rule()).not.toBeChecked();
+  expect(rule()).toBeEnabled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(first.onClose).toHaveBeenCalled());
+  expect(api).toHaveBeenLastCalledWith(
+    '/campaigns/campaign',
+    expect.objectContaining({
+      body: expect.objectContaining({
+        enforceLegalityClass: false,
+        houseRules: expect.objectContaining({ ruleSet: 'j_talisar' }),
+      }),
+    }),
+  );
+
+  first.unmount();
+  const reopened = setup('owner', savedOff);
+  fireEvent.click(screen.getByRole('button', { name: 'Rules' }));
+  expect(rule()).not.toBeChecked();
+  fireEvent.click(rule());
+  expect(screen.getByRole('combobox', { name: 'House rule set' })).toHaveValue('j_talisar');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(reopened.onClose).toHaveBeenCalled());
+  expect(api).toHaveBeenLastCalledWith(
+    '/campaigns/campaign',
+    expect.objectContaining({
+      body: expect.objectContaining({
+        enforceLegalityClass: true,
+        houseRules: expect.objectContaining({ ruleSet: 'j_talisar' }),
+      }),
+    }),
+  );
 });
 
 it('preserves the J Talisar bundle when moving from the named set to Custom', async () => {

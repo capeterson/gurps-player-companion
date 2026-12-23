@@ -80,6 +80,7 @@ function campaignToOut(row: DbCampaign, members: readonly MemberRow[]) {
     techLevel: row.techLevel,
     skillPrerequisitePolicy: row.skillPrerequisitePolicy,
     enforceAttributeCaps: row.enforceAttributeCaps,
+    enforceLegalityClass: row.enforceLegalityClass,
     shareCharacterSheets: row.shareCharacterSheets,
     allowGmCharacterEditing: row.allowGmCharacterEditing,
     experimentalTurnTracker: row.experimentalTurnTracker,
@@ -213,6 +214,9 @@ router.openapi(
             : {}),
           ...(body.enforceAttributeCaps !== undefined
             ? { enforceAttributeCaps: body.enforceAttributeCaps }
+            : {}),
+          ...(body.enforceLegalityClass !== undefined
+            ? { enforceLegalityClass: body.enforceLegalityClass }
             : {}),
           ...(body.shareCharacterSheets !== undefined
             ? { shareCharacterSheets: body.shareCharacterSheets }

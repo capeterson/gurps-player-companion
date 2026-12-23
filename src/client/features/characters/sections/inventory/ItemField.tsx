@@ -1,9 +1,15 @@
 import { useId, useState } from 'react';
+import {
+  formatItemTechLevel,
+  parseItemTechLevel,
+} from '../../../../../shared/domain/equipmentRatings.ts';
+import type { ItemTechLevel } from '../../../../../shared/schemas/equipmentRatings.ts';
 import type { InventoryItemOut } from '../../../../../shared/schemas/inventory.ts';
 import { SkillReferenceCombobox } from '../../../../components/ui/SkillReferenceCombobox.tsx';
 import { SuggestionCombobox } from '../../../../components/ui/SuggestionCombobox.tsx';
 import { useDraftField } from '../../../../hooks/useDraftField.ts';
 import { makeFlashKey } from '../../../../sync/flashBus.ts';
+import { AmmoWeightField } from './AmmoWeightField.tsx';
 import { ItemLocationField } from './ItemLocationField.tsx';
 import { RangedRangeField } from './RangedRangeField.tsx';
 import { readItemPath, readPath, writeItemPath } from './itemMutations.ts';
@@ -11,9 +17,9 @@ import { readItemPath, readPath, writeItemPath } from './itemMutations.ts';
 export interface ItemFieldSpec {
   path: string;
   label: string;
-  kind?: 'number' | 'boolean' | 'text' | 'range' | 'location';
+  kind?: 'number' | 'boolean' | 'text' | 'range' | 'location' | 'ammoWeight' | 'techLevel';
   optional?: boolean;
-  advanced?: boolean;
+  advanced?: boolean | 'more-only';
   choices?: readonly string[];
   choiceLabels?: Readonly<Record<string, string>>;
   /** Existing values offered by a free-entry combobox. */
@@ -42,6 +48,10 @@ export function ItemField({
 }) {
   if (spec.kind === 'range')
     return <RangedRangeField item={item} path={spec.path} label={spec.label} />;
+  if (spec.kind === 'ammoWeight')
+    return <AmmoWeightField item={item} path={spec.path} hidden={!more} />;
+  if (spec.kind === 'techLevel')
+    return <TechLevelItemField item={item} label={spec.label} hidden={!more} />;
   if (spec.kind === 'location') return <ItemLocationField item={item} label={spec.label} />;
   return (
     <ScalarItemField
@@ -51,6 +61,65 @@ export function ItemField({
       campaignId={campaignId}
       skillNames={skillNames}
     />
+  );
+}
+
+function TechLevelItemField({
+  item,
+  label,
+  hidden,
+}: { item: InventoryItemOut; label: string; hidden: boolean }) {
+  const id = useId();
+  const [validation, setValidation] = useState<string | null>(null);
+  const draft = useDraftField<ItemTechLevel | null>({
+    name: `${item.name}: ${label}`,
+    serverValue: item.techLevel ?? null,
+    format: formatItemTechLevel,
+    parse: parseItemTechLevel,
+    onSave: (value) => writeItemPath(item.id, 'techLevel', value, label),
+    enqueueOnCommit: {
+      readCommitted: async () =>
+        ((await readItemPath(item.id, 'techLevel')) as ItemTechLevel | null | undefined) ?? null,
+    },
+    flashKey: makeFlashKey('character_inventory', item.id, 'techLevel'),
+  });
+  const error = validation ?? draft.error;
+  return (
+    <div hidden={hidden} className="min-w-0">
+      <label htmlFor={id} className="flex flex-col gap-1 text-sm">
+        <span className="label-eyebrow">{label}</span>
+        <input
+          {...draft.inputProps}
+          id={id}
+          className="field-rollback-flash input input-sm input-bordered w-full min-w-0"
+          aria-invalid={error != null}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onChange={(event) => {
+            setValidation(null);
+            draft.setValue(event.currentTarget.value);
+          }}
+          onBlur={(event) => {
+            try {
+              parseItemTechLevel(event.currentTarget.value);
+            } catch (issue) {
+              setValidation((issue as Error).message);
+              return;
+            }
+            draft.commit();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setValidation(null);
+            draft.inputProps.onKeyDown(event);
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur();
+          }}
+        />
+      </label>
+      {error && (
+        <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-error">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -85,8 +154,13 @@ function ScalarItemField({
     scopeKey: `character_inventory:${item.id}:${spec.path}`,
     flashKey: makeFlashKey('character_inventory', item.id, spec.path.split('.')[0] as string),
   });
-  const filled = hasFieldValue(spec.kind === 'boolean' ? draft.value === 'true' : draft.value);
-  const visible = !spec.advanced || more || filled || focused || draft.flashing;
+  const visible =
+    !spec.advanced ||
+    more ||
+    (spec.advanced !== 'more-only' &&
+      (focused ||
+        draft.flashing ||
+        hasFieldValue(spec.kind === 'boolean' ? draft.value === 'true' : draft.value)));
   const className = 'field-rollback-flash input input-sm input-bordered w-full min-w-0';
   const common = {
     ...draft.inputProps,

@@ -722,34 +722,48 @@ describe('library skill CRUD', () => {
 });
 
 describe('library spell CRUD', () => {
-  it('POST creates with difficulty defaulting to H, baseEnergyCost defaulting to 1; PATCH; DELETE', async () => {
+  it('validates spell references, preserves them on unrelated PATCH, and clears them on null', async () => {
     const owner = await registerUser('spell-crud');
     const campaign = await createCampaign(owner.accessToken);
-    const createRes = await app.request(`/api/v1/campaigns/${campaign.id}/library/spells`, {
+    const base = `/api/v1/campaigns/${campaign.id}/library/spells`;
+    const spellClasses = ['Resisted', 'Area'];
+    const resistedBy = 'Will−2;  HT (see note)';
+    const createRes = await app.request(base, {
       method: 'POST',
       headers: jsonHeaders(owner.accessToken),
-      body: JSON.stringify({ name: 'Fireball' }),
+      body: JSON.stringify({ name: 'Test Ward', spellClasses, resistedBy: `  ${resistedBy}  ` }),
     });
     expect(createRes.status).toBe(201);
     const created = (await createRes.json()) as Record<string, unknown>;
     expect(created.difficulty).toBe('H');
     expect(created.baseEnergyCost).toBe(1);
-
-    const patchRes = await app.request(
-      `/api/v1/campaigns/${campaign.id}/library/spells/${created.id}`,
-      {
+    expect(created).toMatchObject({ spellClasses, resistedBy });
+    const patch = (body: Record<string, unknown>) =>
+      app.request(`${base}/${created.id}`, {
         method: 'PATCH',
         headers: jsonHeaders(owner.accessToken),
-        body: JSON.stringify({ baseEnergyCost: 3 }),
-      },
-    );
-    const patched = (await patchRes.json()) as Record<string, unknown>;
-    expect(patched.baseEnergyCost).toBe(3);
+        body: JSON.stringify(body),
+      });
+    const patchRes = await patch({ baseEnergyCost: 3 });
+    expect(patchRes.status).toBe(200);
+    expect(await patchRes.json()).toMatchObject({ baseEnergyCost: 3, spellClasses, resistedBy });
 
-    const delRes = await app.request(
-      `/api/v1/campaigns/${campaign.id}/library/spells/${created.id}`,
-      { method: 'DELETE', headers: bearer(owner.accessToken) },
-    );
+    for (const body of [
+      { spellClasses: ['Area', 'Area'] },
+      { resistedBy: ' \t ' },
+      { resistedBy: 'Will\r\nHT' },
+      { resistedBy: 'x'.repeat(2001) },
+    ]) {
+      expect((await patch(body)).status).toBe(422);
+    }
+    const cleared = await patch({ spellClasses: null, resistedBy: null });
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toMatchObject({ spellClasses: null, resistedBy: null });
+
+    const delRes = await app.request(`${base}/${created.id}`, {
+      method: 'DELETE',
+      headers: bearer(owner.accessToken),
+    });
     expect(delRes.status).toBe(204);
   });
 });
@@ -1137,12 +1151,22 @@ describe('YAML export/import round trip', () => {
     await app.request(`/api/v1/campaigns/${campaignId}/library/spells`, {
       method: 'POST',
       headers: jsonHeaders(ownerToken),
-      body: JSON.stringify({ name: 'Fireball' }),
+      body: JSON.stringify({
+        name: 'Fireball',
+        spellClasses: ['Resisted', 'Area'],
+        resistedBy: 'Will−2:  see note #1',
+      }),
     });
     await app.request(`/api/v1/campaigns/${campaignId}/library/items`, {
       method: 'POST',
       headers: jsonHeaders(ownerToken),
-      body: JSON.stringify({ name: 'Rope (50ft)', weightLbs: 8 }),
+      body: JSON.stringify({
+        name: 'Rope (50ft)',
+        weightLbs: 8,
+        techLevel: { min: 0, max: 2 },
+        superscience: true,
+        legalityClass: 0,
+      }),
     });
     await app.request(`/api/v1/campaigns/${campaignId}/library/languages`, {
       method: 'POST',
@@ -1556,9 +1580,24 @@ describe('YAML export/import round trip', () => {
       await app.request(`/api/v1/campaigns/${campaign2.id}/library`, {
         headers: bearer(owner.accessToken),
       })
-    ).json()) as { traits: unknown[] };
+    ).json()) as { traits: unknown[]; spells: unknown[]; items: unknown[] };
     expect(campaign1List.traits.length).toBe(1);
     expect(campaign2List.traits.length).toBe(1);
+    expect(campaign2List.spells).toEqual([
+      expect.objectContaining({
+        name: 'Fireball',
+        spellClasses: ['Resisted', 'Area'],
+        resistedBy: 'Will−2:  see note #1',
+      }),
+    ]);
+    expect(campaign2List.items).toEqual([
+      expect.objectContaining({
+        name: 'Rope (50ft)',
+        techLevel: { min: 0, max: 2 },
+        superscience: true,
+        legalityClass: 0,
+      }),
+    ]);
   });
 
   it('a plain member cannot import (403); a non-member cannot import (403)', async () => {
@@ -1615,6 +1654,7 @@ campaign:
   quirkCap: 10
   manaLevel: high
   enforceAttributeCaps: false
+  enforceLegalityClass: false
 library:
   traits: []
   skills: []
@@ -1636,6 +1676,7 @@ library:
     expect(afterNoApply.description).toBe('Original description');
     expect(afterNoApply.manaLevel).toBe('normal');
     expect(afterNoApply.enforceAttributeCaps).toBe(true);
+    expect(afterNoApply.enforceLegalityClass).toBe(true);
 
     const applyRes = await app.request(`/api/v1/campaigns/${campaign.id}/library/import`, {
       method: 'POST',
@@ -1655,7 +1696,26 @@ library:
     expect(afterApply.quirkCap).toBe(10);
     expect(afterApply.manaLevel).toBe('high');
     expect(afterApply.enforceAttributeCaps).toBe(false);
+    expect(afterApply.enforceLegalityClass).toBe(false);
     expect(afterApply.name).toBe(campaign.name); // `name` is never touched by import
+    expect(await exportYaml(owner.accessToken, campaign.id as string)).toContain(
+      'enforceLegalityClass: false',
+    );
+
+    const legacy = await app.request(`/api/v1/campaigns/${campaign.id}/library/import`, {
+      method: 'POST',
+      headers: jsonHeaders(owner.accessToken),
+      body: JSON.stringify({
+        yaml: yaml.replace('  enforceLegalityClass: false\n', ''),
+        applyCampaignSettings: true,
+      }),
+    });
+    expect(legacy.status).toBe(200);
+    const final = await app.request(`/api/v1/campaigns/${campaign.id}`, {
+      headers: bearer(owner.accessToken),
+    });
+    expect(final.status).toBe(200);
+    expect(await final.json()).toMatchObject({ enforceLegalityClass: false });
   });
 
   it('applyCampaignSettings=true with no campaign block in the doc reports campaignSettingsApplied=false', async () => {

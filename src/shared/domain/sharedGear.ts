@@ -12,8 +12,41 @@ import {
  * identical entries, so ordering here is deterministic.
  */
 
+type SharedGearRatings = Pick<InventoryItemCreate, 'techLevel' | 'superscience' | 'legalityClass'>;
+
+/** Normalize absent values on old local rows and transfer previews. */
+export function sharedGearRatings(item: SharedGearRatings) {
+  return {
+    techLevel: item.techLevel ?? null,
+    superscience: item.superscience ?? false,
+    legalityClass: item.legalityClass ?? null,
+  };
+}
+
+/** A manual addition is an acquisition, including any bundled contents. */
+export function newSharedGearItem(
+  item: SharedGearRatings & { readonly details?: SharedGearDetails | undefined },
+  enforceLegalityClass: boolean,
+) {
+  const ratings = sharedGearRatings(item);
+  const details = item.details ?? sharedGearDetails.parse({});
+  if (enforceLegalityClass) return { ...ratings, details };
+  return {
+    ...ratings,
+    legalityClass: null,
+    details: details.contents.some((content) => content.legalityClass != null)
+      ? {
+          ...details,
+          contents: details.contents.map((content) =>
+            content.legalityClass == null ? content : { ...content, legalityClass: null },
+          ),
+        }
+      : details,
+  };
+}
+
 /** The inventory row fields a transfer reads; numeric columns may be strings. */
-export interface SharedGearInventoryRow {
+export interface SharedGearInventoryRow extends SharedGearRatings {
   readonly id: string;
   readonly parentId: string | null;
   readonly name: string;
@@ -35,7 +68,7 @@ export interface SharedGearInventoryRow {
 }
 
 /** The stored fields of a group gear entry. */
-export interface SharedGearEntryFields {
+export interface SharedGearEntryFields extends SharedGearRatings {
   readonly name: string;
   readonly quantity: number;
   readonly weightLbs: number;
@@ -155,6 +188,10 @@ export function sharedGearFromInventory(
       weightLbs: Number(item.weightLbs),
       cost: Number(item.cost),
       notes: item.notes,
+      // Absent/defaulted child ratings retain the shape of older transfer previews.
+      ...(item.techLevel != null ? { techLevel: item.techLevel } : {}),
+      ...(item.superscience ? { superscience: true } : {}),
+      ...(item.legalityClass != null ? { legalityClass: item.legalityClass } : {}),
       ...itemData(item),
     })),
   });
@@ -164,6 +201,7 @@ export function sharedGearFromInventory(
       quantity: moved,
       weightLbs: Number(root.weightLbs),
       cost: Number(root.cost),
+      ...sharedGearRatings(root),
       notes: root.notes,
       details,
     },
@@ -193,6 +231,7 @@ export function inventoryFromSharedGear(
     quantity: args.quantity,
     weightLbs: entry.weightLbs,
     cost: entry.cost,
+    ...sharedGearRatings(entry),
     notes: entry.notes,
     parentId: null,
     externalLocation: null,

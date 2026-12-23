@@ -13,6 +13,7 @@ export function FocusedDetailsApp({
   refresh?: (() => void) | undefined;
 }) {
   const isItem = data.kind === 'inventory_item';
+  const enforceLegalityClass = !isItem || data.enforceLegalityClass !== false;
   const title = isItem ? data.item.name : data.skill.name;
   const tree = isItem ? buildTree([data.item, ...data.contents]) : null;
   const costTotals = isItem ? inventoryCostTotals([data.item, ...data.contents]) : new Map();
@@ -42,7 +43,7 @@ export function FocusedDetailsApp({
           </header>
           {isItem ? (
             <>
-              <InventoryItemDetails item={data.item} />
+              <InventoryItemDetails item={data.item} enforceLegalityClass={enforceLegalityClass} />
               {data.item.isContainer && (
                 <section className="min-w-0">
                   <h2 className="font-display text-lg">Contents</h2>
@@ -77,6 +78,7 @@ export function FocusedDetailsApp({
                             isSelected={() => false}
                             onRowClick={() => undefined}
                             canEdit={false}
+                            enforceLegalityClass={enforceLegalityClass}
                             expandContainers={true}
                           />
                         ))}

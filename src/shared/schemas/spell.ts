@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { SPELL_DIFFICULTIES } from '../constants/skills.ts';
 import { patchOf, timestamps, uuid } from './common.ts';
+import { spellClassesSchema } from './spellClasses.ts';
 
 /**
  * GURPS 4e spells.  Mechanically a spell is an IQ skill (Hard for
@@ -13,6 +14,14 @@ import { patchOf, timestamps, uuid } from './common.ts';
  */
 export const spellDifficulty = z.enum(SPELL_DIFFICULTIES);
 
+export const MAX_SPELL_RESISTANCE_LENGTH = 2000;
+export const spellResistanceText = z
+  .string()
+  .regex(/^[^\r\n]*$/, 'Resistance must be on one line.')
+  .trim()
+  .min(1)
+  .max(MAX_SPELL_RESISTANCE_LENGTH);
+
 export const spellOut = z.object({
   id: uuid,
   characterId: uuid,
@@ -20,6 +29,10 @@ export const spellOut = z.object({
   /** Free-text college name (e.g. "Fire", "Healing").  No enum yet --
    * different campaigns rearrange the college list in their own ways. */
   college: z.string().max(80).nullable(),
+  /** Ordered reference labels only; they do not affect spell mechanics. */
+  spellClasses: spellClassesSchema.nullable().optional(),
+  /** Reference text only; it does not affect spell mechanics. */
+  resistedBy: spellResistanceText.nullable().optional(),
   /** IQ/Hard for most spells; a few (Major Healing, Enchant, ...) are VH. */
   difficulty: spellDifficulty,
   /** min 0 here only to tolerate legacy rows on read; new writes
@@ -49,6 +62,8 @@ export const spellOut = z.object({
 export const spellCreate = z.object({
   name: z.string().min(1).max(160).trim(),
   college: z.string().max(80).trim().nullable().optional(),
+  spellClasses: spellClassesSchema.nullable().optional(),
+  resistedBy: spellResistanceText.nullable().optional(),
   difficulty: spellDifficulty.default('H'),
   /** Spells have no default skill in GURPS: knowing one takes >= 1 point. */
   points: z.number().int().min(1).max(1000).default(1),

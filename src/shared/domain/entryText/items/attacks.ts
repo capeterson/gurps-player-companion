@@ -1,4 +1,5 @@
 import type { WeaponData, WeaponMode } from '../../../schemas/inventory.ts';
+import { formatAmmoWeight } from '../../ammoWeight.ts';
 import { parseDamageSpec } from '../../damageParse.ts';
 import { parseParryString } from '../../defenseCalc.ts';
 import { unusedRowKey } from '../../rowKey.ts';
@@ -36,7 +37,7 @@ const impliedKind = ({ strengthKind: _kind, ...mode }: WeaponMode): StrengthKind
 
 /** Opens like a part of the attack even when the part itself is written wrongly. */
 const STARTS_PART =
-  /^\s*(?:(?:(?:min(?:imum)?|weapon)\s+)?ST|acc|range|rof|shots|bulk|rcl|recoil|reach|parry|damage)\s*[:=]?\s*[+−–×x-]?(?:\d|(?:sw|thr|no|C)\b)/i;
+  /^\s*(?:ammo\s+weight\b|(?:(?:(?:min(?:imum)?|weapon)\s+)?ST|acc|range|rof|shots|bulk|rcl|recoil|reach|parry|damage)\s*[:=]?\s*[+−–×x-]?(?:\d|(?:sw|thr|no|C)\b))/i;
 
 /** A shield saved without attacks carries one empty attack named Primary. */
 const isPlaceholder = ({ key, name, ranged, ...mode }: WeaponMode) =>
@@ -101,6 +102,7 @@ function attackBreakdown(mode: WeaponMode): Breakdown {
   if (reach) shown.push(`reach ${reach}`);
   if (ranged?.rof) shown.push(`RoF ${ranged.rof}`);
   if (ranged?.shots) shown.push(`Shots ${ranged.shots}`);
+  if (mode.ammoWeight) shown.push(`Ammo weight ${formatAmmoWeight(mode.ammoWeight)}`);
   if (ranged?.bulk != null) shown.push(`Bulk ${plain(ranged.bulk)}`);
   if (ranged?.recoil != null) shown.push(`Rcl ${ranged.recoil}`);
   return explain([parts], shown);
@@ -122,6 +124,10 @@ const attackLine = exactLine<WeaponMode>({
       text: 'Shot: thr+2 imp, Acc 3, range ×15/×20 weapon ST, RoF 1, Shots 1(2), ST 11, Bulk −7. Damage as a bow',
       means:
         'A ranged attack. Its damage and range come from the bow\u2019s ST, not the archer\u2019s.',
+    },
+    {
+      text: 'Pulse: 1d burn, Shots 4(2), Ammo weight 0.4 lb per full reload',
+      means: 'The ammunition weighs 0.4 pounds per full reload. The weight is shown only.',
     },
     {
       text: 'Pommel: thr cr, reach C, parry 0, Broadsword. Only in close combat.',

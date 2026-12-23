@@ -13,9 +13,12 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { groupGearEnabled } from '../../shared/domain/campaignRules.ts';
 import {
+  type SharedGearEntryFields,
   SharedGearTransferError,
   inventoryFromSharedGear,
+  newSharedGearItem,
   sharedGearFromInventory,
+  sharedGearRatings,
   sharedGearTakeQuantity,
 } from '../../shared/domain/sharedGear.ts';
 import {
@@ -54,6 +57,7 @@ export function sharedGearRowOut(row: DbCampaignSharedItem): SharedGearOut {
     quantity: row.quantity,
     weightLbs: Number(row.weightLbs),
     cost: Number(row.cost),
+    ...sharedGearRatings(row),
     notes: row.notes,
     details: row.details,
     createdAt: row.createdAt.toISOString(),
@@ -132,7 +136,7 @@ export async function listSharedGear(tx: ReadTx, campaignId: string): Promise<Sh
 async function insertSharedGear(
   tx: AuditTx,
   campaignId: string,
-  fields: Omit<SharedGearCreate, 'from'>,
+  fields: SharedGearEntryFields,
   id: string | undefined,
 ): Promise<DbCampaignSharedItem> {
   const [created] = await tx
@@ -144,8 +148,9 @@ async function insertSharedGear(
       quantity: fields.quantity,
       weightLbs: String(fields.weightLbs),
       cost: String(fields.cost),
-      notes: fields.notes ?? null,
-      details: sharedGearDetails.parse(fields.details ?? {}),
+      ...sharedGearRatings(fields),
+      notes: fields.notes,
+      details: fields.details,
     })
     .returning();
   if (!created) throw new HTTPException(500, { message: 'insert failed' });
@@ -164,9 +169,19 @@ export async function createSharedGear(
   body: SharedGearCreate,
   id?: string,
 ): Promise<DbCampaignSharedItem> {
-  await lockGroupGearCampaign(tx, campaignId, userId);
+  const campaign = await lockGroupGearCampaign(tx, campaignId, userId);
   const { from, ...fields } = body;
-  if (!from) return insertSharedGear(tx, campaignId, fields, id);
+  if (!from)
+    return insertSharedGear(
+      tx,
+      campaignId,
+      {
+        ...fields,
+        ...newSharedGearItem(fields, campaign.enforceLegalityClass),
+        notes: fields.notes ?? null,
+      },
+      id,
+    );
   return giveSharedGear(tx, userId, campaignId, from, id, fields);
 }
 
@@ -193,6 +208,7 @@ async function giveSharedGear(
     preview.details &&
     (preview.name !== entry.name ||
       (preview.notes ?? null) !== entry.notes ||
+      !isDeepStrictEqual(sharedGearRatings(preview), sharedGearRatings(entry)) ||
       !isDeepStrictEqual(preview.details, entry.details))
   )
     throw new HTTPException(409, {
@@ -226,24 +242,30 @@ export async function updateSharedGear(
   id: string,
   body: SharedGearUpdate,
 ): Promise<DbCampaignSharedItem | null> {
-  await lockGroupGearCampaign(tx, campaignId, userId);
+  const campaign = await lockGroupGearCampaign(tx, campaignId, userId);
   const [updated] = await tx
     .update(campaignSharedItems)
-    .set(sharedGearUpdateValues(body))
+    .set(sharedGearUpdateValues(body, campaign.enforceLegalityClass))
     .where(sharedGearWhere(campaignId, id))
     .returning();
   return updated ?? null;
 }
 
 /** Column updates for a validated `sharedGearUpdate` body. */
-export function sharedGearUpdateValues(
+function sharedGearUpdateValues(
   body: SharedGearUpdate,
+  enforceLegalityClass: boolean,
 ): Partial<typeof campaignSharedItems.$inferInsert> {
   return {
     ...(body.name !== undefined ? { name: body.name } : {}),
     ...(body.quantity !== undefined ? { quantity: body.quantity } : {}),
     ...(body.weightLbs !== undefined ? { weightLbs: String(body.weightLbs) } : {}),
     ...(body.cost !== undefined ? { cost: String(body.cost) } : {}),
+    ...(body.techLevel !== undefined ? { techLevel: body.techLevel } : {}),
+    ...(body.superscience !== undefined ? { superscience: body.superscience } : {}),
+    ...(enforceLegalityClass && body.legalityClass !== undefined
+      ? { legalityClass: body.legalityClass }
+      : {}),
     ...(body.notes !== undefined ? { notes: body.notes } : {}),
     updatedAt: new Date(),
   };
@@ -281,6 +303,9 @@ const reviewedTake = sharedGearOut.pick({
   notes: true,
   weightLbs: true,
   cost: true,
+  techLevel: true,
+  superscience: true,
+  legalityClass: true,
   details: true,
 });
 
@@ -328,12 +353,14 @@ export async function takeSharedGear(
     quantity: current.quantity,
     weightLbs: Number(current.weightLbs),
     cost: Number(current.cost),
+    ...sharedGearRatings(current),
     notes: current.notes,
     details: sharedGearDetails.parse(current.details),
   };
   if (reviewed !== undefined) {
     const { quantity: _stock, ...item } = fields;
-    if (!isDeepStrictEqual(reviewedTake.parse(reviewed), item))
+    const seen = reviewedTake.parse(reviewed);
+    if (!isDeepStrictEqual({ ...seen, ...sharedGearRatings(seen) }, item))
       throw new HTTPException(409, { message: 'This item changed. Review it before taking it.' });
   }
   const quantity = transferError(() => sharedGearTakeQuantity(fields, body.quantity));

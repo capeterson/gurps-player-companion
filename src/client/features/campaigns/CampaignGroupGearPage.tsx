@@ -105,6 +105,7 @@ export function CampaignGroupGearPage() {
           campaignId={id}
           canEdit={!guest && workspace.viewerId !== null}
           viewerId={workspace.viewerId}
+          enforceLegalityClass={campaign.enforceLegalityClass !== false}
           campaign={{
             ownerId: campaign.ownerId,
             viewerRole: workspace.viewerRole,

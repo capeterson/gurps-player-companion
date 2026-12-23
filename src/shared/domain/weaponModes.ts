@@ -14,6 +14,7 @@ export function weaponModes(data: WeaponData): Array<WeaponMode & { key: string 
       weaponSt: data.weaponSt,
       strengthKind: data.strengthKind,
       ranged: data.ranged,
+      ammoWeight: data.ammoWeight,
       notes: data.notes,
     },
     ...(data.alternateModes ?? []).map((mode, index) => ({
@@ -45,6 +46,7 @@ export function normalizeWeaponData(data: WeaponData | null | undefined): Weapon
     weaponSt: primary.weaponSt,
     strengthKind: primary.strengthKind,
     ranged: primary.ranged,
+    ammoWeight: primary.ammoWeight,
     notes: primary.notes,
     modes,
     alternateModes: modes.slice(1),

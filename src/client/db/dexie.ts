@@ -3,6 +3,7 @@ import type {
   ActiveEffectInstance,
 } from '../../shared/schemas/activeEffects.ts';
 import type { PricingResolution } from '../../shared/schemas/calculation.ts';
+import type { ItemTechLevel } from '../../shared/schemas/equipmentRatings.ts';
 import type { LocalInventoryPromotionUndo } from '../../shared/schemas/inventory.ts';
 import type { LibraryModifierOut, LibrarySourceOut } from '../../shared/schemas/libraryMetadata.ts';
 import type { EquipmentSwitch, LoadoutEntry, LoadoutMode } from '../../shared/schemas/loadout.ts';
@@ -13,6 +14,7 @@ import type {
   SharedGearOut,
   SharedGearTake,
 } from '../../shared/schemas/sharedGear.ts';
+import type { SpellOut } from '../../shared/schemas/spell.ts';
 import type { SyncLogPayloadMetadata } from '../../shared/schemas/syncLog.ts';
 import { migrateSourcebookReferences } from './migrateSourcebookReferences.ts';
 import { normalizeLegacyLoadouts } from './normalizeLegacyLoadouts.ts';
@@ -174,6 +176,8 @@ export interface LocalCharacterSpell {
   characterId: string;
   name: string;
   college: string | null;
+  spellClasses?: SpellOut['spellClasses'];
+  resistedBy?: SpellOut['resistedBy'];
   /** Optional because rows synced before the difficulty column existed
    * lack it; readers default missing values to 'H'. */
   difficulty?: 'H' | 'VH';
@@ -227,6 +231,9 @@ export interface LocalCharacterInventory {
   quantity: number;
   weightLbs: number;
   cost: number;
+  techLevel?: ItemTechLevel | null | undefined;
+  superscience?: boolean | undefined;
+  legalityClass?: number | null | undefined;
   notes: string | null;
   parentId: string | null;
   externalLocation: string | null;
@@ -299,6 +306,8 @@ export interface LocalCampaign {
   techLevel?: number | null;
   /** Missing on older rows; campaigns default to enforcing the canonical caps. */
   enforceAttributeCaps?: boolean;
+  /** Missing on older rows; campaigns use Legality Class by default. */
+  enforceLegalityClass?: boolean | undefined;
   /**
    * When false, non-owner members see the minimal "readily apparent"
    * view of other players' character sheets instead of the full

@@ -200,6 +200,44 @@ describe.each(['auto', 'legacy'] as const)('importing with a %s client', (mode) 
   });
 });
 
+test('printed equipment authoring ignores dormant ratings without erasing them', async () => {
+  as(['gpc:read', 'gpc:write']);
+  const { call } = await connect('auto');
+  const created = await call('campaign', {
+    action: 'create',
+    body: { name: `Equipment ratings ${randomUUID()}`, enforceLegalityClass: false },
+  });
+  const path = { id: created.body.resourceId };
+  const entry = 'Name: Tidemark key\nCategory: gear\nCost: $10\nWeight: 1 lb\nTech level: 4';
+  const write = async (text: string, id?: string) =>
+    (
+      await call('write_library_entries', {
+        path,
+        body: { entries: [{ section: 'items', text, id }] },
+      })
+    ).body as unknown as Report;
+  const read = async () =>
+    (await call('read_library_entries', { path, query: { section: 'items' } })).body.entries as {
+      id: string;
+      text: string;
+    }[];
+  const setting = (enforceLegalityClass: boolean) =>
+    call('campaign', { action: 'update', path, body: { enforceLegalityClass } });
+  expect((await write(`${entry}\nLegality class: 4`)).written).toBe(true);
+  await setting(true);
+  const [createdItem] = await read();
+  if (!createdItem) throw new Error('Missing written item');
+  expect(createdItem.text).not.toContain('Legality class:');
+  expect((await write(`${entry}\nLegality class: 0`, createdItem.id)).written).toBe(true);
+  await setting(false);
+  expect((await read())[0]?.text).not.toContain('Legality class:');
+  expect(
+    (await write(entry.replace('Tech level: 4', 'Tech level: 8'), createdItem.id)).written,
+  ).toBe(true);
+  await setting(true);
+  expect((await read())[0]?.text).toContain('Tech level: 8\nLegality class: 0');
+});
+
 describe('workflow skills over MCP', () => {
   test('are readable by any approved client and never reach the filesystem', async () => {
     as(['gpc:write']);

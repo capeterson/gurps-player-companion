@@ -9,6 +9,8 @@ export const inventoryItemDetail = z
     kind: z.literal('inventory_item'),
     characterId: uuid,
     characterName: z.string(),
+    /** Whether the character's campaign uses equipment Legality Class. */
+    enforceLegalityClass: z.boolean().optional(),
     item: inventoryItemOut,
     contents: z.array(inventoryItemOut),
   })

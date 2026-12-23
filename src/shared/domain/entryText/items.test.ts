@@ -77,6 +77,57 @@ const printed = (stored: EntryFields, id: string) =>
 const charged = (entry: { calculation?: unknown }) =>
   evaluateCalculation(entry.calculation as Parameters<typeof evaluateCalculation>[0], {});
 
+describe('equipment ratings', () => {
+  it('round-trips an inclusive tech range and integer LC zero without changing price', () => {
+    const equipment = read('Tech level: 8-10', 'Superscience: Yes', 'Legality class: LC 0');
+    expect(equipment).toMatchObject({
+      techLevel: { min: 8, max: 10 },
+      superscience: true,
+      legalityClass: 0,
+    });
+    expect(printed(equipment, 'techLevel')).toEqual(['8–10']);
+    expect(printed(equipment, 'legalityClass')).toEqual(['0']);
+    expect(charged(equipment)).toEqual({ cost: 10, weightLbs: 2 });
+  });
+
+  it('keeps superscience independent of TL and leaves LC unrecorded', () => {
+    const equipment = read('Superscience: ^');
+    expect(equipment.superscience).toBe(true);
+    expect(equipment.techLevel ?? null).toBeNull();
+    expect(equipment.legalityClass ?? null).toBeNull();
+    const recorded = edit(equipment, { techLevel: '0' });
+    expect(recorded).toMatchObject({ superscience: true, techLevel: { min: 0, max: 0 } });
+    expect(edit(recorded, { techLevel: null }).superscience).toBe(true);
+  });
+
+  it.each([
+    'Tech level: 12–13',
+    'Tech level: 10–8',
+    'Tech level: 8.5',
+    'Tech level: 9^',
+    'Legality class: 5',
+    'Legality class: 0.5',
+  ])('refuses invalid %s without guessing', (line) => expect(refusal(line)).not.toBeNull());
+
+  it('keeps the dormant rating when viewing or changing other fields with LC off', () => {
+    const stored = read('Tech level: 3', 'Legality class: 4');
+    const off = { ...library, enforceLegalityClass: false };
+    const { text } = writeEntry('items', stored, off);
+    expect(text.lines.legalityClass).toBeUndefined();
+    const result = readEntry(
+      'items',
+      { ...text, name: 'Renamed', lines: { ...text.lines, legalityClass: [{ text: '0' }] } },
+      off,
+      stored,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      body: { name: 'Renamed', legalityClass: 4, techLevel: { min: 3, max: 3 } },
+    });
+    expect(edit(stored, { legalityClass: null }).legalityClass).toBeNull();
+  });
+});
+
 describe('cost and weight', () => {
   const stored = item({
     cost: 777,
@@ -165,6 +216,48 @@ describe('attacks', () => {
       { key: 'swing-2', notes: 'Only up close, e.g. in a grapple.' },
     ]);
   });
+  it('prints separate ammo weights and clears only the one removed from a repeated attack', () => {
+    const stored = read(
+      'Attack: Pulse: 1d burn, Shots 4(2), Ammo weight 0.4 lb per full reload',
+      'Attack: Pulse: 2d burn, Shots 4(2), Ammo weight 0.2 lb per power cell',
+      'Attack: Flash: 1d burn, Shots 4(2)',
+    );
+    const { text } = writeEntryDocument('items', stored, library);
+    expect(text).toContain('Shots 4(2), Ammo weight 0.4 lb per full reload');
+    expect(text).toContain('Shots 4(2), Ammo weight 0.2 lb per power cell');
+    const changed = readEntryDocument(
+      'items',
+      text.replace(', Ammo weight 0.4 lb per full reload', ''),
+      library,
+      stored,
+    );
+    if (!changed.ok) throw new Error(JSON.stringify(changed.problems));
+    const weapon = changed.body.weaponData as WeaponData;
+    expect(weapon.modes?.map(({ key, ammoWeight }) => ({ key, ammoWeight }))).toEqual([
+      { key: 'pulse', ammoWeight: undefined },
+      { key: 'pulse-2', ammoWeight: { weightLbs: 0.2, per: 'power_cell' } },
+      { key: 'flash', ammoWeight: undefined },
+    ]);
+    expect(weapon.ammoWeight).toBeUndefined();
+    expect(weapon.ranged).toEqual({ shots: '4(2)' });
+  });
+  it('prints an attack with null ammo weight without a placeholder clause', () => {
+    const stored = item({
+      weaponData: { modes: [{ key: 'pulse', name: 'Pulse', damage: '1d burn', ammoWeight: null }] },
+    });
+    expect(printed(stored, 'attacks')).toEqual(['Pulse: 1d burn']);
+  });
+  it('projects legacy primary ammo weight without copying it to alternate modes', () => {
+    const stored = normalizeWeaponData({
+      damage: '1d burn',
+      ammoWeight: { weightLbs: 0.4, per: 'pack' },
+      alternateModes: [{ name: 'Flash', damage: '2d burn' }],
+    });
+    expect(printed(item({ weaponData: stored }), 'attacks')).toEqual([
+      'Primary: 1d burn, Ammo weight 0.4 lb per pack',
+      'Flash: 2d burn',
+    ]);
+  });
   it('keeps every legacy field when one attack is rewritten', () => {
     const legacy: WeaponData = {
       damage: 'sw+1 cut',
@@ -245,6 +338,8 @@ describe('attacks', () => {
   it.each([
     ['Attack: Swing: sw cut. reach 1, parry 0', ', '],
     ['Attack: Swing: sw cut. Broadsword', ', '],
+    ['Attack: Pulse: 1d burn. Ammo weight 0.4 lb per pack', ', '],
+    ['Attack: Pulse: 1d burn. Ammo weight lb per pair', ', '],
   ])('does not keep part of the rule as a note: %s', (line, fix) => {
     expect(refusal(line)?.fixes[0]?.text).toBe(fix);
   });

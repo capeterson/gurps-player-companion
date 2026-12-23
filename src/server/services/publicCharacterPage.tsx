@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MANEUVERS } from '../../shared/constants/combat.ts';
 import { locationLabel } from '../../shared/constants/hitLocations.ts';
 import { MANA_LEVEL_LABELS } from '../../shared/constants/magic.ts';
+import { formatAmmoWeight } from '../../shared/domain/ammoWeight.ts';
 import { characterCombatAdjustments } from '../../shared/domain/combatAdjustments.ts';
 import { conditionLabel } from '../../shared/domain/conditions.ts';
 import {
@@ -17,6 +18,7 @@ import {
   skillReferenceDisplayName,
 } from '../../shared/domain/defenseCalc.ts';
 import { effectiveMove } from '../../shared/domain/encumbrance.ts';
+import { formatEquipmentRatings } from '../../shared/domain/equipmentRatings.ts';
 import { type LedgerRow, buildInventoryLedger } from '../../shared/domain/inventoryLedger.ts';
 import { raceName } from '../../shared/domain/race.ts';
 import { formatRangedRange } from '../../shared/domain/rangedRange.ts';
@@ -26,6 +28,7 @@ import {
   standingText,
 } from '../../shared/domain/rollSituations.ts';
 import { characterCanCast } from '../../shared/domain/spellCalc.ts';
+import { formatSpellClasses } from '../../shared/domain/spellClassText.ts';
 import { weaponModes } from '../../shared/domain/weaponModes.ts';
 import { formatEquipmentNumber, formatSigned } from '../../shared/format/number.ts';
 import type { CharacterDetail } from '../../shared/schemas/character.ts';
@@ -486,6 +489,7 @@ function ItemMechanics({ item }: { item: InventoryItemOut }) {
                   ['Range', formatRangedRange(mode.ranged?.range)],
                   ['RoF', mode.ranged?.rof],
                   ['Shots', mode.ranged?.shots],
+                  ['Ammo weight', mode.ammoWeight ? formatAmmoWeight(mode.ammoWeight) : null],
                   ['Bulk', mode.ranged?.bulk],
                   ['Recoil', mode.ranged?.recoil],
                 ]}
@@ -549,7 +553,13 @@ function InventoryRow({
   row,
   tableId,
   index,
-}: { row: LedgerRow<InventoryItemOut>; tableId: string; index: number }) {
+  enforceLegalityClass,
+}: {
+  row: LedgerRow<InventoryItemOut>;
+  tableId: string;
+  index: number;
+  enforceLegalityClass: boolean;
+}) {
   const { item, depth, contents } = row;
   const id = `${tableId}-${index}`;
   const style = { '--depth': depth } as CSSProperties;
@@ -581,8 +591,9 @@ function InventoryRow({
       item.magicItemData ||
       item.enchantments.length,
   );
+  const ratings = formatEquipmentRatings(item, enforceLegalityClass);
   const deep = depth > DEEP_NESTING;
-  const hasDetail = Boolean(summary || hasMechanics || item.notes?.trim() || deep);
+  const hasDetail = Boolean(summary || hasMechanics || ratings || item.notes?.trim() || deep);
   const compact = `Qty ${item.quantity} · ${pounds(row.weightLbs)} · ${money(row.costTotal)}`;
   return (
     <tbody className={depth === 0 ? 'root-start' : undefined}>
@@ -612,7 +623,8 @@ function InventoryRow({
                 Inside: {row.parentName} · Depth {depth}
               </p>
             ) : null}
-            <ItemMechanics item={item} />
+            {ratings && <p className="line">{ratings}</p>}
+            {hasMechanics && <ItemMechanics item={item} />}
             <Md source={item.notes} />
           </td>
         </tr>
@@ -669,7 +681,13 @@ function Equipment({ detail }: { detail: CharacterDetail }) {
               </tr>
             </thead>
             {group.rows.map((row, index) => (
-              <InventoryRow key={row.item.id} row={row} tableId={tableId} index={index} />
+              <InventoryRow
+                key={row.item.id}
+                row={row}
+                tableId={tableId}
+                index={index}
+                enforceLegalityClass={detail.enforceLegalityClass !== false}
+              />
             ))}
           </table>
         );
@@ -830,6 +848,8 @@ function CharacterSheet({
   }));
 
   const spellRows: EntryRow[] = spells.map((spell) => {
+    const spellClassText = formatSpellClasses(spell.spellClasses);
+    const classLabel = spellClassText ? `Class: ${spellClassText}` : null;
     const resolved = spellLevelsKnown && spell.level != null;
     const baseCost =
       resolved && spell.effectiveCost !== spell.baseEnergyCost ? spell.baseEnergyCost : null;
@@ -841,6 +861,7 @@ function CharacterSheet({
     const upkeep =
       resolved && spell.effectiveMaintenanceCost != null ? spell.effectiveMaintenanceCost : dash;
     const hasDetail =
+      spell.resistedBy != null ||
       spell.castingTime ||
       spell.duration ||
       spell.prerequisites ||
@@ -852,12 +873,22 @@ function CharacterSheet({
       name: spell.name,
       compact: [
         spell.college,
+        classLabel,
         `IQ/${spell.difficulty}`,
         `Cost ${cost}`,
         upkeep === dash ? null : `Upkeep ${upkeep}`,
       ],
       cells: [
-        spell.college,
+        classLabel ? (
+          <>
+            {spell.college}
+            <span key="class" className={spell.college ? 'meta' : undefined}>
+              {classLabel}
+            </span>
+          </>
+        ) : (
+          spell.college
+        ),
         `IQ/${spell.difficulty}`,
         spell.level == null ? 'Unlearned' : levelCell(resolved ? spell.level : null, true),
         cost,
@@ -866,6 +897,11 @@ function CharacterSheet({
       ],
       detail: hasDetail ? (
         <>
+          {spell.resistedBy != null && (
+            <p className="line" style={{ whiteSpace: 'pre-wrap' }}>
+              Resisted by: {spell.resistedBy}
+            </p>
+          )}
           <Runs
             items={[
               ['Casting time', spell.castingTime],

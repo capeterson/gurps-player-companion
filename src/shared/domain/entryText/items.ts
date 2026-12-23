@@ -1,3 +1,5 @@
+import { type ItemTechLevel, legalityClass } from '../../schemas/equipmentRatings.ts';
+import { formatItemTechLevel, parseItemTechLevel } from '../equipmentRatings.ts';
 import { amount, explain, oneClause, what } from './clauses.ts';
 import { plainLine, publicationLines, refused, understood } from './common.ts';
 import type { EntryLine } from './contract.ts';
@@ -124,6 +126,62 @@ const lightenedLine = exactLine<number>({
   fields: ([percent]) => ({ weightReductionPercent: percent ?? 0 }),
 });
 
+const techLevelLine = exactLine<ItemTechLevel>({
+  id: 'techLevel',
+  label: 'Tech level',
+  owns: ['techLevel'],
+  examples: [
+    { text: '3', means: 'One tech level.' },
+    { text: '8–10', means: 'A range of tech levels.' },
+  ],
+  marks: { plain: 'Printed for reference. Does not limit equipment availability.' },
+  rules: (entry) => (entry.techLevel == null ? [] : [entry.techLevel as ItemTechLevel]),
+  forms: (value) => [formatItemTechLevel(value)],
+  read: (text) => {
+    try {
+      const value = parseItemTechLevel(text);
+      return value ? understood(value) : refused(text, 'Write a level or remove the line.');
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      return refused(text, error.message);
+    }
+  },
+  fields: ([value]) => ({ techLevel: value ?? null }),
+});
+
+const superscienceLine = exactLine<true>({
+  id: 'superscience',
+  label: 'Superscience',
+  owns: ['superscience'],
+  examples: [{ text: 'Yes', means: 'The source marks this item as superscience.' }],
+  marks: { plain: 'Printed for reference. Independent of the item’s tech level.' },
+  rules: (entry) => (entry.superscience === true ? [true] : []),
+  forms: () => ['Yes'],
+  read: (text) =>
+    /^(?:yes|\^)$/i.test(text.trim())
+      ? understood(true)
+      : refused(text, 'Write “Yes” for superscience, or leave out this line.'),
+  fields: ([value]) => ({ superscience: value ?? false }),
+});
+
+const legalityClassLine = exactLine<number>({
+  id: 'legalityClass',
+  label: 'Legality class',
+  owns: ['legalityClass'],
+  examples: [{ text: '3', means: 'The equipment’s rating, not a local verdict.' }],
+  marks: { plain: 'Printed for reference. Does not determine what is legal.' },
+  rules: (entry) => (typeof entry.legalityClass === 'number' ? [entry.legalityClass] : []),
+  forms: (rating) => [String(rating)],
+  read: (text) => {
+    const written = /^(?:LC\s*)?([0-4])$/i.exec(text.trim());
+    const rating = legalityClass.safeParse(written ? Number(written[1]) : null);
+    return rating.success
+      ? understood(rating.data)
+      : refused(text, 'Write a legality class from 0 to 4, such as “3”.');
+  },
+  fields: ([value]) => ({ legalityClass: value ?? null }),
+});
+
 export const itemLines: readonly EntryLine[] = [
   categoryLine,
   ...priceLines,
@@ -132,5 +190,8 @@ export const itemLines: readonly EntryLine[] = [
   lightenedLine,
   holdsLine,
   ...magicLines,
+  techLevelLine,
+  superscienceLine,
+  legalityClassLine,
   ...publicationLines,
 ];

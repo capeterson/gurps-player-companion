@@ -3406,6 +3406,9 @@
                     "enforceAttributeCaps": {
                       "type": "boolean"
                     },
+                    "enforceLegalityClass": {
+                      "type": "boolean"
+                    },
                     "shareCharacterSheets": {
                       "type": "boolean"
                     },
@@ -3894,6 +3897,9 @@
                   "enforceAttributeCaps": {
                     "type": "boolean"
                   },
+                  "enforceLegalityClass": {
+                    "type": "boolean"
+                  },
                   "shareCharacterSheets": {
                     "type": "boolean"
                   },
@@ -4214,6 +4220,9 @@
                     ]
                   },
                   "enforceAttributeCaps": {
+                    "type": "boolean"
+                  },
+                  "enforceLegalityClass": {
                     "type": "boolean"
                   },
                   "shareCharacterSheets": {
@@ -4750,6 +4759,9 @@
                     ]
                   },
                   "enforceAttributeCaps": {
+                    "type": "boolean"
+                  },
+                  "enforceLegalityClass": {
                     "type": "boolean"
                   },
                   "shareCharacterSheets": {
@@ -9548,6 +9560,45 @@
                                 }
                               ]
                             },
+                            "spellClasses": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "Regular",
+                                      "Area",
+                                      "Melee",
+                                      "Missile",
+                                      "Blocking",
+                                      "Information",
+                                      "Resisted",
+                                      "Enchantment",
+                                      "Special"
+                                    ]
+                                  },
+                                  "minItems": 1,
+                                  "maxItems": 9
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "resistedBy": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 2000,
+                                  "pattern": "^[^\\r\\n]*$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "difficulty": {
                               "type": "string",
                               "enum": [
@@ -9703,6 +9754,24 @@
                               "type": "number",
                               "minimum": 0,
                               "maximum": 100000000000
+                            },
+                            "techLevel": {
+                              "$ref": "#/$defs/ItemTechLevel"
+                            },
+                            "superscience": {
+                              "type": "boolean"
+                            },
+                            "legalityClass": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 4
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "description": {
                               "anyOf": [
@@ -10075,6 +10144,9 @@
                                               }
                                             ]
                                           },
+                                          "ammoWeight": {
+                                            "$ref": "#/$defs/AmmoWeight"
+                                          },
                                           "sourceRow": {
                                             "anyOf": [
                                               {
@@ -10137,6 +10209,9 @@
                                       },
                                       "minItems": 1,
                                       "maxItems": 20
+                                    },
+                                    "ammoWeight": {
+                                      "$ref": "#/$defs/AmmoWeight"
                                     },
                                     "damage": {
                                       "type": "string",
@@ -10463,6 +10538,9 @@
                                                 "type": "null"
                                               }
                                             ]
+                                          },
+                                          "ammoWeight": {
+                                            "$ref": "#/$defs/AmmoWeight"
                                           },
                                           "sourceRow": {
                                             "anyOf": [
@@ -14282,6 +14360,33 @@
             ],
             "additionalProperties": false
           },
+          "ItemTechLevel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "RangedRange": {
             "oneOf": [
               {
@@ -14402,6 +14507,37 @@
                 "required": [
                   "kind",
                   "notation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "AmmoWeight": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weightLbs": {
+                    "type": "number",
+                    "maximum": 1000000,
+                    "exclusiveMinimum": 0
+                  },
+                  "per": {
+                    "type": "string",
+                    "enum": [
+                      "reload",
+                      "projectile",
+                      "power_cell",
+                      "pack"
+                    ]
+                  }
+                },
+                "required": [
+                  "weightLbs",
+                  "per"
                 ],
                 "additionalProperties": false
               },
@@ -24520,6 +24656,45 @@
                       }
                     ]
                   },
+                  "spellClasses": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "Regular",
+                            "Area",
+                            "Melee",
+                            "Missile",
+                            "Blocking",
+                            "Information",
+                            "Resisted",
+                            "Enchantment",
+                            "Special"
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 9
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "resistedBy": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000,
+                        "pattern": "^[^\\r\\n]*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "difficulty": {
                     "type": "string",
                     "enum": [
@@ -24750,6 +24925,45 @@
                       {
                         "type": "string",
                         "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "spellClasses": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "Regular",
+                            "Area",
+                            "Melee",
+                            "Missile",
+                            "Blocking",
+                            "Information",
+                            "Resisted",
+                            "Enchantment",
+                            "Special"
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 9
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "resistedBy": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000,
+                        "pattern": "^[^\\r\\n]*$"
                       },
                       {
                         "type": "null"
@@ -25140,6 +25354,24 @@
                     "maximum": 100000000000,
                     "default": 0
                   },
+                  "techLevel": {
+                    "$ref": "#/$defs/ItemTechLevel"
+                  },
+                  "superscience": {
+                    "type": "boolean"
+                  },
+                  "legalityClass": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "description": {
                     "anyOf": [
                       {
@@ -25512,6 +25744,9 @@
                                     }
                                   ]
                                 },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
+                                },
                                 "sourceRow": {
                                   "anyOf": [
                                     {
@@ -25574,6 +25809,9 @@
                             },
                             "minItems": 1,
                             "maxItems": 20
+                          },
+                          "ammoWeight": {
+                            "$ref": "#/$defs/AmmoWeight"
                           },
                           "damage": {
                             "type": "string",
@@ -25900,6 +26138,9 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
                                 },
                                 "sourceRow": {
                                   "anyOf": [
@@ -26527,6 +26768,24 @@
                     "minimum": 0,
                     "maximum": 100000000000
                   },
+                  "techLevel": {
+                    "$ref": "#/$defs/ItemTechLevel"
+                  },
+                  "superscience": {
+                    "type": "boolean"
+                  },
+                  "legalityClass": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "description": {
                     "anyOf": [
                       {
@@ -26898,6 +27157,9 @@
                                     }
                                   ]
                                 },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
+                                },
                                 "sourceRow": {
                                   "anyOf": [
                                     {
@@ -26960,6 +27222,9 @@
                             },
                             "minItems": 1,
                             "maxItems": 20
+                          },
+                          "ammoWeight": {
+                            "$ref": "#/$defs/AmmoWeight"
                           },
                           "damage": {
                             "type": "string",
@@ -27286,6 +27551,9 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
                                 },
                                 "sourceRow": {
                                   "anyOf": [
@@ -28394,6 +28662,33 @@
             ],
             "additionalProperties": false
           },
+          "ItemTechLevel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "RangedRange": {
             "oneOf": [
               {
@@ -28514,6 +28809,37 @@
                 "required": [
                   "kind",
                   "notation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "AmmoWeight": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weightLbs": {
+                    "type": "number",
+                    "maximum": 1000000,
+                    "exclusiveMinimum": 0
+                  },
+                  "per": {
+                    "type": "string",
+                    "enum": [
+                      "reload",
+                      "projectile",
+                      "power_cell",
+                      "pack"
+                    ]
+                  }
+                },
+                "required": [
+                  "weightLbs",
+                  "per"
                 ],
                 "additionalProperties": false
               },
@@ -34733,6 +35059,14 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "enforceLegalityClass": {
+                        "anyOf": [
+                          {},
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     }
                   }
@@ -34937,6 +35271,24 @@
                     },
                     "cost": {
                       "type": "number"
+                    },
+                    "techLevel": {
+                      "$ref": "#/$defs/ItemTechLevel"
+                    },
+                    "superscience": {
+                      "type": "boolean"
+                    },
+                    "legalityClass": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "notes": {
                       "anyOf": [
@@ -35318,6 +35670,9 @@
                                           }
                                         ]
                                       },
+                                      "ammoWeight": {
+                                        "$ref": "#/$defs/AmmoWeight"
+                                      },
                                       "sourceRow": {
                                         "anyOf": [
                                           {
@@ -35380,6 +35735,9 @@
                                   },
                                   "minItems": 1,
                                   "maxItems": 20
+                                },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
                                 },
                                 "damage": {
                                   "type": "string",
@@ -35706,6 +36064,9 @@
                                             "type": "null"
                                           }
                                         ]
+                                      },
+                                      "ammoWeight": {
+                                        "$ref": "#/$defs/AmmoWeight"
                                       },
                                       "sourceRow": {
                                         "anyOf": [
@@ -36211,6 +36572,24 @@
                                 "minimum": 0,
                                 "maximum": 100000000000
                               },
+                              "techLevel": {
+                                "$ref": "#/$defs/ItemTechLevel"
+                              },
+                              "superscience": {
+                                "type": "boolean"
+                              },
+                              "legalityClass": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 4
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "notes": {
                                 "anyOf": [
                                   {
@@ -36590,6 +36969,9 @@
                                                 }
                                               ]
                                             },
+                                            "ammoWeight": {
+                                              "$ref": "#/$defs/AmmoWeight"
+                                            },
                                             "sourceRow": {
                                               "anyOf": [
                                                 {
@@ -36652,6 +37034,9 @@
                                         },
                                         "minItems": 1,
                                         "maxItems": 20
+                                      },
+                                      "ammoWeight": {
+                                        "$ref": "#/$defs/AmmoWeight"
                                       },
                                       "damage": {
                                         "type": "string",
@@ -36978,6 +37363,9 @@
                                                   "type": "null"
                                                 }
                                               ]
+                                            },
+                                            "ammoWeight": {
+                                              "$ref": "#/$defs/AmmoWeight"
                                             },
                                             "sourceRow": {
                                               "anyOf": [
@@ -37530,6 +37918,33 @@
           }
         ],
         "$defs": {
+          "ItemTechLevel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "RangedRange": {
             "oneOf": [
               {
@@ -37650,6 +38065,37 @@
                 "required": [
                   "kind",
                   "notation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "AmmoWeight": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weightLbs": {
+                    "type": "number",
+                    "maximum": 1000000,
+                    "exclusiveMinimum": 0
+                  },
+                  "per": {
+                    "type": "string",
+                    "enum": [
+                      "reload",
+                      "projectile",
+                      "power_cell",
+                      "pack"
+                    ]
+                  }
+                },
+                "required": [
+                  "weightLbs",
+                  "per"
                 ],
                 "additionalProperties": false
               },
@@ -38445,6 +38891,24 @@
                     "maximum": 100000000000,
                     "default": 0
                   },
+                  "techLevel": {
+                    "$ref": "#/$defs/ItemTechLevel"
+                  },
+                  "superscience": {
+                    "type": "boolean"
+                  },
+                  "legalityClass": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "notes": {
                     "anyOf": [
                       {
@@ -38826,6 +39290,9 @@
                                         }
                                       ]
                                     },
+                                    "ammoWeight": {
+                                      "$ref": "#/$defs/AmmoWeight"
+                                    },
                                     "sourceRow": {
                                       "anyOf": [
                                         {
@@ -38888,6 +39355,9 @@
                                 },
                                 "minItems": 1,
                                 "maxItems": 20
+                              },
+                              "ammoWeight": {
+                                "$ref": "#/$defs/AmmoWeight"
                               },
                               "damage": {
                                 "type": "string",
@@ -39214,6 +39684,9 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "ammoWeight": {
+                                      "$ref": "#/$defs/AmmoWeight"
                                     },
                                     "sourceRow": {
                                       "anyOf": [
@@ -39719,6 +40192,24 @@
                               "minimum": 0,
                               "maximum": 100000000000
                             },
+                            "techLevel": {
+                              "$ref": "#/$defs/ItemTechLevel"
+                            },
+                            "superscience": {
+                              "type": "boolean"
+                            },
+                            "legalityClass": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 4
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "notes": {
                               "anyOf": [
                                 {
@@ -40098,6 +40589,9 @@
                                               }
                                             ]
                                           },
+                                          "ammoWeight": {
+                                            "$ref": "#/$defs/AmmoWeight"
+                                          },
                                           "sourceRow": {
                                             "anyOf": [
                                               {
@@ -40160,6 +40654,9 @@
                                       },
                                       "minItems": 1,
                                       "maxItems": 20
+                                    },
+                                    "ammoWeight": {
+                                      "$ref": "#/$defs/AmmoWeight"
                                     },
                                     "damage": {
                                       "type": "string",
@@ -40486,6 +40983,9 @@
                                                 "type": "null"
                                               }
                                             ]
+                                          },
+                                          "ammoWeight": {
+                                            "$ref": "#/$defs/AmmoWeight"
                                           },
                                           "sourceRow": {
                                             "anyOf": [
@@ -41057,6 +41557,24 @@
                     "minimum": 0,
                     "maximum": 100000000000
                   },
+                  "techLevel": {
+                    "$ref": "#/$defs/ItemTechLevel"
+                  },
+                  "superscience": {
+                    "type": "boolean"
+                  },
+                  "legalityClass": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "notes": {
                     "anyOf": [
                       {
@@ -41199,6 +41717,33 @@
           }
         ],
         "$defs": {
+          "ItemTechLevel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "RangedRange": {
             "oneOf": [
               {
@@ -41319,6 +41864,37 @@
                 "required": [
                   "kind",
                   "notation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "AmmoWeight": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weightLbs": {
+                    "type": "number",
+                    "maximum": 1000000,
+                    "exclusiveMinimum": 0
+                  },
+                  "per": {
+                    "type": "string",
+                    "enum": [
+                      "reload",
+                      "projectile",
+                      "power_cell",
+                      "pack"
+                    ]
+                  }
+                },
+                "required": [
+                  "weightLbs",
+                  "per"
                 ],
                 "additionalProperties": false
               },
@@ -49136,6 +49712,9 @@
                           }
                         ]
                       },
+                      "enforceLegalityClass": {
+                        "type": "boolean"
+                      },
                       "traits": {
                         "type": "array",
                         "items": {
@@ -50407,6 +50986,45 @@
                                 }
                               ]
                             },
+                            "spellClasses": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "Regular",
+                                      "Area",
+                                      "Melee",
+                                      "Missile",
+                                      "Blocking",
+                                      "Information",
+                                      "Resisted",
+                                      "Enchantment",
+                                      "Special"
+                                    ]
+                                  },
+                                  "minItems": 1,
+                                  "maxItems": 9
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "resistedBy": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 2000,
+                                  "pattern": "^[^\\r\\n]*$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "difficulty": {
                               "type": "string",
                               "enum": [
@@ -50789,6 +51407,24 @@
                               "type": "number",
                               "minimum": 0,
                               "maximum": 100000000000
+                            },
+                            "techLevel": {
+                              "$ref": "#/$defs/ItemTechLevel"
+                            },
+                            "superscience": {
+                              "type": "boolean"
+                            },
+                            "legalityClass": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 4
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "notes": {
                               "anyOf": [
@@ -51180,6 +51816,9 @@
                                               }
                                             ]
                                           },
+                                          "ammoWeight": {
+                                            "$ref": "#/$defs/AmmoWeight"
+                                          },
                                           "sourceRow": {
                                             "anyOf": [
                                               {
@@ -51242,6 +51881,9 @@
                                       },
                                       "minItems": 1,
                                       "maxItems": 20
+                                    },
+                                    "ammoWeight": {
+                                      "$ref": "#/$defs/AmmoWeight"
                                     },
                                     "damage": {
                                       "type": "string",
@@ -51567,6 +52209,9 @@
                                                 "type": "null"
                                               }
                                             ]
+                                          },
+                                          "ammoWeight": {
+                                            "$ref": "#/$defs/AmmoWeight"
                                           },
                                           "sourceRow": {
                                             "anyOf": [
@@ -52358,6 +53003,9 @@
                                               }
                                             ]
                                           },
+                                          "ammoWeight": {
+                                            "$ref": "#/$defs/AmmoWeight"
+                                          },
                                           "sourceRow": {
                                             "anyOf": [
                                               {
@@ -52420,6 +53068,9 @@
                                       },
                                       "minItems": 1,
                                       "maxItems": 20
+                                    },
+                                    "ammoWeight": {
+                                      "$ref": "#/$defs/AmmoWeight"
                                     },
                                     "damage": {
                                       "type": "string",
@@ -52746,6 +53397,9 @@
                                                 "type": "null"
                                               }
                                             ]
+                                          },
+                                          "ammoWeight": {
+                                            "$ref": "#/$defs/AmmoWeight"
                                           },
                                           "sourceRow": {
                                             "anyOf": [
@@ -57712,6 +58366,33 @@
               }
             ]
           },
+          "ItemTechLevel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "RangedRange": {
             "oneOf": [
               {
@@ -57832,6 +58513,37 @@
                 "required": [
                   "kind",
                   "notation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "AmmoWeight": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weightLbs": {
+                    "type": "number",
+                    "maximum": 1000000,
+                    "exclusiveMinimum": 0
+                  },
+                  "per": {
+                    "type": "string",
+                    "enum": [
+                      "reload",
+                      "projectile",
+                      "power_cell",
+                      "pack"
+                    ]
+                  }
+                },
+                "required": [
+                  "weightLbs",
+                  "per"
                 ],
                 "additionalProperties": false
               },
@@ -58000,6 +58712,9 @@
               "characterName": {
                 "type": "string"
               },
+              "enforceLegalityClass": {
+                "type": "boolean"
+              },
               "item": {
                 "type": "object",
                 "properties": {
@@ -58033,6 +58748,24 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 100000000000
+                  },
+                  "techLevel": {
+                    "$ref": "#/$defs/ItemTechLevel"
+                  },
+                  "superscience": {
+                    "type": "boolean"
+                  },
+                  "legalityClass": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "notes": {
                     "anyOf": [
@@ -58424,6 +59157,9 @@
                                     }
                                   ]
                                 },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
+                                },
                                 "sourceRow": {
                                   "anyOf": [
                                     {
@@ -58486,6 +59222,9 @@
                             },
                             "minItems": 1,
                             "maxItems": 20
+                          },
+                          "ammoWeight": {
+                            "$ref": "#/$defs/AmmoWeight"
                           },
                           "damage": {
                             "type": "string",
@@ -58811,6 +59550,9 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
                                 },
                                 "sourceRow": {
                                   "anyOf": [
@@ -59602,6 +60344,9 @@
                                     }
                                   ]
                                 },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
+                                },
                                 "sourceRow": {
                                   "anyOf": [
                                     {
@@ -59664,6 +60409,9 @@
                             },
                             "minItems": 1,
                             "maxItems": 20
+                          },
+                          "ammoWeight": {
+                            "$ref": "#/$defs/AmmoWeight"
                           },
                           "damage": {
                             "type": "string",
@@ -59991,6 +60739,9 @@
                                     }
                                   ]
                                 },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
+                                },
                                 "sourceRow": {
                                   "anyOf": [
                                     {
@@ -60237,6 +60988,24 @@
                       "type": "number",
                       "minimum": 0,
                       "maximum": 100000000000
+                    },
+                    "techLevel": {
+                      "$ref": "#/$defs/ItemTechLevel"
+                    },
+                    "superscience": {
+                      "type": "boolean"
+                    },
+                    "legalityClass": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 4
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "notes": {
                       "anyOf": [
@@ -60628,6 +61397,9 @@
                                       }
                                     ]
                                   },
+                                  "ammoWeight": {
+                                    "$ref": "#/$defs/AmmoWeight"
+                                  },
                                   "sourceRow": {
                                     "anyOf": [
                                       {
@@ -60690,6 +61462,9 @@
                               },
                               "minItems": 1,
                               "maxItems": 20
+                            },
+                            "ammoWeight": {
+                              "$ref": "#/$defs/AmmoWeight"
                             },
                             "damage": {
                               "type": "string",
@@ -61015,6 +61790,9 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "ammoWeight": {
+                                    "$ref": "#/$defs/AmmoWeight"
                                   },
                                   "sourceRow": {
                                     "anyOf": [
@@ -61806,6 +62584,9 @@
                                       }
                                     ]
                                   },
+                                  "ammoWeight": {
+                                    "$ref": "#/$defs/AmmoWeight"
+                                  },
                                   "sourceRow": {
                                     "anyOf": [
                                       {
@@ -61868,6 +62649,9 @@
                               },
                               "minItems": 1,
                               "maxItems": 20
+                            },
+                            "ammoWeight": {
+                              "$ref": "#/$defs/AmmoWeight"
                             },
                             "damage": {
                               "type": "string",
@@ -62194,6 +62978,9 @@
                                         "type": "null"
                                       }
                                     ]
+                                  },
+                                  "ammoWeight": {
+                                    "$ref": "#/$defs/AmmoWeight"
                                   },
                                   "sourceRow": {
                                     "anyOf": [
@@ -63116,6 +63903,33 @@
               }
             ]
           },
+          "ItemTechLevel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "RangedRange": {
             "oneOf": [
               {
@@ -63236,6 +64050,37 @@
                 "required": [
                   "kind",
                   "notation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "AmmoWeight": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weightLbs": {
+                    "type": "number",
+                    "maximum": 1000000,
+                    "exclusiveMinimum": 0
+                  },
+                  "per": {
+                    "type": "string",
+                    "enum": [
+                      "reload",
+                      "projectile",
+                      "power_cell",
+                      "pack"
+                    ]
+                  }
+                },
+                "required": [
+                  "weightLbs",
+                  "per"
                 ],
                 "additionalProperties": false
               },
@@ -65892,6 +66737,45 @@
                       }
                     ]
                   },
+                  "spellClasses": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "Regular",
+                            "Area",
+                            "Melee",
+                            "Missile",
+                            "Blocking",
+                            "Information",
+                            "Resisted",
+                            "Enchantment",
+                            "Special"
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 9
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "resistedBy": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000,
+                        "pattern": "^[^\\r\\n]*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "difficulty": {
                     "type": "string",
                     "enum": [
@@ -66074,6 +66958,45 @@
                       {
                         "type": "string",
                         "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "spellClasses": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "Regular",
+                            "Area",
+                            "Melee",
+                            "Missile",
+                            "Blocking",
+                            "Information",
+                            "Resisted",
+                            "Enchantment",
+                            "Special"
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 9
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "resistedBy": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000,
+                        "pattern": "^[^\\r\\n]*$"
                       },
                       {
                         "type": "null"
@@ -67172,6 +68095,24 @@
                     "maximum": 100000000000,
                     "default": 0
                   },
+                  "techLevel": {
+                    "$ref": "#/$defs/ItemTechLevel"
+                  },
+                  "superscience": {
+                    "type": "boolean"
+                  },
+                  "legalityClass": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "notes": {
                     "anyOf": [
                       {
@@ -67578,6 +68519,9 @@
                                     }
                                   ]
                                 },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
+                                },
                                 "sourceRow": {
                                   "anyOf": [
                                     {
@@ -67640,6 +68584,9 @@
                             },
                             "minItems": 1,
                             "maxItems": 20
+                          },
+                          "ammoWeight": {
+                            "$ref": "#/$defs/AmmoWeight"
                           },
                           "damage": {
                             "type": "string",
@@ -67966,6 +68913,9 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
                                 },
                                 "sourceRow": {
                                   "anyOf": [
@@ -68530,6 +69480,24 @@
                     "minimum": 0,
                     "maximum": 100000000000
                   },
+                  "techLevel": {
+                    "$ref": "#/$defs/ItemTechLevel"
+                  },
+                  "superscience": {
+                    "type": "boolean"
+                  },
+                  "legalityClass": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "notes": {
                     "anyOf": [
                       {
@@ -68931,6 +69899,9 @@
                                     }
                                   ]
                                 },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
+                                },
                                 "sourceRow": {
                                   "anyOf": [
                                     {
@@ -68993,6 +69964,9 @@
                             },
                             "minItems": 1,
                             "maxItems": 20
+                          },
+                          "ammoWeight": {
+                            "$ref": "#/$defs/AmmoWeight"
                           },
                           "damage": {
                             "type": "string",
@@ -69319,6 +70293,9 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "ammoWeight": {
+                                  "$ref": "#/$defs/AmmoWeight"
                                 },
                                 "sourceRow": {
                                   "anyOf": [
@@ -70492,6 +71469,33 @@
               }
             ]
           },
+          "ItemTechLevel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 12
+                  }
+                },
+                "required": [
+                  "min",
+                  "max"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "RangedRange": {
             "oneOf": [
               {
@@ -70612,6 +71616,37 @@
                 "required": [
                   "kind",
                   "notation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "AmmoWeight": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "weightLbs": {
+                    "type": "number",
+                    "maximum": 1000000,
+                    "exclusiveMinimum": 0
+                  },
+                  "per": {
+                    "type": "string",
+                    "enum": [
+                      "reload",
+                      "projectile",
+                      "power_cell",
+                      "pack"
+                    ]
+                  }
+                },
+                "required": [
+                  "weightLbs",
+                  "per"
                 ],
                 "additionalProperties": false
               },

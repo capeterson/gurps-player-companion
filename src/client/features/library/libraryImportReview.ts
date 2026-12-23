@@ -188,6 +188,14 @@ function settingText(value: unknown): string | null {
   return null;
 }
 
+function campaignSetting(
+  campaign: Readonly<Record<string, unknown>> | null | undefined,
+  key: string,
+): unknown {
+  if (!campaign) return undefined;
+  return key === 'enforceLegalityClass' ? campaign[key] !== false : campaign[key];
+}
+
 /** Campaign settings the import would change; values are shown when they are short. */
 export function reviewCampaignSettings(
   incoming: LibraryYamlDoc['campaign'],
@@ -196,8 +204,9 @@ export function reviewCampaignSettings(
   if (!incoming) return [];
   return LIBRARY_IMPORT_CAMPAIGN_SETTINGS.flatMap((key) => {
     const after = incoming[key];
-    if (after === undefined || stableJson(after) === stableJson(current?.[key])) return [];
-    const before = settingText(current?.[key]);
+    const value = campaignSetting(current, key);
+    if (after === undefined || stableJson(after) === stableJson(value)) return [];
+    const before = settingText(value);
     const next = settingText(after);
     const shown = before !== null && next !== null;
     return [
@@ -236,9 +245,10 @@ export function libraryImportExpectation({
     ]),
   );
   const settings = Object.fromEntries(
-    campaignKeys
-      .filter((key) => campaign?.[key] !== undefined)
-      .map((key) => [key, campaign?.[key]]),
+    campaignKeys.flatMap((key) => {
+      const value = campaignSetting(campaign, key);
+      return value === undefined ? [] : [[key, value]];
+    }),
   );
   return {
     entries,

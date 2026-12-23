@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildInventoryItemOut } from '../../../../../shared/domain/characterDetail.ts';
@@ -58,9 +58,11 @@ const selection = vi.fn();
 function Harness({
   canEdit = true,
   fetchEnchantmentOptions,
+  enforceLegalityClass = true,
 }: {
   canEdit?: boolean;
   fetchEnchantmentOptions?: (query: string) => Promise<LibraryEnchantmentOut[]>;
+  enforceLegalityClass?: boolean;
 }) {
   const items =
     useLiveQuery(
@@ -85,6 +87,7 @@ function Harness({
               isSelected={() => false}
               onRowClick={selection}
               canEdit={canEdit}
+              enforceLegalityClass={enforceLegalityClass}
               {...(fetchEnchantmentOptions ? { fetchEnchantmentOptions } : {})}
             />
           ))}
@@ -97,6 +100,7 @@ async function setup(
   overrides: Partial<InventoryItemOut> = {},
   canEdit = true,
   fetchEnchantmentOptions?: (query: string) => Promise<LibraryEnchantmentOut[]>,
+  enforceLegalityClass = true,
 ) {
   await getLocalDb().characterInventory.put({ ...item(overrides), revision: 1 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -104,6 +108,7 @@ async function setup(
     <QueryClientProvider client={client}>
       <Harness
         canEdit={canEdit}
+        enforceLegalityClass={enforceLegalityClass}
         {...(fetchEnchantmentOptions ? { fetchEnchantmentOptions } : {})}
       />
     </QueryClientProvider>,
@@ -131,6 +136,96 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   selection.mockClear();
+});
+
+async function ratingEditor(user: UserEvent) {
+  await user.click(screen.getByRole('button', { name: 'Edit Coat' }));
+  const editor = within(screen.getByRole('region', { name: 'Coat: Item details' }));
+  await user.click(editor.getByRole('button', { name: 'More options' }));
+  return editor;
+}
+
+describe('owned equipment ratings', () => {
+  it('retains invalid raw TL and distinguishes a cleared rating from LC zero', async () => {
+    const user = await setup({ legalityClass: 0 });
+    const editor = await ratingEditor(user);
+    const techLevel = editor.getByRole('textbox', { name: 'Tech level' });
+    const legality = editor.getByRole('combobox', { name: 'Legality Class' });
+    expect(legality).toHaveDisplayValue('LC 0');
+    await change('Tech level', '10-8');
+    expect(techLevel).toHaveValue('10-8');
+    expect(techLevel).toHaveAccessibleDescription(/ascending order/);
+    expect(await getLocalDb().outbox.count()).toBe(0);
+
+    await change('Tech level', '8-10');
+    await user.click(editor.getByRole('checkbox', { name: 'Superscience' }));
+    await user.selectOptions(legality, '');
+    await waitFor(async () => {
+      expect(await stored()).toMatchObject({
+        techLevel: { min: 8, max: 10 },
+        superscience: true,
+        legalityClass: null,
+      });
+    });
+    expect(legality).toHaveDisplayValue('Not specified');
+    await change('Tech level', '');
+    await waitFor(async () => {
+      expect(await stored()).toMatchObject({ techLevel: null, superscience: true });
+    });
+  });
+
+  it('keeps new TL and Superscience edits when an earlier TL save is still settling', async () => {
+    const user = await setup();
+    const editor = await ratingEditor(user);
+    const original = mutations.writeItemPath;
+    const { promise: barrier, resolve: release } = Promise.withResolvers<void>();
+    vi.spyOn(mutations, 'writeItemPath').mockImplementationOnce(async (...args) => {
+      await original(...args);
+      await barrier;
+    });
+    try {
+      await change('Tech level', '7');
+      await waitFor(async () => expect((await stored()).techLevel).toEqual({ min: 7, max: 7 }));
+      await change('Tech level', '0-12');
+      await user.click(editor.getByRole('checkbox', { name: 'Superscience' }));
+      await waitFor(async () => {
+        expect(await stored()).toMatchObject({
+          techLevel: { min: 0, max: 12 },
+          superscience: true,
+        });
+      });
+    } finally {
+      await act(async () => release());
+    }
+    await waitFor(() => {
+      expect(editor.getByRole('textbox', { name: 'Tech level' })).toHaveValue('0–12');
+      expect(editor.getByRole('checkbox', { name: 'Superscience' })).toBeChecked();
+    });
+  });
+
+  it('names and flashes a refused LC edit and restores the original zero', async () => {
+    const user = await setup({ legalityClass: 0 });
+    const editor = await ratingEditor(user);
+    const legality = editor.getByRole('combobox', { name: 'Legality Class' });
+    await user.selectOptions(legality, '4');
+    await waitFor(async () => expect((await stored()).legalityClass).toBe(4));
+    await act(async () => rejectAll('The item changed elsewhere'));
+    await waitFor(() => expect(legality).toHaveValue('0'));
+    expect(legality).toHaveAttribute('data-flashing', 'true');
+    expect(await getLocalDb().rejectionToasts.toArray()).toMatchObject([
+      { humanName: 'Coat: Legality Class', reason: 'The item changed elsewhere' },
+    ]);
+  });
+
+  it('hides LC but does not clear a recorded rating when the campaign disables it', async () => {
+    const user = await setup({ legalityClass: 0 }, true, undefined, false);
+    const editor = await ratingEditor(user);
+    expect(editor.queryByRole('combobox', { name: 'Legality Class' })).toBeNull();
+    await user.click(editor.getByRole('checkbox', { name: 'Superscience' }));
+    await waitFor(async () => {
+      expect(await stored()).toMatchObject({ superscience: true, legalityClass: 0 });
+    });
+  });
 });
 
 describe('inline inventory editing', () => {
@@ -553,6 +648,58 @@ describe('inline inventory editing', () => {
       { key: 'primary-stable-id', name: 'Heavy swing', sourceRow: 'B404, p. 4' },
       { name: 'Pommel' },
     ]);
+  });
+
+  it('edits ammo weight as a pair without changing another attack or carried weight', async () => {
+    const user = await setup({
+      weaponData: weaponData.parse({
+        modes: [
+          {
+            key: 'main',
+            name: 'Marker',
+            ranged: { shots: '3' },
+            ammoWeight: { weightLbs: 0.4, per: 'reload' },
+          },
+          { key: 'alternate', name: 'Beacon', ranged: { shots: '1' } },
+        ],
+      }),
+    });
+    await user.click(screen.getByRole('button', { name: 'Weapon settings for Coat' }));
+    await user.click(screen.getByRole('button', { name: 'More options' }));
+    const alternate = within(screen.getByRole('group', { name: 'Alternate attack 1' }));
+    const weight = alternate.getByRole('textbox', { name: 'Ammo weight (lb)' });
+    const per = alternate.getByRole('combobox', { name: 'Per' });
+    expect(weight).toHaveValue('');
+    await user.type(weight, '0.2');
+    await user.tab();
+    expect(per).toHaveFocus();
+    expect((await stored()).weaponData?.modes?.[1]?.ammoWeight).toBeUndefined();
+    await user.selectOptions(per, 'power_cell');
+    await user.tab();
+    await waitFor(async () => {
+      expect((await stored()).weaponData?.modes?.map((mode) => mode.ammoWeight)).toEqual([
+        { weightLbs: 0.4, per: 'reload' },
+        { weightLbs: 0.2, per: 'power_cell' },
+      ]);
+    });
+    expect((await stored()).weightLbs).toBe(10);
+
+    await user.clear(weight);
+    await user.tab();
+    await user.tab();
+    expect(await alternate.findByRole('alert')).toHaveTextContent('Enter both a weight');
+    expect(weight).toHaveValue('');
+    expect(per).toHaveValue('power_cell');
+    expect((await stored()).weaponData?.modes?.[1]?.ammoWeight).toEqual({
+      weightLbs: 0.2,
+      per: 'power_cell',
+    });
+
+    await user.selectOptions(per, '');
+    await user.tab();
+    await waitFor(async () => {
+      expect((await stored()).weaponData?.modes?.[1]?.ammoWeight).toBeNull();
+    });
   });
 
   it('shows populated ranged fields, shield side, DB zero and alternate modes without More options', async () => {

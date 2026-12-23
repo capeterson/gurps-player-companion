@@ -32,6 +32,7 @@ export function selectInventoryItemDetail(
     kind: 'inventory_item',
     characterId: character.id,
     characterName: character.name,
+    enforceLegalityClass: character.enforceLegalityClass !== false,
     item,
     contents,
   };

@@ -200,8 +200,13 @@ is no page-wide horizontal scroller. A free upkeep is 0, while absent upkeep is
 an em dash. An unlearned legacy spell shows “Unlearned” in its metadata.
 
 The name opens a bounded, read-only reference dialog with rendered Markdown,
-prerequisites, duration, base-to-effective costs, and level modifiers. Its
-compact close control stays pinned on an opaque surface that reaches the
+prerequisites, duration, base-to-effective costs, and level modifiers. When
+recorded, Class follows the college metadata and Resisted by displays the
+printed resistance wording. Neither appears in the summary or Cast dialog.
+The inline editor accepts the same comma-separated classes and plain-text
+resistance as the library; clearing either field removes that fact from the
+owned spell. Library changes do not update these owned values. The reference
+dialog's compact close control stays pinned on an opaque surface that reaches the
 dialog's inner top edge while the full spell heading and long reference content
 scroll inside the dialog. The pencil
 opens a labeled inline editor for name, difficulty, points, base cost, and
@@ -1020,6 +1025,12 @@ Qty, Wt and Cost filter with the shared range filter. There is no separate tag s
 640px the headings stay visible as one compact row so phones can sort and filter. Category chips remain the
 route to category editors. **+ Category** lives in the item-details editor the
 pencil opens, rather than repeating on every row.
+
+The last controls under the pencil editor’s **More options** are **Tech level**,
+**Superscience**, and, when the campaign enables it, **Legality Class**. A tech
+level can be a number or range; the checkbox works independently of it. An
+unrecorded Legality Class is distinct from LC 0. The ratings are not columns or
+badges and appear only when recorded in expanded equipment details.
 
 Inventory editor copy uses player-facing attack names and source references.
 Primary and alternate attack IDs remain internal, are generated for new attacks,

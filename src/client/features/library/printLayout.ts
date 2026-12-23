@@ -61,7 +61,7 @@ const LAYOUTS: Readonly<Record<LibrarySectionKey, Layout>> = {
   },
   spells: {
     heading: 'difficulty',
-    together: [{ lines: ['college', 'cost', 'castingTime', 'duration'], join: '. ' }],
+    together: [{ lines: ['cost', 'castingTime', 'duration'], join: '. ' }],
     leads: { college: null, cost: 'Costs', castingTime: 'Takes', duration: 'Lasts' },
   },
   items: {

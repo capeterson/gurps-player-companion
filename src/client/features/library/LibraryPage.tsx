@@ -91,7 +91,8 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
   const localLibrary = useLocalLibrary(campaignId);
   const library = localLibrary ?? EMPTY;
   const libraryLoaded = localLibrary !== undefined && localLibrary !== null;
-  const context = useEntryContext(library);
+  const enforceLegalityClass = campaign?.enforceLegalityClass !== false;
+  const context = useEntryContext(library, enforceLegalityClass);
   const wide = useMediaQuery(WIDE);
   const headerBottom = useAppHeaderBottom();
 
@@ -764,6 +765,7 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
               entry={null}
               library={library}
               campaignId={campaignId}
+              enforceLegalityClass={enforceLegalityClass}
               start={start?.entry}
               leave={leave}
               links={editorLinks}
@@ -786,6 +788,7 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
               entry={row}
               library={library}
               campaignId={campaignId}
+              enforceLegalityClass={enforceLegalityClass}
               start={start?.entry}
               actions={actionsFor(row)}
               leave={leave}

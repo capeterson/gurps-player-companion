@@ -68,9 +68,13 @@ are neutralized. The public page also replaces images with their alt text, since
 it never loads remote content. Layout is a dense reference document: ruled
 tables for traits, skills, techniques, languages and spells (secondary columns
 move under the name below 36rem), and an Overview that places attributes next
-to combat. Equipment is one table per location (On person, then each stash),
+to combat. Recorded spell classes and plain resistance wording appear with the
+spell details in the browser, plain HTML, and print. Equipment is one table per
+location (On person, then each stash),
 with containers listed before their contents, indented and marked as inside
-their parent, summarizing their contents, weight and cost. It follows the
+their parent, summarizing their contents, weight and cost. Recorded equipment
+Tech Level and Superscience appear in details, as does Legality Class when the
+campaign enables it. It follows the
 sheet's rules: Wt is the row's own load (reduced when carried, full when
 stashed) and container cost includes contents. Items whose container is missing
 appear as roots; containers that contain each other are listed together under
