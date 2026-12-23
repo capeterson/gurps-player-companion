@@ -392,7 +392,8 @@ export function RuleLine({
           setFocused(false);
           setTyping(false);
           // Tab goes on into the links of what is open.
-          if (!popover.current?.contains(event.relatedTarget)) setPressed(null);
+          const to = event.relatedTarget;
+          if (!popover.current?.contains(to) && !panel?.contains(to)) setPressed(null);
           onBlur?.();
         }}
         onKeyDown={(event) => {
@@ -406,6 +407,16 @@ export function RuleLine({
           if (event.key === 'Escape' && explained) {
             event.stopPropagation();
             setPressed(null);
+            return;
+          }
+          // The phone's panel is last in the page, so Tab has to be taken there.
+          const link =
+            event.key === 'Tab' && !event.shiftKey && explained && !open
+              ? panel?.querySelector<HTMLElement>('a[href]')
+              : null;
+          if (link) {
+            event.preventDefault();
+            link.focus();
             return;
           }
           if (!open || !option) {
@@ -447,7 +458,24 @@ export function RuleLine({
         clauses[pressed ?? 0] &&
         (panel ? (
           createPortal(
-            <span className="rule-breakdown">
+            <span
+              className="rule-breakdown"
+              onKeyDown={(event) => {
+                const all = event.currentTarget.querySelectorAll('a[href]');
+                const end = event.shiftKey ? all[0] : all[all.length - 1];
+                const leaving = event.key === 'Tab' && event.target === end;
+                if (event.key !== 'Escape' && !leaving) return;
+                event.preventDefault();
+                event.stopPropagation();
+                field.current?.focus();
+                // Forward out of the last link closes, so the next Tab moves on.
+                if (event.key === 'Escape' || !event.shiftKey) setPressed(null);
+              }}
+              onBlur={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget)) return;
+                if (event.relatedTarget !== field.current) setPressed(null);
+              }}
+            >
               <RuleParts breakdown={explained} {...(links && { links })} />
             </span>,
             panel,

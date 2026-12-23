@@ -505,3 +505,51 @@ it('drops a selected entry that a search hides, and deletes the others together'
     expect.objectContaining({ id: LOCKS }),
   ]);
 });
+
+it('leaves a bulk review for the new entry when Add is pressed', async () => {
+  useWideScreen();
+  await seed();
+  openLibrary('/?section=skills');
+  await select('Traps');
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await screen.findByRole('list', { name: 'Will be deleted' });
+  fireEvent.click(screen.getByRole('button', { name: 'Add skill' }));
+  expect(await screen.findByRole('article', { name: 'New skill' })).toBeVisible();
+  expect(screen.queryByRole('list', { name: 'Will be deleted' })).toBeNull();
+});
+
+it('follows an enchantment to the definition the item holds, not the first of its name', async () => {
+  await seed();
+  const held = '0193b3c0-f1f0-7000-8000-00000000f032';
+  const db = getLocalDb();
+  await db.campaignLibraryEnchantments.bulkPut(
+    [
+      ['0193b3c0-f1f0-7000-8000-00000000f031', BASIC],
+      [held, MARTIAL],
+    ].map(
+      ([id, sourceId]) =>
+        ({
+          id,
+          campaignId: '0193b3c0-f1f0-7000-8000-00000000ca11',
+          name: 'Deflect',
+          sourceId,
+          levels: [],
+          effects: [],
+          tags: [],
+          status: 'complete',
+          revision: 1,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        }) as never,
+    ),
+  );
+  await db.campaignLibraryItems.update(SWORD, {
+    enchantments: [{ spellName: 'Deflect', spellLevel: 15, definitionId: held }],
+  } as never);
+  openLibrary(`/?section=items&open=${SWORD}`);
+  fireEvent.click(await screen.findByRole('button', { name: /Deflect/ }));
+  expect(screen.getByRole('link', { name: 'Deflect' })).toHaveAttribute(
+    'href',
+    expect.stringContaining(held),
+  );
+});

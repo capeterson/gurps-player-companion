@@ -51,7 +51,7 @@ function Reading({
       isOwner={isOwner}
       hasDraft={false}
       actions={[]}
-      linkTo={(key, name) =>
+      linkTo={({ section: key, name }) =>
         shelves[key].some((item) => item.name === name) ? `?section=${key}` : null
       }
       onEdit={onEdit}
@@ -420,4 +420,32 @@ describe('names inside a rule', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     expect(await screen.findByRole('combobox', { name: 'Gives' })).toHaveValue('+1 to Traps');
   });
+});
+
+it('takes Tab from a rule into the phone strip and back, keeping it open', async () => {
+  const user = userEvent.setup();
+  show(
+    <EntryEditor
+      section="items"
+      entry={row('items', SWORD)}
+      library={library(SKILLS)}
+      campaignId={null}
+      back={{ label: 'Items', onBack: vi.fn() }}
+      links={{ to: () => '?section=skills' }}
+      onSave={vi.fn()}
+      onSaved={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  const field = screen.getByRole('combobox', { name: /Swing|Attack/ });
+  await user.click(field);
+  // The caret sits on a skill name, so its suggestions are open first.
+  await user.keyboard('{Escape}{Alt>}{ArrowDown}{/Alt}');
+  await user.tab();
+  const link = screen.getByRole('link', { name: 'Broadsword' });
+  expect(link).toHaveFocus();
+  expect(link.closest('[data-keyboard-strip]')).not.toBeNull();
+  await user.keyboard('{Escape}');
+  expect(field).toHaveFocus();
+  expect(screen.queryByRole('link', { name: 'Broadsword' })).toBeNull();
 });

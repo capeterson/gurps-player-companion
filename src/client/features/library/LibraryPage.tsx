@@ -262,6 +262,8 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
   const showEntry = useCallback(
     (id: string, edit: boolean, started: EntryStart | null = null) =>
       go(() => {
+        // A bulk review would otherwise stay in front of the entry being opened.
+        setBulk(null);
         if (!wide && listShown) {
           listScroll.current = window.scrollY;
           listFocus.current =
@@ -476,16 +478,18 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
 
   const row = openId && openId !== NEW ? all.find((item) => item.id === openId) : undefined;
   const unfinished = drafted.unfinished.has(section);
-  const linkTo = (key: LibrarySectionKey, name: string) => {
+  const linkTo = ({ section: key, name, id }: PartLink) => {
     const wanted = canonicalLibraryKey(name);
-    const target = library[key].find((item) => canonicalLibraryKey(item.name) === wanted);
+    const target = library[key].find((item) =>
+      id ? item.id === id : canonicalLibraryKey(item.name) === wanted,
+    );
     if (!target || !sections.includes(key)) return null;
     const next = new URLSearchParams({ section: key, open: target.id });
     return `?${next}`;
   };
   /** The open draft is stored before a name in it is followed. */
   const editorLinks = {
-    to: (link: PartLink) => linkTo(link.section, link.name),
+    to: linkTo,
     follow: (to: string) => go(() => setParams(new URLSearchParams(to))),
   };
   const offset = headerBottom + 8;

@@ -44,7 +44,7 @@ export function EntryView({
   hasDraft: boolean;
   actions: readonly MenuAction[];
   /** Where a named rule is read, or null when this library does not have it. */
-  linkTo: (section: LibrarySectionKey, name: string) => string | null;
+  linkTo: (link: PartLink) => string | null;
   onEdit: () => void;
   /** Set where the entry has the screen to itself. */
   back: EntryBack | undefined;
@@ -79,7 +79,7 @@ export function EntryView({
       ),
     [lines, row, context, section],
   );
-  const links = { to: (link: PartLink) => linkTo(link.section, link.name) };
+  const links = { to: linkTo };
   const access = lines.find((line) => line.id === 'access')?.rules(row, context)[0];
   const buttons = isOwner && (
     <span className="flex shrink-0">

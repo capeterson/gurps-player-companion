@@ -202,6 +202,38 @@ describe('in a roll', () => {
     expect(dialog().getByRole('button', { name: 'enraged +3', pressed: false })).toBeVisible();
     expect(dialog().getByRole('button', { name: 'Roll 1d+4' })).toBeEnabled();
   });
+  it('keeps a typed amount outside its range, names the range and holds the roll', () => {
+    const character = sheet({
+      skills: [skill('Surgery', { procedures: rules('hurried: −50 to 0 to the roll') })],
+    });
+    render(
+      <RollSheet
+        character={character}
+        request={{
+          label: 'Surgery',
+          baseTarget: 10,
+          from: ({ skills: [surgery] }) => ({
+            target: surgery?.effectiveLevel ?? null,
+            skill: surgery,
+          }),
+        }}
+        onClose={() => {}}
+      />,
+    );
+    press(/^hurried/);
+    const field = dialog().getByRole('textbox', { name: 'hurried amount' });
+    fireEvent.change(field, { target: { value: '25' } });
+    fireEvent.blur(field);
+    expect(field).toHaveValue('25');
+    expect(dialog().getByRole('alert')).toHaveTextContent('−50 to +0');
+    expect(dialog().getByRole('button', { name: 'Fix the amount' })).toBeDisabled();
+    fireEvent.change(field, { target: { value: '-3' } });
+    expect(dialog().queryByRole('alert')).toBeNull();
+    expect(dialog().getByRole('button', { name: /^Roll vs/ })).toBeEnabled();
+    fireEvent.change(field, { target: { value: '25' } });
+    press(/^hurried/);
+    expect(dialog().getByRole('button', { name: /^Roll vs/ })).toBeEnabled();
+  });
   it('names every chip behind a change of the time', () => {
     const character = sheet({
       skills: [
@@ -322,8 +354,13 @@ describe('in a roll', () => {
       target: { value: '4' },
     });
     expect(dialog().getByLabelText('Effective target 14')).toBeVisible();
+    // Blank is not the last number typed: nothing is rolled until it says one.
     fireEvent.change(dialog().getByRole('textbox', { name: 'helpers' }), { target: { value: '' } });
-    expect(dialog().getByLabelText('Effective target 14')).toBeVisible();
+    expect(dialog().getByRole('alert')).toHaveTextContent('Enter a whole number');
+    expect(dialog().getByRole('button', { name: 'Fix the amount' })).toBeDisabled();
+    fireEvent.change(dialog().getByRole('textbox', { name: 'helpers' }), {
+      target: { value: '4' },
+    });
     press('Roll vs 14');
     expect(dialog().getByText('vs 14')).toBeVisible();
     press('hurried −1 to −5');

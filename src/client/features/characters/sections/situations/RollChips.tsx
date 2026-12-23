@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
   type RollChip,
   signed,
@@ -9,31 +9,61 @@ import type { SituationState } from '../../../../../shared/domain/situations.ts'
 import './situations.css';
 
 const LIMIT = 10000;
-/** Shown as typed until it is a whole number. */
+type Invalid = (id: string, invalid: boolean) => void;
+const parsed = (raw: string) => {
+  const typed = raw.trim().replace('−', '-');
+  return /^-?\d{1,5}$/.test(typed) ? Number(typed) : null;
+};
+/** Kept as typed. A number that cannot count is named, never dropped or clamped. */
 function NumberInput({
   label,
   value,
+  minimum,
+  maximum,
   onChange,
-}: { label: string; value: number; onChange: (value: number) => void }) {
+  onInvalid,
+}: {
+  label: string;
+  value: number;
+  minimum: number;
+  maximum: number;
+  onChange: (value: number) => void;
+  onInvalid?: Invalid | undefined;
+}) {
+  const id = useId();
   const [raw, setRaw] = useState(String(value));
-  useEffect(() => setRaw((typed) => (Number(typed) === value ? typed : String(value))), [value]);
+  useEffect(() => setRaw((typed) => (parsed(typed) === value ? typed : String(value))), [value]);
+  const fits = (number: number | null) => number !== null && number >= minimum && number <= maximum;
+  const invalid = !fits(parsed(raw));
+  useEffect(() => {
+    if (!invalid) return;
+    onInvalid?.(id, true);
+    return () => onInvalid?.(id, false);
+  }, [id, invalid, onInvalid]);
   return (
-    <input
-      type="text"
-      inputMode="numeric"
-      aria-label={label}
-      aria-invalid={!/^[-−]?\d{1,5}$/.test(raw)}
-      size={Math.max(1, raw.length)}
-      style={{ width: `${Math.max(1, raw.length) + 0.4}ch` }}
-      value={raw}
-      onChange={(event) => {
-        const next = event.target.value;
-        setRaw(next);
-        const typed = next.trim().replace('−', '-');
-        if (/^-?\d{1,5}$/.test(typed) && Math.abs(Number(typed)) <= LIMIT) onChange(Number(typed));
-      }}
-      onBlur={() => setRaw(String(value))}
-    />
+    <>
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label={label}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? id : undefined}
+        size={Math.max(1, raw.length)}
+        style={{ width: `${Math.max(1, raw.length) + 0.4}ch` }}
+        value={raw}
+        onChange={(event) => {
+          const next = event.target.value;
+          setRaw(next);
+          const number = parsed(next);
+          if (number !== null && fits(number)) onChange(number);
+        }}
+      />
+      {invalid && (
+        <span id={id} role="alert" className="text-error text-sm whitespace-nowrap">
+          {minimum === -LIMIT ? 'Enter a whole number' : `${signed(minimum)} to ${signed(maximum)}`}
+        </span>
+      )}
+    </>
   );
 }
 function Stepper({
@@ -43,6 +73,7 @@ function Stepper({
   maximum,
   typed,
   onChange,
+  onInvalid,
 }: {
   label: string;
   value: number;
@@ -50,6 +81,7 @@ function Stepper({
   maximum: number;
   typed: boolean;
   onChange: (value: number) => void;
+  onInvalid?: Invalid | undefined;
 }) {
   return (
     <span className="situation-step">
@@ -62,7 +94,14 @@ function Stepper({
         −
       </button>
       {typed ? (
-        <NumberInput label={label} value={value} onChange={onChange} />
+        <NumberInput
+          label={label}
+          value={value}
+          minimum={minimum}
+          maximum={maximum}
+          onChange={onChange}
+          onInvalid={onInvalid}
+        />
       ) : (
         <b aria-label={label}>{signed(value)}</b>
       )}
@@ -82,9 +121,12 @@ function Stepper({
 export function RollChips({
   chips,
   onChange,
+  onInvalid,
 }: {
   chips: readonly RollChip[];
   onChange: (change: (state: SituationState) => SituationState) => void;
+  /** Must be stable; told while a typed amount cannot count. */
+  onInvalid?: Invalid | undefined;
 }) {
   if (!chips.length) return null;
   return (
@@ -121,6 +163,7 @@ export function RollChips({
                 minimum={-LIMIT}
                 maximum={LIMIT}
                 typed
+                onInvalid={onInvalid}
                 onChange={(value) => onChange((state) => withNumber(state, id.slice(1), value))}
               />
             )}
@@ -132,6 +175,7 @@ export function RollChips({
                 minimum={step.minimum}
                 maximum={step.maximum}
                 typed={step.maximum - step.minimum > 40}
+                onInvalid={onInvalid}
                 onChange={(value) => onChange((state) => withPick(state, step.key, value))}
               />
             ))}

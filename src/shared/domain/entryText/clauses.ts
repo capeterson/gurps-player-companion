@@ -13,6 +13,8 @@ import { piece, pieces, plainQuotes } from './words.ts';
 export interface PartLink {
   readonly section: LibrarySectionKey;
   readonly name: string;
+  /** The stored definition, when the rule names one; a shared name must not pick another. */
+  readonly id?: string | undefined;
 }
 interface Thing {
   readonly text: string;

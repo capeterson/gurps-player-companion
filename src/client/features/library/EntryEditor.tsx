@@ -833,12 +833,14 @@ export function EntryEditor({
       className={`card card-border @container min-w-0 bg-base-100 outline-none ${draftAccentClass(dirty)}`}
       onFocus={(event) => {
         // Pressing the figure or blank paper lands on the page itself and changes nothing.
-        if (event.target === root.current) return;
+        // A link in the keyboard strip belongs to the line already being written.
+        if (event.target === root.current || event.target.closest('[data-keyboard-strip]')) return;
         setFocused(event.target.closest<HTMLElement>('[data-line]')?.dataset.line ?? null);
         setToFocus(null);
       }}
       onBlur={(event) => {
-        if (!root.current?.contains(event.relatedTarget)) setFocused(null);
+        const to = event.relatedTarget;
+        if (!root.current?.contains(to) && !to?.closest('[data-keyboard-strip]')) setFocused(null);
       }}
     >
       {back && (

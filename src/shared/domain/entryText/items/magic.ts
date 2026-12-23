@@ -432,7 +432,7 @@ const enchantedLine = exactLine<EnchantmentRef>({
   marks: beforeNotes(
     ({ notes }) => notes,
     (ref) => {
-      const { spellName: name, level, spellLevel, category, mechanics } = ref;
+      const { spellName: name, level, spellLevel, category, mechanics, definitionId } = ref;
       const given = [
         ...(mechanics?.effects ?? []),
         ...(mechanics?.levels.find((item) => item.level === level)?.effects ?? []),
@@ -444,7 +444,11 @@ const enchantedLine = exactLine<EnchantmentRef>({
       return explain(
         [
           [
-            what(name, 'enchantment', { section: 'enchantments', name }),
+            what(name, 'enchantment', {
+              section: 'enchantments',
+              name,
+              id: definitionId ?? undefined,
+            }),
             ...(level == null ? [] : [amount(level, 'level')]),
             ...(spellLevel == null ? [] : [amount(spellLevel, 'Power')]),
             ...(weak ? [when(`Power ${LEAST_POWER}+`, 'needs')] : []),

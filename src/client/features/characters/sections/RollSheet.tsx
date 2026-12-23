@@ -22,7 +22,7 @@ import { AppIcon } from '../../../components/ui/AppIcon.tsx';
  * engine. Good enough for "did it work, and by how much."
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatDamageDice } from '../../../../shared/constants/damage.ts';
 import {
@@ -161,6 +161,15 @@ export function RollSheet({
   // choice per the Phase C plan — a multi-select additive stack would
   // need its own UI to show which presets are contributing.
   const [activePreset, setActivePreset] = useState<string | null>(null);
+  const [badAmounts, setBadAmounts] = useState<ReadonlySet<string>>(new Set());
+  const markAmount = useCallback((id: string, invalid: boolean) => {
+    setBadAmounts((old) => {
+      const next = new Set(old);
+      if (invalid) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const [result, setResult] = useState<RollResult | null>(null);
   const [damageResult, setDamageResult] = useState<DamageResult | null>(null);
   const range = attack?.range;
@@ -211,13 +220,15 @@ export function RollSheet({
     (baseTarget ?? 0) + modifier + rangeMod + aimMod + locationMod,
   );
   // B345: check eligibility before rolling, not when classifying a natural 3 or 4.
-  const rollBlocked = !rangeValid
-    ? 'Enter a valid distance'
-    : !damage && baseTarget === null
-      ? 'Choose a situation'
-      : attack && effectiveTarget < 3
-        ? `Skill ${effectiveTarget} — minimum 3 to attack`
-        : null;
+  const rollBlocked = badAmounts.size
+    ? 'Fix the amount'
+    : !rangeValid
+      ? 'Enter a valid distance'
+      : !damage && baseTarget === null
+        ? 'Choose a situation'
+        : attack && effectiveTarget < 3
+          ? `Skill ${effectiveTarget} — minimum 3 to attack`
+          : null;
   const targetKnown = rangeValid && baseTarget !== null;
   // For damage rolls the modifier is flat adds on top of the dice.
   const baseDice = (totals && rollDice(totals)) ?? damage?.unconvertedDice ?? damage?.dice;
@@ -322,6 +333,7 @@ export function RollSheet({
   const situations = (
     <RollChips
       chips={chips}
+      onInvalid={markAmount}
       onChange={(change) => {
         // A result belongs to the numbers it was rolled with.
         setResult(null);
