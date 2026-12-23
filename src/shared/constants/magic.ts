@@ -12,6 +12,9 @@
  *              causes a spectacular disaster.
  */
 
+/** An enchantment works only on an item with at least this Power (M17). */
+export const LEAST_POWER = 15;
+
 export const MANA_LEVELS = ['none', 'low', 'normal', 'high', 'very_high'] as const;
 export type ManaLevel = (typeof MANA_LEVELS)[number];
 

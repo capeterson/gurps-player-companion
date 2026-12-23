@@ -785,53 +785,538 @@ dialog.modal:not([open]) {
   }
 }
 
-/* Campaign library: the section/search toolbar sticks under the app header
-   (its `top` is set inline from the measured header) so category, search and
-   group jumps stay reachable in long lists. The page unpins it during compact
-   editing or when it would take over half the available height. Rows and headings scroll
-   to just below it via --library-scroll-offset, set on the page. */
-.library-toolbar {
-  position: sticky;
-  z-index: 20;
-  display: grid;
-  /* A bare auto column grows to its widest child; pin it so the chip row
-     and jump strip scroll inside the viewport instead of widening it. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.5rem;
-  margin-inline: -0.5rem;
-  padding: 0.5rem;
-  border-bottom: 1px solid var(--color-base-300);
-  background: color-mix(in oklch, var(--color-base-100) 95%, transparent);
-  backdrop-filter: blur(6px);
+/* Campaign library: categories, list and entry. Wide screens show all three,
+   the first two scrolling on their own under the app header; narrow ones show
+   the list or the entry, never both (LibraryPage hides one). `--library-top` is
+   the bottom of the app header. The width here matches WIDE in LibraryPage. */
+/* On a narrow screen an open entry has the page to itself; its bar leads back. */
+@media (width < 64rem) {
+  .library-workspace:has(.library-page[data-detail-open]) > :not(.library-page) {
+    display: none;
+  }
 }
-.library-jump-strip {
+.library-controls[hidden] {
+  display: none;
+}
+.library-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding-block: 0.5rem;
+}
+.library-rail:not([hidden]) {
   display: flex;
   gap: 0.25rem;
   overflow-x: auto;
   scrollbar-width: thin;
+  padding-block: 0.25rem 0.5rem;
 }
-/* Wider screens show every group; phones scroll the strip sideways. */
-@media (min-width: 640px) {
-  .library-jump-strip {
-    flex-wrap: wrap;
-    overflow-x: visible;
-    /* Two rows at most, so the sticky toolbar never eats the list. */
-    max-height: 3.75rem;
+.library-category {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--radius-field);
+  text-align: left;
+  cursor: pointer;
+}
+.library-category:hover {
+  background: var(--color-base-200);
+}
+.library-category[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+  font-weight: 600;
+}
+.library-list,
+.library-detail {
+  min-width: 0;
+}
+.library-detail {
+  scroll-margin-top: calc(var(--library-top, 4rem) + 0.5rem);
+}
+.library-row-value {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.library-selection-checkbox {
+  border-radius: 0.2rem;
+  border-width: 2px;
+  border-color: color-mix(in oklab, var(--color-base-content) 65%, var(--color-base-100));
+}
+.library-selection-checkbox:checked {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+  color: var(--color-primary-content);
+}
+@media (width >= 64rem) {
+  .library-columns {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+  }
+  .library-page[data-detail-open] .library-columns {
+    grid-template-columns: 9rem minmax(0, 22rem) minmax(0, 1fr);
+  }
+  .library-controls {
+    position: sticky;
+    z-index: 20;
+    top: var(--library-top, 4rem);
+    background: var(--color-base-200);
+  }
+  .library-rail:not([hidden]),
+  .library-list {
+    position: sticky;
+    top: calc(var(--library-top, 4rem) + var(--library-controls-height, 3.5rem));
+    max-height: calc(
+      100dvh -
+      var(--library-top, 4rem) -
+      var(--library-controls-height, 3.5rem) -
+      0.5rem
+    );
     overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .library-rail:not([hidden]) {
+    flex-direction: column;
+    overflow-x: hidden;
+    padding-block: 0;
+  }
+  .library-detail {
+    scroll-margin-top: calc(
+      var(--library-top, 4rem) +
+      var(--library-controls-height, 3.5rem) +
+      0.5rem
+    );
   }
 }
 .library-group-heading {
-  padding: 0 0.5rem;
-  scroll-margin-top: var(--library-scroll-offset, 8rem);
+  padding: 0 0.75rem;
 }
 .library-entry-row {
-  scroll-margin-top: var(--library-scroll-offset, 8rem);
+  scroll-margin-block: 5rem;
 }
-.library-content :is(input, select, textarea, [contenteditable="true"]) {
-  scroll-margin-top: calc(var(--library-scroll-offset, 8rem) + 1.5rem);
-  scroll-margin-bottom: 0.5rem;
+
+.library-entry-bar {
+  position: sticky;
+  top: var(--library-top, 4rem);
+  z-index: 20;
+  padding: 0.375rem 0.5rem;
+  background: var(--color-base-100);
+  border-bottom: 1px solid var(--color-base-300);
 }
-.library-content :is(button, a[href]) {
-  scroll-margin-top: var(--library-scroll-offset, 8rem);
-  scroll-margin-bottom: 0.5rem;
+.library-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4375rem;
+  overflow-wrap: anywhere;
+}
+/* Outlines need the room between words; the editor's text area shares it. */
+.library-lines,
+.library-heading {
+  line-height: 1.75;
+  word-spacing: 2px;
+}
+.library-line {
+  position: relative;
+  min-width: 0;
+  white-space: pre-line;
+}
+/* The line being written has a bar at its edge, which no mark resembles. */
+.library-line:has(textarea:focus)::before,
+.library-heading:has(textarea:focus)::before {
+  content: "";
+  position: absolute;
+  inset-block: 2px;
+  left: -13px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--color-primary);
+}
+/* Not beside the body figure that opens below this line. */
+.library-line:has(textarea[data-entry-field^="covers."]:focus)::before {
+  bottom: auto;
+  height: 1.5em;
+}
+.library-field {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+}
+.library-inset {
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--color-base-300);
+}
+.library-detail [data-entry-field] {
+  scroll-margin-block: calc(var(--library-top, 4rem) + 5rem) 8rem;
+}
+/* A label is never set in bold body text, which is what Markdown's bold looks like. */
+.library-lead {
+  font-family: var(--font-display);
+  font-size: 0.92em;
+  font-weight: 700;
+  line-height: 0;
+  letter-spacing: 0.07em;
+  color: var(--color-primary);
+}
+.library-label {
+  margin-inline-end: 5px;
+}
+.library-name-plain {
+  font-weight: inherit;
+  color: var(--color-primary);
+}
+.library-measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+.library-measure > * {
+  position: absolute;
+}
+/* A mark that ends between two letters would undo their kerning in the copy alone. */
+.library-type {
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+/* The text area under a drawn name shows only its caret and selection. */
+.library-ghost {
+  color: transparent;
+  caret-color: var(--color-base-content);
+}
+.library-ghost::selection {
+  color: transparent;
+  background: color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+.library-caret {
+  display: inline-block;
+  width: 1px;
+  height: 1.2em;
+  margin-right: -1px;
+  background: var(--color-base-content);
+  vertical-align: -0.22em;
+  animation: library-caret 1.06s steps(1) infinite;
+}
+@keyframes library-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* What the app read in a line. Marks take no width or height, and every row of a
+   wrapped one is drawn whole. */
+.library-rule,
+.library-wrong {
+  padding: 1px 3px;
+  margin: 0 -3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.library-rule {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 72%, var(--color-base-100));
+}
+.library-rule.library-lit {
+  background: color-mix(in srgb, var(--color-primary) 17%, transparent);
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+}
+.library-rule[role="button"],
+.library-wrong[role="button"] {
+  cursor: pointer;
+}
+.library-rule[role="button"]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.library-wrong {
+  padding-bottom: 4px;
+  border-radius: 1px;
+  outline: 2px dashed var(--color-error);
+  outline-offset: -1px;
+}
+.library-tight {
+  padding-right: 1.5px;
+  margin-right: -1.5px;
+}
+.library-wrong.library-tight {
+  padding-right: 2px;
+  margin-right: -2px;
+  outline-offset: -2px;
+}
+.library-wide {
+  padding-inline: 5px;
+  margin-inline: -5px;
+}
+.library-roomy {
+  margin-inline: 6px;
+}
+/* The first word of a row stays on the page's edge, and its outline reaches past it. */
+.library-line > :first-child > .library-roomy:first-child,
+.library-line > :first-child .library-field > .library-roomy:first-child {
+  margin-inline-start: 0;
+}
+.library-fault {
+  text-decoration: underline wavy var(--color-error) 1.5px;
+  text-underline-offset: 2px;
+  text-decoration-skip-ink: none;
+}
+.library-unfinished {
+  padding-bottom: 1px;
+  border-bottom: 2px dotted var(--text-dim);
+}
+textarea[data-entry-field="write"][aria-invalid="true"] {
+  outline: 2px dashed var(--color-error);
+}
+@media (forced-colors: active) {
+  /* The label and text area would otherwise paint plates over the marks beside and behind them. */
+  .library-line label,
+  .library-line label .library-lead {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+  textarea.library-type:not(.library-ghost) {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+  textarea.library-type {
+    forced-color-adjust: none;
+    caret-color: CanvasText;
+  }
+  .library-rule {
+    outline: 1px solid;
+  }
+  .library-rule.library-lit {
+    outline-width: 3px;
+  }
+  .library-line:has(textarea:focus)::before,
+  .library-heading:has(textarea:focus)::before {
+    background: Highlight;
+  }
+}
+.library-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin-block: 3px 4px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--color-error);
+}
+.library-note > svg {
+  flex: none;
+  margin-right: -2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.library-fix {
+  min-height: 2rem;
+  padding: 4px 11px;
+  border: 1px solid var(--color-base-300);
+  border-radius: 9px;
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .library-fix {
+    min-height: 2.5rem;
+  }
+}
+
+/* What a pressed rule means: a pill for what, a box for how much, a tag for when. */
+.rule-breakdown {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  line-height: 1.3;
+  word-spacing: normal;
+  white-space: normal;
+}
+.rule-popover {
+  position: absolute;
+  z-index: 30;
+  width: max-content;
+  max-width: min(36rem, var(--viewport-overlay-available-width, calc(100dvw - 1rem)));
+  overflow-y: auto;
+  padding: 11px 13px 9px;
+  border: 1.5px solid var(--color-primary);
+  border-radius: 10px;
+  background: var(--color-base-100);
+  box-shadow: 0 10px 28px -8px #0007;
+  transform: translateX(var(--viewport-overlay-shift-x, 0px));
+}
+.rule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 9px;
+  max-width: 100%;
+}
+.rule-part {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+.rule-part > small {
+  order: 1;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  color: var(--text-muted);
+}
+.rule-values {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+}
+.rule-what,
+.rule-amount,
+.rule-when {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 29px;
+  max-width: 100%;
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.rule-what {
+  padding: 3px 11px;
+  border-radius: 15px;
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+  font-weight: 600;
+}
+.rule-amount {
+  justify-content: center;
+  min-width: 36px;
+  padding: 2px 9px;
+  border: 2px solid var(--color-base-content);
+  border-radius: 3px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rule-when {
+  padding: 3px 16px;
+  background: color-mix(in srgb, var(--color-secondary) 24%, var(--color-base-100));
+  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 50%, calc(100% - 9px) 100%, 9px 100%, 0 50%);
+  font-weight: 500;
+}
+.rule-breakdown svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+a:is(.rule-what, .rule-when):is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+a.rule-what:focus-visible {
+  outline: 2px solid var(--color-base-content);
+  outline-offset: 2px;
+}
+.rule-join,
+.rule-word {
+  display: inline-flex;
+  align-items: center;
+  min-height: 29px;
+  font-size: 0.875rem;
+}
+.rule-join {
+  flex: none;
+  width: 28px;
+}
+.rule-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-width: 100%;
+  padding: 7px 10px 5px 9px;
+  border: solid var(--text-dim);
+  border-width: 1.5px 0 1.5px 1.5px;
+  border-radius: 7px 0 0 7px;
+}
+.rule-shown {
+  align-self: stretch;
+  padding-top: 7px;
+  border-top: 1px solid var(--color-base-300);
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+@media (forced-colors: active) {
+  .rule-what {
+    border: 1px solid;
+  }
+  .rule-when {
+    clip-path: none;
+    border: 1px dashed;
+  }
+}
+/* On a phone it takes the strip above the keyboard, alone. */
+.library-strip-panel {
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+.library-strip:has(.rule-breakdown) {
+  padding: 11px 16px 10px;
+  border-top: 1.5px solid var(--color-primary);
+  background: var(--color-base-100);
+}
+.library-strip:has(.rule-breakdown) > :not(.library-strip-panel) {
+  display: none;
+}
+.library-examples {
+  margin-top: 0.5rem;
+  padding-inline-start: 0.875rem;
+  border-inline-start: 2px solid var(--color-primary);
+}
+.library-prose .rich-text-editor:not(:focus-within) .rich-text-toolbar {
+  display: none;
+}
+.library-prose .rich-text-surface-wrap {
+  border: none;
+}
+.library-prose .rich-text-surface {
+  min-height: 2.5rem;
+  padding: 0.25rem 0;
+  font-size: 1rem;
+}
+.library-prose .rich-text-toolbar {
+  order: 1;
+  border: 1px solid var(--color-base-300);
+  border-radius: var(--radius-field);
+}
+@container (min-width: 48rem) {
+  .library-detail .library-examples {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 14rem;
+    margin: 0;
+  }
+  .library-detail :has(> .library-examples) {
+    padding-right: 15rem;
+  }
 }

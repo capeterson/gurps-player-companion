@@ -3,6 +3,7 @@ import type { HitLocation } from '../../../../../shared/constants/hitLocations.t
 import type { ArmorFacing, DrByLocationMap } from '../../../../../shared/domain/armorDr.ts';
 import { effectiveDrAgainstAttack } from '../../../../../shared/domain/injuryCalc.ts';
 import { AppIcon } from '../../../../components/ui/AppIcon.tsx';
+import { SituationSign } from '../situations/SituationTag.tsx';
 import { locationLabel } from './armorViewOptions.ts';
 import './armor.css';
 
@@ -311,11 +312,33 @@ function Orientation({
   );
 }
 
+/** The switch is beside the selected location's DR; on the figure it is only a sign. */
+function CalloutValue({ value, sign }: { value: string; sign?: LocationSign | null | undefined }) {
+  return (
+    <b
+      className={`inline-flex shrink-0 items-center gap-1 ${sign?.raised ? 'situation-raised font-bold!' : ''}`}
+    >
+      {sign && (
+        <span className={sign.on ? '' : 'text-muted'}>
+          <SituationSign on={sign.on} />
+        </span>
+      )}
+      {value}
+    </b>
+  );
+}
+
+export interface LocationSign {
+  readonly on: boolean;
+  readonly raised: boolean;
+}
+
 /** Callouts own keyboard focus; the artwork provides larger pointer targets. */
 export function HitLocationMap({
   selected,
   onSelect,
   valueFor,
+  signFor,
   ariaFor,
   title,
   className = '',
@@ -333,6 +356,8 @@ export function HitLocationMap({
   custom?: readonly string[];
   onSelect: (location: string) => void;
   valueFor?: (location: string) => string;
+  /** Whether a situation could change this value, does now, and raises it. */
+  signFor?: ((location: string) => LocationSign | null) | undefined;
   ariaFor?: (location: string) => string;
   title: string;
   className?: string;
@@ -415,7 +440,7 @@ export function HitLocationMap({
             onPointerLeave={() => setHovered(null)}
           >
             <span>{locationLabel(zone.id)}</span>
-            {valueFor && <b>{valueFor(zone.id)}</b>}
+            {valueFor && <CalloutValue value={valueFor(zone.id)} sign={signFor?.(zone.id)} />}
           </button>
         ))}
       </div>
@@ -430,7 +455,8 @@ export function HitLocationMap({
               aria-pressed={isSelected(key)}
               onClick={() => onSelect(key)}
             >
-              {locationLabel(key)} {valueFor?.(key)}
+              {locationLabel(key)}{' '}
+              {valueFor && <CalloutValue value={valueFor(key)} sign={signFor?.(key)} />}
             </button>
           ))}
         </div>
@@ -450,7 +476,9 @@ export function ArmorLocationMap({
   protectNaturalDr = false,
   selected,
   onSelect,
+  signFor,
 }: {
+  signFor?: ((location: string) => LocationSign | null) | undefined;
   facing: ArmorFacing;
   onTurn: (next: ArmorFacing) => void;
   custom: readonly string[];
@@ -473,6 +501,7 @@ export function ArmorLocationMap({
       onSelect={onSelect}
       title="Armor locations — select a zone or its label"
       valueFor={(location) => (known ? String(dr(location)) : '—')}
+      signFor={signFor}
       ariaFor={(location) =>
         `${locationLabel(location)}, ${known ? `DR ${dr(location)}` : 'DR unavailable'}`
       }

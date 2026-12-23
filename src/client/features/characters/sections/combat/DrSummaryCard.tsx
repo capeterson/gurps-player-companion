@@ -21,6 +21,7 @@ import {
   woundingMultiplier,
 } from '../../../../../shared/domain/injuryCalc.ts';
 import { availableEquipment } from '../../../../../shared/domain/inventoryAvailability.ts';
+import { type Standing, signed, standingOf } from '../../../../../shared/domain/rollSituations.ts';
 import { formatSigned } from '../../../../../shared/format/number.ts';
 import { AppIcon } from '../../../../components/ui/AppIcon.tsx';
 import { FoldSection } from '../../../../components/ui/FoldSection.tsx';
@@ -29,6 +30,7 @@ import { SheetAnchorLink } from '../../SheetAnchorLink.tsx';
 import { mechanicsUnavailableReason } from '../../mechanicsUnavailableReason.ts';
 import type { EffectAwareCharacterDetail as CharacterDetail } from '../../useCharacterDetail.ts';
 import type { RollRequest } from '../rollTypes.ts';
+import { SituationTag, isOn } from '../situations/SituationTag.tsx';
 import { ArmorLocationMap } from './ArmorLocationMap.tsx';
 import { DefensesCard } from './DefensesCard.tsx';
 import { IncomingDamageDialog } from './IncomingDamageDialog.tsx';
@@ -147,6 +149,23 @@ export function DrSummaryCard({
   const dr = resolveDr(type, map.get(location));
   const effective = effectiveDrAgainstAttack(type, map.get(location), divisor, protectNaturalDr);
   const multiplier = woundingMultiplier(type, location);
+  const maps = new Map<object, ReturnType<typeof effectiveDrByLocation>>([[character, map]]);
+  const standingAt = (place: string): Standing =>
+    known
+      ? standingOf(character, (detail) => {
+          const protection =
+            maps.get(detail) ??
+            effectiveDrByLocation(
+              detail.inventory,
+              detail.effects,
+              selectedFacing,
+              enforceLayering,
+            );
+          maps.set(detail, protection);
+          return effectiveDrAgainstAttack(type, protection.get(place), divisor, protectNaturalDr);
+        })
+      : { changes: [], added: 0 };
+  const selected = standingAt(location);
   const layers = known
     ? equipment.filter(
         (item) =>
@@ -188,6 +207,12 @@ export function DrSummaryCard({
           )}
           <div className="armor-workspace">
             <ArmorLocationMap
+              signFor={(place) => {
+                const standing = standingAt(place);
+                return standing.changes.length
+                  ? { on: isOn(standing), raised: standing.added > 0 }
+                  : null;
+              }}
               facing={selectedFacing}
               onTurn={setFacing}
               custom={[...custom]}
@@ -207,6 +232,7 @@ export function DrSummaryCard({
                 </h3>
                 <DefensesCard
                   character={character}
+                  canWrite={canWrite}
                   openRoll={(request) =>
                     openRoll({
                       ...request,
@@ -321,9 +347,29 @@ export function DrSummaryCard({
               >
                 <p className="font-display text-lg">{locationLabel(location)}</p>
                 <div className="flex items-baseline gap-3 mt-1">
-                  <strong className="num text-4xl text-primary" aria-label="Selected effective DR">
+                  <strong
+                    className={`num text-4xl ${selected.added > 0 ? 'text-warning' : 'text-primary'}`}
+                    aria-label="Selected effective DR"
+                  >
                     {known ? effective : '—'}
                   </strong>
+                  {selected.added !== 0 && (
+                    <span
+                      className={`num text-sm ${selected.added > 0 ? 'text-warning' : 'text-muted'}`}
+                    >
+                      {effective - selected.added} {signed(selected.added)}
+                    </span>
+                  )}
+                  {selected.changes.length > 0 && (
+                    <span className="-mx-1 self-center">
+                      <SituationTag
+                        character={character}
+                        canWrite={canWrite}
+                        name={`${locationLabel(location)} DR`}
+                        standing={selected}
+                      />
+                    </span>
+                  )}
                   <span className="min-w-0 text-sm text-muted [overflow-wrap:anywhere]">
                     DR
                     {type &&

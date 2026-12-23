@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 /**
  * Reactive read hooks backed by Dexie via `useLiveQuery`.
  *
@@ -19,8 +19,11 @@ import {
   type CalculatedCharacterDetail,
   type CharacterDetailInput,
   buildCharacterDetail,
+  sameCalculation,
+  situationsOn,
 } from '../../../shared/domain/characterDetail.ts';
 import { applySwitchRows } from '../../../shared/domain/loadouts.ts';
+import type { SituationState } from '../../../shared/domain/situations.ts';
 import {
   type SkillLevelBreakdown,
   resolveSkillLevelBreakdowns,
@@ -50,6 +53,8 @@ export type EffectAwareCharacterDetail = CalculatedCharacterDetail & {
   skillLevelBreakdowns?: Map<string, SkillLevelBreakdown>;
   /** Item skill bonuses and armor DX can unlock a skill's attribute benefits. */
   previewEquipment?: (record: EquipmentSwitch) => CalculatedCharacterDetail;
+  /** The same character with other situations on. Nothing is saved. */
+  rebuild?: (state: SituationState) => CalculatedCharacterDetail;
 };
 export type CharacterDetailResult = EffectAwareCharacterDetail | null | undefined;
 
@@ -64,6 +69,10 @@ export function useCharacterDetail(
   options: UseCharacterDetailOptions = {},
 ): CharacterDetailResult {
   const [clock, setClock] = useState(() => Date.now());
+  const calculation = useRef<{
+    input: CharacterDetailInput;
+    rebuild: (state: SituationState) => CalculatedCharacterDetail;
+  } | null>(null);
   const result = useLiveQuery(async () => {
     if (!id) return null;
     const db = getLocalDb();
@@ -115,9 +124,13 @@ export function useCharacterDetail(
         : null,
     };
     const detail = buildCharacterDetail(input);
+    // The same function keeps the sheets it has calculated, so a hit does not repeat them.
+    if (!calculation.current || !sameCalculation(calculation.current.input, input))
+      calculation.current = { input, rebuild: (state) => buildCharacterDetail(input, state) };
     const hasBenefits = detail.skills.some((skill) => skill.procedures?.benefits.length);
     return {
       ...detail,
+      rebuild: calculation.current.rebuild,
       ...(hasBenefits
         ? {
             previewEquipment: (record: EquipmentSwitch) =>
@@ -144,9 +157,12 @@ export function useCharacterDetail(
                   : {}),
               })),
               detail.derived,
-              campaign?.houseRules === undefined
-                ? undefined
-                : { campaignRules: projectCampaignRulesForEvaluation(campaign.houseRules) },
+              {
+                situations: situationsOn(input),
+                ...(campaign?.houseRules === undefined
+                  ? {}
+                  : { campaignRules: projectCampaignRulesForEvaluation(campaign.houseRules) }),
+              },
             ),
           }
         : {}),

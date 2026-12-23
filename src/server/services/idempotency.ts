@@ -22,6 +22,15 @@ function sha(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
+/** A request that only checks its input: its answer depends on current state and is not kept. */
+function isDryRun(body: string, flag: string): boolean {
+  try {
+    return (JSON.parse(body) as Record<string, unknown> | null)?.[flag] === true;
+  } catch {
+    return false;
+  }
+}
+
 async function permissionHash(userId: string): Promise<string> {
   const db = getDb();
   const memberships = await db
@@ -105,6 +114,10 @@ export const durableIdempotency: MiddlewareHandler<AppEnv> = async (c, next) => 
   const clientKey = trusted?.oauthClientDbId ?? user.apiKeyId ?? 'app-session';
   const operationKey = `${policy.method} ${policy.path}`;
   const body = await c.req.raw.clone().text();
+  if (policy.dryRunFlag && isDryRun(body, policy.dryRunFlag)) {
+    await next();
+    return;
+  }
   const inputHash = sha(
     JSON.stringify([c.req.method, c.req.path, new URL(c.req.url).search, body]),
   );

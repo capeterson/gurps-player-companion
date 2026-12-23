@@ -124,7 +124,7 @@ test('API-seeded campaign effects and skill actions survive offline use and reco
   await page.getByText('Source & rules', { exact: true }).click();
   await page.getByRole('button', { name: 'Preview Jump', exact: true }).click();
   await expect(page.getByLabel('Effective target 10')).toBeVisible();
-  await page.getByLabel('Underwater', { exact: true }).selectOption('true');
+  await page.getByRole('button', { name: 'Underwater penalty −3', exact: true }).click();
   await expect(page.getByLabel('Effective target 7')).toBeVisible();
   await expect(page.getByText('success: Clear the obstacle')).toBeVisible();
   const rollSheet = page.getByRole('dialog', { name: 'Roll Athletics: Jump' });

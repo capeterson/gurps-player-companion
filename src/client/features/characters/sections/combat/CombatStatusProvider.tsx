@@ -3,12 +3,15 @@ import {
   type ReactNode,
   createContext,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { CharacterDetail } from '../../../../../shared/schemas/character.ts';
+import { type SituationSheet, leftOn, since } from '../../../../../shared/domain/rollSituations.ts';
+import type { SituationState } from '../../../../../shared/domain/situations.ts';
 import { useAppHeaderBottom } from '../../../../hooks/useAppHeaderBottom.ts';
 import { useStatusBarPreferences } from '../../../../lib/statusBarPreferences.ts';
 import { RollSheet } from '../RollSheet.tsx';
@@ -38,7 +41,7 @@ export function CombatStatusProvider({
   userId,
   children,
 }: {
-  character: CharacterDetail;
+  character: SituationSheet;
   canWrite: boolean;
   userId: string | undefined;
   children: ReactNode;
@@ -46,6 +49,23 @@ export function CombatStatusProvider({
   const patchCombat = useCombatPatch(character);
   const bumpers = usePoolBumpers(character, canWrite, patchCombat);
   const [rollRequest, setRollRequest] = useState<RollRequest | null>(null);
+  // What the last attack was made with, until its damage has been rolled.
+  const carried = useRef<{
+    attack: string;
+    state: SituationState;
+    left: SituationState['on'];
+  } | null>(null);
+  // What is switched on the sheet after the attack counts for its damage as well.
+  useEffect(() => {
+    const last = carried.current;
+    if (!last) return;
+    carried.current = {
+      ...last,
+      state: since(character, last.state, last.left),
+      left: leftOn(character).on,
+    };
+  }, [character]);
+  const damageRolled = useRef(false);
   // The provider is keyed by character and survives section changes.
   const [lastDistance, setLastDistance] = useState<number | null>(null);
   const statusBarPreferences = useStatusBarPreferences(userId);
@@ -91,8 +111,26 @@ export function CombatStatusProvider({
           request={rollRequest}
           lastDistance={lastDistance}
           onDistanceRolled={setLastDistance}
-          characterId={character.id}
-          onClose={() => setRollRequest(null)}
+          character={character}
+          carried={
+            rollRequest.damage && rollRequest.carries === carried.current?.attack
+              ? carried.current?.state
+              : undefined
+          }
+          onRolled={(state, left) => {
+            if (rollRequest.damage) damageRolled.current = true;
+            else if (rollRequest.carries)
+              carried.current = {
+                attack: rollRequest.carries,
+                state: since(character, state, left),
+                left: leftOn(character).on,
+              };
+          }}
+          onClose={() => {
+            if (damageRolled.current) carried.current = null;
+            damageRolled.current = false;
+            setRollRequest(null);
+          }}
         />
       )}
     </CombatStatusContext.Provider>

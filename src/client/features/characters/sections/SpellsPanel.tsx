@@ -443,7 +443,15 @@ function SpellRow({
                   ? 'No points invested — spells have no default'
                   : undefined
             }
-            onRoll={(level) => onRoll({ label: spell.name, baseTarget: level })}
+            onRoll={(level) =>
+              onRoll({
+                label: spell.name,
+                baseTarget: level,
+                from: (detail) => ({
+                  target: detail.spells.find(({ id }) => id === spell.id)?.level ?? null,
+                }),
+              })
+            }
           />
         </td>
         <td className="hidden text-sm break-words lg:table-cell">
@@ -937,7 +945,7 @@ function SpellsTable({
       {pendingRoll && pendingRoll.context === rollContext && character.manaLevelKnown && (
         <RollSheet
           request={pendingRoll.request}
-          characterId={character.id}
+          character={character}
           onClose={() => setPendingRoll(null)}
         />
       )}

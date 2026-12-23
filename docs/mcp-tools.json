@@ -879,6 +879,55 @@
     {
       "kind": "tool",
       "method": "GET",
+      "path": "/api/v1/library/entry-lines",
+      "tool": "get_library_line_reference",
+      "scope": "gpc:read",
+      "destructive": false,
+      "openWorld": false,
+      "handler": "shared-openapi-handler",
+      "schemaSource": "openapi-zod-registry",
+      "resultMode": "canonical-read",
+      "parityTests": [
+        "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+        "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+      ]
+    },
+    {
+      "kind": "tool",
+      "method": "GET",
+      "path": "/api/v1/campaigns/{id}/library/entries",
+      "tool": "read_library_entries",
+      "scope": "gpc:read",
+      "destructive": false,
+      "openWorld": false,
+      "handler": "shared-openapi-handler",
+      "schemaSource": "openapi-zod-registry",
+      "resultMode": "canonical-read",
+      "parityTests": [
+        "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+        "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+      ]
+    },
+    {
+      "kind": "tool",
+      "method": "POST",
+      "path": "/api/v1/campaigns/{id}/library/entries",
+      "tool": "write_library_entries",
+      "scope": "gpc:write",
+      "destructive": false,
+      "openWorld": false,
+      "handler": "shared-openapi-handler",
+      "schemaSource": "openapi-zod-registry",
+      "resultMode": "canonical-result",
+      "parityTests": [
+        "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+        "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+      ],
+      "dryRunFlag": "checkOnly"
+    },
+    {
+      "kind": "tool",
+      "method": "GET",
       "path": "/api/v1/campaigns/{id}/library/skills/{skillId}",
       "tool": "get_campaign_library_skill",
       "scope": "gpc:read",
@@ -6787,7 +6836,7 @@
     },
     {
       "name": "library_source",
-      "description": "create: Add a library source (owner only)\nupdate: Update a library source (owner only)\ndelete: Delete a library source (owner only)",
+      "description": "create: Add one source to the campaign library (owner only). A book that entries cite, with its title and usual abbreviation (B for the Basic Set, MA for Martial Arts). Add a book before the entries that cite it; they refer to it by id as sourceId. Several editions may share an abbreviation when their edition differs. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Nothing stops a second book with the same title, so look for it first. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\nupdate: Change one source (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. Entries keep citing it; the citation text copied to character sheets does not change. Characters keep what they already have.\ndelete: Delete one source for good (owner only). Refused while any entry cites it. Delete only what the user named. To hide an entry from players, restrict it instead.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -7153,7 +7202,7 @@
     },
     {
       "name": "library_modifier",
-      "description": "create: Add a library modifier (owner only)\nupdate: Update a library modifier (owner only)\ndelete: Delete a library modifier (owner only)",
+      "description": "create: Add one modifier to the campaign library (owner only). An enhancement or limitation that traits may buy, with its percentage or point cost and the traits it applies to. A modifier only one trait can have belongs to that trait instead. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\nupdate: Change one modifier (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.\ndelete: Delete one modifier for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -8372,7 +8421,7 @@
     },
     {
       "name": "get_campaign_library",
-      "description": "Get/filter the campaign library (member or owner)",
+      "description": "The campaign library as structured data (any member). Use read_library_entries to read, review or rewrite entries: it is far shorter. Use this when you need exact stored fields for a library_* tool, or ids for a character’s library links. Always narrow it with section and search, and page with limit and offset; without a section it returns everything. Entries hidden from players are returned only to the campaign owner. status and role decide use: only a complete definition or template can be added to a character.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -16112,8 +16161,906 @@
       "schemaSource": "openapi-zod-registry"
     },
     {
+      "name": "get_library_line_reference",
+      "description": "Every line a library entry may have, by kind of entry: its label, whether it is required or may repeat, examples with their meaning, and wording that is refused with the reason. Read the kinds you are about to write before calling write_library_entries. This is generated from the reader itself, so it is always what the server accepts.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "object",
+            "properties": {
+              "sections": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "Comma-separated kinds, such as \"skills,traits\". All kinds when omitted."
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {}
+        },
+        "required": [
+          "status",
+          "contentType",
+          "body"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "status": {
+                "const": 200
+              },
+              "body": {
+                "$ref": "#/$defs/LibraryLineReference"
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "const": 400
+              },
+              "body": {
+                "$ref": "#/$defs/ErrorBody"
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "type": "integer",
+                "minimum": 400,
+                "maximum": 599
+              },
+              "body": {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "LibraryLineReference": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "How every entry is written."
+              },
+              "sections": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "section": {
+                      "type": "string",
+                      "enum": [
+                        "sources",
+                        "modifiers",
+                        "traits",
+                        "skills",
+                        "spells",
+                        "items",
+                        "languages",
+                        "techniques",
+                        "styles",
+                        "enchantments",
+                        "activeEffects",
+                        "races"
+                      ]
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "required": {
+                            "type": "boolean"
+                          },
+                          "repeats": {
+                            "type": "boolean",
+                            "description": "Several lines of this kind may be written."
+                          },
+                          "names": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "sources",
+                                "modifiers",
+                                "traits",
+                                "skills",
+                                "spells",
+                                "items",
+                                "languages",
+                                "techniques",
+                                "styles",
+                                "enchantments",
+                                "activeEffects",
+                                "races"
+                              ]
+                            },
+                            "description": "Kinds of entry this line may name. A name must exist or be quoted."
+                          },
+                          "examples": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string"
+                                },
+                                "means": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "means"
+                              ]
+                            }
+                          },
+                          "refused": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string"
+                                },
+                                "because": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "because"
+                              ]
+                            },
+                            "description": "Wording that is not accepted, with the message it gets."
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "required",
+                          "repeats",
+                          "names",
+                          "examples",
+                          "refused"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "section",
+                    "lines"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "format",
+              "sections"
+            ]
+          },
+          "ErrorBody": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "error"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "requiredScope": "gpc:read",
+        "operation": "GET /api/v1/library/entry-lines",
+        "resultMode": "canonical-read"
+      },
+      "operation": "GET /api/v1/library/entry-lines",
+      "scope": "gpc:read",
+      "destructive": false,
+      "resultMode": "canonical-read",
+      "parityTests": [
+        "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+        "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+      ],
+      "handler": "shared-openapi-handler",
+      "schemaSource": "openapi-zod-registry"
+    },
+    {
+      "name": "read_library_entries",
+      "description": "Library entries as the lines a book prints, in the same text write_library_entries accepts, with each id and revision. Prefer this to get_campaign_library for reading, reviewing or editing: it is shorter and can be edited and sent back. unwritable names lines whose stored rule no text can say; they are left out of the text, stay as stored when you send it back, and need the matching library_* tool to change. Narrow with section, sourceId or search, and page with limit and offset until total is reached. Entries hidden from players are returned only to the campaign owner.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "section": {
+                "type": "string",
+                "enum": [
+                  "sources",
+                  "modifiers",
+                  "traits",
+                  "skills",
+                  "spells",
+                  "items",
+                  "languages",
+                  "techniques",
+                  "styles",
+                  "enchantments",
+                  "activeEffects",
+                  "races"
+                ],
+                "description": "Only this kind of entry."
+              },
+              "sourceId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Only entries citing this book."
+              },
+              "search": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "Name contains this text."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200,
+                "default": 50
+              },
+              "offset": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "default": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {}
+        },
+        "required": [
+          "status",
+          "contentType",
+          "body"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "status": {
+                "const": 200
+              },
+              "body": {
+                "$ref": "#/$defs/LibraryTextList"
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "const": 403
+              },
+              "body": {
+                "$ref": "#/$defs/ErrorBody"
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "const": 404
+              },
+              "body": {
+                "$ref": "#/$defs/ErrorBody"
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "type": "integer",
+                "minimum": 400,
+                "maximum": 599
+              },
+              "body": {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "LibraryTextList": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Matching entries before limit and offset."
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "section": {
+                      "type": "string",
+                      "enum": [
+                        "sources",
+                        "modifiers",
+                        "traits",
+                        "skills",
+                        "spells",
+                        "items",
+                        "languages",
+                        "techniques",
+                        "styles",
+                        "enchantments",
+                        "activeEffects",
+                        "races"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "unwritable": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Labels of lines whose stored rule no text can say. They are missing from the text and kept as stored when it is written back."
+                    }
+                  },
+                  "required": [
+                    "section",
+                    "id",
+                    "revision",
+                    "name",
+                    "text",
+                    "unwritable"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "total",
+              "entries"
+            ]
+          },
+          "ErrorBody": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "error"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "requiredScope": "gpc:read",
+        "operation": "GET /api/v1/campaigns/{id}/library/entries",
+        "resultMode": "canonical-read"
+      },
+      "operation": "GET /api/v1/campaigns/{id}/library/entries",
+      "scope": "gpc:read",
+      "destructive": false,
+      "resultMode": "canonical-read",
+      "parityTests": [
+        "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+        "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+      ],
+      "handler": "shared-openapi-handler",
+      "schemaSource": "openapi-zod-registry"
+    },
+    {
+      "name": "write_library_entries",
+      "description": "Add or replace up to 100 library entries of any kind, written as the lines a book prints. Use this rather than the library_* tools for new content and for every import; call get_library_line_reference first for the lines each kind has. Send checkOnly: true, correct each reported line, then send the same entries without it. The batch is all or nothing: one refused entry means nothing is saved. Entries may name each other and cite books added in the same batch, in any order. An entry is identified by its name, its book and, for traits, its type. One that already exists is refused unless you give its id, and a replacement must be the whole entry, because lines you leave out are removed. The same name from another book is a separate edition. Sending an entry that is already stored exactly is reported as unchanged. A book abbreviation that is not in the library is refused: add the book as a sources entry, in this batch if you like. Characters keep the prices they paid; copies of changed traits and skills pick up the new rules. Give each write its own idempotencyKey and repeat the same arguments with it after a lost response. A check needs no key: it saves nothing and always reads the library as it is now.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "#/$defs/LibraryTextWrite"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Stable mutation retry key. Reuse only with identical input."
+          }
+        },
+        "required": [
+          "path",
+          "body"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "LibraryTextWrite": {
+            "type": "object",
+            "properties": {
+              "checkOnly": {
+                "type": "boolean",
+                "default": false,
+                "description": "Read and validate everything exactly as a write would, then save nothing."
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "section": {
+                      "type": "string",
+                      "enum": [
+                        "sources",
+                        "modifiers",
+                        "traits",
+                        "skills",
+                        "spells",
+                        "items",
+                        "languages",
+                        "techniques",
+                        "styles",
+                        "enchantments",
+                        "activeEffects",
+                        "races"
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40000,
+                      "description": "The whole entry: “Name: …”, one line per rule as “Label: text”, a blank line, then the description."
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "The existing entry to replace. Omit to add one. Lines left out of a replacement are removed."
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Revision the entry had when read. Refused if it changed since."
+                    }
+                  },
+                  "required": [
+                    "section",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 100
+              }
+            },
+            "required": [
+              "entries"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {}
+        },
+        "required": [
+          "status",
+          "contentType",
+          "body"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "status": {
+                "const": 200
+              },
+              "body": {
+                "$ref": "#/$defs/LibraryTextResult"
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "const": 403
+              },
+              "body": {
+                "$ref": "#/$defs/ErrorBody"
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "const": 404
+              },
+              "body": {
+                "$ref": "#/$defs/ErrorBody"
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "const": 409
+              },
+              "body": {
+                "$ref": "#/$defs/ErrorBody"
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "const": 422
+              },
+              "body": {
+                "$ref": "#/$defs/LibraryTextRefusal"
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "type": "integer",
+                "minimum": 400,
+                "maximum": 599
+              },
+              "body": {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "LibraryTextResult": {
+            "type": "object",
+            "properties": {
+              "written": {
+                "type": "boolean",
+                "description": "False after a check, or when every entry was unchanged."
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LibraryTextEntryResult"
+                }
+              }
+            },
+            "required": [
+              "written",
+              "entries"
+            ]
+          },
+          "LibraryTextEntryResult": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Position in the submitted entries."
+              },
+              "section": {
+                "type": "string",
+                "enum": [
+                  "sources",
+                  "modifiers",
+                  "traits",
+                  "skills",
+                  "spells",
+                  "items",
+                  "languages",
+                  "techniques",
+                  "styles",
+                  "enchantments",
+                  "activeEffects",
+                  "races"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "created",
+                  "updated",
+                  "unchanged",
+                  "refused"
+                ],
+                "description": "What was done, or what would be done when nothing was written."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LibraryTextProblem"
+                }
+              }
+            },
+            "required": [
+              "index",
+              "section",
+              "name",
+              "outcome",
+              "problems"
+            ]
+          },
+          "LibraryTextProblem": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Line of the submitted text, from 1; 0 when a line is missing."
+              },
+              "label": {
+                "type": "string",
+                "description": "The kind of line, such as Defaults."
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "First character of the part, from 0."
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "excerpt": {
+                "type": "string",
+                "description": "The part that could not be accepted."
+              },
+              "message": {
+                "type": "string"
+              },
+              "fixes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "line"
+                  ]
+                },
+                "description": "Likely corrections, each with the whole corrected line."
+              },
+              "existingId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The entry already in the library with this identity."
+              }
+            },
+            "required": [
+              "line",
+              "label",
+              "start",
+              "end",
+              "excerpt",
+              "message",
+              "fixes"
+            ]
+          },
+          "ErrorBody": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "error"
+            ]
+          },
+          "LibraryTextRefusal": {
+            "type": "object",
+            "properties": {
+              "error": {
+                "type": "string"
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LibraryTextEntryResult"
+                }
+              }
+            },
+            "required": [
+              "error"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "requiredScope": "gpc:write",
+        "operation": "POST /api/v1/campaigns/{id}/library/entries",
+        "resultMode": "canonical-result"
+      },
+      "operation": "POST /api/v1/campaigns/{id}/library/entries",
+      "scope": "gpc:write",
+      "destructive": false,
+      "resultMode": "canonical-result",
+      "parityTests": [
+        "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+        "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+      ],
+      "handler": "shared-openapi-handler",
+      "schemaSource": "openapi-zod-registry"
+    },
+    {
       "name": "get_campaign_library_skill",
-      "description": "Get one campaign-library skill definition, without the rest of the library",
+      "description": "One library skill by id, shown as a card where the client supports it. Use it to show a single definition to the user; find the id with read_library_entries. A skill hidden from players is reported as not found to everyone but the owner.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -18558,7 +19505,7 @@
     },
     {
       "name": "library_trait",
-      "description": "create: Add a library trait (owner only)\ndelete: Delete a library trait (owner only)\nupdate: Update a library trait (owner only)",
+      "description": "create: Add one trait to the campaign library (owner only). An advantage, disadvantage, perk, quirk, language or cultural familiarity: its point cost, the bonuses it gives, and its own modifiers and variants. Anything not expressed as an effect is description only and changes no numbers. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same type, name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one trait for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one trait (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its type, key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Copies on characters pick up new rules, but keep the points already paid.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -20365,7 +21312,7 @@
     },
     {
       "name": "library_skill",
-      "description": "create: Add a library skill (owner only)\ndelete: Delete a library skill (owner only)\nupdate: Update a library skill (owner only)",
+      "description": "create: Add one skill to the campaign library (owner only). A skill: attribute and difficulty, specialties, tech level, defaults, prerequisites, bonuses and situational modifiers. defaults null means not recorded; an empty list means the skill has none. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one skill for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one skill (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Copies on characters pick up new rules, but keep the points already paid.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -23477,7 +24424,7 @@
     },
     {
       "name": "library_spell",
-      "description": "create: Add a library spell (owner only)\ndelete: Delete a library spell (owner only)\nupdate: Update a library spell (owner only)",
+      "description": "create: Add one spell to the campaign library (owner only). A spell: college, class, difficulty, costs, times, prerequisites. Prerequisites are shown to players, not enforced. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one spell for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one spell (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -24082,7 +25029,7 @@
     },
     {
       "name": "library_item",
-      "description": "create: Add a library item (owner only)\ndelete: Delete a library item (owner only)\nupdate: Update a library item (owner only)",
+      "description": "create: Add one item to the campaign library (owner only). Equipment: price, weight, and what makes it armor, a weapon, a shield, a container or a power item. An item is only what its data says, so a sword without attacks is just gear. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one item for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one item (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -27725,7 +28672,7 @@
     },
     {
       "name": "library_race",
-      "description": "create: Add a library race (owner only)\nupdate: Update a library race (owner only)\ndelete: Delete a library race (owner only)",
+      "description": "create: Add one race to the campaign library (owner only). A racial template or a lens: point cost, attribute changes, traits, skills, variants and other forms. Its traits and skills are written out in the entry; they are not links to library entries. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same type, name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\nupdate: Change one race (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its type, key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.\ndelete: Delete one race for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -29583,7 +30530,7 @@
     },
     {
       "name": "library_active_effect",
-      "description": "create: Add a library active effect (owner only)\ndelete: Delete a library active effect (owner only)\nupdate: Update a library active effect (owner only)",
+      "description": "create: Add one active effect to the campaign library (owner only). A temporary effect that can be put on a character, such as a spell or condition, with its bonuses, duration and stacking. It needs the campaign’s active effects setting to change numbers. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one active effect for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one active effect (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -30720,7 +31667,7 @@
     },
     {
       "name": "library_enchantment",
-      "description": "create: Add a library enchantment (owner only)\ndelete: Delete a library enchantment (owner only)\nupdate: Update a library enchantment (owner only)",
+      "description": "create: Add one enchantment to the campaign library (owner only). An enchantment that items can carry, with the bonuses it gives at each level. Items attach it by id and keep a copy of its rules. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one enchantment for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one enchantment (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -31536,7 +32483,7 @@
     },
     {
       "name": "library_language",
-      "description": "create: Add a library language (owner only)\ndelete: Delete a library language (owner only)\nupdate: Update a library language (owner only)",
+      "description": "create: Add one language to the campaign library (owner only). A language characters can learn, spoken and written or signed. Players choose comprehension levels on the sheet. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one language for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one language (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -32010,7 +32957,7 @@
     },
     {
       "name": "library_technique",
-      "description": "create: Add a library technique (owner only)\ndelete: Delete a library technique (owner only)\nupdate: Update a library technique (owner only)",
+      "description": "create: Add one technique to the campaign library (owner only). A technique: the skill it defaults to, its default penalty, difficulty and highest level. The skill is matched by name. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one technique for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one technique (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -32560,7 +33507,7 @@
     },
     {
       "name": "library_style",
-      "description": "create: Add a library style (owner only)\ndelete: Delete a library style (owner only)\nupdate: Update a library style (owner only)",
+      "description": "create: Add one style to the campaign library (owner only). A martial or magical style: the skills, techniques and perks it teaches. It is a list for players to choose from; nothing is bought automatically. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one style for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one style (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -33166,7 +34113,7 @@
     },
     {
       "name": "export_campaign_library",
-      "description": "Export the library as YAML (member or owner)",
+      "description": "The library as one YAML document (any member), for backup, moving content between campaigns, or rules that printed lines cannot say. To read or edit entries use read_library_entries. Give sourceIds, a JSON array of book ids, to export only those books; the document then has no campaign settings. Books are named by portable keys in the file, never by id. Players get no hidden entries.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -33324,7 +34271,7 @@
     },
     {
       "name": "import_campaign_library",
-      "description": "Import a library YAML document (owner only)",
+      "description": "Load a YAML library document, such as one from export_campaign_library, into a campaign (owner only). It is not for writing new content: use write_library_entries for that, which checks first and never replaces an existing entry unasked. Here an entry with the same type, name and book is overwritten. mode merge keeps everything else; mode replace also deletes entries missing from the document, for every kind the document contains (traits, skills and items always count as contained), or only within the chosen books. Use replace, or applyCampaignSettings, only when the user asked for it. The import is all or nothing. Importing the same document again changes nothing further; after a lost response repeat it with the same idempotencyKey.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -47773,6 +48720,45 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "situations": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "group": {
+                              "type": "string",
+                              "description": "Name to add to activeConditionGroups to switch it on."
+                            },
+                            "label": {
+                              "type": "string",
+                              "description": "The words after \"when\"."
+                            },
+                            "groups": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Stored names that switch it on, older ones included."
+                            },
+                            "active": {
+                              "type": "boolean"
+                            },
+                            "sheet": {
+                              "type": "boolean",
+                              "description": "Changes the sheet; false when it only changes one roll."
+                            }
+                          },
+                          "required": [
+                            "group",
+                            "label",
+                            "groups",
+                            "active",
+                            "sheet"
+                          ],
+                          "description": "A situation only the player can judge, such as \"mounted\"."
+                        },
+                        "default": []
                       },
                       "createdAt": {
                         "type": "string",
@@ -70984,7 +71970,7 @@
     },
     {
       "name": "character_condition_group",
-      "description": "deactivate: Toggle a trait/skill effect condition group OFF (idempotent)\nactivate: Toggle a trait/skill effect condition group ON for a character",
+      "description": "deactivate: End a situation for a character (idempotent)\nactivate: Leave a situation on for a character, by the group in its detail",
       "inputSchema": {
         "type": "object",
         "anyOf": [

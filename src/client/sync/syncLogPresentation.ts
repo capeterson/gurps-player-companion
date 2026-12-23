@@ -86,7 +86,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   tempEffects: 'Temporary effects',
   activeEffects: 'Active effects',
   activeEffectDefinitions: 'Active effect definitions',
-  activeConditionGroups: 'Active conditions',
+  activeConditionGroups: 'Situations',
   portraitAssetId: 'Portrait',
   coverAssetId: 'Campaign cover',
   campaignId: 'Campaign',

@@ -173,13 +173,7 @@ export function CharacterDetailsApp({
           <CharacterIdentityDetails data={data} />
         </div>
       )}
-      {section === 'Traits' && (
-        <TraitsPanel
-          character={data}
-          canWrite={false}
-          activeEffectsSnapshot={data.effects.some((effect) => Boolean(effect.conditionGroup))}
-        />
-      )}
+      {section === 'Traits' && <TraitsPanel character={data} canWrite={false} />}
       {section === 'Skills' && (
         <div className="grid gap-4">
           <SkillsPanel character={data} canWrite={false} />

@@ -14,6 +14,16 @@ Keys normalize whitespace and case. A section's natural identity is key plus
 sourcebook UUID; traits additionally include kind. Display names are not identities.
 Renaming an entry does not change its explicit key.
 
+Changing an entry's type, key or book makes it a different edition, and everything
+that refers to it by those follows in the same transaction and history batch.
+`followLibraryIdentity` (`src/shared/domain/libraryReferences.ts`) finds the references:
+calculation `call` nodes in any price, including trait-local modifiers and the entry
+itself; the traits a modifier applies to; and, for races, the keys a lens is compatible
+with, unless another edition of the race keeps the old key. References by name, a
+lens's removed components and characters' own copies do not follow. The referring rows
+get normal revisions, history and invalidation. A move onto an existing entry is
+refused with a message that names it.
+
 Sources are campaign-owned, sync-backed records with UUID, publication title
 (`name` in the API), abbreviation, edition, priority and notes. Lower priority
 numbers win. Preferred editions resolve by explicit entry override, source
@@ -21,11 +31,10 @@ priority, then stable source-UUID order. Multiple explicit overrides of the same
 concept are rejected. Source-less legacy entries are a single legacy edition:
 citations are never guessed or parsed into source identities.
 The database uses campaign-scoped foreign keys to the sourcebook UUID. Titles,
-abbreviations and editions can be edited without changing links. The sourcebook
-form has no key field; entry editors select a book by UUID and show
-`<abbreviation>: <publication title>`. A compact **Page** input stays beside the
-sourcebook on the same row at every width; its text preserves existing ranges
-and section references. The normal metadata editor does not expose the definition
+abbreviations and editions can be edited without changing links. An entry's
+**Source** line, such as `B223`, names the book by abbreviation and keeps the rest
+as the page or section; it stores the UUID. Books that share an abbreviation are told
+apart by edition or title in brackets. No line shows the definition
 key; edits preserve it, and new entries use the existing automatic key derivation.
 Definition keys still participate in edition matching and rule references.
 Portable YAML `key`/`sourceKey` labels are
@@ -44,18 +53,13 @@ New campaigns begin with 16 common Fourth Edition source records (all priority
 100), listed in [campaign content sharing](campaign-content-sharing.md); owners
 can delete any of them. This seed runs only when the campaign is created.
 The combined Basic Set, Fourth Edition Revised replaces the separate unrevised
-Characters and Campaigns books. Library rows, expanded details and pricing
+Characters and Campaigns books. Library rows and pricing
 dialogs omit source-key, completeness, role, restriction and preferred-edition
-labels. Completeness, role, restriction and preferred-edition properties remain
-editable in the existing metadata form and continue to govern adoption, access and edition selection. Autocomplete options
+labels. The Edition line and the player-access sentence change these properties, which
+govern adoption, access and edition selection. Autocomplete options
 show their authored label without automatically appending a raw source key.
-Collapsed library rows show their citation beside the type/points or other
-summary at every screen width. The expanded body does not repeat that citation;
-additional page/PDF locator information remains in the details. Entries without
-a citation use their page/locator text in the summary. The graphical metadata
-editor links a sourcebook through its UUID-backed **Sourcebook** picker under
-**Source and completeness**, with a compact **Page** field beside it; the separate
-**Source** citation field does not establish that link.
+Library rows show a citation only for entries that share a name within their heading;
+the entry itself always prints its Source line.
 
 Only `status: complete` with role `definition` or `template` is adoptable.
 `needs_review`, `reference_only`, examples and references remain searchable in
@@ -131,17 +135,29 @@ schemas. Material without a faithful complete rule must remain incomplete.
 Even incomplete records must have valid references when a structured rule is supplied;
 unfinished formulas belong in extraction evidence until their graph is valid.
 
-The visual editor creates fixed, per-unit, bounded-range, choice and lookup-table
-presets. The typed definition builder edits all inputs, typed choice/table values, named
-operations, source-qualified calls, and output units/rounding/bounds. It preserves
-arbitrary supported ASTs without reverse-engineering them into a preset. The
-entry’s subtle **Raw YAML** disclosure provides synchronized whole-entry source editing.
-Using a preset explicitly replaces the current rule. No preset contains inferred
-book prices.
+### The written cost and the stored calculation
 
-Trait-local modifiers use editable typed rows, including fixed or calculated
-costs and descriptions. Variants, per-level costs, caps, tags, and modifier
-applicability are authorable without YAML. Applicability combines universal,
+The calculation is what a purchase is charged. The library's Cost and Weight lines
+print the amount it gives, and editing one rewrites it, so the written cost and the
+charged cost cannot drift apart:
+
+- **Traits:** `15 points`, `5 points + 10/level` or `2/level, up to level 4` sets
+  `basePoints`, `pointsPerLevel` and `maxLevel` together with the affine rule.
+- **Items:** `Cost` and `Weight` each set their field and a constant output. If the
+  other amount comes from a formula, that formula is kept.
+- **Modifiers:** fixed amounts, amounts per level or die, stepped ranges and named
+  choices are written as text, such as `−5% per level, up to level 4` or
+  `Hearing −10%, Vision −20%`.
+
+If an entry's basic values and its calculation already disagree, the line prints the
+charged amount, and nothing changes until it is edited. A calculation no line can say
+shows as **Custom formula** with what it depends on, and is edited as YAML. REST, sync
+and YAML writes that change the basic values without sending a calculation derive one;
+a calculation that is sent is stored as given. See
+[library-entry-text.md](library-entry-text.md).
+
+Variants, trait-local enhancements and limitations, and modifier applicability have
+lines of their own. Applicability combines universal,
 kind, tag and source-qualified trait matches using the existing OR semantics.
 
 ## Purchase snapshots and explicit re-resolution
@@ -199,14 +215,10 @@ offered through **Review update**, which previews removed/added effect lines and
 never downgrades to an older library row.
 
 Weapon, armor, shield, container, powerstone, magic-item and enchantment facets
-coexist on one physical item. The library editor offers visual attack modes and
-complete typed weapon/armor detail views. New and duplicated library attack modes
-receive unused bounded keys; renaming or reordering preserves their existing keys.
-The editor also provides container fields, powerstone capacity
-and energy, every magic-item mode, and editable enchantment attachments.
-Linked enchantment mechanics remain authoritative until **Make independent**
-retains the snapshot and removes the link. Unrelated edits preserve dormant
-facets and container values; mode key and mode name restrictions are independent.
+coexist on one physical item, each with its own lines in the library. An **Attack**
+line edited in place keeps its key when renamed; a new one gets an unused bounded key,
+and a removed attack's key is not given to another in the same edit. Mode key and mode
+name restrictions are independent.
 Ambiguous extraction belongs in evidence with incomplete status, not fabricated
 damage/skill/reach fields.
 
@@ -296,25 +308,12 @@ logout purge and human-readable campaign history.
 
 Implementation: `shared/schemas/{calculation,libraryMetadata}.ts`,
 `shared/domain/{calculation,libraryPricing,libraryGraph,libraryIdentity,weaponModes}.ts`,
+`shared/domain/libraryReferences.ts`, the cost lines in
+`shared/domain/entryText/{traits,modifierCost,items/price}.ts`,
 `server/services/{libraryPricing,libraryReferences}.ts`, and
-`client/features/library/{LibraryEntryEditor,LibraryEntryFields,StructuredFields,CalculationEditor,
-PricingResolver,RepriceEntry,WeaponModesEditor,ItemEnchantmentEditor}.tsx`.
+`client/features/library/{PricingResolver,RepriceEntry}.tsx`.
 
 Item cost and weight use unconstrained PostgreSQL `numeric` storage (API bounds still apply), so a rule's declared rounding is not silently replaced by a two-decimal database scale. Existing paid values are unchanged.
-
-### Editor disclosure and presets
-
-Calculated pricing is optional and folds away for simple fixed-price entries. An
-existing calculation starts expanded, while raw YAML has its own disclosure.
-Pattern controls are drafts until **Use pattern** explicitly replaces the rule.
-Blank/nonfinite amounts, invalid bounds and nonpositive steps are explained before
-replacement. Item presets retain the current basic or constant calculated weight
-unless the author edits it. Returning to **Use basic price fields** clears the
-calculation and restores the basic-value controls. Modifier catalog entries use
-the calculation editor directly and can remove the rule without offering absent
-basic-price fields. Named definition pickers preserve source edition and trait
-kind. **Match another edition** adopts an existing semantic identity without
-exposing a normal key input.
 
 ## Synthetic development catalog
 

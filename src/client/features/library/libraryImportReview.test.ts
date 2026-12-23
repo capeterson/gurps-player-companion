@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type DraftLibrary,
-  type PackageSnapshot,
   libraryImportExpectation,
-  packageDrift,
-  rebasePackage,
   reviewCampaignSettings,
   reviewLibraryImport,
 } from './libraryImportReview.ts';
@@ -24,33 +20,6 @@ const books = [
   { id: BOOK, name: 'Basic Set', abbreviation: 'B' },
   { id: OTHER_BOOK, name: 'Martial Arts', abbreviation: 'MA' },
 ];
-
-function snapshot(
-  traits: Record<string, unknown>[],
-  campaign: Record<string, unknown> = {},
-): PackageSnapshot {
-  const rows = Object.fromEntries(
-    [
-      'sources',
-      'modifiers',
-      'traits',
-      'skills',
-      'spells',
-      'items',
-      'enchantments',
-      'activeEffects',
-      'races',
-      'languages',
-      'techniques',
-      'styles',
-    ].map((section) => [section, section === 'traits' ? traits : []]),
-  ) as unknown as DraftLibrary;
-  return {
-    rows,
-    revisions: new Map(traits.map((row) => [String(row.id), Number(row.revision)])),
-    campaign,
-  };
-}
 
 describe('reviewLibraryImport', () => {
   const current = {
@@ -74,7 +43,6 @@ describe('reviewLibraryImport', () => {
     const [review] = reviewLibraryImport({ current, incoming, mode: 'replace' });
     expect(review).toMatchObject({
       section: 'traits',
-      excluded: false,
       incoming: 3,
       added: ['Fresh (B)'],
       changed: ['Edit (B)'],
@@ -92,23 +60,6 @@ describe('reviewLibraryImport', () => {
       scopeSourceIds: new Set([BOOK]),
     });
     expect(scoped[0]?.removed).toEqual(['Drop (B)']);
-  });
-
-  it('lists an excluded category as untouched even when the document carries entries for it', () => {
-    const [review] = reviewLibraryImport({
-      current,
-      incoming,
-      mode: 'replace',
-      excludeSections: ['traits'],
-    });
-    expect(review).toMatchObject({
-      section: 'traits',
-      excluded: true,
-      incoming: 0,
-      added: [],
-      changed: [],
-    });
-    expect(review?.removed).toBeNull();
   });
 });
 
@@ -150,53 +101,5 @@ describe('reviewCampaignSettings', () => {
       before: null,
       after: null,
     });
-  });
-});
-
-describe('packageDrift and rebasePackage', () => {
-  const base = snapshot([trait(1, 'One'), trait(2, 'Two')], { pointTarget: 100 });
-
-  it('ignores identical libraries and flags revisions, additions and removals within scope', () => {
-    expect(packageDrift(base, base, ['traits'], undefined, ['pointTarget'])).toEqual([]);
-    const live = snapshot([trait(1, 'One', { revision: 2 }), trait(3, 'Three')], {
-      pointTarget: 150,
-    });
-    const drift = packageDrift(base, live, ['traits'], undefined, ['pointTarget']);
-    expect(drift.map((entry) => `${entry.section}:${entry.name}:${entry.change}`)).toEqual([
-      'traits:One:changed',
-      'traits:Three:added',
-      'traits:Two:removed',
-      'campaign:pointTarget:changed',
-    ]);
-    // An unlisted section or setting never counts.
-    expect(packageDrift(base, live, ['skills'], undefined)).toEqual([]);
-  });
-
-  it('adopts untouched concurrent changes and keeps authored ones, reporting the override', () => {
-    const live = snapshot(
-      [
-        trait(1, 'One', { revision: 2, basePoints: 4 }),
-        trait(2, 'Two', { revision: 2, basePoints: 8 }),
-        trait(3, 'Three'),
-      ],
-      { pointTarget: 150 },
-    );
-    const draft = structuredClone(base.rows);
-    draft.traits[1] = { ...draft.traits[1], basePoints: 6 } as never;
-    const result = rebasePackage({
-      draft,
-      campaignDraft: { pointTarget: 100 },
-      baseline: base,
-      live,
-    });
-    expect(result.draft.traits.map((row) => [row.name, row.basePoints])).toEqual([
-      ['One', 4],
-      ['Two', 6],
-      ['Three', 1],
-    ]);
-    expect(result.campaignDraft.pointTarget).toBe(150);
-    expect(result.overridden).toEqual([
-      { section: 'traits', id: id(2), name: 'Two', change: 'changed' },
-    ]);
   });
 });

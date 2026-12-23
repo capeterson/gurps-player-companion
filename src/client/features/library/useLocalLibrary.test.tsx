@@ -2,8 +2,9 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixedCalculation } from '../../../shared/domain/calculation.ts';
 import { libraryTraitOut } from '../../../shared/schemas/campaignLibrary.ts';
+import { libraryModifierOut } from '../../../shared/schemas/libraryMetadata.ts';
 import { getLocalDb, resetLocalDb } from '../../db/dexie.ts';
-import { useLocalLibrary } from './useLocalLibrary.ts';
+import { patchLibraryEntries, updateLibraryEntry, useLocalLibrary } from './useLocalLibrary.ts';
 
 const CAMPAIGN_ID = '0193b3c0-f1f0-7000-8000-00000000f301';
 const TRAIT_ID = '0193b3c0-f1f0-7000-8000-00000000f302';
@@ -124,5 +125,163 @@ describe('useLocalLibrary row reuse', () => {
       }),
     );
     expect(result.current?.traits.find((row) => row.id === OTHER_ID)).toBe(untouched);
+  });
+});
+
+describe('an entry that moved to another book and has not synced yet', () => {
+  const book = '0193b3c0-f1f0-7000-8000-00000000f303';
+  const other = '0193b3c0-f1f0-7000-8000-00000000f305';
+  const row = (id: string, name: string, extra: object = {}) => ({
+    ...libraryTraitOut.parse({
+      id,
+      campaignId: CAMPAIGN_ID,
+      name,
+      key: name.toLowerCase(),
+      kind: 'advantage',
+      basePoints: 5,
+      pointsPerLevel: null,
+      maxLevel: null,
+      description: null,
+      source: null,
+      sourceId: book,
+      availableModifiers: [],
+      variants: [],
+      effects: [],
+      tags: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      ...extra,
+    }),
+    revision: 4,
+  });
+  const luckAt = (sourceId: string) => ({
+    ...fixedCalculation({ points: { value: 1, unit: 'points' } }),
+    nodes: [
+      {
+        id: 'points',
+        op: 'call',
+        reference: { section: 'traits', kind: 'advantage', key: 'luck', sourceId },
+        output: 'points',
+        arguments: {},
+      },
+    ],
+  });
+
+  it('edits a referring modifier offline using the moved identity and retains its real and settled baselines', async () => {
+    const MODIFIER = '0193b3c0-f1f0-7000-8000-00000000f307';
+    const db = getLocalDb();
+    await db.campaignLibrarySources.bulkPut(
+      [book, other].map((id) => ({
+        id,
+        campaignId: CAMPAIGN_ID,
+        name: id,
+        abbreviation: id,
+      })) as never,
+    );
+    await db.campaignLibraryTraits.put(row(TRAIT_ID, 'Luck'));
+    const applicabilityAt = (sourceId: string) => ({
+      universal: false,
+      traitKinds: [],
+      traitTags: [],
+      traits: [{ section: 'traits' as const, kind: 'advantage', key: 'luck', sourceId }],
+    });
+    const modifier = libraryModifierOut.parse({
+      id: MODIFIER,
+      campaignId: CAMPAIGN_ID,
+      name: 'Reliable',
+      key: 'reliable',
+      revision: 4,
+      category: 'enhancement',
+      description: 'Original',
+      calculation: fixedCalculation({ modifier: { value: 10, unit: 'percentage' } }),
+      applicability: applicabilityAt(book),
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    await db.campaignLibraryModifiers.put(modifier);
+    await patchLibraryEntries(CAMPAIGN_ID, 'traits', [
+      { id: TRAIT_ID, name: 'Luck', body: { sourceId: other } },
+    ]);
+    const { result } = renderHook(() => useLocalLibrary(CAMPAIGN_ID));
+    await waitFor(() =>
+      expect(result.current?.modifiers[0]?.applicability).toEqual(applicabilityAt(other)),
+    );
+    expect((await db.campaignLibraryModifiers.get(MODIFIER))?.applicability).toEqual(
+      applicabilityAt(book),
+    );
+
+    // A caller can still hold the pre-move rule while editing its other text.
+    await updateLibraryEntry(CAMPAIGN_ID, 'modifiers', MODIFIER, {
+      applicability: applicabilityAt(book),
+      description: 'Local edit',
+    });
+    await updateLibraryEntry(CAMPAIGN_ID, 'modifiers', MODIFIER, {
+      applicability: applicabilityAt(other),
+      description: 'Latest local edit',
+    });
+
+    expect(await db.campaignLibraryModifiers.get(MODIFIER)).toMatchObject({
+      applicability: applicabilityAt(other),
+      description: 'Latest local edit',
+      revision: 4,
+    });
+    await waitFor(() =>
+      expect(result.current?.modifiers[0]).toMatchObject({
+        applicability: applicabilityAt(other),
+        description: 'Latest local edit',
+        revision: -1,
+      }),
+    );
+    const operations = await db.outbox.toArray();
+    expect(operations).toHaveLength(2);
+    expect(operations.find((op) => op.entityId === MODIFIER)).toMatchObject({
+      status: 'pending',
+      attemptedValue: {
+        applicability: applicabilityAt(other),
+        description: 'Latest local edit',
+      },
+      prevValue: { applicability: applicabilityAt(book), description: 'Original' },
+      localSettledPrev: { applicability: applicabilityAt(other) },
+    });
+  });
+
+  it('keeps prices that use it resolved and other entries editable, before and after the cursor', async () => {
+    const FORTUNE = '0193b3c0-f1f0-7000-8000-00000000f306';
+    const db = getLocalDb();
+    await db.campaignLibrarySources.bulkPut(
+      [book, other].map((id) => ({
+        id,
+        campaignId: CAMPAIGN_ID,
+        name: id,
+        abbreviation: id,
+      })) as never,
+    );
+    await db.campaignLibraryTraits.bulkPut([
+      row(TRAIT_ID, 'Luck'),
+      row(FORTUNE, 'Fortune', { calculation: luckAt(book) }),
+    ]);
+    await patchLibraryEntries(CAMPAIGN_ID, 'traits', [
+      { id: TRAIT_ID, name: 'Luck', body: { sourceId: other } },
+    ]);
+    const { result } = renderHook(() => useLocalLibrary(CAMPAIGN_ID));
+    const reference = () =>
+      result.current?.traits.find((entry) => entry.id === FORTUNE)?.calculation?.nodes[0];
+    await waitFor(() => expect(reference()).toMatchObject({ reference: { sourceId: other } }));
+    // Only the selected entry was written; the server rewrites the other one.
+    expect((await db.campaignLibraryTraits.get(FORTUNE))?.calculation).toEqual(luckAt(book));
+    expect(await db.outbox.count()).toBe(1);
+    await updateLibraryEntry(CAMPAIGN_ID, 'traits', TRAIT_ID, { description: 'Still editable' });
+
+    // The cursor brings the rewritten price while the move is still queued.
+    await db.campaignLibraryTraits.update(FORTUNE, {
+      calculation: luckAt(other),
+      revision: 5,
+    } as never);
+    await waitFor(() => expect(reference()).toMatchObject({ reference: { sourceId: other } }));
+    await updateLibraryEntry(CAMPAIGN_ID, 'traits', TRAIT_ID, { description: 'And again' });
+    expect(await db.campaignLibraryTraits.get(TRAIT_ID)).toMatchObject({
+      sourceId: other,
+      description: 'And again',
+    });
   });
 });

@@ -23,6 +23,7 @@ import {
   buildLanguageOut as buildLanguageOutShared,
   buildTraitOut as buildTraitOutShared,
 } from '../../shared/domain/characterDetail.ts';
+import type { SituationSheet } from '../../shared/domain/rollSituations.ts';
 import { ownedLibraryEffects } from '../../shared/schemas/libraryMechanics.ts';
 import type { AuditTx } from '../db/auditContext.ts';
 import { getDb } from '../db/client.ts';
@@ -59,7 +60,7 @@ export interface SummaryInput {
   readonly campaign: DbCampaign | null;
 }
 
-export function buildCharacterDetail(input: SummaryInput) {
+function adapt(input: SummaryInput) {
   let libraryEffectsKnown = true;
   const effects = (id: string | null, snapshot: unknown) => {
     const value = ownedLibraryEffects(id, input.character.campaignId, snapshot);
@@ -83,6 +84,11 @@ export function buildCharacterDetail(input: SummaryInput) {
     combat: input.combat,
     campaign: input.campaign,
   };
+  return { adapted, libraryEffectsKnown };
+}
+
+export function buildCharacterDetail(input: SummaryInput) {
+  const { adapted, libraryEffectsKnown } = adapt(input);
   return { ...buildCharacterDetailShared(adapted), libraryEffectsKnown };
 }
 
@@ -98,6 +104,20 @@ export async function loadCharacterDetail(
   id: string,
   db: ReturnType<typeof getDb> | AuditTx = getDb(),
 ) {
+  return buildCharacterDetail(await loadSummaryInput(id, db));
+}
+/** The same detail, for a page that also says what each situation would change. */
+export function buildCharacterSheet(input: SummaryInput): SituationSheet {
+  const { adapted } = adapt(input);
+  return {
+    ...buildCharacterDetail(input),
+    rebuild: (state) => buildCharacterDetailShared(adapted, state),
+  };
+}
+export async function loadSummaryInput(
+  id: string,
+  db: ReturnType<typeof getDb> | AuditTx,
+): Promise<SummaryInput> {
   const [c] = await db
     .select()
     .from(characters)
@@ -141,7 +161,7 @@ export async function loadCharacterDetail(
   const campaign = c.campaignId
     ? ((await db.select().from(campaigns).where(eq(campaigns.id, c.campaignId)))[0] ?? null) // recycle-bin: a live character's own campaign is never binned
     : null;
-  return buildCharacterDetail({
+  return {
     character: c,
     traits,
     skills,
@@ -151,7 +171,7 @@ export async function loadCharacterDetail(
     inventory,
     combat,
     campaign,
-  });
+  };
 }
 
 export const buildTraitOut = buildTraitOutShared;

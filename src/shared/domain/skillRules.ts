@@ -1,6 +1,7 @@
 import type { SkillAttribute } from '../constants/skills.ts';
 import { formatSigned } from '../format/number.ts';
 import type { SkillDefaultCondition, SkillPrerequisite } from '../schemas/skill.ts';
+import { situationKey } from './situations.ts';
 
 export type RuleTruth = 'met' | 'unmet' | 'unknown';
 
@@ -149,10 +150,10 @@ export function failedPrerequisiteMessages(evaluation: RuleEvaluation): string[]
 }
 
 export interface DefaultConditionContext {
-  task?: string;
+  /** Situations the player says are true: the task at hand, or a fact about the character. */
+  situations?: ReadonlySet<string>;
   campaignRules?: Readonly<Record<string, boolean | string | number | undefined>>;
   specializationDimensions?: Readonly<Record<string, boolean | undefined>>;
-  characterFacts?: ReadonlySet<string>;
 }
 
 export function evaluateSkillDefaultConditions(
@@ -160,17 +161,6 @@ export function evaluateSkillDefaultConditions(
   context: DefaultConditionContext = {},
 ): RuleEvaluation[] {
   return (conditions ?? []).map((condition) => {
-    if (condition.kind === 'task') {
-      return {
-        truth:
-          context.task === undefined
-            ? 'unknown'
-            : normalize(context.task) === normalize(condition.task)
-              ? 'met'
-              : 'unmet',
-        message: `Task: ${condition.task}`,
-      };
-    }
     if (condition.kind === 'campaign_rule') {
       const actual = context.campaignRules?.[condition.rule];
       return {
@@ -185,10 +175,10 @@ export function evaluateSkillDefaultConditions(
         message: `Same ${condition.dimension}`,
       };
     }
-    const actual = context.characterFacts?.has(condition.fact);
+    const said = condition.kind === 'task' ? condition.task : condition.fact;
     return {
-      truth: actual === undefined ? 'unknown' : actual ? 'met' : 'unmet',
-      message: `Character fact: ${condition.fact}`,
+      truth: context.situations?.has(situationKey(said)) ? 'met' : 'unknown',
+      message: said,
     };
   });
 }

@@ -7,6 +7,7 @@ import {
   selectCharacterSection,
 } from './character-navigation';
 import { switchThemeFromMenu } from './header-theme';
+import { addEntry, nameField, saveEntry } from './library-editor';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const suffix = () => `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
@@ -292,9 +293,9 @@ test('long campaign-library trait names do not create page-level horizontal over
   await page.getByRole('button', { name: /^create$/i }).click();
   await page.getByRole('link', { name: 'Responsive library trait' }).click();
   await page.getByRole('link', { name: /^library$/i }).click();
-  await page.getByRole('button', { name: /add trait/i }).click();
-  await page.getByLabel('Name', { exact: true }).fill(traitName);
-  await page.getByRole('button', { name: /^add trait$/i }).click();
+  const trait = await addEntry(page, 'trait');
+  await nameField(trait).fill(traitName);
+  await saveEntry(trait, 'Add trait');
   await expect(page.getByText(traitName, { exact: true })).toHaveCount(1);
 
   await expect

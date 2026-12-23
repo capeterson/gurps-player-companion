@@ -78,7 +78,7 @@ export type ParsedParry =
  */
 export function parseParryString(raw: string | null | undefined): ParsedParry | null {
   if (raw == null) return null;
-  const trimmed = raw.trim();
+  const trimmed = raw.trim().replace(/^[−–‐‑]/, '-');
   if (trimmed === '') return null;
   if (/^no$/i.test(trimmed)) return { kind: 'no' };
   if (/^u$/i.test(trimmed)) return { kind: 'parry', mod: 0, fencing: false, unbalanced: true };

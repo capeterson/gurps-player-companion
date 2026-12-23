@@ -259,7 +259,7 @@ test('languages, techniques and inventory retain edits and fit their responsive 
   await languageName.fill('Draft language');
   await languages.getByRole('button', { name: 'Close add form' }).click();
   await expect(languageForm).toBeHidden();
-  await languages.getByRole('button', { name: '+ Add language' }).click();
+  await languages.getByRole('button', { name: 'Resume language draft' }).click();
   await expect(languageName).toHaveValue('Draft language');
   await suggestions(page, languageName, 'Coast');
   await languageFold.focus();
@@ -354,13 +354,17 @@ test('languages, techniques and inventory retain edits and fit their responsive 
     await captureOverlay(page, 'filter', width);
     await page.keyboard.press('Escape');
     await expect(filter).toBeHidden();
-    await languages.getByRole('button', { name: '+ Add language' }).click();
+    await languages
+      .getByRole('button', { name: /^(\+ Add language|Resume language draft)$/ })
+      .click();
     await suggestions(page, languageName, 'Highland');
     await captureOverlay(page, 'library', width);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('listbox')).toBeHidden();
     await languages.getByRole('button', { name: 'Close add form' }).click();
-    await techniques.getByRole('button', { name: '+ Add technique' }).click();
+    await techniques
+      .getByRole('button', { name: /^(\+ Add technique|Resume technique draft)$/ })
+      .click();
     const defaults = techniqueForm.locator('input[aria-label="Defaults from"]');
     await skillSuggestions(page, defaults, 'Highland');
     await captureOverlay(page, 'skill', width);

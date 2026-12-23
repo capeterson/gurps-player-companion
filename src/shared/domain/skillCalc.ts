@@ -95,16 +95,11 @@ export interface TrainedSkillDefaultSource {
 }
 
 function sourceConditionContext(
-  declaration: Extract<
-    NonNullable<SkillDefaults>[number],
-    { kind: 'skill' | 'skill_group' | 'skill_tag' }
-  >,
+  declaration: SkillSource,
   source: TrainedSkillDefaultSource,
   targetSpecialization: string | null | undefined,
   context: DefaultConditionContext | undefined,
 ): DefaultConditionContext {
-  const normalize = (value: string | null | undefined) =>
-    value?.trim().replace(/\s+/g, ' ').toLowerCase() ?? '';
   const dimensions = Object.fromEntries(
     (declaration.conditions ?? [])
       .filter((condition) => condition.kind === 'same_specialization_dimension')
@@ -124,45 +119,64 @@ function sourceConditionContext(
   };
 }
 
-function skillDefaultMatches(
-  declaration: Extract<
-    NonNullable<SkillDefaults>[number],
-    { kind: 'skill' | 'skill_group' | 'skill_tag' }
-  >,
-  source: TrainedSkillDefaultSource,
+const normalize = (value: string | null | undefined) =>
+  value?.trim().replace(/\s+/g, ' ').toLowerCase() ?? '';
+type SkillSource = Extract<
+  NonNullable<SkillDefaults>[number],
+  { kind: 'skill' | 'skill_group' | 'skill_tag' }
+>;
+type DefaultSource = Pick<TrainedSkillDefaultSource, 'name' | 'specialization' | 'groups' | 'tags'>;
+const referenceOf = ({ name, specialization }: DefaultSource) => {
+  const reference = splitSkillReference(skillDisplayName(name, specialization));
+  return {
+    name: normalize(reference.name),
+    specialization: normalize(reference.specialization),
+  };
+};
+/** Judges which skills a declaration means. Its own words are read once for all of them. */
+function defaultMatcher(
+  declaration: SkillSource,
   targetSpecialization: string | null | undefined,
-): boolean {
-  const normalize = (value: string | null | undefined) =>
-    value?.trim().replace(/\s+/g, ' ').toLowerCase() ?? '';
-  if (
-    declaration.kind === 'skill_group' &&
-    !source.groups?.some((group) => normalize(group) === normalize(declaration.group))
-  )
-    return false;
-  if (
-    declaration.kind === 'skill_tag' &&
-    !source.tags?.some((tag) => normalize(tag) === normalize(declaration.tag))
-  )
-    return false;
-  const legacy =
-    declaration.kind === 'skill'
-      ? splitSkillReference(declaration.name)
-      : { name: source.name, specialization: null };
-  const sourceReference = splitSkillReference(skillDisplayName(source.name, source.specialization));
-  if (normalize(sourceReference.name) !== normalize(legacy.name)) return false;
+): (source: DefaultSource, reference?: ReturnType<typeof referenceOf>) => boolean {
+  const legacy = declaration.kind === 'skill' ? splitSkillReference(declaration.name) : null;
+  const name = legacy && normalize(legacy.name);
   const matcher = declaration.specialization;
-  if (matcher === undefined) {
-    return normalize(sourceReference.specialization) === normalize(legacy.specialization);
-  }
-  if (typeof matcher === 'string') {
-    return normalize(sourceReference.specialization) === normalize(matcher);
-  }
-  if (matcher.kind === 'any') return true;
-  if (matcher.kind === 'same') {
-    return normalize(sourceReference.specialization) === normalize(targetSpecialization);
-  }
-  return normalize(sourceReference.specialization) === normalize(matcher.value);
+  const wanted =
+    matcher === undefined
+      ? normalize(legacy?.specialization)
+      : typeof matcher === 'string'
+        ? normalize(matcher)
+        : matcher.kind === 'any'
+          ? null
+          : normalize(matcher.kind === 'same' ? targetSpecialization : matcher.value);
+  const listed =
+    declaration.kind === 'skill_group'
+      ? normalize(declaration.group)
+      : declaration.kind === 'skill_tag'
+        ? normalize(declaration.tag)
+        : null;
+  return (source, reference = referenceOf(source)) => {
+    if (
+      listed !== null &&
+      !(declaration.kind === 'skill_group' ? source.groups : source.tags)?.some(
+        (item) => normalize(item) === listed,
+      )
+    )
+      return false;
+    return (
+      reference.name === (name ?? normalize(source.name)) &&
+      (wanted === null || reference.specialization === wanted)
+    );
+  };
 }
+const sourcesFor = (
+  declaration: SkillSource,
+  targetSpecialization: string | null | undefined,
+  sources: readonly TrainedSkillDefaultSource[],
+) => {
+  const matches = defaultMatcher(declaration, targetSpecialization);
+  return sources.filter((source) => matches(source));
+};
 
 /** Point value of a default on the target skill's own learning ladder. */
 function defaultPointCredit(level: number, attribute: number, difficulty: SkillDifficulty): number {
@@ -233,8 +247,7 @@ export function computeSkillLevelBreakdown(
               },
             ]
           : []
-        : trainedSkills
-            .filter((source) => skillDefaultMatches(candidate, source, targetSpecialization))
+        : sourcesFor(candidate, targetSpecialization, trainedSkills)
             .filter((source) =>
               conditionsProven(
                 candidate.conditions,
@@ -311,10 +324,23 @@ export function resolveSkillLevelBreakdowns(
   conditionContext?: DefaultConditionContext,
 ): Map<string, SkillLevelBreakdown> {
   const ordered = [...skills].sort((a, b) => a.id.localeCompare(b.id));
-  type SkillSource = Extract<
-    NonNullable<SkillDefaults>[number],
-    { kind: 'skill' | 'skill_group' | 'skill_tag' }
-  >;
+  const learned = ordered
+    .filter((skill) => skill.points > 0)
+    .map((skill) => ({ skill, reference: referenceOf(skill) }));
+  // Which skills a default names never depends on their levels, so it is settled once.
+  const routes = new Map(
+    ordered.map((skill) => [
+      skill,
+      (skill.defaults ?? []).flatMap((declaration) => {
+        if (declaration.kind === 'attribute') return [];
+        const matches = defaultMatcher(declaration, skill.specialization);
+        const sources = learned.flatMap((item) =>
+          matches(item.skill, item.reference) ? [item.skill] : [],
+        );
+        return [{ declaration, sources }];
+      }),
+    ]),
+  );
   const selected = new Map<string, { source: DefaultableSkill; declaration: SkillSource }>();
   const levels = new Map<string, number | null>();
   const breakdowns = new Map<string, SkillLevelBreakdown>();
@@ -363,10 +389,9 @@ export function resolveSkillLevelBreakdowns(
     for (const skill of ordered) {
       let best = levelFor(skill);
       let choice = selected.get(skill.id);
-      for (const declaration of skill.defaults ?? []) {
-        if (declaration.kind === 'attribute') continue;
-        for (const source of ordered) {
-          if (source.points <= 0 || wouldCycle(skill.id, source.id)) continue;
+      for (const { declaration, sources } of routes.get(skill) ?? []) {
+        for (const source of sources) {
+          if (wouldCycle(skill.id, source.id)) continue;
           const sourceLevel = levelFor(source);
           if (sourceLevel === null) continue;
           const candidate = computeSkillLevel(
@@ -415,36 +440,66 @@ export function resolveSkillLevels(
   return new Map([...resolveSkillLevelBreakdowns(...args)].map(([id, value]) => [id, value.level]));
 }
 
-/** Explain conditional candidates that cannot currently apply. Unknown context
- * is intentionally visible rather than silently treated as false. */
-export function unresolvedDefaultConditionMessages(
+type Conditions = NonNullable<NonNullable<SkillDefaults>[number]['conditions']>;
+/** Conditions the sheet settles by itself, and those only the player can. */
+const settled = (conditions: Conditions = []) =>
+  conditions.filter(({ kind }) => kind !== 'task' && kind !== 'character_fact');
+
+/** Each default with its own conditions judged against every skill it could come from. */
+function judgeDefaults(
   defaults: SkillDefaults,
   trainedSkills: readonly TrainedSkillDefaultSource[],
   targetSpecialization: string | null | undefined,
-  context?: DefaultConditionContext,
-): string[] {
-  const messages = new Set<string>();
-  for (const candidate of defaults ?? []) {
-    if (!candidate.conditions?.length) continue;
-    const evaluations =
-      candidate.kind === 'attribute'
-        ? [evaluateSkillDefaultConditions(candidate.conditions, context)]
-        : trainedSkills
-            .filter((source) => skillDefaultMatches(candidate, source, targetSpecialization))
-            .map((source) =>
+  context: DefaultConditionContext | undefined,
+) {
+  return (defaults ?? []).map((candidate) => {
+    const conditions = settled(candidate.conditions);
+    return {
+      candidate,
+      conditions,
+      evaluations:
+        candidate.kind === 'attribute'
+          ? [evaluateSkillDefaultConditions(conditions, context)]
+          : sourcesFor(candidate, targetSpecialization, trainedSkills).map((source) =>
               evaluateSkillDefaultConditions(
-                candidate.conditions,
+                conditions,
                 sourceConditionContext(candidate, source, targetSpecialization, context),
               ),
-            );
-    if (evaluations.some((group) => group.every((result) => result.truth === 'met'))) continue;
+            ),
+    };
+  });
+}
+
+/** The tasks and facts that would give this skill another default if the player said so. */
+export function defaultSituations(...args: Parameters<typeof judgeDefaults>): string[] {
+  return judgeDefaults(...args).flatMap(({ candidate, evaluations }) =>
+    evaluations.some((group) => group.every(({ truth }) => truth === 'met'))
+      ? (candidate.conditions ?? []).flatMap((item) =>
+          item.kind === 'task'
+            ? [item.task]
+            : item.kind === 'character_fact'
+              ? [item.fact.replaceAll('_', ' ')]
+              : [],
+        )
+      : [],
+  );
+}
+
+/** Explain conditional candidates that cannot currently apply. Unknown context
+ * is intentionally visible rather than silently treated as false. */
+export function unresolvedDefaultConditionMessages(
+  ...args: Parameters<typeof judgeDefaults>
+): string[] {
+  const messages = new Set<string>();
+  for (const { conditions, evaluations } of judgeDefaults(...args)) {
+    if (!conditions.length) continue;
+    if (evaluations.some((group) => group.every(({ truth }) => truth === 'met'))) continue;
     const attempted = evaluations.length
       ? evaluations.flat()
-      : evaluateSkillDefaultConditions(candidate.conditions, context);
-    for (const result of attempted) {
+      : evaluateSkillDefaultConditions(conditions, args[3]);
+    for (const result of attempted)
       if (result.truth !== 'met')
         messages.add(`${result.truth === 'unknown' ? 'Unknown' : 'Unmet'}: ${result.message}`);
-    }
   }
   return [...messages];
 }

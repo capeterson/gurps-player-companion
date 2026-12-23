@@ -1,10 +1,14 @@
 import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
 import { RollHistoryPanel } from './RollHistoryPanel.tsx';
 import { RollSheet } from './RollSheet.tsx';
 import { mockDiceFace } from './mockDiceFace.test-helper.ts';
 import { __resetRollHistoryForTests, useRollHistory } from './rollHistory.ts';
 import type { RollRequest } from './rollTypes.ts';
+
+/** These rolls take nothing from the sheet but whose they are. */
+const character = (id: string) => ({ id }) as CharacterDetail;
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -19,7 +23,7 @@ describe('RollSheet', () => {
     render(
       <RollSheet
         request={{ label: 'Dodge', baseTarget: 9, onIncomingDamage }}
-        characterId="char-1"
+        character={character('char-1')}
         onClose={onClose}
       />,
     );
@@ -48,7 +52,7 @@ describe('RollSheet', () => {
           baseTarget: 9,
           ...(defense ? { onIncomingDamage: vi.fn() } : {}),
         }}
-        characterId="char-1"
+        character={character('char-1')}
         onClose={() => {}}
       />,
     );
@@ -69,7 +73,7 @@ describe('RollSheet', () => {
       const view = render(
         <RollSheet
           request={{ label: 'Light', baseTarget: target, spellManaLevel: mana }}
-          characterId="mage"
+          character={character('mage')}
           onClose={() => {}}
         />,
       );
@@ -99,7 +103,7 @@ describe('RollSheet', () => {
   it('rolls 3d6 against the effective target and shows total/margin/crit', () => {
     mockDiceFace(1);
     const request: RollRequest = { label: 'Broadsword', baseTarget: 12 };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Roll vs 12' }));
 
@@ -112,7 +116,7 @@ describe('RollSheet', () => {
   it('clears the result when the modifier changes after a roll', () => {
     mockDiceFace(1);
     const request: RollRequest = { label: 'Broadsword', baseTarget: 12 };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Roll vs 12' }));
     expect(screen.getByText('vs 12')).toBeInTheDocument();
@@ -126,7 +130,7 @@ describe('RollSheet', () => {
 
   it('the modifier stepper changes the effective target display', () => {
     const request: RollRequest = { label: 'Dodge', baseTarget: 10 };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
 
     expect(screen.getByLabelText('Effective target 10')).toBeInTheDocument();
 
@@ -147,7 +151,7 @@ describe('RollSheet', () => {
         { label: 'Skull (−7)', mod: -7 },
       ],
     };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
 
     fireEvent.click(screen.getByText('Skull (−7)'));
     expect(screen.getByLabelText('Effective target 7')).toBeInTheDocument();
@@ -162,7 +166,7 @@ describe('RollSheet', () => {
       baseTarget: 14,
       presets: [{ label: '150 yd (−11)', mod: -11 }],
     };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
 
     fireEvent.click(screen.getByText('150 yd (−11)'));
     expect(screen.getByLabelText('Effective target 3')).toBeInTheDocument();
@@ -179,7 +183,7 @@ describe('RollSheet', () => {
         canTargetVitals: true,
       },
     };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
     expect(screen.getByText('Max 150 yd')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Torso +0', pressed: true })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Vitals -3' })).toBeEnabled();
@@ -218,7 +222,12 @@ describe('RollSheet', () => {
       },
     };
     render(
-      <RollSheet request={request} lastDistance={37} characterId="char-1" onClose={() => {}} />,
+      <RollSheet
+        request={request}
+        lastDistance={37}
+        character={character('char-1')}
+        onClose={() => {}}
+      />,
     );
     const input = screen.getByLabelText('Distance');
     const previous = screen.getByLabelText('Previous range band');
@@ -248,7 +257,7 @@ describe('RollSheet', () => {
       baseTarget: 16,
       attack: { ranged: true, range: null, accuracy: 1, canTargetVitals: false },
     };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
     expect(screen.getByText(/Range limits unknown/)).toBeVisible();
     const input = screen.getByLabelText('Distance');
     fireEvent.change(input, { target: { value: '' } });
@@ -272,7 +281,7 @@ describe('RollSheet', () => {
         canTargetVitals: true,
       },
     };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
     fireEvent.change(screen.getByLabelText('Distance'), { target: { value: '154' } });
     fireEvent.click(screen.getByRole('button', { name: '1 sec' }));
     fireEvent.click(screen.getByRole('button', { name: 'Eyes -9' }));
@@ -295,7 +304,7 @@ describe('RollSheet', () => {
       baseTarget: 14,
       attack: { ranged: false, range: null, accuracy: 0, canTargetVitals: false },
     };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
     expect(screen.queryByRole('button', { name: /Choose on map|Hide map/ })).toBeNull();
     expect(screen.queryByRole('slider')).toBeNull();
     expect(screen.getByRole('button', { name: 'Vitals -3' })).toBeDisabled();
@@ -325,7 +334,7 @@ describe('RollSheet', () => {
             canTargetVitals: false,
           },
         }}
-        characterId="char-1"
+        character={character('char-1')}
         onClose={() => {}}
       />,
     );
@@ -343,7 +352,7 @@ describe('RollSheet', () => {
       baseTarget: 0,
       damage: { dice: { dice: 2, adds: 1 }, damageType: 'cut', armorDivisor: null },
     };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
 
     expect(screen.getByLabelText('Damage formula 2d+1 cut')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Roll 2d+1' }));
@@ -361,7 +370,7 @@ describe('RollSheet', () => {
       baseTarget: 0,
       damage: { dice: { dice: 1, adds: -4 }, damageType: 'imp', armorDivisor: null },
     };
-    render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+    render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
 
     // 1d-4 rolling a 1 => raw -3, floored to the imp minimum of 1 (B378).
     // Both the single die face and the clamped total render "1".
@@ -387,7 +396,7 @@ it('rolls the converted preview and re-resolves situational adds from the origin
       armorDivisor: '2',
     },
   };
-  render(<RollSheet request={request} characterId="char-1" onClose={() => {}} />);
+  render(<RollSheet request={request} character={character('char-1')} onClose={() => {}} />);
   expect(screen.getByLabelText('Damage formula 3d+1 cut (2)')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Roll 3d+1' }));
   expect(screen.getByText('3d+1 cut (2)')).toBeVisible();

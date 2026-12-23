@@ -16,7 +16,7 @@ import { pickShield, resolveWeaponSkill, skillDisplayName } from './defenseCalc.
 import { resolveRaceSelection } from './race.ts';
 import { characterCanCast, characterMagicTraits, hasMagery } from './spellCalc.ts';
 
-it('disables campaign active effects and conditional modifiers by default while keeping manual boosts', () => {
+it('keeps timed effects behind the campaign setting while situations always work', () => {
   const timestamp = '2026-09-10T00:00:00.000Z';
   const activeDefinition = activeEffectDefinitionCreate.parse({
     name: 'Battle draught',
@@ -93,7 +93,10 @@ it('disables campaign active effects and conditional modifiers by default while 
   };
 
   const disabled = buildCharacterDetail(input);
-  expect(disabled.derived.effectiveSt).toBe(15);
+  expect(disabled.derived.effectiveSt).toBe(17);
+  expect(disabled.situations).toEqual([
+    { group: 'focused', label: 'Focused', groups: ['focused'], active: true, sheet: true },
+  ]);
   expect(disabled.activeEffects).toHaveLength(1);
   expect(disabled.capabilities).toEqual([]);
 
@@ -108,7 +111,7 @@ it('disables campaign active effects and conditional modifiers by default while 
     ...input,
     campaign: { ...campaign, experimentalActiveEffects: false },
   });
-  expect(disabledAgain.derived.effectiveSt).toBe(15);
+  expect(disabledAgain.derived.effectiveSt).toBe(17);
   expect(disabledAgain.activeEffects).toHaveLength(1);
 });
 

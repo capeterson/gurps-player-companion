@@ -106,6 +106,7 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Library transfer is an operation inside Library, so Library stays current there.
   const onLibraryTransfer = useMatch('/campaigns/:id/library-transfer') !== null;
+  const onLibrary = useMatch('/campaigns/:id/library') !== null;
   // An unset id would otherwise drop the scope filter and match every campaign's drafts.
   const draftSummaries = useDraftSummaries({ campaignId: campaignId || null });
   const holdsDraft = (matches: (kind: string) => boolean): boolean =>
@@ -163,53 +164,75 @@ export function CampaignWorkspaceHeader({ campaignId, workspace }: Props) {
 
   return (
     <header data-campaign-workspace-header className="card card-border overflow-hidden bg-base-100">
-      <div className="card-body gap-2 p-3 sm:gap-3 sm:p-5">
-        <MediaImage
-          targetType="campaign"
-          targetId={campaignId}
-          assetId={campaign.coverAssetId}
-          name={campaign.name}
-        />
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0">
-            <p className="label-eyebrow">Campaign workspace</p>
-            <h1
-              className="card-title block [overflow-wrap:anywhere] font-display text-2xl leading-tight sm:text-3xl"
-              title={campaign.name}
-            >
-              {campaign.name}
-            </h1>
-            {campaign.description && (
-              <p className="mt-1 max-w-prose text-sm text-base-content/60">
-                {campaign.description}
-              </p>
-            )}
-            <div className="mt-2 flex flex-wrap gap-1.5 sm:mt-3" aria-label="Campaign details">
-              <span className="badge badge-sm badge-outline">{roleLabel}</span>
-              {campaign.pointTarget != null && (
-                <span className="badge badge-sm badge-outline">{campaign.pointTarget} points</span>
-              )}
-              {campaign.techLevel != null && (
-                <span className="badge badge-sm badge-outline">TL{campaign.techLevel}</span>
-              )}
-              <span className="badge badge-sm badge-outline">
-                {MANA_LEVEL_LABELS[campaign.manaLevel ?? 'normal']}
-              </span>
-            </div>
-          </div>
+      {onLibrary ? (
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
+          <Link className="link min-w-0 truncate" to={`/campaigns/${campaignId}`}>
+            {campaign.name}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span className="shrink-0 font-semibold">Library</span>
           {canManage && (
             <button
               type="button"
-              className="btn btn-sm pointer-coarse:min-h-11"
-              title="Campaign settings"
+              className="btn btn-ghost btn-square btn-sm ml-auto shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              aria-label="Campaign settings"
               onClick={() => setSettingsOpen(true)}
             >
               <AppIcon name="settings" size={16} />
-              Settings
             </button>
           )}
+        </nav>
+      ) : (
+        <div className="card-body gap-2 p-3 sm:gap-3 sm:p-5">
+          <MediaImage
+            targetType="campaign"
+            targetId={campaignId}
+            assetId={campaign.coverAssetId}
+            name={campaign.name}
+          />
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+            <div className="min-w-0">
+              <p className="label-eyebrow">Campaign workspace</p>
+              <h1
+                className="card-title block [overflow-wrap:anywhere] font-display text-2xl leading-tight sm:text-3xl"
+                title={campaign.name}
+              >
+                {campaign.name}
+              </h1>
+              {campaign.description && (
+                <p className="mt-1 max-w-prose text-sm text-base-content/60">
+                  {campaign.description}
+                </p>
+              )}
+              <div className="mt-2 flex flex-wrap gap-1.5 sm:mt-3" aria-label="Campaign details">
+                <span className="badge badge-sm badge-outline">{roleLabel}</span>
+                {campaign.pointTarget != null && (
+                  <span className="badge badge-sm badge-outline">
+                    {campaign.pointTarget} points
+                  </span>
+                )}
+                {campaign.techLevel != null && (
+                  <span className="badge badge-sm badge-outline">TL{campaign.techLevel}</span>
+                )}
+                <span className="badge badge-sm badge-outline">
+                  {MANA_LEVEL_LABELS[campaign.manaLevel ?? 'normal']}
+                </span>
+              </div>
+            </div>
+            {canManage && (
+              <button
+                type="button"
+                className="btn btn-sm pointer-coarse:min-h-11"
+                title="Campaign settings"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <AppIcon name="settings" size={16} />
+                Settings
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       <CampaignSectionTabs links={links.filter((link) => link.show)} />
       {settingsOpen && canManage && (
         <CampaignSettingsDialog

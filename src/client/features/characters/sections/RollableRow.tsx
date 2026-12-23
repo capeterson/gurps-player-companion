@@ -4,6 +4,8 @@ import type { RollRequest } from './rollTypes.ts';
 export interface RollableRowProps {
   label: string;
   baseTarget: number;
+  /** The same number on another state of the sheet. */
+  from?: RollRequest['from'];
   presets?: RollRequest['presets'];
   openRoll: (req: RollRequest) => void;
   /** Small caption under the label, e.g. provenance ("via Broadsword–14"). */
@@ -24,6 +26,7 @@ export interface RollableRowProps {
 export function RollableRow({
   label,
   baseTarget,
+  from,
   presets,
   openRoll,
   sublabel,
@@ -39,7 +42,9 @@ export function RollableRow({
   return (
     <button
       type="button"
-      onClick={() => openRoll({ label, baseTarget, ...(presets ? { presets } : {}) })}
+      onClick={() =>
+        openRoll({ label, baseTarget, ...(from ? { from } : {}), ...(presets ? { presets } : {}) })
+      }
       className="flex w-full items-center justify-between gap-3 rounded-lg border border-base-300/60 px-3 py-2 text-left transition hover:border-border-strong hover:bg-base-200/60"
     >
       <span className="min-w-0">

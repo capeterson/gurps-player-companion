@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { LibraryTraitEffect } from '../../../shared/schemas/effects.ts';
+import type { TraitEffect } from '../../../shared/schemas/effects.ts';
 import { getLocalDb } from '../../db/dexie.ts';
 import { EffectsEditor } from './EffectsEditor.tsx';
 
@@ -12,7 +12,7 @@ function renderWithQuery(ui: React.ReactElement) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-async function renderEditor(initial: LibraryTraitEffect[] = [], enabled = true) {
+async function renderEditor(initial: TraitEffect[] = []) {
   await getLocalDb().campaigns.put({
     id: CAMPAIGN,
     ownerId: 'owner',
@@ -21,7 +21,7 @@ async function renderEditor(initial: LibraryTraitEffect[] = [], enabled = true) 
     pointTarget: null,
     disadvantageCap: null,
     quirkCap: null,
-    experimentalActiveEffects: enabled,
+    experimentalActiveEffects: true,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     revision: 1,
@@ -71,35 +71,7 @@ describe('EffectsEditor', () => {
     ]);
   });
 
-  it('keeps portable condition editing available while the campaign flag is off', async () => {
-    const { onChange } = await renderEditor(
-      [
-        {
-          target: 'dx',
-          value: 2,
-          scaling: 'flat',
-          conditionGroup: 'focused',
-          conditionLabel: 'Focused',
-        },
-      ],
-      false,
-    );
-    expect(await screen.findByText('Condition', { selector: 'summary' })).toBeVisible();
-    fireEvent.click(screen.getByText('Condition', { selector: 'summary' }));
-    const label = screen.getByPlaceholderText('Against fear');
-    fireEvent.change(label, { target: { value: 'While focused' } });
-    expect(onChange).toHaveBeenLastCalledWith([
-      {
-        target: 'dx',
-        value: 2,
-        scaling: 'flat',
-        conditionGroup: 'focused',
-        conditionLabel: 'While focused',
-      },
-    ]);
-  });
-
-  it('keeps character-owned condition editing behind the experiment gate', async () => {
+  it('writes a situation without the campaign’s timed effects', async () => {
     renderWithQuery(
       <EffectsEditor
         effects={[
@@ -111,12 +83,11 @@ describe('EffectsEditor', () => {
             conditionLabel: 'Focused',
           },
         ]}
-        portable={false}
         onChange={vi.fn()}
       />,
     );
-    expect(screen.queryByText('Condition', { selector: 'summary' })).not.toBeInTheDocument();
-    expect(screen.queryByPlaceholderText('focused')).not.toBeInTheDocument();
+    expect(await screen.findByText('Condition', { selector: 'summary' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Focused')).toBeInTheDocument();
   });
 
   it('retains blank numeric and label-first drafts while reporting field errors', async () => {
@@ -158,7 +129,7 @@ describe('EffectsEditor', () => {
     expect(onChange.mock.calls.at(-1)?.[0]).toHaveLength(2);
   });
 
-  it('shows only portable selectors and hides mode for item-level defenses', async () => {
+  it('hides the attack mode for item-level defenses', async () => {
     const { onChange } = await renderEditor();
     fireEvent.click(screen.getByRole('button', { name: '+ Add effect' }));
     fireEvent.change(screen.getByLabelText('Effect 1 target'), {
@@ -174,7 +145,6 @@ describe('EffectsEditor', () => {
       target: { value: 'weapon_parry' },
     });
     expect(screen.getByText('Governing skill')).toBeInTheDocument();
-    expect(screen.queryByText('Exact inventory item')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Stable attack mode key (optional)')).not.toBeInTheDocument();
     expect(onChange).toHaveBeenLastCalledWith([
       {
@@ -236,13 +206,12 @@ describe('EffectsEditor', () => {
     ]);
   });
 
-  it('authors an exact inventory binding only in the character-owned editor', () => {
+  it('binds a bonus to one inventory item', () => {
     const onChange = vi.fn();
     const inventoryItemId = '01997c5c-8d80-7000-8000-000000000001';
     renderWithQuery(
       <EffectsEditor
         effects={[]}
-        portable={false}
         inventoryItems={[
           {
             id: inventoryItemId,

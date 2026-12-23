@@ -11,7 +11,18 @@ import {
 import { projectCampaignRulesForEvaluation } from './campaignRules.ts';
 import { inventoryAvailability } from './inventoryAvailability.ts';
 import { racialProfile } from './race.ts';
-import { actionTarget, benefitUnlocked, evaluateModifiers } from './skillProcedures.ts';
+import { sameRule } from './ruleText.ts';
+import {
+  type Declared,
+  type SituationGroups,
+  type SituationState,
+  evaluateRules,
+  listSituations,
+  ruleSituations,
+  situationGroups,
+  situationState,
+} from './situations.ts';
+import { actionTarget, benefitUnlocked } from './skillProcedures.ts';
 import type { ResolvedEffect } from './traitEffects.ts';
 /**
  * Build the full CharacterDetail response shape from raw row data.
@@ -57,6 +68,7 @@ import { type ItemEnchantmentResolution, resolveItemEnchantments } from './itemE
 import {
   attributeLevelFor,
   computeSkillLevel,
+  defaultSituations,
   resolveSkillLevels,
   unresolvedDefaultConditionMessages,
 } from './skillCalc.ts';
@@ -253,7 +265,7 @@ export interface CharacterDetailInputCombat {
 }
 
 export interface CharacterDetailInputCampaign {
-  /** Active instances and condition groups require explicit campaign opt-in. */
+  /** Timed effects require explicit campaign opt-in. Situations never do. */
   experimentalActiveEffects?: boolean;
   skillPrerequisitePolicy?: 'block' | 'warn';
   houseRules?: CampaignHouseRules;
@@ -279,6 +291,16 @@ export interface CharacterDetailInput {
   readonly inventory: readonly CharacterDetailInputInventory[];
   readonly combat: CharacterDetailInputCombat | null;
   readonly campaign: CharacterDetailInputCampaign | null;
+}
+
+/** A snapshot is read several times in one build, and a sheet is built for each situation. */
+const parsedMechanics = new WeakMap<object, ReturnType<typeof libraryMechanics.safeParse>>();
+function mechanicsOf(snapshot: unknown) {
+  if (snapshot === null || typeof snapshot !== 'object')
+    return libraryMechanics.safeParse(snapshot);
+  const known = parsedMechanics.get(snapshot) ?? libraryMechanics.safeParse(snapshot);
+  parsedMechanics.set(snapshot, known);
+  return known;
 }
 
 function toIso(d: Date | string): string {
@@ -424,7 +446,7 @@ export function buildSkillOut(
     skill.defaults,
   ),
 ): SkillOut {
-  const mechanics = libraryMechanics.safeParse(skill.libraryMechanics);
+  const mechanics = mechanicsOf(skill.libraryMechanics);
   return {
     id: skill.id,
     characterId: skill.characterId,
@@ -543,8 +565,82 @@ export type CalculatedCharacterDetail = Omit<CharacterDetail, 'warnings'> & {
   warnings: (CharacterDetail['warnings'][number] & ArmorLayerMessage)[];
 };
 
+/** Every situation a character's traits, race, skills and effects name, whether or not it applies. */
+function declaredSituations(input: CharacterDetailInput): Declared[] {
+  const effects = (list: readonly TraitEffect[] | undefined) =>
+    (list ?? []).flatMap(({ conditionGroup, conditionLabel }) =>
+      conditionGroup ? [{ group: conditionGroup, label: conditionLabel, sheet: true }] : [],
+    );
+  const racial = racialProfile(input.character.race);
+  return [
+    ...input.traits.flatMap((trait) => [
+      ...effects(trait.libraryEffects),
+      ...effects(trait.customEffects),
+    ]),
+    ...effects(racial.effects),
+    ...racial.traits.flatMap((trait) => effects(trait.effects)),
+    ...input.skills.flatMap((skill) => {
+      const procedures = skillProceduresOf(skill);
+      return [
+        ...effects(skill.libraryEffects),
+        ...(procedures?.benefits ?? []).flatMap((benefit) => effects(benefit.effects)),
+        ...ruleSituations({ id: skill.id, procedures }, {}),
+        ...(skill.defaults ?? []).flatMap(({ conditions = [] }) =>
+          conditions.flatMap((item) =>
+            item.kind === 'task'
+              ? [{ label: item.task, sheet: true }]
+              : item.kind === 'character_fact'
+                ? [{ label: item.fact.replaceAll('_', ' '), sheet: true }]
+                : [],
+          ),
+        ),
+      ];
+    }),
+    ...(input.character.activeEffects ?? []).flatMap((effect) => [
+      ...effects(effect.effects),
+      ...effect.capabilities.flatMap(({ conditionGroup, conditionLabel }) =>
+        conditionGroup ? [{ group: conditionGroup, label: conditionLabel, sheet: true }] : [],
+      ),
+    ]),
+  ];
+}
+function skillProceduresOf(skill: CharacterDetailInputSkill) {
+  const mechanics = mechanicsOf(skill.libraryMechanics);
+  return mechanics.success ? mechanics.data.skillRules?.procedures : undefined;
+}
+/** One sheet is rebuilt many times while a roll is open; its situations never change. */
+const groupsByInput = new WeakMap<CharacterDetailInput, SituationGroups>();
+function groupsOf(input: CharacterDetailInput): SituationGroups {
+  const known = groupsByInput.get(input) ?? situationGroups(declaredSituations(input));
+  groupsByInput.set(input, known);
+  return known;
+}
+/**
+ * Whether two inputs give every set of situations the same numbers. HP, FP and the rest of
+ * the combat row stand beside the calculation, and what is left on is asked for by state.
+ */
+export function sameCalculation(a: CharacterDetailInput, b: CharacterDetailInput): boolean {
+  const counted = ({ combat: _combat, now, character, ...rest }: CharacterDetailInput) => {
+    const { activeConditionGroups: _on, revision: _revision, updatedAt: _at, ...row } = character;
+    return { ...rest, row, now: row.activeEffects?.length ? now : undefined };
+  };
+  return sameRule(counted(a), counted(b));
+}
+/** What the player has left on, by situation. */
+export const situationsOn = (input: CharacterDetailInput) =>
+  groupsOf(input).expand(input.character.activeConditionGroups ?? []);
+
+/** Builds the sheet, for the situations left on or for those of one roll. */
 export function buildCharacterDetail(
   input: CharacterDetailInput,
+  state: SituationState = situationState(input.character.activeConditionGroups),
+): CalculatedCharacterDetail {
+  return calculate(input, { ...state, on: groupsOf(input).expand(state.on) });
+}
+
+function calculate(
+  input: CharacterDetailInput,
+  state: SituationState,
   procedureEffects?: ResolvedEffect[],
 ): CalculatedCharacterDetail {
   const { character, traits, skills, spells, languages, techniques, inventory, combat, campaign } =
@@ -557,9 +653,9 @@ export function buildCharacterDetail(
 
   // Resolve trait/skill effects FIRST.  Each character trait/skill carries
   // its libraryEffects (joined by libraryTraitId/librarySkillId at fetch
-  // time).  Active conditional groups gate which effects are "on".
+  // time).  The situations that are on gate conditional effects.
   const activeEffectsEnabled = campaign?.experimentalActiveEffects === true;
-  const activeGroups = new Set(activeEffectsEnabled ? (character.activeConditionGroups ?? []) : []);
+  const activeGroups = state.on;
   const manaLevel: ManaLevel = campaign?.manaLevel ?? 'normal';
   const availability = inventoryAvailability(inventory);
   const layeringRules = {
@@ -655,7 +751,7 @@ export function buildCharacterDetail(
       activeGroups,
     ),
     ...[...itemEnchantments.values()].flatMap((entry) => entry.effects),
-  ].filter((effect) => activeEffectsEnabled || !effect.conditionGroup);
+  ];
 
   // Apply effects to attrs, THEN compute derived stats — so dodge / parry
   // / block / dr already include the trait contributions when the UI
@@ -734,7 +830,7 @@ export function buildCharacterDetail(
       : [],
   );
   const defaultableSkills = [...combinedSkills, ...virtualRacialSkills].map((skill) => {
-    const snapshot = libraryMechanics.safeParse(skill.libraryMechanics);
+    const snapshot = mechanicsOf(skill.libraryMechanics);
     return {
       ...skill,
       ...(snapshot.success && snapshot.data.skillRules
@@ -742,7 +838,10 @@ export function buildCharacterDetail(
         : {}),
     };
   });
-  const defaultConditionContext = evaluationRules ? { campaignRules: evaluationRules } : undefined;
+  const defaultConditionContext = {
+    ...(evaluationRules ? { campaignRules: evaluationRules } : {}),
+    situations: activeGroups,
+  };
   const skillLevels = resolveSkillLevels(defaultableSkills, derived, defaultConditionContext);
   let skillsOut = [...skills, ...virtualRacialSkills].map((s) => {
     const virtual = virtualRacialSkills.some((row) => row.id === s.id);
@@ -760,10 +859,12 @@ export function buildCharacterDetail(
       ...(virtual ? { raceGranted: true } : {}),
     };
   });
+  const taskSituations: Declared[] = [];
   skillsOut = skillsOut.map((skill) => {
     const source = defaultableSkills.find((row) => row.id === skill.id);
-    const messages = unresolvedDefaultConditionMessages(
-      source?.defaults ?? null,
+    if (!source?.defaults?.some((item) => item.conditions?.length)) return skill;
+    const judged = [
+      source.defaults,
       defaultableSkills
         .filter((candidate) => candidate.id !== skill.id && candidate.points > 0)
         .flatMap((candidate) => {
@@ -783,12 +884,14 @@ export function buildCharacterDetail(
         }),
       skill.specialization,
       defaultConditionContext,
-    );
+    ] as const;
+    for (const label of defaultSituations(...judged)) taskSituations.push({ label, sheet: true });
+    const messages = unresolvedDefaultConditionMessages(...judged);
     return messages.length ? { ...skill, defaultConditionMessages: messages } : skill;
   });
   skillsOut = skillsOut.map((skill) => {
     const source = skills.find((row) => row.id === skill.id);
-    const snapshot = libraryMechanics.safeParse(source?.libraryMechanics);
+    const snapshot = mechanicsOf(source?.libraryMechanics);
     const prerequisite = snapshot.success ? snapshot.data.skillRules?.prerequisites : null;
     if (!prerequisite) return skill;
     const evaluation = evaluateSkillPrerequisite(prerequisite, {
@@ -886,9 +989,8 @@ export function buildCharacterDetail(
         'character:points': skill.points + (skill.racialTrainingPoints ?? 0),
         ...(skill.techLevel == null ? {} : { 'tech_level:learned': skill.techLevel }),
       };
-      const base = evaluateModifiers(
-        rules.modifiers.filter((r) => r.appliesTo === 'base_level'),
-        ownContext,
+      const base = evaluateRules(skill, ownContext, state).filter(
+        ({ rule }) => rule.appliesTo === 'base_level',
       );
       for (const entry of base)
         if (entry.applied)
@@ -935,7 +1037,7 @@ export function buildCharacterDetail(
           );
     }
     if (extra.length) {
-      const result = buildCharacterDetail(input, extra);
+      const result = calculate(input, state, extra);
       result.skills = result.skills.map((s) => ({ ...s, benefitStatus: statuses.get(s.id) ?? [] }));
       return result;
     }
@@ -959,22 +1061,25 @@ export function buildCharacterDetail(
         s.effectiveLevel ?? 0,
       ]),
   );
+  const sharedContext = {
+    ...Object.fromEntries(
+      Object.entries(evaluationRules ?? {})
+        .filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v))
+        .map(([k, v]) => [`campaign:${k}`, v as string | number | boolean]),
+    ),
+    ...Object.fromEntries(
+      Object.entries(procedureAttributes).map(([k, v]) => [`character:${k}`, v]),
+    ),
+    ...Object.fromEntries(Object.entries(procedureSkills).map(([k, v]) => [`skill:${k}`, v])),
+    ...Object.fromEntries(
+      [...traits, ...racial.traits].map((t) => [`trait:${t.name}`, t.level ?? 1]),
+    ),
+    ...(campaign?.techLevel == null ? {} : { 'tech_level:campaign': campaign.techLevel }),
+  };
   skillsOut = skillsOut.map((s) => ({
     ...s,
     procedureContext: {
-      ...Object.fromEntries(
-        Object.entries(evaluationRules ?? {})
-          .filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v))
-          .map(([k, v]) => [`campaign:${k}`, v as string | number | boolean]),
-      ),
-      ...Object.fromEntries(
-        Object.entries(procedureAttributes).map(([k, v]) => [`character:${k}`, v]),
-      ),
-      ...Object.fromEntries(Object.entries(procedureSkills).map(([k, v]) => [`skill:${k}`, v])),
-      ...Object.fromEntries(
-        [...traits, ...racial.traits].map((t) => [`trait:${t.name}`, t.level ?? 1]),
-      ),
-      ...(campaign?.techLevel == null ? {} : { 'tech_level:campaign': campaign.techLevel }),
+      ...sharedContext,
       ...(s.techLevel == null ? {} : { 'tech_level:learned': s.techLevel }),
       'character:points': s.points + (s.racialTrainingPoints ?? 0),
     },
@@ -1007,6 +1112,19 @@ export function buildCharacterDetail(
       active: e.active,
     };
   });
+
+  const situations = listSituations(
+    [
+      ...resolved.flatMap(({ conditionGroup, conditionLabel }) =>
+        conditionGroup ? [{ group: conditionGroup, label: conditionLabel, sheet: true }] : [],
+      ),
+      ...activeResolution.waiting,
+      ...taskSituations,
+      ...skillsOut.flatMap((skill) => ruleSituations(skill, skill.procedureContext ?? {})),
+    ],
+    groupsOf(input),
+    state.on,
+  );
 
   const caps: CampaignCaps = {
     pointTarget,
@@ -1094,6 +1212,7 @@ export function buildCharacterDetail(
     capabilities: activeResolution.capabilities,
     dismissedWarnings: character.dismissedWarnings,
     activeConditionGroups: character.activeConditionGroups ?? [],
+    situations,
     createdAt: toIso(character.createdAt),
     updatedAt: toIso(character.updatedAt),
     revision: Number(character.revision),

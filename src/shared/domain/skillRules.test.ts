@@ -76,10 +76,9 @@ describe('conditional defaults', () => {
   it('only proves a default when every required input is true', () => {
     expect(
       conditionsProven(conditions, {
-        task: 'On Foot',
+        situations: new Set(['on_foot', 'lived_here']),
         campaignRules: { magic: true },
         specializationDimensions: { planet: true },
-        characterFacts: new Set(['lived_here']),
       }),
     ).toBe(true);
     expect(conditionsProven(conditions, {})).toBe(false);

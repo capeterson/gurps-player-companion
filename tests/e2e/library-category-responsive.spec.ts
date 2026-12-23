@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { entryRow, listedEntry } from './library-editor';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const viewports = [
@@ -10,11 +11,13 @@ const viewports = [
   { width: 640, height: 800 },
   { width: 641, height: 800 },
   { width: 768, height: 1024 },
+  { width: 1023, height: 768 },
   { width: 1024, height: 768 },
+  { width: 1025, height: 768 },
   { width: 1280, height: 800 },
 ];
 
-test('long item categories wrap in the group heading and mobile row summary', async ({
+test('long item categories wrap beside readable list rows across breakpoints', async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
@@ -51,13 +54,12 @@ test('long item categories wrap in the group heading and mobile row summary', as
   expect(importResponse.ok(), await importResponse.text()).toBeTruthy();
 
   await page.goto(`/campaigns/${campaignId}/library?section=items`);
-  const item = page.getByRole('button', { name: /^Long category item/ });
+  const item = entryRow(page, 'Long category item');
   await expect(item).toBeVisible({ timeout: 30_000 });
   const groupHeading = page.locator('.library-group-heading').filter({ hasText: category });
-  const groupLabel = groupHeading.locator('.label-eyebrow');
+  const groupLabel = groupHeading.getByText(category, { exact: true });
   await expect(groupLabel).toHaveText(category);
-  const itemRow = item.locator('xpath=ancestor::tr[1]');
-  const mobileMeta = itemRow.locator('td:first-child > span').first();
+  const itemRow = listedEntry(page, 'Long category item');
 
   await page.setViewportSize({ width: 320, height: 568 });
   const groupToggle = groupHeading.getByRole('button');
@@ -91,15 +93,12 @@ test('long item categories wrap in the group heading and mobile row summary', as
         expect(labelWidth.scroll).toBeLessThanOrEqual(labelWidth.client);
         expect(pageWidth).toBeLessThanOrEqual(viewport.width);
 
-        if (viewport.width < 640) {
-          await expect(mobileMeta).toBeVisible();
-          await expect(mobileMeta).toHaveText(`${category} · 0 lb · 0`);
-          const metaWidth = await mobileMeta.evaluate((element) => ({
-            scroll: element.scrollWidth,
-            client: element.clientWidth,
-          }));
-          expect(metaWidth.scroll).toBeLessThanOrEqual(metaWidth.client);
-        }
+        const edit = itemRow.getByRole('button', { name: 'Edit Long category item' });
+        const [nameBox, editBox] = await Promise.all([item.boundingBox(), edit.boundingBox()]);
+        if (!nameBox || !editBox) throw new Error('Item row actions are not measurable');
+        expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(editBox.x);
+        expect(editBox.x + editBox.width).toBeLessThanOrEqual(viewport.width);
+        await expect(itemRow).toContainText('$0');
         if (mode === 'all' && (viewport.width === 320 || viewport.width === 568)) {
           await groupLabel.scrollIntoViewIfNeeded();
           await captureReviewScreenshot(page, {
@@ -115,6 +114,6 @@ test('long item categories wrap in the group heading and mobile row summary', as
 
   await checkWidths('all');
   await page.getByRole('searchbox', { name: 'Search library' }).fill('Long category item');
-  await expect(groupHeading.locator('.label-eyebrow')).toHaveText(category);
+  await expect(groupLabel).toHaveText(category);
   await checkWidths('search');
 });

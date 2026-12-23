@@ -120,7 +120,7 @@ function makeTechnique(overrides: Partial<TechniqueOut> = {}): TechniqueOut {
 }
 
 function makeCharacter(techniques: TechniqueOut[]): CharacterDetail {
-  return { id: CHAR_ID, campaignId: null, techniques } as unknown as CharacterDetail;
+  return { id: CHAR_ID, campaignId: null, skills: [], techniques } as unknown as CharacterDetail;
 }
 
 function renderPanel(character: CharacterDetail, canWrite = true) {

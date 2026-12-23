@@ -22,7 +22,7 @@ import { AppIcon } from '../../../components/ui/AppIcon.tsx';
  * engine. Good enough for "did it work, and by how much."
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatDamageDice } from '../../../../shared/constants/damage.ts';
 import {
@@ -39,22 +39,36 @@ import {
 } from '../../../../shared/domain/diceRoll.ts';
 import { rangeBandForYards } from '../../../../shared/domain/rangedRange.ts';
 import {
-  type RuleContext,
-  evaluateActionOutcomes,
-  evaluateModifiers,
-} from '../../../../shared/domain/skillProcedures.ts';
+  type RollSource,
+  type SituationSheet,
+  amountContext,
+  leftOn,
+  rollChips,
+  rollDice,
+  rollParts,
+  rollTotals,
+  signed,
+} from '../../../../shared/domain/rollSituations.ts';
+import type { SituationState } from '../../../../shared/domain/situations.ts';
+import { evaluateActionOutcomes } from '../../../../shared/domain/skillProcedures.ts';
 import { formatSigned } from '../../../../shared/format/number.ts';
+import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
 import { InfoTooltip } from '../../../components/ui/InfoTooltip.tsx';
 import { newClientId } from '../../../sync/outbox.ts';
-import { SkillRulePreview } from './SkillRulePreview.tsx';
+import { SkillActionDetails, amountsOf } from './SkillActionDetails.tsx';
 import { HitLocationMap } from './combat/ArmorLocationMap.tsx';
 import { pushRoll } from './rollHistory.ts';
-import type { RollRequest } from './rollTypes.ts';
+import type { RollRequest, SheetNumbers } from './rollTypes.ts';
+import { RollChips } from './situations/RollChips.tsx';
 import './combat/armor.css';
 
 export interface RollSheetProps {
   request: RollRequest;
-  characterId: string;
+  character: SituationSheet;
+  /** What an attack was made with, for its damage roll. */
+  carried?: SituationState | undefined;
+  /** `left` is what was left on when the roll was opened. */
+  onRolled?: (state: SituationState, left: SituationState['on']) => void;
   lastDistance?: number | null;
   onDistanceRolled?: (yards: number) => void;
   onClose: () => void;
@@ -94,32 +108,52 @@ interface DamageResult {
 
 export function RollSheet({
   request,
-  characterId,
+  character,
+  carried,
+  onRolled,
   onClose,
   lastDistance,
   onDistanceRolled,
 }: RollSheetProps) {
   const [modifier, setModifier] = useState(0);
-  const [context, setContext] = useState<RuleContext>(request.ruleContext ?? {});
-  const [choices, setChoices] = useState<Record<string, number>>({});
-  const contextual = evaluateModifiers(
-    request.rules ?? [],
-    context,
-    choices,
-    Object.fromEntries(
-      Object.entries(choices)
-        .filter(([k]) => k.startsWith('reference:'))
-        .map(([k, v]) => [k.slice(10), v]),
-    ),
+  const [left] = useState(() => leftOn(character));
+  const [state, setState] = useState(carried ?? left);
+  const source = useMemo(
+    (): (Omit<RollSource, 'from'> & { from: (detail: CharacterDetail) => SheetNumbers }) | null =>
+      request.from
+        ? {
+            from: request.from,
+            rolls: request.damage
+              ? 'damage'
+              : request.attack
+                ? 'attack'
+                : request.defense
+                  ? 'defense'
+                  : 'skill',
+            contest: Boolean(request.action?.contest),
+            amounts: request.action ? amountsOf(request.action) : [],
+          }
+        : null,
+    [request],
   );
-  const ruleBonus = contextual
-    .filter(
-      (e) =>
-        e.applied &&
-        (e.rule.appliesTo === 'task_roll' ||
-          (request.action?.contest && e.rule.appliesTo === 'contest')),
-    )
-    .reduce((sum, e) => sum + (e.value ?? 0), 0);
+  const { totals, chips, footer } = useMemo(() => {
+    if (!source) return { totals: null, chips: [], footer: null };
+    const chips = rollChips(character, state, source);
+    return {
+      totals: rollTotals(character, state, source),
+      chips,
+      footer: request.attack ? rollParts(character, state, source, chips) : null,
+    };
+  }, [character, state, source, request.attack]);
+  const numbers = source && totals ? source.from(totals.detail) : null;
+  const baseTarget = totals ? totals.target : request.baseTarget;
+  const damage = request.damage && (numbers?.damage ?? request.damage);
+  const attack = request.attack && (numbers?.attack ?? request.attack);
+  const context = amountContext(
+    numbers?.skill?.procedureContext ?? {},
+    source?.amounts ?? [],
+    state,
+  );
   // Single-select: picking a preset REPLACES the modifier with its
   // value; tapping the same preset again clears back to +0. This
   // keeps "aim at the skull, then the face" a one-tap gesture instead
@@ -127,9 +161,18 @@ export function RollSheet({
   // choice per the Phase C plan — a multi-select additive stack would
   // need its own UI to show which presets are contributing.
   const [activePreset, setActivePreset] = useState<string | null>(null);
+  const [badAmounts, setBadAmounts] = useState<ReadonlySet<string>>(new Set());
+  const markAmount = useCallback((id: string, invalid: boolean) => {
+    setBadAmounts((old) => {
+      const next = new Set(old);
+      if (invalid) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const [result, setResult] = useState<RollResult | null>(null);
   const [damageResult, setDamageResult] = useState<DamageResult | null>(null);
-  const range = request.attack?.range;
+  const range = attack?.range;
   const minRange = range?.minimumYards ?? 0;
   const maxRange = range?.maxYards ?? Number.POSITIVE_INFINITY;
   const [distanceDraft, setDistanceDraft] = useState(() =>
@@ -157,8 +200,6 @@ export function RollSheet({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const damage = request.damage;
-  const attack = request.attack;
   const distance = Number(distanceDraft);
   const rangeValid =
     !attack?.ranged ||
@@ -176,16 +217,21 @@ export function RollSheet({
       : 0;
   const locationMod = attack ? HIT_LOCATION_AIM_PENALTY[hitLocation] : 0;
   const effectiveTarget = Math.floor(
-    request.baseTarget + modifier + ruleBonus + rangeMod + aimMod + locationMod,
+    (baseTarget ?? 0) + modifier + rangeMod + aimMod + locationMod,
   );
   // B345: check eligibility before rolling, not when classifying a natural 3 or 4.
-  const rollBlocked = !rangeValid
-    ? 'Enter a valid distance'
-    : attack && effectiveTarget < 3
-      ? `Skill ${effectiveTarget} — minimum 3 to attack`
-      : null;
+  const rollBlocked = badAmounts.size
+    ? 'Fix the amount'
+    : !rangeValid
+      ? 'Enter a valid distance'
+      : !damage && baseTarget === null
+        ? 'Choose a situation'
+        : attack && effectiveTarget < 3
+          ? `Skill ${effectiveTarget} — minimum 3 to attack`
+          : null;
+  const targetKnown = rangeValid && baseTarget !== null;
   // For damage rolls the modifier is flat adds on top of the dice.
-  const baseDice = damage?.unconvertedDice ?? damage?.dice;
+  const baseDice = (totals && rollDice(totals)) ?? damage?.unconvertedDice ?? damage?.dice;
   const modifiedDice = baseDice ? { dice: baseDice.dice, adds: baseDice.adds + modifier } : null;
   // Re-resolve from the original adds, never feed converted dice back into B269.
   const effectiveDice =
@@ -237,6 +283,7 @@ export function RollSheet({
     // Pushed to device-only roll history directly in this click handler — never
     // in an effect — so a StrictMode double-invoke can't double-log a
     // roll, and "Roll again" is just another call to the same handler.
+    onRolled?.(state, left.on);
     if (damage && effectiveDice) {
       const rolled = rollDamageDice(effectiveDice, minBasicDamageFor(damage.damageType));
       const formula = `${formatDamageDice(effectiveDice)}${damageSuffix}`;
@@ -244,7 +291,7 @@ export function RollSheet({
       pushRoll({
         id: newClientId(),
         at: new Date(),
-        characterId,
+        characterId: character.id,
         label: request.label,
         kind: 'damage',
         dice: rolled.rolls,
@@ -271,7 +318,7 @@ export function RollSheet({
     pushRoll({
       id: newClientId(),
       at: new Date(),
-      characterId,
+      characterId: character.id,
       label: request.label,
       kind: 'check',
       target: effectiveTarget,
@@ -283,6 +330,18 @@ export function RollSheet({
     });
   }
 
+  const situations = (
+    <RollChips
+      chips={chips}
+      onInvalid={markAmount}
+      onChange={(change) => {
+        // A result belongs to the numbers it was rolled with.
+        setResult(null);
+        setDamageResult(null);
+        setState((from) => change(from));
+      }}
+    />
+  );
   const heading = (
     <h2 className="min-w-0 wrap-anywhere font-display text-2xl font-semibold">{request.label}</h2>
   );
@@ -333,28 +392,7 @@ export function RollSheet({
 
           {!attack && <div className="mb-3">{heading}</div>}
 
-          {(request.rules?.length || request.action) && (
-            <>
-              <SkillRulePreview
-                rules={request.rules ?? []}
-                source={request.label}
-                context={context}
-                choices={choices}
-                onContext={(v) => {
-                  setContext(v);
-                  setResult(null);
-                }}
-                onChoices={(v) => {
-                  setChoices(v);
-                  setResult(null);
-                }}
-                {...(request.action ? { action: request.action } : {})}
-              />
-              <p className="text-xs">
-                Base {request.baseTarget} + rules {ruleBonus} + situational {modifier}
-              </p>
-            </>
-          )}
+          {attack && situations}
           <div
             className={
               attack?.ranged
@@ -383,10 +421,10 @@ export function RollSheet({
                       className="num font-bold leading-none"
                       style={{ fontSize: '4rem' }}
                       aria-label={
-                        rangeValid ? `Effective target ${effectiveTarget}` : 'Target unavailable'
+                        targetKnown ? `Effective target ${effectiveTarget}` : 'Target unavailable'
                       }
                     >
-                      {rangeValid ? effectiveTarget : '—'}
+                      {targetKnown ? effectiveTarget : '—'}
                     </span>
                   )}
                 </div>
@@ -507,6 +545,22 @@ export function RollSheet({
                 </section>
               )}
 
+              {!attack && situations}
+              {request.action && (
+                <SkillActionDetails
+                  action={request.action}
+                  context={context}
+                  time={
+                    totals?.time
+                      ? `${chips
+                          .filter(({ time }) => time)
+                          .map(({ label }) => label)
+                          .join(', ')} ${signed(totals.time)}`
+                      : undefined
+                  }
+                />
+              )}
+
               <div className="mb-3 flex flex-wrap items-center justify-center gap-3">
                 {attack && <span className="text-sm">Other</span>}
                 <button
@@ -518,11 +572,7 @@ export function RollSheet({
                   −
                 </button>
                 <span className="num w-20 text-center text-sm text-base-content/70">
-                  {damage
-                    ? `adds ${formatSigned(modifier)}`
-                    : attack
-                      ? formatSigned(modifier)
-                      : `${request.baseTarget} ${formatSigned(modifier)}`}
+                  {damage ? `adds ${formatSigned(modifier)}` : formatSigned(modifier)}
                 </span>
                 <button
                   type="button"
@@ -578,13 +628,13 @@ export function RollSheet({
         >
           {attack && (
             <p className="mb-2 text-center text-xs text-base-content/70">
-              Base {request.baseTarget}
+              Base {footer?.base ?? baseTarget ?? '—'}
+              {footer?.parts.map(({ label, value }) => ` · ${label} ${signed(value)}`)}
               {attack.ranged &&
                 ` · ${band ? `${distance} yd ${formatSigned(rangeMod)}` : 'Check distance'} · Aim ${formatSigned(aimMod)}`}
               {' · '}
               {locationLabel(hitLocation)} {formatSigned(locationMod)} · Other{' '}
               {formatSigned(modifier)}
-              {ruleBonus ? ` · Rules ${formatSigned(ruleBonus)}` : ''}
             </p>
           )}
           <button
@@ -655,7 +705,7 @@ export function RollSheet({
                 evaluateActionOutcomes(request.action, result, context).map((outcome, i) => (
                   <p key={`${outcome.on}:${i}`}>
                     {outcome.text}
-                    {outcome.amount ? ` (${outcome.resolvedAmount ?? 'Context required'})` : ''}
+                    {outcome.resolvedAmount === null ? '' : ` (${outcome.resolvedAmount})`}
                   </p>
                 ))}
               {request.spellManaLevel === 'very_high' && !result.success && (

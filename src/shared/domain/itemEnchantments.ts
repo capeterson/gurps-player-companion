@@ -1,4 +1,4 @@
-import type { ManaLevel } from '../constants/magic.ts';
+import { LEAST_POWER, type ManaLevel } from '../constants/magic.ts';
 import type {
   ArmorData,
   EnchantmentEffect,
@@ -90,8 +90,8 @@ function candidates(item: ItemInput, mana: ManaLevel): Candidate[] {
         ? 'No mana (M17)'
         : instance.spellLevel == null
           ? 'Item Power unrecorded; confirm with the GM (M17)'
-          : instance.spellLevel - (mana === 'low' ? 5 : 0) < 15
-            ? 'Effective item Power below 15 (M17)'
+          : instance.spellLevel - (mana === 'low' ? 5 : 0) < LEAST_POWER
+            ? `Effective item Power below ${LEAST_POWER} (M17)`
             : undefined;
     const sourceName = `${item.name}: ${instance.spellName}`;
     const instanceKey = `${instance.definitionId ?? instance.spellName}:${index}`;

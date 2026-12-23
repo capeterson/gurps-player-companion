@@ -76,6 +76,16 @@ stashed) and container cost includes contents. Items whose container is missing
 appear as roots; containers that contain each other are listed together under
 **Unresolved containment** without totals.
 
+Numbers and skill levels print what [situations](active-effects-skill-procedures.md#situations)
+would make them ("9; 8 mounted"), and Conditions lists the ones left on. A skill's level
+leaves out a situation that the skill's own rules also apply to the roll, since that level
+is not what would be rolled against. Each situation costs one calculation of the sheet, so
+at most 40 are printed, in alphabetical order.
+
+The server keeps the last 100 rendered pages in memory, keyed by the revisions of every row
+on them, and drops a page when a timed effect on it runs out. The link itself is checked on
+every request.
+
 The page loads no PWA, IndexedDB, or WebSocket and does not fetch updates.
 The service worker does not supply an offline fallback. Invalid, unknown and
 revoked links share a generic 404. Responses are not cached or indexed and do
@@ -246,14 +256,14 @@ rejection still uses the standard toast + rollback flash path.
 
 `experimentalActiveEffects` is owner-controlled and defaults false for new and
 existing campaigns (migration 0064). **Settings → Rules → Experimental features →
-Enable active effects** exposes active instance management, the library category, conditional
-modifier controls on character sheets and the experimental guide section. Disabled
+Enable active effects** exposes active instance management, the library category and the experimental guide
+section. Situations are not gated. Disabled
 campaigns and campaignless or unresolved local campaigns do not expose instance
-management or apply active instances and conditional declarations in shared
-calculations. Stored data is retained. Instance/group mutations remain gated in
+management or apply active instances in shared
+calculations. Stored data is retained. Instance mutations remain gated in
 shared REST/sync/MCP handlers. Campaign owners can still author archived library
-definitions and conditional declarations, including their typed capabilities and
-parameters, through ordinary library CRUD and package editing. Members see the
+definitions, including their typed capabilities and
+parameters, through ordinary library CRUD. Members see the
 library category in the PWA when the experiment is enabled; authorized aggregate
 library reads and YAML transfer retain archived definitions.
 Campaign PATCH is online-only and audited; REST/cursor mirrors preserve the saved
@@ -516,14 +526,12 @@ are not seeded. Supplement abbreviations follow the
 delete them to control the campaign's allowed books. Creation does not add
 entries to existing campaigns.
 
-Sources appear as a flat, sortable list with no Publications group heading or
-group fold control. Each sourcebook can still expand to show its notes or editor.
-The **Entries** column totals entries linked directly by `sourceId` across all
-eleven non-source library categories, including modifiers, races and active
-effects. It shows zero for unused books, supports sorting and column filtering,
-and updates from the campaign's local library as entries are added, relinked or
-deleted. Search and source filters do not change these totals. Members count
-only entries available to them; restricted entries are included for owners.
+Sources appear as a flat list. Each row totals the entries linked directly by
+`sourceId` across all eleven non-source library categories, including modifiers,
+races and active effects. It shows zero for unused books and updates from the
+campaign's local library as entries are added, relinked or deleted. Search and the
+source filter do not change these totals. Members count only entries available to
+them; restricted entries are included for owners.
 
 Library languages carry only the book definition — `name`, `description`,
 `source`, and `isSignLanguage`. Fluency and point cost are per-character and
@@ -544,42 +552,36 @@ seeds the character row's written fluency to `n/a`.
   doors share one service layer (`createLibraryEntry` / `updateLibraryEntry` /
   `deleteLibraryEntry`). The PWA editor always uses the outbox, with whole-entry
   patches, so the owner can edit offline; see offline-sync.md "Campaign
-  library". All twelve categories have dedicated editor forms. Languages and
+  library". All twelve categories use one editor. Languages and
   techniques are consumed on the character sheet; styles describe their component
   skills, perks and techniques without creating a separate character style row.
-- Client surfaces: `CampaignLibraryPage` (the `/campaigns/:id/library` editor),
-  `CampaignLibraryTransferPage` (opened by the Library page's **Import & export** button),
-  both rendering `LibraryPage` for their campaign, plus
+- Client surfaces: `CampaignLibraryPage` (`/campaigns/:id/library`, rendering
+  `LibraryPage`), `CampaignLibraryTransferPage` (opened by **Import & export**
+  in the Library menu, rendering `LibraryTransfer`), plus
   `LibraryAutocomplete` / `LibraryModifierPicker` on the
   character sheet, which let a player search the campaign library when adding a
   trait/skill/spell/item/enchantment/language/technique. All of them read the
   synced Dexie stores.
 
-Category forms share one complete writable-schema draft through
-`LibraryEntryEditor` and `LibraryEntryFields`. Guided controls and a subtle
-closed **Raw YAML** disclosure edit that same draft. Reading, folding, or changing
-another field never rebuilds an entry from a partial selection of its properties.
-Raw entry YAML translates sourcebook references to portable source keys; readable
-incomplete values remain correctable through the form, while malformed YAML is
-retained until repaired or explicitly replaced with the last readable draft.
-Schema and domain validation runs before a whole-entry outbox mutation.
+Entries are written as the lines a book prints
+([library-entry-text.md](library-entry-text.md)); the
+[library workspace](interaction-design.md#campaign-library-workspace) describes the
+editor. Lines are read over the stored entry, so a rule that was not touched keeps
+every stored detail. A rule no line can say is kept and edited as YAML, which names
+sourcebooks by portable labels. Schema and domain validation runs before a
+whole-entry outbox mutation.
 
-Typed controls cover nested ALL/ANY prerequisites, conditional defaults and
-specialization overrides, contextual modifiers/actions/benefits, full bounded
-calculation inputs/tables/expression steps/outputs, and reusable modifier
-applicability. List rows retain exact strings, including commas in groups and
-tags. Optional, null, and explicit-empty declarations retain their distinct
-meanings. Metadata includes the excerpt's own locator, separate from the
-publication page. Ordinary forms preserve definition keys without a key input;
-**Match another edition** chooses an existing named definition's stable key.
+An entry's player access is one sentence with the buttons that change it. It covers
+two independent questions: `restricted` hides the entry from players, and `status`
+says whether it can be added to a character (`complete`), is held (`needs_review`) or
+is only for reading (`reference_only`). An entry with role `example` or `reference`
+reads as reference only and keeps that role until it is changed. In the lines this is
+**Access**, such as `hidden from players, needs review`; unwritten means players can
+see the entry and add it.
 
-Equipment editors cover armor, weapon modes and held side, containers,
-powerstone capacity/starting energy, magic-item modes/energy, and attached
-enchantment levels and notes. Editing an unrelated field preserves dormant
-container values and imported optional facets. Linked enchantment mechanics are
-the source definition's snapshot; **Make independent** retains that snapshot and
-then allows editing its mechanics. Racial profiles and effect definitions use
-the same complete draft and campaign-backed item/reference pickers.
+An item is only what its lines say: writing an armor line makes it armor, and
+removing the last one stops that. An **Enchanted with** line links the enchantment of
+that name and stores its mechanics as a snapshot; a name in quotes links nothing.
 
 Library enchantments declare `weapon`, `armor`, `shield`, or `any` applicability;
 typed flat effects; optional level-specific effects; and either additive stacking
@@ -600,7 +602,9 @@ does not turn an ordinary weapon into a shield.
 Library skills declare a first-class `specializationPolicy`: `none`, required or
 optional free-form, or required or optional catalog. Catalog options carry a
 canonical name plus optional description, prerequisites, and defaults overrides.
-The editor exposes policy and catalog authoring. Picking a library skill requires
+The **Specialties** line writes the policy and its options, and **Specialty defaults**
+a listed specialty's own defaults; an option's description and prerequisites are kept
+and edited as YAML. Picking a library skill requires
 the appropriate free-form/catalog choice and copies its base name, attribute,
 difficulty, resolved specialization and learned TL into the character row, with
 the resolved description, source and prerequisites in notes. The shared server
@@ -803,33 +807,10 @@ mechanism for sharing content between campaigns or seeding a new one.
     category cannot carry expectations, and campaign expectations require
     `applyCampaignSettings` (400 otherwise). The client closes the preview,
     names the changes, pulls the cursor and asks for a new review.
-- **Staged package editing:** **Import & export → Edit library package** starts from
-  the current library and offers structured add/edit/remove operations across
-  all twelve categories, category inclusion, whole-library or selected-sourcebook
-  scope, optional campaign settings, and Merge/Replace. A subtle **Raw YAML**
-  disclosure edits the package draft; invalid text remains visible and blocks
-  review. Every excluded category, including `traits`, `skills` and `items`, is
-  omitted from the package and sent as `excludeSections`, so its apply-time rows
-  are untouched. A package that other edits have made stale shows the
-  differences and can be rebased or deliberately replaced. Source records accompany their
-  definitions. Settings are unavailable for source-scoped packages, and the typed
-  settings editor omits the campaign name because imports never rename campaigns.
-  Package Review uses the same final-graph validation, edition decisions,
-  incoming/removal counts, confirmation, and online bulk import handler as a file
-  import. Review names staged changes outside the selected sourcebooks instead of
-  silently filtering them out; unchanged entries outside the scope remain untouched.
-  The import confirmation is constrained to a readable width and scrolls within
-  short viewports; its counts and replacement consequences remain available before
-  the user confirms.
-  New entries inherit the selected sourcebook when exactly one is selected. Raw
-  editing waits until invalid local entry fields are corrected; blockers identify
-  those entries by category and name, and schema errors identify the entry and
-  friendly field label rather than an array path, so a raw replacement
-  cannot discard an unresolved field draft. Replace removals apply only after confirmation. This editor stages a
-  package for its current campaign and preserves linked enchantment IDs and owned
-  snapshots; the separate portable download export still strips campaign-local
-  attachment IDs. Import failure keeps the package draft open, and success pulls
-  committed rows into Dexie.
+- **Review in the app:** the confirmation names what is added, changed and removed in
+  each category, edition decisions and changed campaign settings. It is constrained to
+  a readable width and scrolls within short viewports. A failed import keeps the chosen
+  file; success pulls committed rows into Dexie. The app never sends `excludeSections`.
 - **Seed:** `db:seed` imports `bootstrap/sample_library.yaml` into Sample and
   creates The Lantern Coast from the synthetic `bootstrap/lantern_coast.yaml`
   plus six populated character fixtures. Its owner, manager, and member accounts, private/shared
@@ -862,26 +843,18 @@ pricing snapshots/re-resolution, source preference and independent weapon modes.
 
 The campaign **Import & export** page contains every YAML transfer control. Its
 sourcebook picker selects registered UUIDs and shows abbreviation-prefixed titles.
-Source keys exist only in portable files and incoming file scopes. The editor's category search and source filter do not affect transfers.
+Source keys exist only in portable files, YAML views and incoming file scopes. The library's search and source filter do not affect transfers.
 
-The library management UI filters the current category as the user types in
-**Search library**. Matching is case-insensitive:
+The library filters the open category as the user types in **Search library** and
+links to matches in the other categories. Matching is case-insensitive:
 every query word must appear in the human-readable fields (name, description,
-source, kind, attribute/difficulty, college, prerequisites or specialization
-policy). Category totals and the matching count remain visible, with an explicit
-empty result and Clear search. Search changes never affect exports or imports.
-An entry being edited stays visible even when it does not match; category changes
-hide rather than unmount editors, preserving unsaved drafts and save failures.
-Group jump targets remain distinct for Unicode and punctuation-only labels.
-Collapsed description excerpts retain source punctuation rather than stripping
-comparison symbols or literal Markdown characters; expanded descriptions render
-the Markdown. Excerpt truncation does not split a UTF-16 surrogate pair.
+source, kind, attribute/difficulty, college, prerequisites, tags or specialization
+policy). Category totals and the matching count remain visible, with **No matches**
+and **Clear filters**. Searching never closes the open entry or its editor.
 
-Trait, skill and spell descriptions render through the existing sanitized
-`Markdown` component. Add/edit descriptions and skill specialization description
-overrides use `RichTextEditor`, with formatting toolbar and raw markdown mode.
-The stored/API/YAML value remains a markdown string; no new schema or HTML field
-is introduced. Pending description submissions disable editor interaction.
+Descriptions render through the existing sanitized `Markdown` component and are
+edited with `RichTextEditor`, with formatting toolbar and raw markdown mode.
+The stored/API/YAML value remains a markdown string.
 Copied descriptions on character sheets render with the same sanitizer.
 Only rendered anchors with a permitted `href` receive link styling; text whose
 unsafe link target was removed appears as ordinary text.
@@ -987,28 +960,14 @@ See [active-effects-skill-procedures.md](active-effects-skill-procedures.md).
 ### In-app authoring help
 
 `/help/campaign-library` is an authenticated, bundled Markdown guide linked from
-the library toolbar in a new tab so existing drafts remain open. Its table of
+the library bar in a new tab so existing drafts remain open. Its table of
 contents links to focusable headings with the live header scroll offset. It covers
-source identity, completeness, basic authoring and adoption, bounded calculations,
-advanced mechanical rules, import/prune and deliberate updates. The article uses
-original examples rather than distributing rulebook content. Optional editor
-sections retain mounted drafts while folded. Raw-YAML parsing errors reopen their
-disclosure. Source metadata validates in place and keeps its correction visible until
-repaired. Entry forms present named validation errors. Skill prerequisites/defaults
-offer complete typed nested and conditional controls, including per-specialization
-inherit/clear/override declarations. Procedures and calculations expose every
-supported schema branch through typed controls. Raw YAML remains available as a
-closed disclosure for the entire entry and for staged packages.
-
-Item armor authoring offers guided base/crushing/typed DR, DB, flexibility, coverage
-(including removable custom locations), facing and notes. Advanced YAML round-trips
-the complete schema; invalid input stays editable and opens its section. Facing
-controls prevent simultaneous front-only/back-only selection and explain conflicting
-imported data; saving contradictory facing YAML is blocked until repaired.
-Language/technique/style editors use the same whole-entry outbox
-validation as the other categories, disable edits while a submit is pending, and
-preserve exact style component names in list rows. Styles remain
-reference packages: players learn constituent entries individually.
+writing an entry, books and editions, player access, what the app does not automate,
+temporary effects, bringing in a whole book, import and export, and changes to rules
+players already use. `LibraryLineReference` adds every line of each category with its
+examples, taken from the same registry that reads them. The guide uses original
+examples rather than distributing rulebook content. Styles are reference packages:
+players learn constituent entries individually.
 
 ## Image visibility
 

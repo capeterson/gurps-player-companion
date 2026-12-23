@@ -1,4 +1,18 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './authenticated-fixture';
+import {
+  addEntry,
+  createCampaign,
+  editEntry,
+  expectNoSidewaysScroll,
+  importLibrary,
+  line,
+  nameField,
+  openLibrary,
+  saveEntry,
+  storedEntry,
+  writeRule,
+} from './library-editor';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const viewports = [
@@ -14,71 +28,51 @@ const viewports = [
   { width: 1280, height: 800 },
 ];
 
-test('typed technique fields stay usable without widening the page', async ({ page }, testInfo) => {
-  test.setTimeout(90_000);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/register');
-  await page.getByLabel(/email/i).fill(`library-technique-responsive-${Date.now()}@example.com`);
-  await page.getByLabel(/display name/i).fill('Technique Form QA');
-  await page.getByLabel(/^password\b/i).fill('CorrectHorseBatteryStaple1');
-  await page.getByRole('button', { name: /create account/i }).click();
-  await expect(page.getByRole('navigation')).toBeVisible({ timeout: 15_000 });
-
-  const token = await page.evaluate(
-    () => JSON.parse(localStorage.getItem('gpc.tokenPair.v1') ?? '{}').accessToken as string,
-  );
-  const campaignResponse = await page.request.post('/api/v1/campaigns', {
-    data: { name: 'Technique Responsive QA' },
-    headers: { Authorization: `Bearer ${token}` },
+test('written technique rules stay usable through resizing and save their actual limit', async ({
+  page,
+}, testInfo) => {
+  const campaign = await createCampaign(page, 'Technique Responsive QA');
+  const skillName = 'A representative long default skill name retained at every viewport width';
+  await importLibrary(page, campaign.id, {
+    skills: [{ name: skillName, attribute: 'DX', difficulty: 'H' }],
   });
-  expect(campaignResponse.status(), await campaignResponse.text()).toBe(201);
-  const { id: campaignId } = (await campaignResponse.json()) as { id: string };
-
-  await page.goto(`/campaigns/${campaignId}/library?section=techniques`);
-  await expect(page.getByRole('searchbox', { name: 'Search library' })).toBeVisible({
-    timeout: 30_000,
-  });
-  await page.getByRole('button', { name: '+ Add technique', exact: true }).click();
-  const name = page.locator('[data-field-path="name"]');
-  const defaultSkill = page.locator('[data-field-path="defaultSkillName"]');
-  const longTechniqueName =
-    'A long technique name entered to confirm the form stays usable after resizing.';
-  const longDefaultSkill =
-    'A representative long default skill name retained at every viewport width.';
-  await expect(name).toBeVisible();
-  await name.fill(longTechniqueName);
-  await defaultSkill.fill(longDefaultSkill);
-  await name.evaluate((input) => input.blur());
-  await defaultSkill.evaluate((input) => input.blur());
+  await openLibrary(page, campaign.id, '?section=techniques');
+  const entry = await addEntry(page, 'technique');
+  const name = nameField(entry);
+  const defaults = line(entry, 'Defaults');
+  const techniqueName =
+    'A long technique name entered to confirm the printed entry stays usable after resizing';
+  await name.fill(techniqueName);
+  await defaults.fill(`${skillName}−2`);
+  await writeRule(entry, `Cannot exceed: ${skillName}+4`);
+  // Dismiss suggestions before measuring the written fields themselves.
+  await line(entry, 'Cannot exceed').press('Escape');
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);
-    await expect(name).toHaveValue(longTechniqueName);
-    await expect(defaultSkill).toHaveValue(longDefaultSkill);
-    const [nameBox, skillBox, pageWidth] = await Promise.all([
-      name.boundingBox(),
-      defaultSkill.boundingBox(),
-      page.evaluate(() => document.documentElement.scrollWidth),
-    ]);
-    if (!nameBox || !skillBox)
-      throw new Error('Technique fields should have visible bounding boxes');
-    for (const box of [nameBox, skillBox]) {
+    await expect(name).toHaveValue(techniqueName);
+    await expect(defaults).toHaveValue(`${skillName}−2`);
+    for (const field of [name, defaults, line(entry, 'Cannot exceed')]) {
+      await field.scrollIntoViewIfNeeded();
+      const box = await field.boundingBox();
+      if (!box) throw new Error('Technique line has no visible bounding box');
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(box.height).toBeGreaterThan(20);
     }
-    expect(pageWidth).toBeLessThanOrEqual(viewport.width);
-    if (viewport.width === 320) {
-      expect(nameBox.height).toBeGreaterThan(20);
+    await expectNoSidewaysScroll(page);
+    if ([320, 568, 640].includes(viewport.width)) {
       await captureReviewScreenshot(page, {
-        path: testInfo.outputPath('technique-form-fields-320x568.png'),
-        animations: 'disabled',
-        fullPage: true,
-      });
-    }
-    if (viewport.width === 568) {
-      await captureReviewScreenshot(page, {
-        path: testInfo.outputPath('technique-form-fields-568x320.png'),
+        path: testInfo.outputPath(`technique-lines-${viewport.width}x${viewport.height}.png`),
         animations: 'disabled',
       });
     }
   }
+  await saveEntry(entry, 'Add technique');
+  await expect
+    .poll(() => storedEntry(page, campaign.id, 'techniques', techniqueName))
+    .toMatchObject({ defaultSkillName: skillName, defaultModifier: -2, maxLevel: 6 });
+  await page.reload();
+  const reopened = await editEntry(page, techniqueName);
+  await expect(line(reopened, 'Defaults')).toHaveValue(`${skillName}−2`);
+  await expect(line(reopened, 'Cannot exceed')).toHaveValue(`${skillName}+4`);
 });

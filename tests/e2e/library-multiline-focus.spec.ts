@@ -1,7 +1,13 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './authenticated-fixture';
+import {
+  addEntry,
+  descriptionField,
+  editor as entryEditor,
+  nameField,
+  openLibrary,
+} from './library-editor';
 import { captureReviewScreenshot } from './review-artifacts';
-
-const suffix = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 const longDescription = Array.from(
   { length: 24 },
@@ -85,7 +91,7 @@ async function expectCollapsedCaretReachable(page: import('@playwright/test').Pa
           const visual = window.visualViewport;
           const visualTop = visual?.offsetTop ?? 0;
           const visualBottom = visualTop + (visual?.height ?? window.innerHeight);
-          const toolbar = document.querySelector('.library-toolbar')?.getBoundingClientRect();
+          const toolbar = document.querySelector('.library-entry-bar')?.getBoundingClientRect();
           const toolbarBottom =
             toolbar && toolbar.bottom > visualTop && toolbar.top < visualBottom
               ? toolbar.bottom
@@ -149,8 +155,9 @@ async function expectFooterPointerReachable(button: import('@playwright/test').L
         const centerX = bounds.left + bounds.width / 2;
         const centerY = bounds.top + bounds.height / 2;
         const hit = document.elementFromPoint(centerX, centerY);
+        const toolbar = document.querySelector('.library-entry-bar');
         const toolbarBottom =
-          document.querySelector('.library-toolbar')?.getBoundingClientRect().bottom ?? 0;
+          toolbar && !toolbar.contains(element) ? toolbar.getBoundingClientRect().bottom : 0;
         return (
           bounds.left >= (visual?.offsetLeft ?? 0) &&
           bounds.right <= (visual?.offsetLeft ?? 0) + (visual?.width ?? innerWidth) &&
@@ -222,7 +229,7 @@ async function expectTextareaCaretReachable(textarea: import('@playwright/test')
         const visual = window.visualViewport;
         const visualTop = visual?.offsetTop ?? 0;
         const visualBottom = visualTop + (visual?.height ?? innerHeight);
-        const toolbar = document.querySelector('.library-toolbar')?.getBoundingClientRect();
+        const toolbar = document.querySelector('.library-entry-bar')?.getBoundingClientRect();
         const toolbarBottom =
           toolbar && toolbar.bottom > visualTop && toolbar.top < visualBottom
             ? toolbar.bottom
@@ -290,22 +297,11 @@ test('long library rich-text caret stays reachable through resize, rotation, zoo
 }, testInfo) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/register');
-  await page.getByLabel(/email/i).fill(`library-multiline-focus-${suffix()}@example.com`);
-  await page.getByLabel(/display name/i).fill('Library Multiline Focus QA');
-  await page.getByLabel(/^password\b/i).fill('CorrectHorseBatteryStaple1');
-  await page.getByRole('button', { name: /create account/i }).tap();
-  await expect(page.getByRole('navigation')).toBeVisible({ timeout: 15_000 });
-
   const campaign = await createCampaign(page);
-  await page.goto(`/campaigns/${campaign.id}/library?section=traits`);
-  await page.getByRole('button', { name: '+ Add trait', exact: true }).tap();
-  await page
-    .getByRole('textbox', { name: 'Name' })
-    .fill('Synthetic multiline caret regression trait');
-
-  await page.getByLabel('Description setting').selectOption('value');
-  const editor = page.locator('[contenteditable="true"]');
+  await openLibrary(page, campaign.id, '?section=traits');
+  const entry = await addEntry(page, 'trait');
+  await nameField(entry).fill('Synthetic multiline caret regression trait');
+  const editor = descriptionField(entry);
   await editor.fill(longDescription);
   await expect(editor).toContainText('Synthetic paragraph 24');
 
@@ -389,7 +385,9 @@ test('long library rich-text caret stays reachable through resize, rotation, zoo
   await page
     .getByRole('button', { name: 'Edit Synthetic multiline caret regression trait', exact: true })
     .tap();
-  const savedEditor = page.locator('[contenteditable="true"]');
+  const savedEditor = descriptionField(
+    entryEditor(page, 'Edit Synthetic multiline caret regression trait'),
+  );
   await expect(savedEditor.locator('p')).toHaveCount(24);
   await expect(savedEditor).toContainText('unusually long unbroken token.');
   await expect(savedEditor).toContainText(finalMarker);

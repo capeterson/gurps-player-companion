@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
+import type { CharacterDetail } from '../../shared/schemas/character.ts';
 import { characterShareOut } from '../../shared/schemas/characterShare.ts';
 import { SYNC_PROTOCOL_HEADER, SYNC_PROTOCOL_VERSION } from '../../shared/syncProtocol.ts';
 import { createApp } from '../app.ts';
@@ -126,6 +127,112 @@ describe('public character links', () => {
       expect(content).not.toContain(first.id);
       expect(content).not.toContain(second.id);
     }
+  });
+
+  it('prints what each situation would make of a number, for a character without a campaign', async () => {
+    const { accessToken } = await createTestActor('share-situations');
+    const { id } = await createCharacter(accessToken, 'Orin');
+    const path = `/characters/${id}`;
+    const when = (
+      conditionLabel: string,
+      target: string,
+      value: number,
+      conditionGroup: string,
+    ) => ({
+      target,
+      value,
+      scaling: 'flat',
+      conditionGroup,
+      conditionLabel,
+    });
+    const trait = await api(accessToken, 'POST', `${path}/traits`, {
+      name: 'Sailor',
+      kind: 'advantage',
+      points: 1,
+      customEffects: [
+        when('on open water', 'dodge', 1, 'on_open_water'),
+        // An older entry can store the same words under another name.
+        when('mounted', 'dodge', -1, 'horse'),
+      ],
+    });
+    expect(trait.status, await trait.clone().text()).toBe(201);
+    const share = await publish(accessToken, `${path}/shares`);
+    expect(await readPublic(`/share/${share.id}?view=html`, 200)).toContain(
+      '<dt>Dodge before DB</dt><dd>8<span class="sr">; </span><small class="alt">7 mounted; 9 on open water</small></dd>',
+    );
+    const on = await api(accessToken, 'POST', `${path}/conditions/horse`);
+    expect(on.status, await on.clone().text()).toBe(200);
+    const { character } = (await on.json()) as { character: CharacterDetail };
+    expect(character.derived.dodge).toBe(7);
+    expect(character.situations).toEqual([
+      {
+        group: 'mounted',
+        label: 'mounted',
+        groups: ['mounted', 'horse'],
+        active: true,
+        sheet: true,
+      },
+      expect.objectContaining({ group: 'on_open_water', active: false }),
+    ]);
+    const left = await readPublic(`/share/${share.id}`, 200);
+    expect(left).toContain(
+      '<dt>Dodge before DB</dt><dd>7<span class="sr">; </span><small class="alt">8 on open water</small></dd>',
+    );
+    expect(left).toContain('<dt>Conditions</dt><dd>mounted</dd>');
+    const off = await api(accessToken, 'DELETE', `${path}/conditions/mounted`);
+    expect(
+      ((await off.json()) as { activeConditionGroups: string[] }).activeConditionGroups,
+    ).toEqual([]);
+  });
+
+  it('ends one situation of an older shared name, and shows every saved change at once', async () => {
+    const { accessToken } = await createTestActor('share-older-name');
+    const { id } = await createCharacter(accessToken, 'Orin');
+    const path = `/characters/${id}`;
+    const when = (conditionLabel: string, target: string) => ({
+      target,
+      value: 1,
+      scaling: 'flat',
+      conditionGroup: 'rage',
+      conditionLabel,
+    });
+    const trait = await api(accessToken, 'POST', `${path}/traits`, {
+      name: 'Berserk',
+      kind: 'disadvantage',
+      points: -5,
+      customEffects: [when('angry', 'st'), when('cornered', 'dodge')],
+    });
+    expect(trait.status, await trait.clone().text()).toBe(201);
+    const switched = async (method: string, group: string) => {
+      const response = await api(accessToken, method, `${path}/conditions/${group}`);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return (await response.json()) as {
+        activeConditionGroups: string[];
+        character: CharacterDetail;
+      };
+    };
+    // As an older device stored it.
+    expect(
+      (await api(accessToken, 'PATCH', path, { activeConditionGroups: ['rage'] })).status,
+    ).toBe(200);
+    const ended = await switched('DELETE', 'angry');
+    expect(ended.activeConditionGroups).toEqual(['cornered']);
+    expect(ended.character.derived).toMatchObject({ effectiveSt: 10, dodge: 9 });
+    expect((await switched('POST', 'angry')).activeConditionGroups).toEqual(['angry', 'cornered']);
+    expect((await switched('DELETE', 'rage')).activeConditionGroups).toEqual([]);
+
+    const share = await publish(accessToken, `${path}/shares`);
+    const read = () => readPublic(`/share/${share.id}?view=html`, 200);
+    expect(await read()).toContain(
+      '<dt>ST</dt><dd>10<span class="sr">; </span><small class="alt">11 angry</small></dd>',
+    );
+    const hurt = await api(accessToken, 'PATCH', `${path}/combat`, { currentHp: 2 });
+    expect(hurt.status, await hurt.clone().text()).toBe(200);
+    expect(await read()).toContain('<dt>HP</dt><dd>2 / 10</dd>');
+    const { trait: added } = (await trait.json()) as { trait: { id: string } };
+    const removed = await api(accessToken, 'DELETE', `${path}/traits/${added.id}`);
+    expect(removed.ok, await removed.clone().text()).toBe(true);
+    expect(await read()).toContain('<dt>ST</dt><dd>10</dd>');
   });
 
   it('renders Markdown safely and lays containers out as a nested inventory table', async () => {

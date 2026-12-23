@@ -1,63 +1,71 @@
 import { expect } from '@playwright/test';
+import { parse, stringify } from 'yaml';
 import { test } from './authenticated-fixture';
+import {
+  apiRequest,
+  chooseAction,
+  createCampaign,
+  editEntry,
+  line,
+  openLibrary,
+  saveEntry,
+  storedEntry,
+  writeRule,
+} from './library-editor';
 
-test('weapon mode identity survives renaming, duplication, reorder and reopening', async ({
+test('attack identity survives a printed rename, repeated attacks, YAML reorder and reload', async ({
   page,
 }) => {
-  const token = await page.evaluate(
-    () => JSON.parse(localStorage.getItem('gpc.tokenPair.v1') ?? '{}').accessToken as string,
-  );
-  const headers = { authorization: `Bearer ${token}` };
-  const campaignResponse = await page.request.post('/api/v1/campaigns', {
-    headers,
-    data: { name: 'Weapon identity campaign' },
+  const campaign = await createCampaign(page, 'Weapon identity campaign');
+  await apiRequest(page, 'POST', `/campaigns/${campaign.id}/library/items`, {
+    name: 'Identity sword',
+    cost: 10,
+    weightLbs: 2,
+    weaponData: { modes: [{ key: 'linked-swing', name: 'Swing', damage: 'sw cut' }] },
   });
-  expect(campaignResponse.ok()).toBeTruthy();
-  const campaign = (await campaignResponse.json()) as { id: string };
-  const itemResponse = await page.request.post(`/api/v1/campaigns/${campaign.id}/library/items`, {
-    headers,
-    data: {
-      name: 'Identity sword',
-      cost: 10,
-      weightLbs: 2,
-      weaponData: { modes: [{ key: 'linked-swing', name: 'Swing', damage: 'sw cut' }] },
-    },
+  await openLibrary(page, campaign.id, '?section=items');
+  const entry = await editEntry(page, 'Identity sword');
+  const original = line(entry, 'Attack').first();
+  await expect(original).toHaveValue('Swing: sw cut');
+  await original.fill('Cut: sw cut');
+  await writeRule(entry, 'Attack: Cut copy: sw cut');
+  await writeRule(entry, 'Attack: Cut copy: sw cut');
+  await saveEntry(entry);
+  const modes = async () =>
+    (await storedEntry(page, campaign.id, 'items', 'Identity sword'))?.weaponData as
+      | { modes: { key: string; name: string; damage: string }[] }
+      | undefined;
+  await expect.poll(modes).toMatchObject({
+    modes: [
+      { key: 'linked-swing', name: 'Cut' },
+      { key: 'cut-copy', name: 'Cut copy' },
+      { key: 'cut-copy-2', name: 'Cut copy' },
+    ],
   });
-  expect(itemResponse.ok(), await itemResponse.text()).toBeTruthy();
-  await page.goto(`/campaigns/${campaign.id}/library?section=items`);
-  await page.getByRole('button', { name: 'Edit Identity sword' }).click();
-  await page.locator('summary').filter({ hasText: 'Equipment facets' }).click();
-  await page.getByLabel('Attack name, Swing').fill('Cut');
-  await page.getByRole('button', { name: 'Duplicate attack Cut', exact: true }).click();
-  await page.getByRole('button', { name: 'Duplicate attack Cut', exact: true }).click();
-  await page.getByRole('button', { name: 'Move attack Cut down' }).click();
-  await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect
-    .poll(
-      async () => {
-        const response = await page.request.get(`/api/v1/campaigns/${campaign.id}/library`, {
-          headers,
-        });
-        const result = (await response.json()) as {
-          items: Array<{
-            name: string;
-            weaponData?: { modes: Array<{ key: string; name: string }> };
-          }>;
-        };
-        return result.items
-          .find((item) => item.name === 'Identity sword')
-          ?.weaponData?.modes.map(({ key, name }) => ({ key, name }));
-      },
-      { timeout: 20_000 },
-    )
-    .toEqual([
+
+  // Reordering belongs to the whole-entry YAML action, not the removed attack form.
+  const reopened = await editEntry(page, 'Identity sword');
+  await chooseAction(reopened, 'More for Identity sword', 'Edit as YAML');
+  const yaml = reopened.getByRole('textbox', { name: 'Entry as YAML' });
+  const body = parse(await yaml.inputValue());
+  const [cut, firstCopy, secondCopy] = body.weaponData.modes;
+  body.weaponData.modes = [secondCopy, cut, firstCopy];
+  await yaml.fill(stringify(body));
+  await reopened.getByRole('button', { name: 'Edit as lines', exact: true }).click();
+  for (const [index, text] of ['Cut copy: sw cut', 'Cut: sw cut', 'Cut copy: sw cut'].entries()) {
+    await expect(line(reopened, 'Attack').nth(index)).toHaveValue(text);
+  }
+  await saveEntry(reopened);
+  await expect.poll(modes).toMatchObject({
+    modes: [
       { key: 'cut-copy-2', name: 'Cut copy' },
       { key: 'linked-swing', name: 'Cut' },
       { key: 'cut-copy', name: 'Cut copy' },
-    ]);
+    ],
+  });
   await page.reload();
-  await page.getByRole('button', { name: 'Edit Identity sword' }).click();
-  await page.locator('summary').filter({ hasText: 'Equipment facets' }).click();
-  await expect(page.getByLabel('Attack name, Cut', { exact: true })).toHaveValue('Cut');
-  await expect(page.getByLabel('Attack name, Cut copy', { exact: true })).toHaveCount(2);
+  const saved = await editEntry(page, 'Identity sword');
+  for (const [index, text] of ['Cut copy: sw cut', 'Cut: sw cut', 'Cut copy: sw cut'].entries()) {
+    await expect(line(saved, 'Attack').nth(index)).toHaveValue(text);
+  }
 });

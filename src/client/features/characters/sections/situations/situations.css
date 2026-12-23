@@ -1,0 +1,166 @@
+/* Situations: chips in a roll, a tag beside a number, and what is left on in the header. */
+.situation-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+.situation-chip {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 4px 13px;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--color-base-content);
+  overflow-wrap: anywhere;
+}
+.situation-chip.on {
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+}
+.situation-chip b,
+.situation-popover b {
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.situation-chip > button:first-child {
+  min-width: 0;
+  min-height: 26px;
+  text-align: left;
+  cursor: pointer;
+}
+.situation-chip.locked {
+  cursor: default;
+}
+.situation-step {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border-left: 1px solid var(--color-primary);
+  padding-left: 3px;
+  gap: 3px;
+}
+.situation-step button {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.situation-step button:hover:not(:disabled) {
+  background: var(--color-base-200);
+}
+.situation-step button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.situation-step input {
+  min-width: 1.4ch;
+  background: transparent;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+@media (pointer: coarse) {
+  .situation-step button {
+    width: 32px;
+  }
+  .situation-step button::after {
+    content: "";
+    position: absolute;
+    inset: -8px 0;
+  }
+}
+
+.situation-tag {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.situation-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.situation-button:hover,
+.situation-button.on {
+  color: var(--color-base-content);
+}
+.situation-button.raised,
+.situation-raised {
+  color: var(--color-warning);
+}
+.situation-sign {
+  flex: none;
+}
+/* Beside a value on its own line, the tag keeps its press area without growing the row. */
+.situation-inline .situation-button {
+  height: 24px;
+  margin-block: 0;
+}
+.situation-popover {
+  position: absolute;
+  z-index: 60;
+  top: 100%;
+  right: 0;
+  width: 290px;
+  max-width: min(calc(100dvw - 1rem), var(--viewport-overlay-available-width, calc(100dvw - 1rem)));
+  max-height: min(calc(100dvh - 1rem), var(--viewport-overlay-available-height, 100dvh));
+  overflow-y: auto;
+  transform: translate(
+    var(--viewport-overlay-shift-x, 0px),
+    calc(4px + var(--viewport-overlay-shift-y, 0px))
+  );
+  padding: 4px 14px;
+  border: 1.5px solid var(--color-primary);
+  border-radius: 12px;
+  background: var(--color-base-100);
+  box-shadow: 0 10px 28px -8px #0007;
+  color: var(--color-base-content);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+}
+.situation-popover label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.situation-popover label + label {
+  border-top: 1px solid var(--color-base-300);
+}
+.situation-popover span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.situations-on .chip {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  font-size: 13px;
+  gap: 6px;
+  color: var(--color-base-content);
+}
+.situations-on .chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.situations-on .chip.ends::after {
+  content: "×" / "";
+  opacity: 0.6;
+}

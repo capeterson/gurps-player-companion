@@ -1,5 +1,15 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './authenticated-fixture';
 import { openAddItem, selectCharacterSection } from './character-navigation.ts';
+import {
+  addEntry,
+  descriptionField,
+  line,
+  nameField,
+  openLibrary,
+  saveEntry,
+  writeRule,
+} from './library-editor';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const itemRule = (unitCost: number) => ({
@@ -62,8 +72,6 @@ const traitRule = {
   ],
 };
 
-const PASSWORD = 'CorrectHorseBatteryStaple1';
-
 async function accessToken(page: import('@playwright/test').Page): Promise<string> {
   return page.evaluate(
     () => JSON.parse(localStorage.getItem('gpc.tokenPair.v1') ?? '{}').accessToken as string,
@@ -91,130 +99,81 @@ test('resolves and reopens an item price without clipping the modal at supported
 }, testInfo) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/register');
-  await page.getByLabel(/email/i).fill(`library-price-${Date.now()}@example.com`);
-  await page.getByLabel(/display name/i).fill('Pricing player');
-  await page.getByLabel(/^password\b/i).fill(PASSWORD);
-  const registrationResponse = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/v1/auth/register') && response.request().method() === 'POST',
-  );
-  await page.getByRole('button', { name: /(create account|sign up|register)/i }).click();
-  const registration = await registrationResponse;
-  expect(registration.status(), await registration.text()).toBe(201);
-  await expect(page.getByRole('navigation')).toBeVisible({ timeout: 15_000 });
-
   const campaign = (await api(page, 'POST', '/campaigns', { name: 'Pricing campaign' })) as {
     id: string;
   };
-  await page.goto(`/campaigns/${campaign.id}/library?section=sources`);
-  await expect(page.getByRole('button', { name: /Sources/ })).toBeVisible({ timeout: 20_000 });
-  await page.getByRole('button', { name: /\+ Add source/i }).click();
-  await page.getByLabel('Publication title').fill('Pricing Rules');
-  await expect(page.getByLabel('Source key')).toHaveCount(0);
-  await page.getByLabel('Abbreviation').fill('PR');
-  await page.getByLabel('Edition setting').selectOption('value');
-  await page.getByLabel('Edition', { exact: true }).fill('First edition');
-  await page.getByLabel('Notes setting').selectOption('value');
-  await page
-    .getByLabel('Notes', { exact: true })
-    .fill(
-      'Long source note retained verbatim: a campaign-authored publication record with provenance, errata context, and editorial details for this complete pricing rule.',
-    );
+  await openLibrary(page, campaign.id, '?section=sources');
+  const sourceEntry = await addEntry(page, 'sourcebook');
+  await nameField(sourceEntry).fill('Pricing Rules');
+  await line(sourceEntry, 'Abbreviation').fill('PR');
+  await writeRule(sourceEntry, 'Edition: First edition');
+  const sourceNotes =
+    'Long source note retained verbatim: a campaign-authored publication record with provenance, errata context, and editorial details for this complete pricing rule.';
+  await descriptionField(sourceEntry).fill(sourceNotes);
   await context.setOffline(true);
-  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-  await page.getByRole('button', { name: 'Add sourcebook' }).click();
-  await expect(page.getByText('Pricing Rules', { exact: true })).toBeVisible();
+  await saveEntry(sourceEntry, 'Add sourcebook');
+  await expect(page.getByRole('button', { name: 'Pricing Rules', exact: true })).toBeVisible();
   await context.setOffline(false);
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
   let pricingSourceId = '';
   await expect
     .poll(async () => {
       const library = (await api(page, 'GET', `/campaigns/${campaign.id}/library`)) as {
-        sources: { id: string; name: string }[];
+        sources: { id: string; name: string; notes: string }[];
       };
-      pricingSourceId = library.sources.find((source) => source.name === 'Pricing Rules')?.id ?? '';
+      const source = library.sources.find((source) => source.name === 'Pricing Rules');
+      if (source) expect(source.notes).toBe(sourceNotes);
+      pricingSourceId = source?.id ?? '';
       return pricingSourceId;
     })
     .toMatch(/^[0-9a-f-]{36}$/i);
-  await context.setOffline(true);
-  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-  await page.getByRole('button', { name: /Modifiers/ }).click();
-  await page.getByRole('button', { name: /\+ Add modifier/i }).click();
+
+  await page.getByRole('button', { name: /^Modifiers/ }).click();
+  const modifier = await addEntry(page, 'modifier');
   const modifierName = 'Flexible grip across extended operating range';
-  await page.getByRole('textbox', { name: 'Name' }).fill(modifierName);
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Source and completeness/ })
-    .click();
-  await page.getByLabel('Sourcebook').selectOption(pricingSourceId);
-  await page.getByLabel('Source setting').selectOption('value');
-  await page.getByLabel('Source', { exact: true }).fill('PR, p. 99');
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Groups and tags/ })
-    .click();
-  await page.getByRole('button', { name: 'Add tags', exact: true }).click();
-  await page.locator('[data-field-path="tags.0"]').fill('grip');
-  await page.getByRole('button', { name: 'Add tags', exact: true }).click();
-  await page.locator('[data-field-path="tags.1"]').fill('long-form');
-  await page.getByLabel('Group setting').selectOption('value');
-  await page.getByLabel('Group', { exact: true }).fill('handling');
-  await page.getByLabel('Description setting').selectOption('value');
-  await page
-    .locator('[contenteditable="true"]')
-    .fill(
-      'A long descriptive note for this modifier explains its fictional handling tradeoff and reminds campaign authors to keep the rule connected to its source edition.',
-    );
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Pricing and trait options/ })
-    .click();
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Effects and capabilities/ })
-    .click();
-  await page.getByLabel('All traits', { exact: true }).check();
-  const calculationRule = page.getByRole('group', { name: 'Calculation rule' });
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Calculated pricing/ })
-    .click();
-  await page.getByLabel('Pattern').selectOption('per-unit');
-  await page.getByLabel('Amount').fill('10');
-  await page.getByLabel('Minimum').fill('1');
-  await page.getByLabel('Maximum').fill('10');
-  await page.getByLabel('Step').fill('1');
-  await page.getByRole('button', { name: 'Use pattern' }).click();
-  await expect(page.getByText(/1 inputs · 0 tables · Outputs:/)).toBeVisible();
+  await nameField(modifier).fill(modifierName);
+  await line(modifier, 'Type').fill('Enhancement');
+  await writeRule(modifier, 'Cost: +10% per level, up to level 10');
+  await writeRule(modifier, 'Applies to: all traits');
+  await writeRule(modifier, 'Source: PR99');
+  await writeRule(modifier, 'Tags: grip, long-form');
+  await writeRule(modifier, 'Exclusive group: handling');
+  await descriptionField(modifier).fill(
+    'A long descriptive note for this modifier explains its fictional handling tradeoff and reminds campaign authors to keep the rule connected to its source edition.',
+  );
+  // The text is the price rule; there is no separate "Use pattern" step.
   await page.setViewportSize({ width: 320, height: 800 });
-  const editorBox = await calculationRule.boundingBox();
-  if (!editorBox) throw new Error('calculation editor is not visible at 320px');
-  expect(editorBox.x).toBeGreaterThanOrEqual(0);
-  expect(editorBox.x + editorBox.width).toBeLessThanOrEqual(320);
-  await calculationRule.scrollIntoViewIfNeeded();
+  await line(modifier, 'Cost').scrollIntoViewIfNeeded();
+  await expect(line(modifier, 'Cost')).toHaveValue('+10% per level, up to level 10');
   await captureReviewScreenshot(page, {
-    path: testInfo.outputPath('calculation-editor-320.png'),
+    path: testInfo.outputPath('modifier-price-line-320.png'),
     fullPage: false,
   });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole('button', { name: 'Add modifier' }).click();
+  await context.setOffline(true);
+  await saveEntry(modifier, 'Add modifier');
   const savedModifier = page.getByRole('button', { name: modifierName, exact: true });
   await expect(savedModifier).toBeVisible();
   await expect(savedModifier.locator('.badge')).toHaveCount(0);
   await context.setOffline(false);
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect
     .poll(async () => {
       const library = (await api(page, 'GET', `/campaigns/${campaign.id}/library`)) as {
-        modifiers: { name: string; tags: string[]; group: string | null; source: string | null }[];
+        modifiers: {
+          name: string;
+          tags: string[];
+          group: string | null;
+          sourceId: string | null;
+          sourceLocator: string | null;
+        }[];
       };
-      const modifier = library.modifiers.find((entry) => entry.name === modifierName);
-      return modifier
-        ? { tags: modifier.tags, group: modifier.group, source: modifier.source }
-        : null;
+      return library.modifiers.find((entry) => entry.name === modifierName);
     })
-    .toMatchObject({ tags: ['grip', 'long-form'], group: 'handling', source: 'PR, p. 99' });
+    .toMatchObject({
+      tags: ['grip', 'long-form'],
+      group: 'handling',
+      sourceId: pricingSourceId,
+      sourceLocator: '99',
+    });
   await api(page, 'POST', `/campaigns/${campaign.id}/library/sources`, {
     name: 'Pricing Rules',
     abbreviation: 'PR2',
@@ -327,7 +286,7 @@ test('resolves and reopens an item price without clipping the modal at supported
   await expect(page).toHaveURL(/\/characters\//);
   await selectCharacterSection(page, 'Traits');
   await page.getByRole('button', { name: '+ Add trait' }).click();
-  const traitName = page.getByRole('textbox', { name: 'Trait name' });
+  const traitName = page.getByRole('combobox', { name: 'Trait name' });
   await traitName.fill('Variable Focus');
   await page.getByRole('option', { name: /Variable Focus/ }).click();
   const traitDialog = page.getByRole('dialog', { name: 'Point cost for Variable Focus' });

@@ -53,6 +53,7 @@ to confirm the original or destination campaign in the sync log before replay.
 | [offline-sync.md](offline-sync.md) | The local-first / outbox / cursor / WebSocket system in depth. |
 | [races.md](races.md) | Campaign races, variants/forms/lenses, one owned Overview choice and racial mechanics. |
 | [library-calculation-rules.md](library-calculation-rules.md) | Declarative pricing, source editions, completeness, snapshots, modifiers and item modes. |
+| [library-entry-text.md](library-entry-text.md) | Library entries as printed lines: the line registry shared by the editor, the guide and agents. |
 | [campaign-content-sharing.md](campaign-content-sharing.md) | Campaigns, roles, invitations, the share gate / minimal view, and the YAML library. |
 | [media-uploads.md](media-uploads.md) | Portraits, campaign covers, S3-compatible storage, public immutable caching and queued offline uploads. |
 | [history-tracking.md](history-tracking.md) | The append-only audit-log subsystem (character + campaign history). |
@@ -109,7 +110,7 @@ then resumes the complete consent request after login.
 Authorization discovery supports ChatGPT-style Client ID Metadata Documents and
 Claude-compatible Dynamic Client Registration, so supported public clients need
 no per-client server configuration or shared secret.
-The 57 tools use server-local names such as `list_characters` and `character_skill`,
+The 60 tools use server-local names such as `list_characters` and `character_skill`,
 without an application prefix. Related writes share entity tools with explicit
 actions; reads remain separate. Clients refresh tool discovery after the rename.
 Every player-domain raw API operation has an exact tool/action mapping; typed
@@ -121,6 +122,11 @@ acknowledgement rather than echoing complete character/campaign resources; error
 retain their actionable body and agents re-read when refreshed state is needed.
 Successful result payloads are emitted only as structured content, with concise
 status text instead of a duplicate JSON copy.
+Agents import library content with `write_library_entries`: up to 100 entries as the
+lines a book prints, checked first, with problems located by line, and saved all or
+nothing. `read_library_entries` returns the same text and `get_library_line_reference`
+the accepted wording. The server also publishes its workflow skills, including the
+library authoring guide, to clients that support skills over MCP.
 Settings → **Experimental Features** includes an account-wide **MCP UI** toggle,
 off by default. Its runtime gate hides UI metadata/resources when disabled;
 ordinary tools keep working, and clients refresh tool discovery after changes.
@@ -134,8 +140,8 @@ item/container subtree or campaign skill definition as a compact card, without
 sheet navigation or unrelated collections. In the embedded sheet an inventory link
 (from item spells or a powerstone) switches to Inventory, expands the container
 holding the item and highlights it; only `#inventory-…` anchors resolve there, and
-the panel stays read-only. They share authoritative calculations,
-item disclosures, and the library's skill presentation, while enforcing the same
+the panel stays read-only. They share authoritative calculations
+and item disclosures, while enforcing the same
 share gate and restricted-entry rules.
 Character, campaign, encounter, adventure-log, invitation, notification, and
 campaign-library reads offer bounded search/limit/offset controls, with library
@@ -156,17 +162,17 @@ change server permissions or install a client plugin automatically.
 ### Sourcebooks
 
 Library entries link to campaign sourcebooks by UUID. Editing a book's title,
-abbreviation or edition keeps its links intact. Sourcebook forms require a title
-and abbreviation, with no source key input; entry pickers show
-`<abbreviation>: <publication title>`, with a compact **Page** field beside the
-picker at every width. Entry editors preserve their definition keys without
-showing a key input; **Match another edition** chooses an existing named
-definition's stable key. Portable YAML labels translate to/from
+abbreviation or edition keeps its links intact. A sourcebook needs a title and an
+**Abbreviation** line; entries then cite it as **Source: B223**. If books share an
+abbreviation, the edition or title goes in brackets: `B (Fourth Edition Revised) 223`.
+Definition keys are kept through edits and never shown in lines; **Add another
+edition** in an entry's menu starts a second edition under the same key. Portable
+YAML labels translate to/from
 UUIDs at import/export, including nested pricing references. Migration 0068
 backfills existing links; Dexie v17 upgrades cached and queued edits.
-The Sources table includes a sortable **Entries** column counting accessible
-library entries linked to each book across all categories. Counts update with
-local edits and remain independent of search and source filters.
+Each row under Sources shows how many accessible library entries cite the book,
+across all categories. Counts update with local edits and ignore search and the
+source filter.
 
 ### Library selection
 
@@ -177,7 +183,8 @@ containing form is folded away.
 
 ### Table column filters
 
-Every application data table uses the shared `components/ui/Table.tsx` framework.
+Every application data table uses the shared `components/ui/Table.tsx` framework;
+the campaign library is a list, not a table.
 Each filterable data column heading carries a funnel button (**Filter <column>**)
 that opens a searchable checklist of exact values; right-click, Alt-click and
 Shift+F10 on the heading remain shortcuts. Heading labels themselves only sort
@@ -186,11 +193,11 @@ Selected values within one column match any selection; filters across columns
 combine. Numeric headings may use a range filter instead (slider from zero to the
 column's highest value, with open ends), as Inventory's Qty, Wt and Cost do. Active filters appear as named, individually removable chips, and a table-level **Clear all filters**
 control stays available even when no rows match. Counts combine search and column
-filters (“N of M”), including the Inventory and library headers. Clearing a column restores all
+filters (“N of M”), including the Inventory header. Clearing a column restores all
 its values. Options include the source rows supplied by the table even when search
 or folding hides them; paginated admin tables filter the currently loaded page.
 Grouped summaries and their editors hide together without unmounting drafts.
-Library filters reveal folded groups, and inventory filters open nested contents while active; weapon filters keep a weapon's
+Inventory filters open nested contents while active; weapon filters keep a weapon's
 attack modes together. Search, sorting and folds still apply independently.
 
 Filter selections are remembered only in device-local `localStorage`
@@ -238,7 +245,7 @@ Unauthenticated visitors to `/` see `LandingPage`: a brief Sunbolt overview, reg
 
 ### Character sheet (the core surface)
 
-- **Race.** Overview Identity has one Race control, default Human. Campaign owners author racial templates, complete variants, alternate forms and additive lenses in Library → Races. New and duplicated components and options receive stable keys; deliberate key repair shows relevant loaded race and lens references. Apply preserves personal purchases; owned attributes/effects/training and one printed Race cost survive library edits, deletion and campaign moves. Race-only skill projections are read-only. See [races.md](races.md).
+- **Race.** Overview Identity has one Race control, default Human. Campaign owners author racial templates, complete variants, alternate forms and additive lenses in Library → Races. Variants and forms are written as what differs from their race. Components keep stable keys through edits. Apply preserves personal purchases; owned attributes/effects/training and one printed Race cost survive library edits, deletion and campaign moves. Race-only skill projections are read-only. See [races.md](races.md).
 Route `/characters/:id`. Sectioned sheet
 (`src/client/features/characters/CharacterSheetPage.tsx`), destinations:
 **Overview, Combat, Traits, Skills, Magic, Inventory, History**.
@@ -313,7 +320,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   names fit on phones; unusually long names remain scrollable within the input.
   Read-only identity headings wrap long names within the content width.
   The Overview section places the sheet overview cards (attributes, secondary
-  stats, status, ledger, encumbrance and conditional effects) directly under the
+  stats, status, ledger and encumbrance) directly under the
   Overview heading, above the non-collapsible Identity card; other destinations
   do not display them. Attributes, Secondary attributes, and Status stay expanded inside
   it, with one heading each. The Points card is a compact, non-folding card
@@ -321,9 +328,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   **Available** points, which is negative when over the cap. The identity header has no separate points widget. Encumbrance is a
   non-folding stat card with its tier badge right-aligned in the header and only the carry bar
   inside (Move and Dodge live in Secondary attributes); it stretches so the two Overview columns
-  end together. Conditional effects folds and shrinks to its heading without stretching to fill
-  neighboring cards. Conditional effects is absent unless the campaign active-effects
-  experiment is enabled and condition groups exist. Skills, Traits, Inventory, and main Combat sections have keyboard-accessible
+  end together. A hexagon beside a number opens the situations that would change it; see
+  [Situations](active-effects-skill-procedures.md#situations). Skills, Traits, Inventory, and main Combat sections have keyboard-accessible
   folding headers: the title and chevron toggle them, not the empty header background. Magic collections instead have plain headings and compact tables. On Combat, Attacks, Incoming attack, and the optional Turn
   tracker fold independently. Incoming attack groups the body map, target/facing
   controls, active defenses, DR, and damage application in one open-by-default
@@ -334,9 +340,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   pending saves, roll state and selections survive folding. Storage failures do
   not prevent folding. The point ledger, defense breakdowns, and the full DR
   details start folded. The armor body map is the single all-location DR overview.
-- **Markdown descriptions.** Library traits, skills and spells render sanitized
-  CommonMark/GFM descriptions; their spacious add/edit forms (including skill
-  specialization description overrides) use the shared formatting toolbar and
+- **Markdown descriptions.** Library entries render sanitized CommonMark/GFM
+  descriptions; the entry editor uses the shared formatting toolbar and
   raw-markdown mode. Character skill copied notes have expandable markdown
   descriptions. Trait notes render markdown for readers and offer a markdown
   preview beside the compact source editor for owners. Only safe links retain
@@ -419,7 +424,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   caller-supplied mechanics with the definition's current revision and complete owned
   snapshot. Definition edits refresh linked library/character items; deletion or
   campaign transfer clears only the live ID, leaving offline mechanics intact.
-- **Active effects and skill procedures.** Active effects and conditional modifiers are behind the owner-only **Campaign settings → Rules → Experimental features → Enable active effects** (`experimentalActiveEffects`), off for new and existing campaigns. Disabled campaigns hide character instance management and ignore active/conditional calculations while retaining stored data. Campaign owners can still author archived library definitions and conditional declarations through complete typed editors, outbox CRUD and staged packages; manual temporary stat modifiers and skill procedures remain available. When enabled, campaign-defined and custom effect instances retain their owned mechanics, offline sync, REST/MCP operations and typed capability/sense/resistance labels, and the Combat → Active Effects panel lets players apply library/custom effects, inspect notes and duration, deactivate, expire, detach or remove instances. Skills carry contextual modifiers, action previews and level-threshold benefits through owned snapshots, REST/MCP and YAML v15. See [the subsystem spec](active-effects-skill-procedures.md).
+- **Active effects and skill procedures.** Timed active effects are behind the owner-only **Campaign settings → Rules → Experimental features → Enable active effects** (`experimentalActiveEffects`), off for new and existing campaigns. Disabled campaigns hide character instance management and ignore them while retaining stored data. Campaign owners can still write library definitions; situations (every "when" rule, switched beside the number it changes, in the header, or as chips in a roll), manual temporary stat modifiers and skill procedures remain available. When enabled, campaign-defined and custom effect instances retain their owned mechanics, offline sync, REST/MCP operations and typed capability/sense/resistance labels, and the Combat → Active Effects panel lets players apply library/custom effects, inspect notes and duration, deactivate, expire, detach or remove instances. Skills carry contextual modifiers, action previews and level-threshold benefits through owned snapshots, REST/MCP and YAML v15. See [the subsystem spec](active-effects-skill-procedures.md).
 - **Temporary effects.** Per-stat ✦ modifier popovers are the single
   way to add temp modifiers, backed by a reserved `manual` sentinel
   entry in the `characters.temp_effects` JSONB list. There is no longer
@@ -447,12 +452,13 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   normalized). Unqualified names cover every specialty; `*` matches any name
   or specialty in its own field. Legacy `Name (Specialty)` effects retain
   that restriction unless an explicit `skillSpecialty` overrides it.
-  Campaign owners author ordered declarative effects directly in trait and
-  skill library forms: add, duplicate, reorder and delete rows; choose flat or
-  per-level scaling; and supply target-aware skill, DR, condition, or weapon
-  fields. Inline previews and field errors keep invalid drafts visible.
-  Character owners can expand **Effects** on any trait and use the same
-  editor. They can remove individual effect rows or clear the trait's effects;
+  Campaign owners write effects as **Gives** lines on library traits, skills,
+  races and active effects, such as `+1 to Thaumatology per level` or
+  `+2 DR on the skull when facing the undead`.
+  Character owners can expand **Effects** on any trait and use a row editor:
+  add, duplicate, reorder and delete rows, choose flat or per-level scaling, and
+  fill target-aware fields with inline previews and errors. They can remove
+  individual effect rows or clear the trait's effects;
   an emptied section returns to its compact add control. Those declarations
   are saved on the owned trait through the local-first outbox; this is also
   where an effect can safely bind one exact inventory item.
@@ -505,7 +511,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   declarations: attribute plus offset or another trained skill plus offset.
   An empty list means no default; absent/null legacy definitions mean unknown,
   shown with an explanatory tooltip and no invented roll target at zero points.
-  Defaults are authored through typed library controls, YAML/API, and character REST/sync fields;
+  Defaults are written on a library skill's **Defaults** line, in YAML/API, and in character REST/sync fields;
   skill-source declarations support exact, same-specialty, and any-specialty matching.
   Library skills also carry an explicit TL policy: not applicable, fixed, or
   required `/TL`. A required definition cannot be learned until the player
@@ -725,7 +731,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   from a newer local library definition before applying them.
   Armor's **Flexible armor** and **Concealable inner layer** checkboxes are never
   hidden, because a valid inner layer needs both (B286).
-  Inventory and library armor editors use the same multi-select body map,
+  The inventory armor editor and the library's **Covers** line use the same multi-select body map,
   distinguishing explicit coverage from vitals covered through the torso.
   Custom locations remain editable, and one directional choice controls
   whether coverage is unrestricted, front only or back only. Weapons retain
@@ -966,7 +972,7 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     defense opens the roll sheet. Active derived Parry/Block modifiers are
     added once after halving skill, through the shared defense helpers;
     Dodge already includes its derived modifier. Captions show these totals,
-    including enabled conditional effects such as Enhanced Defenses. Additional
+    including situations left on. Additional
     situational modifiers can still be supplied in the roll sheet.
     The shared `combatAdjustments.ts` layer halves current Move/Dodge below
     one-third HP and below one-third FP, cumulatively with rounding up
@@ -1148,73 +1154,50 @@ settings sections; switching sections retains drafts.
   characters are **excluded from `/characters`** and browsable only from the
   campaign detail page; full-share and editable-manager rows remain listed.
   See campaign-content-sharing.md.
-- **Library authoring guidance.** `/help/campaign-library` explains first entries, sources/editions, completeness, character adoption, advanced rules and safe bulk maintenance. The Library guide link opens separately to preserve an unfinished form. All categories share one complete schema-backed draft with grouped typed controls and a subtle closed **Raw YAML** disclosure. Nested prerequisites, conditional defaults, specialization overrides, procedures and complete calculation expression graphs are editable through controls. Exact list rows preserve commas in tags/groups; optional, null and empty declarations remain distinct. Armor keeps its guided DR, coverage and facing controls. Invalid drafts remain open with named errors.
+- **Library authoring guidance.** `/help/campaign-library` explains writing an entry, books and editions, player access, what is not automated, temporary effects, importing and bulk changes. It lists every line an entry can have, with examples taken from the reader itself. The **Library guide** link opens in a new tab.
 - **Faithful library pricing and editions.** Sources and standalone modifiers share the local-first library. Complete definitions resolve bounded declarative points, percentage, cost and weight rules; character purchases retain pricing snapshots and require explicit re-resolution after source changes. Incomplete/example/reference records stay searchable but cannot be adopted. Source-qualified editions coexist, with campaign priority and preferred overrides. Items support independent stable weapon modes and simultaneous facets. See [calculation rules](library-calculation-rules.md).
-- **New-campaign sourcebooks.** Campaign creation seeds 16 common GURPS Fourth Edition source records, including the combined Basic Set, Fourth Edition Revised (`B`) in place of the separate unrevised Characters and Campaigns books. Sources appear as a flat list without a Publications group heading or group folding. Library rows and expanded details contain no metadata badges. Citations appear beside the summary on collapsed rows at every width. The owner can delete any source they want to exclude; existing campaigns are not changed.
+- **New-campaign sourcebooks.** Campaign creation seeds 16 common GURPS Fourth Edition source records, including the combined Basic Set, Fourth Edition Revised (`B`) in place of the separate unrevised Characters and Campaigns books. Sources appear as a flat list. Library rows and entries contain no metadata badges. The owner can delete any source they want to exclude; existing campaigns are not changed.
 - **Campaign library**: per-campaign catalog of sources, modifiers, races, traits, skills, spells,
   items, enchantments, active effects, languages, techniques, and styles. It is
   **fully sync-backed**: every member browses it from Dexie (offline too), and
   the owner's creates, edits and deletes go through the outbox (edits are
   whole-entry patches, AGENTS.md S13) with the standard rejection toast and row
   flash. **Restricted** entries remain GM-only across library reads, export,
-  sync and history; existing character snapshots remain usable. The in-app catalog editor (`/campaigns/:id/library`) offers dedicated
-  CRUD forms for all twelve categories, including **languages, techniques and styles**.
-  Owners can author archived Active Effects and conditional declarations while the
-  experiment is disabled; instance management and runtime calculations remain gated.
-  Item controls include optional container, armor, weapon, powerstone and magic-item
-  facets plus attached enchantment levels, notes and independent mechanics snapshots.
-  Unrelated edits preserve imported details and dormant facet values.
-  The dedicated character-sheet Languages and Techniques panels consume their
-  definitions through autocompletes; styles remain library reference packages. Built for
-  libraries with hundreds of entries: each category is one compact table with
-  sortable column headings (device-remembered per campaign and category),
-  light category groups that fold (traits by kind, skills by attribute, spells
-  by college, items by category, languages by spoken/sign form, techniques by
-  default skill, styles by first component skill, enchantments by applicability,
-  active effects by first tag) and a jump strip to any group. Group anchors retain
-  distinct identities for Unicode, case and punctuation variations. Group labels
-  and mobile row metadata wrap long unspaced category names while preserving the
-  count and fold control. Rows show the name, key numbers
-  and a one-line source excerpt that preserves punctuation (including comparison
-  symbols and literal Markdown characters); opening a row renders its full Markdown
-  entry in place. The category chips, search and jump strip stay pinned under
-  the app header when they leave enough room for content; if the toolbar would
-  occupy more than half the visible area below the header, it scrolls with the page.
-  On phones and touch screens the toolbar also scrolls away while editing
-  an entry, so the software keyboard leaves room for the form.
-  Focused library form fields retain their draft and scroll below
-  that toolbar when rotation, viewport resizing, or keyboard focus would conceal
-  the active field. Long rich-text and raw Markdown editors track the editing
-  caret, and form actions reserve the same toolbar offset. On narrow screens the
-  search field and its **Clear search**
-  button wrap together onto a row below the source selector, preserving usable
-  input width. Search matches every word across names, descriptions, sources
-  and categories. `?section=`, `?q=` and `?open=` make a category, search or
-  entry linkable. Drafts survive category switches, searches and folded groups,
-  and a draft the client can already tell is invalid (schema, specialization
-  rule, duplicate name) stays open with the reason. The whole catalog is also
-  **importable/exportable as versioned YAML**
-  for sharing between campaigns. An **Import & export** button on the campaign
-  Library page opens `/campaigns/:id/library-transfer` (Library stays the active
-  workspace destination), which holds whole-library and sourcebook-scoped
-  transfers plus a structured **Edit library package** composer for coordinated
-  changes across categories and optional campaign settings. File import and the
-  composer share one options block (Mode, sourcebook scope, campaign settings).
-  The composer has one category navigator whose rows carry **Include <Category>**
-  switches, with a closed Raw YAML disclosure; excluding a category preserves its
-  baseline rather than implicitly pruning it.
-  Review reuses the file import's graph validation and confirmation, retaining
-  same-campaign enchantment links in staged packages. Long sourcebook selection labels wrap beside their checkboxes within
-  the transfer card. `/library` remains a campaign-switching editor. Import validates the chosen file and shows a confirmation
-  preview before Merge or Replace; Replace never runs on file selection alone.
-  The confirmation keeps incoming counts and replacement consequences readable
-  in a viewport-bounded dialog, with singular and plural counts matching the totals.
-  File and staged-package imports are the one online-only bulk library action; the page pulls their result into
-  Dexie on success.
-  Library skill forms also author first-class free-form/catalog specialization
-  policies and per-catalog-option rule overrides; portable YAML v15 retains them.
-  Technique form explanations for default penalties and level caps wrap within
-  their fields on narrow screens, keeping the examples readable without horizontal scrolling.
+  sync and history; existing character snapshots remain usable.
+  At `/campaigns/:id/library` the categories, a list and one entry sit side by side
+  from 1024px; below that the list and the entry are separate screens. A name opens
+  the entry to read, with its real rules; the pencil edits it. An entry is **edited as
+  the page a book prints**: a name, one line per rule and a description, with no form
+  behind it ([library-entry-text.md](library-entry-text.md)). **Write a rule** starts
+  another line from a list of examples, names are suggested while typing, and wording
+  that is not understood is marked with what to write instead. Reading and editing
+  outline every phrase the app acts on; pressing one shows what it changes, by how much
+  and when ([rules marks](interaction-design.md#rules-marks)). **Save** is always
+  available and lists each problem as a link to its place. One button at the end names
+  what players can do with the entry and opens the choices. **Add and
+  start another** keeps the book and type; an entry's menu offers **Duplicate**, **Add
+  another edition**, **Edit as YAML** and **Delete**. A rule no line can say shows a
+  summary and is edited as YAML.
+  Search covers the open category and links to the matches in the others, and a source
+  filter narrows to one book. Categories list entries under foldable headings where
+  that helps, such as items by category. `?section=`, `?q=`, `?open=` and `?edit=` make
+  every state linkable. Drafts survive switching entries and categories, searching and
+  reloading. **Select** changes the source or player access of several entries, or
+  deletes them, after a review that names every change and what stays as it is; rules
+  that name a moved entry follow it.
+  Owners can write Active Effects while the experiment is disabled; instance
+  management and their calculations remain gated.
+  The character-sheet Languages and Techniques panels consume their definitions
+  through autocompletes; styles remain library reference packages. See
+  [interaction-design.md](interaction-design.md#campaign-library-workspace).
+  The whole catalog is also **importable/exportable as versioned YAML**
+  for sharing between campaigns. **Import & export** in the Library menu
+  opens `/campaigns/:id/library-transfer` (Library stays the active
+  workspace destination), which transfers the whole library or chosen sourcebooks,
+  optionally with campaign settings on import. Import validates the chosen file and
+  shows a confirmation that names what will be added, changed and removed before Merge
+  or Replace; choosing a file alone never imports it. File import is the one
+  online-only bulk library action; the page pulls its result into Dexie on success.
 - **Group gear** (`/campaigns/:id/group-gear`): an optional campaign-owned shared
   inventory, enabled by **Campaign settings → Rules → House rules → General → Enable
   group gear** (off for None, on for J Talisar including campaigns without a stored
@@ -1530,6 +1513,9 @@ src/
                  anonymous /share/{token} page), preview — the guest-session entry). campaignLibrary.ts is now a thin factory wiring:
                  campaignLibraryEntities.ts (per-entity-kind config: schemas,
                  DTO/insert/update mappers, natural key) and
+                 campaignLibraryText.ts (entries as printed lines, for agents),
+                 campaignLibraryLines.ts (line reference),
+                 campaignLibraryDescriptions.ts (agent-facing descriptions),
                  campaignLibraryCrud.ts (generic POST/PATCH/DELETE route
                  registration + YAML upsert-by-key loop) consumed once per
                  entity kind.
@@ -1539,7 +1525,8 @@ src/
     oauth/       client configuration sync, PKCE authorization/grants,
                  opaque token rotation/revocation, discovery + consent routes
     mcp/         exact operation manifest/catalog, SDK transport, checked
-                 snapshot, same-process shared-handler executor, and MCP Apps resource discovery
+                 snapshot, same-process shared-handler executor, workflow skills (skills.ts),
+                 and MCP Apps resource discovery
     services/preview/  Read-only guest preview: guestAccess (the guest route
                  allow-list gate mounted before every router) and provision
                  (builds the preview campaign under system accounts)
@@ -1579,25 +1566,26 @@ src/
                  campaigns, encounters, library, log, settings, history, home)
       campaigns/ Campaign workspace identity/navigation, overview, scoped
                  Log/Library/Import & export/History/Encounters routes, and GM dashboard
-      library/   LibraryPage (catalog and transfer views, sticky category/search
-                 toolbar, URL state), LibrarySection (generic sortable, grouped,
-                 foldable table with memoized expandable rows),
-                 sections/*Section (per-category columns, groups, details and
-                 form wiring), useLocalLibrary (Dexie reads + local-first
-                 outbox mutations with pre-enqueue validation),
-                 libraryTablePreferences, useLibraryGroupFolds, librarySearch
-                 (cached human-readable-field matcher), plus EffectsEditor, the
-                 reusable ordered effect authoring UI shared with
-                 character-owned trait mechanics,
-                 LibraryEntryEditor (working draft, validation, raw YAML,
-                 close, discard and save actions),
-                 LibraryEntryFields and StructuredFields (grouped domain controls
-                 and recursive schema controls), EditorValidity (nested draft
-                 validation and explicit-removal cleanup), editorSchema/libraryEditorSchemas
-                 (runtime schema helpers and category mapping),
-                 LibraryAuthoringContext/SourcebooksContext (campaign references),
-                 LibraryPackageEditor (staged multi-category transfer authoring)
-      help/      CampaignLibraryHelpPage and campaign-library.md (in-app authoring guide)
+      library/   LibraryPage (categories, list and entry, search, selection, URL state),
+                 LibraryList (grouped, foldable rows), librarySections (names, headings
+                 and row facts of each category), EntryView (reading), EntryEditor
+                 (editing as printed lines, Save, YAML), MarkedText (outlined rules and
+                 their popover), RuleParts (what a rule means), RuleLine (one line with
+                 marks and name suggestions), WriteRule (starts a line), AccessMenu,
+                 CoverageFigure (body figure for Covers), ActionMenu, entryDraft (draft
+                 fields, YAML form, copies, upgrade of older drafts), entrySummaries,
+                 useEntryContext (names and books for the line reader), BulkReview and
+                 libraryBulk (reviewed changes to selected entries), LibraryTransfer,
+                 LibraryImportOptions and libraryImportReview (YAML import and export),
+                 useLocalLibrary (Dexie reads + local-first outbox mutations with
+                 pre-enqueue validation), useLibraryGroupFolds, librarySearch
+                 (cached human-readable-field matcher), editorSchema, libraryFormErrors,
+                 PricingResolver and RepriceEntry (purchases on the sheet), EffectsEditor
+                 (row editor for a character's own trait effects), ActiveEffectForm (an
+                 effect for one character, on EntryEditor), LibrarySkillDetails and
+                 RaceSummary (read-only cards for MCP Apps and the race dialog)
+      help/      CampaignLibraryHelpPage and campaign-library.md (in-app authoring guide),
+                 LibraryLineReference (every line with examples, from entryText)
       characters/CharacterCard.tsx  Shared character cards for the listing/home, campaign roster and GM dashboard
       characters/SheetNavigation.tsx  Responsive desktop dock/mobile flower navigation
       characters/joinCharacterMechanics.ts, mechanicsUnavailableReason.ts and MechanicsUnavailable.tsx  Owned rule joins and named calculation blockers shared by player and GM views
@@ -1679,11 +1667,6 @@ src/
     features/settings/ExperimentalFeaturesSection.tsx  Account-wide MCP UI opt-in
     lib/desktopNotifications.ts  Per-user browser opt-in, permission and delivery deduplication
     lib/editingFocusBounds.ts  Rich-text selection and textarea caret geometry for library focus scrolling
-    features/library/  CalculationEditor, PricingResolver, RepriceEntry, WeaponModesEditor,
-                 LibraryMetadataEditor, LibraryAdvancedFields, SkillRequirementsEditor,
-                 ArmorFacetEditor, ItemEnchantmentEditor, LibraryPackagesForms (language/technique/style adapters),
-                 libraryFormErrors and source/modifier CatalogSection; category form files (Trait/Skill/Spell/Item/Enchantment/
-                 ActiveEffect/RaceForm) adapt the shared complete editor for the sync-backed library sections
     components/ui/Table.tsx  Default-enabled client-only column filter framework:
                  Table, TableHeader, TableBody/TableRow, source-value labels,
                  grouped row hiding, portaled value checklist and persistence
@@ -1749,6 +1732,12 @@ src/
                    conditions (snake_case
                    condition normalization, tolerant of legacy Capitalized
                    entries))
+     domain/entryText/  Library entries as printed lines: contract, sections (every line of each
+                 category), entryText (whole entries and documents) and one file or folder per
+                 kind of line; ruleText.ts beside it reads defaults, prerequisites, trait costs
+                 and attacks. See library-entry-text.md
+     domain/libraryReferences.ts, libraryGraph.ts, libraryIdentity.ts, rowKey.ts  References that
+                 follow a moved entry, whole-library validation, natural keys, unused row keys
     constants/   attributes, skills, traits, combat (postures, common
                  conditions, maneuvers), hitLocations (+ aim penalties),
                  magic

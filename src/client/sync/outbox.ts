@@ -375,7 +375,11 @@ async function compositionOrderTime(characterId: string, at: string): Promise<st
   ).toISOString();
 }
 
-async function coalesceSameKeyOps(dupes: readonly OutboxEntry[]): Promise<{
+async function coalesceSameKeyOps(
+  dupes: readonly OutboxEntry[],
+  /** An earlier op the newer one cannot stand in for. */
+  mustKeep: (op: OutboxEntry) => boolean = () => false,
+): Promise<{
   coalescable: OutboxEntry[];
   carriedPrev: { value: unknown } | undefined;
   predecessorClientOpId: string | undefined;
@@ -389,6 +393,7 @@ async function coalesceSameKeyOps(dupes: readonly OutboxEntry[]): Promise<{
     dupes
       .filter(
         (d) =>
+          mustKeep(d) ||
           mixed.some(
             (other) =>
               other.fieldPath !== d.fieldPath &&
@@ -467,6 +472,8 @@ export interface EnqueueEntityPatchArgs {
    * stale-base resend. Normally read from the coalesced root or local row.
    */
   readonly prevValue?: Record<string, unknown> | undefined;
+  /** Fields of the baseline that an earlier queued edit will have changed (`localSettledPrev`). */
+  readonly settledPrev?: (baseline: unknown) => Readonly<Record<string, unknown>>;
   readonly baseRevision?: number | undefined;
   readonly humanName?: string | undefined;
   readonly batchId?: string | undefined;
@@ -490,12 +497,24 @@ export async function enqueueEntityPatch(args: EnqueueEntityPatchArgs): Promise<
     const dupes = (await db.outbox.where('coalesceKey').equals(ckey).toArray()).filter(
       (op) => op.command === 'patch' && op.fieldPath === undefined,
     );
-    const { carriedPrev, predecessorClientOpId } = await coalesceSameKeyOps(dupes);
+    // A patch may name only some fields (bulk changes do). It replaces an
+    // earlier one only when it restates all of them; otherwise that one stays
+    // queued ahead of it, in its place among other entries' edits. A retained
+    // edit whose book key never resolved can never be sent, so it is replaced.
+    const { carriedPrev, predecessorClientOpId } = await coalesceSameKeyOps(
+      dupes,
+      (op) =>
+        !op.localSourceMigrationUnknown &&
+        !Object.keys(op.attemptedValue as Record<string, unknown>).every((key) =>
+          Object.hasOwn(args.attemptedValue, key),
+        ),
+    );
     const now = await afterInventoryBarriers(
       args.entityClass === 'character_inventory' ? args.characterId : undefined,
       await nextPatchTime(args.entityId),
     );
     await table.put({ ...current, ...args.attemptedValue, updatedAt: now });
+    const prevValue = args.prevValue ?? (carriedPrev ? carriedPrev.value : current);
     await db.outbox.add({
       clientOpId: newClientId(),
       entityClass: args.entityClass,
@@ -503,7 +522,8 @@ export async function enqueueEntityPatch(args: EnqueueEntityPatchArgs): Promise<
       command: 'patch',
       coalesceKey: ckey,
       attemptedValue: args.attemptedValue,
-      prevValue: args.prevValue ?? (carriedPrev ? carriedPrev.value : current),
+      prevValue,
+      ...(args.settledPrev ? { localSettledPrev: args.settledPrev(prevValue) } : {}),
       baseRevision: args.baseRevision ?? (current.revision === -1 ? undefined : current.revision),
       parentId,
       validationVersion: 1,
@@ -783,7 +803,11 @@ export async function enqueueDelete(args: EnqueueDeleteArgs): Promise<void> {
   });
 }
 
-/** Delete one gesture's entities atomically and retain one history batch id. */
+/**
+ * Delete one gesture's entities atomically and retain one history batch id.
+ * They replay in the given order even within one millisecond: a rule must be
+ * gone before the entry it refers to.
+ */
 export async function enqueueDeletes(args: readonly EnqueueDeleteArgs[]): Promise<void> {
   assertWritableSession();
   if (args.length === 0) return;
@@ -791,18 +815,28 @@ export async function enqueueDeletes(args: readonly EnqueueDeleteArgs[]): Promis
   const batchId = args.length > 1 ? newBatchId() : undefined;
   const stores = args.flatMap((entry) => storesForOp(entry.entityClass).map((store) => store.name));
   await db.transaction('rw', [db.outbox, ...stores], async () => {
+    let previous = 0;
     for (const entry of args)
-      await enqueueDeleteInTransaction({ ...entry, batchId: entry.batchId ?? batchId });
+      previous = await enqueueDeleteInTransaction(
+        { ...entry, batchId: entry.batchId ?? batchId },
+        previous + 1,
+      );
   });
 }
 
-async function enqueueDeleteInTransaction(args: EnqueueDeleteArgs): Promise<void> {
+/** Returns the enqueue time, which is at least `earliest` (epoch milliseconds). */
+async function enqueueDeleteInTransaction(args: EnqueueDeleteArgs, earliest = 0): Promise<number> {
   const db = getLocalDb();
   const now = await afterInventoryBarriers(
     args.entityClass === 'character_inventory' ? args.characterId : undefined,
-    args.entityClass === 'campaign_shared_item'
-      ? await nextPatchTime(args.entityId)
-      : new Date().toISOString(),
+    new Date(
+      Math.max(
+        earliest,
+        args.entityClass === 'campaign_shared_item'
+          ? Date.parse(await nextPatchTime(args.entityId))
+          : Date.now(),
+      ),
+    ).toISOString(),
   );
   const prevValue =
     args.prevValue === undefined
@@ -849,6 +883,7 @@ async function enqueueDeleteInTransaction(args: EnqueueDeleteArgs): Promise<void
   }
   await applyLocalDelete(args.entityClass, args.entityId);
   await db.outbox.add(op);
+  return Date.parse(now);
 }
 
 async function readLocalEntity(entityClass: EntityClass, entityId: string): Promise<unknown> {

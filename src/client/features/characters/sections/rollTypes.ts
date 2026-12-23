@@ -7,8 +7,9 @@ import type { DamageDice } from '../../../../shared/constants/damage.ts';
 import type { HitLocation } from '../../../../shared/constants/hitLocations.ts';
 import type { ManaLevel } from '../../../../shared/constants/magic.ts';
 import type { ResolvedRangedRange } from '../../../../shared/domain/rangedRange.ts';
-import type { RuleContext } from '../../../../shared/domain/skillProcedures.ts';
-import type { SkillAction, SkillModifierRule } from '../../../../shared/schemas/skillProcedures.ts';
+import type { RollNumbers } from '../../../../shared/domain/rollSituations.ts';
+import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
+import type { SkillAction } from '../../../../shared/schemas/skillProcedures.ts';
 
 export interface RollPreset {
   readonly label: string;
@@ -33,17 +34,27 @@ export interface AttackRollSpec {
   readonly defaultLocation?: HitLocation;
 }
 
+/** What a roll is made with, worked out from one state of the sheet. */
+export interface SheetNumbers extends RollNumbers {
+  readonly attack?: AttackRollSpec;
+  readonly damage?: DamageRollSpec | null;
+}
+
 export interface RollRequest {
   /** Defense rolls may continue a failed check into the incoming-damage dialog. */
   readonly onIncomingDamage?: () => void;
-  readonly rules?: readonly SkillModifierRule[];
-  readonly ruleContext?: RuleContext;
+  /** The same roll on another state of the sheet, so situations can be offered. */
+  readonly from?: (detail: CharacterDetail) => SheetNumbers;
+  /** An active defense uses half a skill; it is not a roll of that skill. */
+  readonly defense?: true;
+  /** What is pressed in an attack stays pressed in the damage roll of the same name. */
+  readonly carries?: string;
   readonly action?: SkillAction;
   /** Spell checks apply the ambient mana's failure consequences. */
   readonly spellManaLevel?: ManaLevel;
   readonly label: string;
-  /** Ignored when `damage` is present. */
-  readonly baseTarget: number;
+  /** Ignored when `damage` is present. Null while only a situation gives a level. */
+  readonly baseTarget: number | null;
   readonly presets?: readonly RollPreset[];
   readonly attack?: AttackRollSpec;
   /** Present => the sheet rolls damage dice instead of 3d6-vs-target. */

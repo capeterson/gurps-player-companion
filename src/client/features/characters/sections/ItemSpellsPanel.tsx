@@ -206,7 +206,7 @@ export function ItemSpellsPanel({
         />
       )}
       {roll && manaKnown && (
-        <RollSheet request={roll} characterId={character.id} onClose={() => setRoll(null)} />
+        <RollSheet request={roll} character={character} onClose={() => setRoll(null)} />
       )}
     </section>
   );

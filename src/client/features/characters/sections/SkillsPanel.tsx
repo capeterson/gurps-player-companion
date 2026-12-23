@@ -7,6 +7,7 @@ import {
   librarySkillCopyNotes,
   resolveLibrarySkillSpecialization,
 } from '../../../../shared/domain/librarySkillSpecializations.ts';
+import { canGainLevel } from '../../../../shared/domain/rollSituations.ts';
 import type { LibrarySkillOut } from '../../../../shared/schemas/campaignLibrary.ts';
 import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
 import { libraryMechanics } from '../../../../shared/schemas/libraryMechanics.ts';
@@ -21,8 +22,8 @@ import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../../hooks/useDraftField.ts';
 import { LibraryMechanicsNote } from './LibraryMechanicsNote.tsx';
 import { RollSheet } from './RollSheet.tsx';
+import { ProseActionPreview } from './SkillActionDetails.tsx';
 import { SkillPointsBreakdown } from './SkillPointsBreakdown.tsx';
-import { ProseActionPreview } from './SkillRulePreview.tsx';
 import { ModifierBreakdownContent, skillEffectsForRow } from './combat/weaponEffectView.tsx';
 import { ENTRY_EDIT_BUTTON_CLASS, ENTRY_NAME_BUTTON_CLASS } from './entryRowControls.ts';
 import type { RollRequest } from './rollTypes.ts';
@@ -493,6 +494,8 @@ interface SkillRowProps {
   onMode: (mode: SkillRowMode) => void;
   onRoll: (req: RollRequest) => void;
   effects: CharacterDetail['effects'];
+  /** Without a level, but a situation would give one. */
+  gainsLevel: boolean;
 }
 
 function SkillModifierTooltip({
@@ -507,11 +510,16 @@ function SkillModifierTooltip({
   finalValue: number | null;
 }) {
   if (effects.length === 0) return null;
+  // Amber is for a boost that will end: a situation that is on, or a timed effect.
+  const raised = effects.some(
+    ({ value, conditionGroup, sourceKind }) =>
+      value > 0 && (conditionGroup !== undefined || sourceKind === 'active_effect'),
+  );
   return (
     <InfoTooltip
       ariaLabel={`View ${displayName} modifiers`}
       side="bottom"
-      triggerClassName="num shrink-0 cursor-help rounded border border-warning px-1 text-[10px] text-warning transition-colors hover:bg-warning/10 focus-visible:outline-2 focus-visible:outline-primary"
+      triggerClassName={`num shrink-0 cursor-help rounded border px-1 text-[10px] transition-colors focus-visible:outline-2 focus-visible:outline-primary ${raised ? 'border-warning text-warning hover:bg-warning/10' : 'border-base-content/20 text-muted hover:text-base-content'}`}
       content={
         <div>
           <div className="label-eyebrow mb-2">{displayName} modifiers</div>
@@ -532,9 +540,11 @@ function SkillModifierTooltip({
 function SkillConfiguredDetails({
   skill,
   displayName,
+  gainsLevel,
   onRoll,
 }: {
   skill: SkillOut;
+  gainsLevel: boolean;
   displayName: string;
   onRoll: (req: RollRequest) => void;
 }) {
@@ -548,19 +558,23 @@ function SkillConfiguredDetails({
             <div key={action.id} className="rounded border border-base-300 p-2">
               <p>{action.label}</p>
               <p className="text-xs">{action.sourceText}</p>
-              {skill.actionTargets?.[action.id] != null ? (
+              {skill.actionTargets?.[action.id] != null ||
+              (gainsLevel && action.roll?.basis === 'skill') ? (
                 <button
                   type="button"
                   className="btn btn-sm"
                   onClick={() =>
                     onRoll({
                       label: `${displayName}: ${action.label}`,
-                      baseTarget: skill.actionTargets?.[action.id] ?? 0,
-                      rules: (skill.procedures?.modifiers ?? []).filter(
-                        (rule) => rule.appliesTo !== 'base_level',
-                      ),
-                      ruleContext: skill.procedureContext ?? {},
+                      baseTarget: skill.actionTargets?.[action.id] ?? null,
                       action,
+                      from: (detail) => {
+                        const rolled = detail.skills.find(({ id }) => id === skill.id);
+                        return {
+                          target: rolled?.actionTargets?.[action.id] ?? null,
+                          skill: rolled,
+                        };
+                      },
                     })
                   }
                 >
@@ -571,11 +585,7 @@ function SkillConfiguredDetails({
                   <p className="text-xs">
                     Prose-only or roll basis unavailable. {action.roll?.notes}
                   </p>
-                  <ProseActionPreview
-                    action={action}
-                    source={displayName}
-                    context={skill.procedureContext ?? {}}
-                  />
+                  <ProseActionPreview action={action} context={skill.procedureContext ?? {}} />
                 </>
               )}
             </div>
@@ -594,7 +604,16 @@ function SkillConfiguredDetails({
   );
 }
 
-function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects }: SkillRowProps) {
+function SkillRow({
+  characterId,
+  skill,
+  canWrite,
+  mode,
+  onMode,
+  onRoll,
+  effects,
+  gainsLevel,
+}: SkillRowProps) {
   const displayName = skillDisplayName(skill.name, skill.specialization);
   const bonusEffects = skillEffectsForRow(effects, skill.name, skill.specialization);
   const modifierTooltip = (
@@ -764,14 +783,15 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
                   ? `Base ${skill.level} + ${skill.effectiveLevel - skill.level} from trait effects`
                   : undefined
             }
+            opensWithoutLevel={gainsLevel}
             onRoll={(level) =>
               onRoll({
                 label: displayName,
                 baseTarget: level,
-                rules:
-                  skill.procedures?.modifiers.filter((rule) => rule.appliesTo !== 'base_level') ??
-                  [],
-                ruleContext: skill.procedureContext ?? {},
+                from: (detail) => {
+                  const rolled = detail.skills.find(({ id }) => id === skill.id);
+                  return { target: rolled?.effectiveLevel ?? rolled?.level ?? null, skill: rolled };
+                },
               })
             }
           />
@@ -885,6 +905,7 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
                       <SkillConfiguredDetails
                         skill={skill}
                         displayName={displayName}
+                        gainsLevel={gainsLevel}
                         onRoll={onRoll}
                       />
                     </div>
@@ -911,7 +932,12 @@ function SkillRow({ characterId, skill, canWrite, mode, onMode, onRoll, effects 
                 )}
                 {skill.notes && <Markdown source={skill.notes} />}
                 {hasConfiguredRules && (
-                  <SkillConfiguredDetails skill={skill} displayName={displayName} onRoll={onRoll} />
+                  <SkillConfiguredDetails
+                    skill={skill}
+                    displayName={displayName}
+                    gainsLevel={gainsLevel}
+                    onRoll={onRoll}
+                  />
                 )}
               </div>
             )}
@@ -1147,6 +1173,7 @@ function SkillsTable({
                     }
                     onRoll={setRollRequest}
                     effects={character.effects}
+                    gainsLevel={canGainLevel(character, skill)}
                   />
                 );
               })}
@@ -1173,7 +1200,7 @@ function SkillsTable({
       {rollRequest && (
         <RollSheet
           request={rollRequest}
-          characterId={character.id}
+          character={character}
           onClose={() => setRollRequest(null)}
         />
       )}

@@ -6,7 +6,6 @@ import { type CharacterAttrs, computeDerived } from './characterCalc.ts';
 import {
   type CharacterTraitWithEffects,
   applyEffectsToAttrs,
-  distinctConditionGroups,
   resolveEffects,
   resolveWeaponEffectMatches,
   skillBonusFor,
@@ -216,7 +215,7 @@ library:
     ];
     const out = resolveEffects(traits, [], new Set());
     expect(out[0]?.active).toBe(false);
-    const out2 = resolveEffects(traits, [], new Set(['pain']));
+    const out2 = resolveEffects(traits, [], new Set(['pain_related_fright_check']));
     expect(out2[0]?.active).toBe(true);
   });
 
@@ -393,47 +392,6 @@ describe('skillBonusFor', () => {
     expect(skillBonusFor('Stealth', offEff).total).toBe(0);
     const onEff = resolveEffects(traits, [], new Set(['urban']));
     expect(skillBonusFor('Stealth', onEff).total).toBe(1);
-  });
-});
-
-describe('distinctConditionGroups', () => {
-  it('returns the unique set of group keys with labels and active flags', () => {
-    const traits = [
-      trait('t1', 'Acute Vision', 3, [
-        {
-          target: 'per',
-          value: 1,
-          scaling: 'per_level',
-          conditionGroup: 'vision',
-          conditionLabel: 'Vision-based Per roll',
-        },
-      ]),
-      trait('t2', 'High Pain Threshold', null, [
-        {
-          target: 'fright_check',
-          value: 3,
-          scaling: 'flat',
-          conditionGroup: 'pain',
-          conditionLabel: 'Pain-related fright check',
-        },
-      ]),
-    ];
-    const eff = resolveEffects(traits, [], new Set(['vision']));
-    const groups = distinctConditionGroups(eff);
-    expect(groups.map((g) => g.group).sort()).toEqual(['pain', 'vision']);
-    const vision = groups.find((g) => g.group === 'vision');
-    const pain = groups.find((g) => g.group === 'pain');
-    expect(vision?.label).toBe('Vision-based Per roll');
-    expect(vision?.active).toBe(true);
-    expect(pain?.active).toBe(false);
-  });
-
-  it('omits unconditional effects', () => {
-    const traits = [
-      trait('t1', 'Combat Reflexes', null, [{ target: 'dodge', value: 1, scaling: 'flat' }]),
-    ];
-    const eff = resolveEffects(traits, [], new Set());
-    expect(distinctConditionGroups(eff)).toHaveLength(0);
   });
 });
 

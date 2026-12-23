@@ -1,5 +1,5 @@
 import { useParams } from 'react-router-dom';
-import { LibraryPage } from '../library/LibraryPage.tsx';
+import { LibraryTransfer } from '../library/LibraryTransfer.tsx';
 import { CampaignWorkspaceHeader } from './CampaignWorkspaceHeader.tsx';
 import { useCampaignWorkspace } from './useCampaignWorkspace.ts';
 
@@ -13,7 +13,7 @@ export function CampaignLibraryTransferPage() {
   return (
     <div className="mx-auto max-w-[96rem] space-y-6">
       <CampaignWorkspaceHeader campaignId={id} workspace={workspace} />
-      <LibraryPage campaignId={id} transferOnly />
+      <LibraryTransfer campaignId={id} />
     </div>
   );
 }

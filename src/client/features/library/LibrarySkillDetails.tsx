@@ -17,11 +17,9 @@ export function librarySkillMeta(
 /** Definition presentation shared by the campaign library and focused MCP cards. */
 export function LibrarySkillDetails({
   skill,
-  activeEffectsSnapshot,
   showSource = true,
 }: {
   skill: LibrarySkillOut;
-  activeEffectsSnapshot?: boolean | undefined;
   showSource?: boolean;
 }) {
   return (
@@ -46,11 +44,7 @@ export function LibrarySkillDetails({
       {skill.defaults?.some((rule) => (rule.conditions?.length ?? 0) > 0) && (
         <p className="text-xs text-info">Includes conditional default candidates</p>
       )}
-      <MechanicalEffectList
-        effects={skill.effects}
-        campaignId={skill.campaignId}
-        activeEffectsSnapshot={activeEffectsSnapshot}
-      />
+      <MechanicalEffectList effects={skill.effects} />
     </>
   );
 }

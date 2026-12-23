@@ -49,7 +49,7 @@
     "@fontsource/im-fell-english": "^5.2.6",
     "@hono/zod-openapi": "^1.6.4",
     "@modelcontextprotocol/ext-apps": "2.0.3",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.6.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/sdk-node": "^0.301.0",
     "@simplewebauthn/server": "^14.0.1",
@@ -87,6 +87,7 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
     "@hono/vite-dev-server": "^0.25.3",
+    "@modelcontextprotocol/client": "2.6.0",
     "@playwright/test": "^1.49.0",
     "@tailwindcss/vite": "^4.0.0",
     "@testing-library/jest-dom": "^6.6.0",

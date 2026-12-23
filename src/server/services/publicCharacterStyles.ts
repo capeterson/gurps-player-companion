@@ -101,6 +101,8 @@ h3 { font-size: .9375rem; font-weight: 650; margin-block-end: .35rem; }
 .stats dt { color: var(--muted); font-size: .8125rem; }
 .stats dd { margin: 0; font-size: 1.2rem; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; }
 .stats.small dd { font-size: .9375rem; font-weight: 600; }
+.stats div:has(.alt) { grid-column: span 2; }
+.stats dd .alt { display: block; font-size: .8125rem; font-weight: 500; color: var(--muted); }
 .strip { margin-block-start: 1rem; padding-block-start: .65rem; border-block-start: 1px solid var(--rule); }
 .strip .stats { margin-block-start: .35rem; }
 .status { margin-block-start: .5rem; }

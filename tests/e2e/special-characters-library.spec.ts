@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { selectCharacterSection } from './character-navigation.ts';
+import { entryRow } from './library-editor';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const PASSWORD = 'CorrectHorseBatteryStaple1';
@@ -22,7 +23,7 @@ async function createLibrarySpell(
   return (await response.json()) as { id: string };
 }
 
-test('library preserves special text and each Unicode group jump reaches its own group', async ({
+test('library preserves special text and Unicode group folds affect only their own group', async ({
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
@@ -52,8 +53,6 @@ test('library preserves special text and each Unicode group jump reaches its own
   const canary = '<img src=x onerror="window.__gpcCanary=1">';
   const visibleName = `Spell "quotes" & <angle> \\ % _ # café 東京 אבג 😀 ${canary}`;
   const visibleDescription = `Damage > 10; HP < 5; **Bold** & "quotes" \\ % _ # café 東京 אבג 😀`;
-  // Collapsed rows strip Markdown strong markers from the excerpt.
-  const collapsedDescription = `Damage > 10; HP < 5; Bold & "quotes" \\ % _ # café 東京 אבג 😀`;
   const { id: librarySpellId } = await createLibrarySpell(page, campaignId, {
     key: 'qa-special-text',
     name: visibleName,
@@ -67,8 +66,7 @@ test('library preserves special text and each Unicode group jump reaches its own
     extraction: { rawText: canary, reviewNotes: 'metadata & accents café 東京 אבג 😀' },
   });
 
-  // These groups ensure the last college sits far enough down the page to
-  // make a wrong getElementById target visible in browser geometry.
+  // Similar Unicode college names must retain independent group controls.
   for (let index = 0; index < 16; index += 1) {
     await createLibrarySpell(page, campaignId, {
       key: `qa-college-${String(index).padStart(2, '0')}`,
@@ -129,7 +127,6 @@ test('library preserves special text and each Unicode group jump reaches its own
   await expect(page.getByRole('button', { name: visibleName, exact: true })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.getByText(collapsedDescription, { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: visibleName, exact: true })).toBeVisible({
     timeout: 30_000,
@@ -140,46 +137,34 @@ test('library preserves special text and each Unicode group jump reaches its own
   await spellSearch.fill('');
   const headings = page.locator('.library-group-heading');
   await expect(headings).toHaveCount(19);
-  const ids = await headings.evaluateAll((nodes) => nodes.map((node) => node.id));
-  expect(new Set(ids).size).toBe(ids.length);
-
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  const fireJump = page
-    .getByRole('navigation', { name: 'Jump to spell group' })
-    .getByRole('button', { name: /^🔥 8$/ });
-  await fireJump.click();
-  const fireHeading = headings.filter({ hasText: /^🔥\s*8$/ });
-  await expect
-    .poll(async () => {
-      const target = await fireHeading.boundingBox();
-      const toolbar = await page.locator('.library-toolbar').boundingBox();
-      return target && toolbar ? target.y - (toolbar.y + toolbar.height) : Number.NEGATIVE_INFINITY;
-    })
-    .toBeGreaterThan(0);
-  const geometry = await fireHeading.evaluate((target) => {
-    const toolbar = document.querySelector('.library-toolbar');
-    const header = document.querySelector('.app-header');
-    return {
-      targetTop: target.getBoundingClientRect().top,
-      toolbarBottom: toolbar?.getBoundingClientRect().bottom ?? 0,
-      headerBottom: header?.getBoundingClientRect().bottom ?? 0,
-      visible:
-        target.getBoundingClientRect().bottom > 0 &&
-        target.getBoundingClientRect().top < innerHeight,
-    };
-  });
-  expect(geometry.visible).toBe(true);
-  expect(geometry.targetTop).toBeGreaterThan(geometry.toolbarBottom);
-  expect(geometry.targetTop - geometry.toolbarBottom).toBeLessThan(24);
-  expect(geometry.toolbarBottom).toBeGreaterThan(geometry.headerBottom);
+  const fire = page.getByRole('region', { name: '🔥', exact: true });
+  const cjk = page.getByRole('region', { name: '火', exact: true });
+  const fireFold = fire.getByRole('button', { name: /^🔥(?: \d+)?$/ });
+  const cjkFold = cjk.getByRole('button', { name: /^火(?: \d+)?$/ });
+  await fireFold.click();
+  await expect(fireFold).toHaveAttribute('aria-expanded', 'false');
+  await expect(entryRow(page, 'Emoji college spell')).toHaveCount(0);
+  await expect(entryRow(page, visibleName)).toBeVisible();
+  await cjkFold.click();
+  await expect(cjkFold).toHaveAttribute('aria-expanded', 'false');
+  await expect(entryRow(page, visibleName)).toHaveCount(0);
+  await fire.getByRole('button', { name: /^🔥/ }).click();
+  await expect(entryRow(page, 'Emoji college spell')).toBeVisible();
+  await expect(entryRow(page, visibleName)).toHaveCount(0);
+  await cjk.getByRole('button', { name: /^火/ }).click();
+  await expect(entryRow(page, visibleName)).toBeVisible();
+  await page.reload();
+  await expect(entryRow(page, 'Emoji college spell')).toBeVisible({ timeout: 30_000 });
+  await expect(entryRow(page, visibleName)).toBeVisible();
+  await fire.getByRole('heading').scrollIntoViewIfNeeded();
   await captureReviewScreenshot(page, {
-    path: testInfo.outputPath('special-library-group-jump.png'),
+    path: testInfo.outputPath('special-library-group-folds.png'),
   });
 
   await page.getByRole('button', { name: visibleName, exact: true }).click();
-  await expect(page.locator('.markdown-body')).toContainText(
-    `Damage > 10; HP < 5; Bold & "quotes" \\ % _ # café 東京 אבג 😀`,
-  );
+  await expect(
+    page.getByRole('article', { name: visibleName, exact: true }).locator('.markdown-body'),
+  ).toContainText(`Damage > 10; HP < 5; Bold & "quotes" \\ % _ # café 東京 אבג 😀`);
   const renderedSafety = await page.evaluate(() => ({
     canary: (window as Window & { __gpcCanary?: number }).__gpcCanary ?? null,
     injectedImages: document.querySelectorAll('img[src="x"][onerror]').length,
@@ -245,7 +230,7 @@ test('library preserves special text and each Unicode group jump reaches its own
   await page.goto(`/characters/${characterId}`);
   await selectCharacterSection(page, 'Magic');
   await page.getByRole('button', { name: '+ Add spell', exact: true }).click();
-  const spellInput = page.getByRole('textbox', { name: 'Spell' });
+  const spellInput = page.getByRole('combobox', { name: 'Spell' });
   await spellInput.fill(visibleName);
   const option = page.getByRole('option').filter({ hasText: visibleName });
   await expect(option).toBeVisible({ timeout: 15_000 });

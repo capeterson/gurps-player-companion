@@ -1,5 +1,17 @@
 import { expect, test } from '@playwright/test';
+import { parse } from 'yaml';
 import { selectCharacterSection } from './character-navigation';
+import {
+  addEntry,
+  chooseAction,
+  editEntry,
+  entryRow,
+  line,
+  nameField,
+  saveEntry,
+  storedEntry,
+  writeRule,
+} from './library-editor';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const suffix = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -50,7 +62,7 @@ test('race choice previews safely and campaign race definitions support UI CRUD'
   });
 
   await page.goto(`/campaigns/${campaign.id}/library?section=races`);
-  await expect(page.getByRole('button', { name: '+ Add race', exact: true })).toBeVisible({
+  await expect(page.getByRole('button', { name: 'Add race', exact: true })).toBeVisible({
     timeout: 30_000,
   });
 
@@ -58,61 +70,16 @@ test('race choice previews safely and campaign race definitions support UI CRUD'
   const variantName =
     'Northwood caste with a long ceremonial name to exercise narrow viewport wrapping';
   const lensName = 'Synthetic Night Sight lens with a long title for mobile wrapping';
-  await page.getByRole('button', { name: '+ Add race', exact: true }).click();
-  const raceNameField = page.locator('[data-field-path="name"]');
+  const raceEntry = await addEntry(page, 'race');
+  const raceNameField = nameField(raceEntry);
   await raceNameField.fill(raceName);
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Racial profile and options/ })
-    .click();
-  await page.locator('[data-field-path="points"]').fill('25');
-  await page.getByRole('button', { name: 'Add specific traits', exact: true }).click();
-  const racialTrait = page.getByRole('group', { name: 'Specific traits 1' });
-  await racialTrait.locator('[data-field-path="traits.0.name"]').fill('Acute Vision');
-  await racialTrait.locator('[data-field-path="traits.0.points"]').fill('2');
-  await racialTrait.getByText('Repair reference key').click();
-  await racialTrait.locator('[data-field-path="traits.0.key"]').fill('acute-vision');
-  await page.getByRole('button', { name: 'Add variants', exact: true }).click();
-  const variantGroup = page.getByRole('group', { name: 'Variants 1' });
-  await variantGroup.locator('[data-field-path="variants.0.name"]').fill(variantName);
-  await variantGroup.getByText('Repair reference key').first().click();
-  await variantGroup.locator('[data-field-path="variants.0.key"]').fill('northwood');
-  await variantGroup.locator('[data-field-path="variants.0.points"]').fill('30');
-  await variantGroup.getByLabel('Attribute adjustments setting').selectOption('value');
-  await variantGroup.getByLabel('ST setting').selectOption('value');
-  await variantGroup.locator('[data-field-path="variants.0.attributeModifiers.st"]').fill('1');
-  await variantGroup.getByRole('button', { name: 'Add features', exact: true }).click();
-  await variantGroup
-    .locator('[data-field-path="variants.0.features.0"]')
-    .fill(
-      'A ceremonial forest tradition described with enough synthetic detail to confirm preview text wraps cleanly on a phone.',
-    );
-  await variantGroup.getByRole('button', { name: 'Add skills', exact: true }).click();
-  const racialSkillFields = variantGroup.getByRole('group', { name: 'Skills 1' });
-  await racialSkillFields
-    .locator('[data-field-path="variants.0.skills.0.name"]')
-    .fill('Forest Lore');
-  await racialSkillFields.getByText('Repair reference key').click();
-  await racialSkillFields
-    .locator('[data-field-path="variants.0.skills.0.key"]')
-    .fill('forest-lore');
-  await racialSkillFields.locator('[data-field-path="variants.0.skills.0.points"]').fill('2');
-  await racialSkillFields.getByLabel('Attribute setting').selectOption('value');
-  await racialSkillFields.getByLabel('Difficulty setting').selectOption('value');
-  await racialSkillFields
-    .locator('[data-field-path="variants.0.skills.0.attribute"]')
-    .selectOption('IQ');
-  await racialSkillFields
-    .locator('[data-field-path="variants.0.skills.0.difficulty"]')
-    .selectOption('A');
-  await page.getByRole('button', { name: 'Add forms', exact: true }).click();
-  const formGroup = page.getByRole('group', { name: 'Forms 1' });
-  await formGroup.locator('[data-field-path="forms.0.name"]').fill('Owl form');
-  await formGroup.getByText('Repair reference key').first().click();
-  await formGroup.locator('[data-field-path="forms.0.key"]').fill('owl-form');
-  await formGroup.getByLabel('Attribute adjustments setting').selectOption('value');
-  await formGroup.getByLabel('ST setting').selectOption('value');
-  await formGroup.locator('[data-field-path="forms.0.attributeModifiers.st"]').fill('2');
+  await line(raceEntry, 'Points').fill('25 points');
+  await writeRule(raceEntry, 'Traits: "Acute Vision" [2]');
+  await writeRule(
+    raceEntry,
+    `Variant: ${variantName}, 30 points\nAs ${raceName}. Adds ST +1, "Forest Lore" (IQ/Average) [2].\nFeature: A ceremonial forest tradition described with enough synthetic detail to confirm preview text wraps cleanly on a phone.`,
+  );
+  await writeRule(raceEntry, `Form: Owl form, 0 points\nAs ${raceName}. Adds ST +2.`);
   await raceNameField.scrollIntoViewIfNeeded();
   await captureReviewScreenshot(page, {
     path: testInfo.outputPath('race-editor-desktop.png'),
@@ -125,34 +92,24 @@ test('race choice previews safely and campaign race definitions support UI CRUD'
     animations: 'disabled',
   });
   await page.setViewportSize({ width: 1280, height: 900 });
-  await variantGroup.scrollIntoViewIfNeeded();
+  await line(raceEntry, 'Variant').scrollIntoViewIfNeeded();
   await captureReviewScreenshot(page, {
     path: testInfo.outputPath('race-variant-editor-desktop.png'),
     animations: 'disabled',
   });
-  await raceNameField.scrollIntoViewIfNeeded();
-  await page.getByRole('button', { name: 'Add race', exact: true }).click();
-  const raceRow = page.getByRole('button', { name: raceName, exact: true });
-  await expect(raceRow).toBeVisible({ timeout: 20_000 });
+  await saveEntry(raceEntry, 'Add race');
+  await expect(entryRow(page, raceName)).toBeVisible({ timeout: 20_000 });
 
-  await page.getByRole('button', { name: '+ Add race', exact: true }).click();
-  await page.locator('[data-field-path="name"]').fill(lensName);
-  await page.getByLabel('Kind setting').selectOption('value');
-  await page.getByRole('combobox', { name: 'Kind', exact: true }).selectOption('lens');
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Racial profile and options/ })
-    .click();
-  await page.locator('[data-field-path="points"]').fill('5');
-  await page.getByRole('button', { name: 'Add race', exact: true }).click();
-  await expect(page.getByRole('button', { name: lensName, exact: true })).toBeVisible({
-    timeout: 20_000,
-  });
+  const lensEntry = await addEntry(page, 'race');
+  await nameField(lensEntry).fill(lensName);
+  await line(lensEntry, 'Type').fill('Lens');
+  await line(lensEntry, 'Points').fill('5 points');
+  await saveEntry(lensEntry, 'Add race');
+  await expect(entryRow(page, lensName)).toBeVisible({ timeout: 20_000 });
 
-  const editRace = page.getByRole('button', { name: `Edit ${raceName}` });
-  await editRace.click();
-  await page.locator('[data-field-path="name"]').fill(`${raceName} revised`);
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  const editing = await editEntry(page, raceName);
+  await nameField(editing).fill(`${raceName} revised`);
+  await saveEntry(editing);
   const revisedName = `${raceName} revised`;
   await expect(page.getByRole('button', { name: revisedName, exact: true })).toBeVisible({
     timeout: 20_000,
@@ -184,8 +141,12 @@ test('race choice previews safely and campaign race definitions support UI CRUD'
     .getAttribute('value');
   if (!raceId) throw new Error('Synthetic race did not appear in the race selector');
   await raceSelect.selectOption(raceId);
-  await dialog.getByLabel('Variant').selectOption('northwood');
-  await dialog.getByLabel('Current form').selectOption('owl-form');
+  await dialog
+    .getByRole('combobox', { name: 'Variant', exact: true })
+    .selectOption({ label: `${variantName} · 30 points` });
+  await dialog
+    .getByRole('combobox', { name: 'Current form', exact: true })
+    .selectOption({ label: 'Owl form' });
   await dialog.getByLabel(lensName).check();
   await expect(dialog.getByText(/Race points: 0 → 35/)).toBeVisible();
   await expect(dialog.locator('p').filter({ hasText: /^Owl form ·/ })).toBeVisible();
@@ -242,7 +203,9 @@ test('race choice previews safely and campaign race definitions support UI CRUD'
 
   await raceButton.click();
   await raceSelect.selectOption(raceId);
-  await dialog.getByLabel('Variant').selectOption('northwood');
+  await dialog
+    .getByRole('combobox', { name: 'Variant', exact: true })
+    .selectOption({ label: `${variantName} · 30 points` });
   await dialog.getByLabel(lensName).check();
   await dialog.getByRole('button', { name: 'Apply race' }).click();
   const ownedRaceName = `${variantName} · ${lensName}`;
@@ -285,11 +248,15 @@ test('race choice previews safely and campaign race definitions support UI CRUD'
   });
 
   await page.goto(`/campaigns/${campaign.id}/library?section=races`);
-  const deleteButton = page.getByRole('button', { name: `Delete ${revisedName}` });
-  await deleteButton.click();
-  await expect(page.getByRole('dialog', { name: 'Delete library race' })).toBeVisible();
+  await entryRow(page, revisedName).click();
+  await chooseAction(
+    page.getByRole('article', { name: revisedName, exact: true }),
+    `More for ${revisedName}`,
+    'Delete',
+  );
+  await expect(page.getByRole('dialog', { name: `Delete ${revisedName}?` })).toBeVisible();
   await page
-    .getByRole('dialog', { name: 'Delete library race' })
+    .getByRole('dialog', { name: `Delete ${revisedName}?` })
     .getByRole('button', { name: /delete/i })
     .click();
   await expect(page.getByRole('button', { name: revisedName, exact: true })).toHaveCount(0, {
@@ -297,7 +264,9 @@ test('race choice previews safely and campaign race definitions support UI CRUD'
   });
 });
 
-test('race component duplication retains references through save and reopen', async ({ page }) => {
+test('race component copies in YAML retain references through save and reopen', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   await page.goto('/register');
   await page.getByLabel(/email/i).fill(`race-identity-${suffix()}@example.com`);
@@ -349,51 +318,61 @@ test('race component duplication retains references through save and reopen', as
     ],
   });
   await page.goto(`/campaigns/${campaign.id}/library?section=races`);
-  await page.getByRole('button', { name: 'Edit Identity race' }).click();
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Racial profile and options/ })
-    .click();
-  const first = page.getByRole('group', { name: 'Specific traits 1', exact: true }).first();
-  await first.getByText('Repair reference key').click();
-  await expect(first).toContainText('Identity lens');
-  await first.locator('[data-field-path="traits.0.key"]').fill('sharp');
-  await expect(first).toContainText('Proposed key is removed by: Identity lens');
-  await expect(first).toContainText('Proposed key is also added by: Identity lens');
-  await first.locator('[data-field-path="traits.0.key"]').fill('keen');
-  await page.getByRole('button', { name: 'Duplicate Skills 1' }).first().click();
-  await page.getByRole('button', { name: 'Duplicate Variants 1' }).click();
-  await page.getByRole('button', { name: 'Duplicate Forms 1' }).click();
-  const variantCopy = page.getByRole('group', { name: 'Variants 2' });
-  const formCopy = page.getByRole('group', { name: 'Forms 2' });
-  await variantCopy.locator('[data-field-path="variants.1.name"]').fill('Renamed variant copy');
-  await formCopy.locator('[data-field-path="forms.1.name"]').fill('Renamed form copy');
-  await page.getByRole('button', { name: 'Duplicate Specific traits 1' }).first().click();
-  await page.getByRole('button', { name: 'Move Specific traits 2 up' }).first().click();
-  const copy = page.getByRole('group', { name: 'Specific traits 1', exact: true }).first();
-  await copy.locator('[data-field-path="traits.0.name"]').fill('Renamed copy');
-  await copy.getByText('Repair reference key').click();
-  await expect(copy.locator('[data-field-path="traits.0.key"]')).toHaveValue('keen-copy');
-  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Edit Identity race' })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit Identity race' }).click();
-  await page
-    .locator('summary')
-    .filter({ hasText: /^Racial profile and options/ })
-    .click();
-  const reopened = page.getByRole('group', { name: 'Specific traits 1', exact: true }).first();
-  await expect(reopened.locator('[data-field-path="traits.0.name"]')).toHaveValue('Renamed copy');
-  await reopened.getByText('Repair reference key').click();
-  await expect(reopened.locator('[data-field-path="traits.0.key"]')).toHaveValue('keen-copy');
-  for (const [group, path, key] of [
-    ['Skills 2', 'skills.1.key', 'lore-copy'],
-    ['Variants 2', 'variants.1.key', 'variant-copy'],
-    ['Forms 2', 'forms.1.key', 'form-copy'],
-  ]) {
-    const row = page.getByRole('group', { name: group });
-    await row.getByText('Repair reference key').first().click();
-    await expect(row.locator(`[data-field-path="${path}"]`)).toHaveValue(key);
-  }
+  const editing = await editEntry(page, 'Identity race');
+  await chooseAction(editing, 'More for Identity race', 'Edit as YAML');
+  const saved = parse(await editing.getByRole('textbox', { name: 'Entry as YAML' }).inputValue());
+  const traits = saved.traits as Array<Record<string, unknown>>;
+  const skills = saved.skills as Array<Record<string, unknown>>;
+  const variants = saved.variants as Array<Record<string, unknown>>;
+  const forms = saved.forms as Array<Record<string, unknown>>;
+  // Keys are deliberately YAML-only. A copy gets a new identity while its
+  // original and every reference from another entry keep theirs.
+  const copied = {
+    ...saved,
+    traits: [{ ...traits[0], key: 'keen-copy', name: 'Renamed copy' }, ...traits],
+    skills: [...skills, { ...skills[0], key: 'lore-copy' }],
+    variants: [...variants, { ...variants[0], key: 'variant-copy', name: 'Renamed variant copy' }],
+    forms: [...forms, { ...forms[0], key: 'form-copy', name: 'Renamed form copy' }],
+  };
+  await editing.getByRole('textbox', { name: 'Entry as YAML' }).fill(JSON.stringify(copied));
+  await saveEntry(editing);
+  await page.reload();
+  const reopened = await editEntry(page, 'Identity race');
+  await chooseAction(reopened, 'More for Identity race', 'Edit as YAML');
+  await expect(reopened.getByRole('textbox', { name: 'Entry as YAML' })).toHaveValue(/keen-copy/);
+  await expect
+    .poll(async () => {
+      const current = await storedEntry(page, campaign.id, 'races', 'Identity race');
+      return {
+        traits: (current?.traits as Array<{ key: string; name: string }>).map(({ key, name }) => ({
+          key,
+          name,
+        })),
+        skills: (current?.skills as Array<{ key: string }>).map(({ key }) => key),
+        variants: (current?.variants as Array<{ key: string; name: string }>).map(
+          ({ key, name }) => ({ key, name }),
+        ),
+        forms: (current?.forms as Array<{ key: string; name: string }>).map(({ key, name }) => ({
+          key,
+          name,
+        })),
+      };
+    })
+    .toEqual({
+      traits: [
+        { key: 'keen-copy', name: 'Renamed copy' },
+        { key: 'keen', name: 'Keen' },
+      ],
+      skills: ['lore', 'lore-copy'],
+      variants: [
+        { key: 'variant-original', name: 'Variant' },
+        { key: 'variant-copy', name: 'Renamed variant copy' },
+      ],
+      forms: [
+        { key: 'form-original', name: 'Form' },
+        { key: 'form-copy', name: 'Renamed form copy' },
+      ],
+    });
   await page.goto(`/characters/${character.id}`);
   await selectCharacterSection(page, 'Overview');
   await page.getByRole('button', { name: 'Change race: Human' }).click();
@@ -402,4 +381,114 @@ test('race component duplication retains references through save and reopen', as
   await dialog.getByLabel('Identity lens').check();
   await expect(dialog.getByText('Renamed copy')).toBeVisible();
   await expect(dialog.getByText('Lens Keen')).toBeVisible();
+});
+
+test('race variants follow base changes after reload and Keep preserves only the chosen variant', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/register');
+  await page.getByLabel(/email/i).fill(`race-follow-${suffix()}@example.com`);
+  await page.getByLabel(/display name/i).fill('Race follow QA');
+  await page.getByLabel(/^password\b/i).fill('CorrectHorseBatteryStaple1');
+  await page.getByRole('button', { name: /create account/i }).click();
+  await expect(page.getByRole('navigation')).toBeVisible({ timeout: 15_000 });
+  const campaign = await create<{ id: string }>(page, '/campaigns', {
+    name: `Variant follow ${suffix()}`,
+  });
+  const race = await create<{ id: string }>(page, `/campaigns/${campaign.id}/library/races`, {
+    key: 'follow-race',
+    name: 'Follow race',
+    points: 10,
+    attributeModifiers: { st: 1 },
+    variants: [
+      { key: 'following', name: 'Following variant', points: 10, attributeModifiers: { st: 1 } },
+      { key: 'kept', name: 'Kept variant', points: 10, attributeModifiers: { st: 1 } },
+    ],
+  });
+  const character = await create<{ id: string }>(page, '/characters', {
+    name: 'Existing race purchase',
+    campaignId: campaign.id,
+  });
+  await page.goto(`/characters/${character.id}`);
+  await selectCharacterSection(page, 'Overview');
+  await page.getByRole('button', { name: 'Change race: Human', exact: true }).click();
+  const choice = page.getByRole('dialog', { name: 'Choose race' });
+  await choice.locator('select').first().selectOption(race.id);
+  await choice.getByRole('combobox', { name: 'Variant', exact: true }).selectOption('following');
+  await choice.getByRole('button', { name: 'Apply race', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Change race: Following variant', exact: true }),
+  ).toBeVisible();
+
+  await page.goto(`/campaigns/${campaign.id}/library?section=races`);
+  let editing = await editEntry(page, 'Follow race');
+  await line(editing, 'Attributes').fill('ST +2');
+  await expect(
+    editing.getByRole('button', { name: 'Keep ST +1 for Following variant', exact: true }),
+  ).toBeVisible();
+  await expect(
+    editing.getByRole('button', { name: 'Keep ST +1 for Kept variant', exact: true }),
+  ).toBeVisible();
+
+  // A reload resumes the raw base edit and its pending inheritance decisions.
+  await page.reload();
+  await expect(page.getByRole('article', { name: 'Edit Follow race', exact: true })).toBeVisible();
+  editing = page.getByRole('article', { name: 'Edit Follow race', exact: true });
+  await expect(line(editing, 'Attributes')).toHaveValue('ST +2');
+  await editing.getByRole('button', { name: 'Keep ST +1 for Kept variant', exact: true }).click();
+  await expect(line(editing, 'Variant').last()).toHaveValue(/ST \+1/);
+  await expect(
+    editing.getByRole('button', { name: 'Keep ST +1 for Kept variant', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    editing.getByRole('button', { name: 'Keep ST +1 for Following variant', exact: true }),
+  ).toBeVisible();
+  await saveEntry(editing);
+  await expect
+    .poll(async () => {
+      const saved = await storedEntry(page, campaign.id, 'races', 'Follow race');
+      return {
+        base: saved?.attributeModifiers,
+        variants: saved?.variants,
+      };
+    })
+    .toMatchObject({
+      base: { st: 2 },
+      variants: [
+        { key: 'following', attributeModifiers: { st: 2 } },
+        { key: 'kept', attributeModifiers: { st: 1 } },
+      ],
+    });
+
+  // Saved differences survive reload; a second base change follows only where
+  // the previous value was not kept.
+  await page.reload();
+  editing = await editEntry(page, 'Follow race');
+  await expect(line(editing, 'Variant').nth(1)).toHaveValue(/but ST \+1/);
+  await line(editing, 'Attributes').fill('ST +3');
+  await expect(
+    editing.getByRole('button', { name: 'Keep ST +2 for Following variant', exact: true }),
+  ).toBeVisible();
+  await expect(editing.getByRole('button', { name: /for Kept variant$/ })).toHaveCount(0);
+  await saveEntry(editing);
+  await expect
+    .poll(async () => {
+      const saved = await storedEntry(page, campaign.id, 'races', 'Follow race');
+      return (saved?.variants as Array<{ key: string; attributeModifiers: { st?: number } }>).map(
+        ({ key, attributeModifiers }) => ({ key, st: attributeModifiers.st }),
+      );
+    })
+    .toEqual([
+      { key: 'following', st: 3 },
+      { key: 'kept', st: 1 },
+    ]);
+
+  // Updating the library must not rewrite a purchase already on a character.
+  await page.goto(`/characters/${character.id}`);
+  await selectCharacterSection(page, 'Overview');
+  const strength = page.getByLabel('ST base').locator('xpath=../..');
+  await expect(strength.getByText('11', { exact: true })).toBeVisible();
+  await expect(strength.getByText('+1', { exact: true })).toBeVisible();
 });

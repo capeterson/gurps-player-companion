@@ -19,7 +19,7 @@ serves everything:
 - the HTTP JSON API under `/api/v1/*`,
 - OAuth metadata, authorization, token, and revocation under `/.well-known/*`
   and `/oauth/*`,
-- MCP 2025-11-25 Streamable HTTP at `/mcp`,
+- MCP Streamable HTTP (2026-07-28 and 2025-11-25) at `/mcp`,
 - the WebSocket push channel at `/api/v1/sync/ws`,
 - the OpenAPI document at `/api/v1/openapi.json` (non-production only),
 - standalone, server-rendered public character sheets under `/share/*`,
@@ -156,12 +156,14 @@ not verify OS packaging. See [the package audit](../pwa-package-audit.md).
 
 [MCP agent access](mcp-agent-access.md) defines the `/mcp` Streamable HTTP
 adapter and OAuth authorization server in this same Bun process. The SDK's
-web-standard stateless transport negotiates MCP 2025-11-25. An in-process
+web-standard stateless transport serves MCP 2026-07-28 and 2025-11-25, and the
+repository's workflow skills through the Skills extension. An in-process
 executor sends a Request through the same OpenAPI handler graph; a private
 object-identity capability supplies the trusted OAuth actor, so no token is
 forwarded and external requests cannot inject one. App JWTs/API keys remain
 distinct from audience-bound, scoped, revocable OAuth credentials.
-Read results retain the canonical REST shape. Successful mutations are validated
+Read results retain the canonical REST shape, as does the per-entry report of
+`write_library_entries`. Other successful mutations are validated
 against that full shape and then projected to the MCP-wide compact acknowledgement
 (`acknowledged`, optional resource id/revision), preventing full character and
 campaign schemas/results from being repeated across write tools. Error bodies are
@@ -223,6 +225,8 @@ lives in the **page** orchestrator, not the service worker — see below.)
   - `constants/` — GURPS reference data (attributes, skills, traits, combat,
     hit locations, magic).
   - `yaml/library.ts` — the round-trippable campaign-library YAML codec.
+  - `domain/entryText/` — library entries as printed lines, read and written by the
+    editor, the guide and agents ([library-entry-text.md](library-entry-text.md)).
   - `domain/traitEffects.ts` — the pure shared resolver for global, skill, and
     deterministic item-aware weapon effects. Server and Dexie-built character
     details use this same path and annotate weapon selectors with zero/one/multiple
@@ -614,10 +618,9 @@ the nightly run; overdue accounts run on the next night after startup.
 ## Active effects and skill procedures
 
 The owner-controlled `experimentalActiveEffects` boolean defaults false, including
-for existing campaigns. Shared detail builders gate active and conditional
-mechanics; UI reads the synced campaign preference. Disabled data remains stored,
-with shared instance/group and dedicated definition writes gated across REST, sync
-and MCP. Manual stat modifiers and skill procedures are independent.
+for existing campaigns. Shared detail builders gate active instances; UI reads the synced campaign preference. Disabled data remains stored,
+with shared instance and dedicated definition writes gated across REST, sync
+and MCP. Situations, manual stat modifiers and skill procedures are independent.
 
 Campaign active-effect definitions use the generic library factory and an audited
 Postgres table. Character instances use the root `active_effects` JSONB field and

@@ -54,7 +54,7 @@ expectations come from observed regressions and explicit user preferences.
   `locationLabel` from `src/shared/constants/hitLocations.ts` rather than raw
   location keys. Missing linked-rule notices identify the affected traits/skills;
   bulk validation blockers identify the invalid rows instead of asking the player
-  to search the whole sheet or package.
+  to search the whole sheet or library.
 
 - A table row already identifies the entry. Expanded skill, trait, spell,
   language and technique editors start with labeled fields; do not repeat
@@ -75,6 +75,27 @@ expectations come from observed regressions and explicit user preferences.
   when they explain a real choice or an actionable problem. If copy is genuinely
   borderline, show the exact wording to the user while completing clear edits;
   do not delay authorized fixes for routine copy approval.
+
+## Library entries
+
+- A library entry is edited as the page a book prints: a name, one line per rule and
+  a description. Do not put a form, presence dropdown or panel of fields under or
+  beside it. New rules get a line in `src/shared/domain/entryText/` with examples.
+- No control may ask about the state of a field. “Not specified / None / Set value”,
+  a “no default” checkbox and a three-way switch are the same rejected idea. An
+  unwritten line means the rule does not exist; removing the line removes the rule.
+- An outline in an entry means the app acts on that phrase. Never outline text the app
+  only shows. A pressed rule shows parts with one-word captions and at most a
+  “Shown only: …” line: no legends, badges or explanatory sentences. Line labels are
+  small capitals in the display face, because bold body text reads as Markdown.
+- Start a line from examples, not from a blank field. Say what to write when wording
+  is not understood, offer likely corrections, and never guess between two meanings.
+- Save stays available. Take the author to the first problem and link the rest;
+  do not disable the button or show a “save incomplete” state.
+- Player access is one sentence with the buttons that change it, not status fields.
+- YAML is an action in the entry's menu, shown inline only for a rule no line can say.
+- A change to several entries starts from selected rows and shows every result by
+  name before it is made.
 
 ## Navigation and calculations
 

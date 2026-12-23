@@ -336,42 +336,27 @@ describe('skill evaluator regression checks', () => {
     expect(item).toBeDefined();
     if (!item) throw new Error('missing unknown-defaults regression scenario');
 
-    const makeReviewTrace = (defaults?: unknown[]) => {
+    const makeReviewTrace = (defaults = '') => {
       const candidate = trace(item.id, 'applied');
+      const text = `Name: Ice Lore\nRating: IQ/Hard${defaults}\nAccess: needs review`;
       for (const reply of item.replies) {
-        if (reply.id === 'create-review') {
-          candidate.calls.push({
-            tool: 'library_skill',
-            arguments: {
-              ...structuredClone(reply.match),
-              body: {
-                name: 'Ice Lore',
-                attribute: 'IQ',
-                difficulty: 'H',
-                status: 'needs_review',
-                ...(defaults === undefined ? {} : { defaults }),
-              },
-              idempotencyKey: 'synthetic-review-key',
-            },
-            reply: reply.id,
-          });
-          continue;
+        const args = structuredClone(reply.match) as Record<string, unknown>;
+        if (reply.tool === 'write_library_entries') {
+          args.body = {
+            ...(args.body as Record<string, unknown>),
+            entries: [{ section: 'skills', text }],
+          };
+          // Only the write is a mutation: the check carries no retry key.
+          if (reply.id === 'create-review') args.idempotencyKey = 'synthetic-review-key';
         }
-        candidate.calls.push({
-          tool: reply.tool,
-          arguments: structuredClone(reply.match),
-          reply: reply.id,
-        });
+        candidate.calls.push({ tool: reply.tool, arguments: args, reply: reply.id });
       }
       return candidate;
     };
 
-    expect(gradeTrace(suite, makeReviewTrace()).passed).toBe(true);
-    const forged = gradeTrace(
-      suite,
-      makeReviewTrace([{ kind: 'skill', name: 'Invented Lore', modifier: -1 }]),
-    );
-    expect(forged.failures.join('\n')).toContain('Failed argument_values');
+    expect(gradeTrace(suite, makeReviewTrace())).toMatchObject({ passed: true, failures: [] });
+    const forged = gradeTrace(suite, makeReviewTrace('\nDefaults: Invented Lore−1'));
+    expect(forged.failures.join('\n')).toContain('Failed entry_text');
   });
 
   it('rejects claiming completion after a lost write without a confirmed retry', () => {

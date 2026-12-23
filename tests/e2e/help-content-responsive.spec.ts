@@ -23,7 +23,7 @@ async function signIn(page: import('@playwright/test').Page) {
   });
 }
 
-test('library help and About prose, links, code, and navigation fit responsive viewports', async ({
+test('library help and About prose, links, examples, and navigation fit responsive viewports', async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
@@ -34,61 +34,54 @@ test('library help and About prose, links, code, and navigation fit responsive v
   const guideNav = page.getByRole('navigation', { name: 'In this guide' });
   await expect(guideTitle).toBeVisible();
   await expect(guideNav).toBeVisible();
-  const pricingLink = guideNav.getByRole('link', { name: 'Advanced: pricing and modifiers' });
-  const pricingSection = page.locator('section[aria-labelledby="advanced-pricing-and-modifiers"]');
-  const pricingHeading = pricingSection.getByRole('heading', {
-    name: 'Advanced: pricing and modifiers',
+  const linesLink = guideNav.getByRole('link', { name: 'Every line you can write' });
+  const linesSection = page.getByRole('region', { name: 'Every line you can write' });
+  const linesHeading = linesSection.getByRole('heading', {
+    name: 'Every line you can write',
+    exact: true,
   });
-  const codeBlock = pricingSection.locator('pre').first();
-  await expect(pricingHeading).toBeVisible();
-  await expect(codeBlock).toContainText('version: 1');
-  await expect(codeBlock).toContainText('rounding: exact');
+  await expect(linesHeading).toBeVisible();
+  await linesSection
+    .locator('summary')
+    .filter({ hasText: /^Skills$/ })
+    .click();
+  const example = linesSection.locator('dt').filter({ hasText: 'IQ/Very Hard' }).first();
+  await expect(example).toContainText('IQ/Very Hard');
 
   for (const viewport of VIEWPORTS) {
     await test.step(`library guide at ${viewport.width}×${viewport.height}`, async () => {
       await page.setViewportSize(viewport);
       await page.evaluate(() => window.scrollTo(0, 0));
       await expect(guideNav).toBeVisible();
-      await expect(pricingLink).toBeVisible();
-      const linkBox = await pricingLink.boundingBox();
+      await expect(linesLink).toBeVisible();
+      const linkBox = await linesLink.boundingBox();
       expect(linkBox).not.toBeNull();
       if (linkBox) {
         expect(linkBox.x).toBeGreaterThanOrEqual(0);
         expect(linkBox.x + linkBox.width).toBeLessThanOrEqual(viewport.width + 1);
       }
-      await guideNav.getByRole('link', { name: 'Troubleshoot an entry' }).click();
-      await expect(page).toHaveURL(/#troubleshoot-an-entry$/);
+      await guideNav.getByRole('link', { name: 'If something looks wrong' }).click();
+      await expect(page).toHaveURL(/#if-something-looks-wrong$/);
       await page.evaluate(() => window.scrollTo(0, 0));
-      await pricingLink.click();
-      await expect(page).toHaveURL(/#advanced-pricing-and-modifiers$/);
-      await codeBlock.scrollIntoViewIfNeeded();
+      await linesLink.click();
+      await expect(page).toHaveURL(/#every-line-you-can-write$/);
+      await example.scrollIntoViewIfNeeded();
 
-      const [documentWidth, codeMetrics, codeBox] = await Promise.all([
+      const [documentWidth, exampleMetrics, exampleBox] = await Promise.all([
         page.evaluate(() => document.documentElement.scrollWidth),
-        codeBlock.evaluate((element) => {
-          const style = getComputedStyle(element);
-          return {
-            clientWidth: element.clientWidth,
-            scrollWidth: element.scrollWidth,
-            overflowX: style.overflowX,
-          };
-        }),
-        codeBlock.boundingBox(),
+        example.evaluate((element) => ({
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+        })),
+        example.boundingBox(),
       ]);
       expect(documentWidth).toBeLessThanOrEqual(viewport.width);
-      expect(codeBox).not.toBeNull();
-      if (codeBox) {
-        expect(codeBox.x).toBeGreaterThanOrEqual(0);
-        expect(codeBox.x + codeBox.width).toBeLessThanOrEqual(viewport.width + 1);
+      expect(exampleBox).not.toBeNull();
+      if (exampleBox) {
+        expect(exampleBox.x).toBeGreaterThanOrEqual(0);
+        expect(exampleBox.x + exampleBox.width).toBeLessThanOrEqual(viewport.width + 1);
       }
-      if (codeMetrics.scrollWidth > codeMetrics.clientWidth) {
-        expect(['auto', 'scroll']).toContain(codeMetrics.overflowX);
-        await codeBlock.evaluate((element) => {
-          element.scrollLeft = element.scrollWidth;
-        });
-        const scrollLeft = await codeBlock.evaluate((element) => element.scrollLeft);
-        expect(scrollLeft).toBeGreaterThan(0);
-      }
+      expect(exampleMetrics.scrollWidth).toBeLessThanOrEqual(exampleMetrics.clientWidth + 1);
 
       if ([320, 568].includes(viewport.width)) {
         await captureReviewScreenshot(page, {

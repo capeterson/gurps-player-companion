@@ -15,6 +15,11 @@ import {
   secondarySpent,
 } from '../../../shared/domain/attributeTooltips.ts';
 import { raceName } from '../../../shared/domain/race.ts';
+import {
+  type SituationSheet,
+  type Standing,
+  standingOf,
+} from '../../../shared/domain/rollSituations.ts';
 import { characterMagicTraits, hasMagery } from '../../../shared/domain/spellCalc.ts';
 import { formatScaled, formatSigned } from '../../../shared/format/number.ts';
 import type { CampaignOut } from '../../../shared/schemas/campaign.ts';
@@ -59,7 +64,6 @@ import { parseSheetAnchor, sheetAnchor } from './sheetAnchors.ts';
 import { CharacterMinimalView } from './CharacterMinimalView.tsx';
 import { MechanicsUnavailable } from './MechanicsUnavailable.tsx';
 import { WarningsPanel } from './WarningsPanel.tsx';
-import { ActiveConditionsPanel } from './sections/ActiveConditionsPanel.tsx';
 import { HistoryPanel } from './sections/HistoryPanel.tsx';
 import { InventoryPanel } from './sections/InventoryPanel.tsx';
 import { LanguagesPanel } from './sections/LanguagesPanel.tsx';
@@ -69,6 +73,7 @@ import { TechniquesPanel } from './sections/TechniquesPanel.tsx';
 import { TraitsPanel } from './sections/TraitsPanel.tsx';
 import { CombatStatusProvider } from './sections/combat/CombatStatusProvider.tsx';
 import { CombatTab } from './sections/combat/CombatTab.tsx';
+import { SituationTag } from './sections/situations/SituationTag.tsx';
 import { useCharacterFieldSave } from './sections/useCharacterPatch.ts';
 import { type TempEffectsApi, useTempEffects } from './sections/useTempEffects.ts';
 import { useCharacterAccessLocal } from './useCharacterAccess.ts';
@@ -349,21 +354,36 @@ function fmtSignedDelta(value: number, scale = 1): string {
  */
 function StatValueRow({
   value,
+  tag,
   breakdown,
   action,
 }: {
   value: ReactNode;
+  tag?: ReactNode;
   breakdown?: ReactNode;
   action?: ReactNode;
 }) {
   return (
     <div className="max-w-36">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        {value}
+        <span className="situation-inline flex items-center">
+          {value}
+          {tag}
+        </span>
         {action}
       </div>
       {breakdown}
     </div>
+  );
+}
+
+/** What the situations that are on add to a number. Only a raise is amber. */
+function SituationDelta({ standing, scale = 1 }: { standing: Standing; scale?: number }) {
+  if (standing.added === 0) return null;
+  return (
+    <span className={standing.added > 0 ? 'text-warning' : ''}>
+      {fmtSignedDelta(standing.added, scale)}
+    </span>
   );
 }
 
@@ -380,10 +400,10 @@ function PrimaryAttrCell({
   baseValue,
   axis,
   tempEffects,
-  effective,
+  effective: effectiveOf,
   min,
   max,
-  characterId,
+  character,
   canWrite,
 }: {
   label: 'ST' | 'DX' | 'IQ' | 'HT';
@@ -391,13 +411,17 @@ function PrimaryAttrCell({
   baseValue: number;
   axis: TempStatAxis;
   tempEffects: TempEffectsApi;
-  effective: number;
+  effective: (detail: CharacterDetail) => number;
   min: number;
   max: number;
-  characterId: string;
+  character: SituationSheet;
   canWrite: boolean;
 }) {
+  const characterId = character.id;
+  const effective = effectiveOf(character);
+  const standing = standingOf(character, effectiveOf);
   const tempTotal = tempEffects.totals[axis];
+  const raised = tempTotal !== 0 || standing.added > 0;
   const totalAdjustment = effective - baseValue;
   const manualEffect = tempEffects.effects.find((e) => e.id === MANUAL_TEMP_EFFECT_ID);
   const tempManual = manualEffect?.mods[axis] ?? 0;
@@ -416,10 +440,18 @@ function PrimaryAttrCell({
         <span className="label-eyebrow">{label}</span>
       </InfoTooltip>
       <StatValueRow
+        tag={
+          <SituationTag
+            character={character}
+            canWrite={canWrite}
+            name={label}
+            standing={standing}
+          />
+        }
         value={
           totalAdjustment !== 0 ? (
             <span
-              className={`num text-2xl font-semibold ${tempTotal !== 0 ? 'text-warning' : ''}`}
+              className={`num text-2xl font-semibold ${raised ? 'text-warning' : ''}`}
               title={`Effective ${effective} (base ${baseValue} ${fmtSignedDelta(totalAdjustment)})`}
             >
               {effective}
@@ -452,9 +484,12 @@ function PrimaryAttrCell({
                 width="w-12 sm:w-9"
                 size="sm"
               />
-              <span className={tempTotal !== 0 ? 'text-warning' : ''}>
-                {fmtSignedDelta(totalAdjustment)}
-              </span>
+              {totalAdjustment !== standing.added && (
+                <span className={tempTotal !== 0 ? 'text-warning' : ''}>
+                  {fmtSignedDelta(totalAdjustment - standing.added)}
+                </span>
+              )}
+              <SituationDelta standing={standing} />
             </span>
           )
         }
@@ -490,11 +525,11 @@ function SecondaryModCell({
   modValue,
   axis,
   tempEffects,
-  derived,
+  derived: derivedOf,
   derivedDisplay,
   modScale,
   infoKey,
-  characterId,
+  character,
   permMax,
   canWrite,
 }: {
@@ -503,27 +538,32 @@ function SecondaryModCell({
   modValue: number;
   axis: TempStatAxis;
   tempEffects: TempEffectsApi;
-  derived: number;
+  derived: (detail: CharacterDetail) => number;
   /** Optional override for the derived display (e.g. "5.50" for Speed). */
   derivedDisplay?: string;
   /** Scale factor for displaying mod/temp values (e.g. 0.25 converts quarter-units to decimal). */
   modScale?: number;
   infoKey: SecondaryModKey;
-  characterId: string;
+  character: SituationSheet;
   permMax?: number | undefined;
   canWrite: boolean;
 }) {
   const info = SECONDARY_INFO[infoKey];
+  const characterId = character.id;
+  const derived = derivedOf(character);
+  const standing = standingOf(character, derivedOf);
   const fmtRaw = (v: number) => formatScaled(v, modScale ?? 1);
   const tempTotal = tempEffects.totals[axis];
   const manualEffect = tempEffects.effects.find((e) => e.id === MANUAL_TEMP_EFFECT_ID);
   const tempManual = manualEffect?.mods[axis] ?? 0;
-  const baseRaw = derived - modValue - tempTotal;
-  const adjusted = modValue !== 0 || tempTotal !== 0;
+  const baseRaw = derived - modValue - tempTotal - standing.added;
+  const adjusted = modValue !== 0 || tempTotal !== 0 || standing.added !== 0;
   const displayValue = derivedDisplay ?? String(derived);
   const breakdown = `base ${fmtRaw(baseRaw)}${
     modValue !== 0 ? ` ${fmtSignedDelta(modValue, modScale ?? 1)}` : ''
-  }${tempTotal !== 0 ? ` ${fmtSignedDelta(tempTotal, modScale ?? 1)}` : ''}`;
+  }${tempTotal !== 0 ? ` ${fmtSignedDelta(tempTotal, modScale ?? 1)}` : ''}${
+    standing.added !== 0 ? ` ${fmtSignedDelta(standing.added, modScale ?? 1)}` : ''
+  }`;
 
   return (
     <div id={`attribute-${label}`} className="flex flex-col gap-0.5 min-w-0">
@@ -540,9 +580,18 @@ function SecondaryModCell({
         <span className="label-eyebrow">{label}</span>
       </InfoTooltip>
       <StatValueRow
+        tag={
+          <SituationTag
+            character={character}
+            canWrite={canWrite}
+            name={label}
+            standing={standing}
+            print={(change) => fmtSignedDelta(change, modScale ?? 1)}
+          />
+        }
         value={
           <span
-            className={`num text-xl font-semibold ${tempTotal !== 0 ? 'text-warning' : ''}`}
+            className={`num text-xl font-semibold ${tempTotal !== 0 || standing.added > 0 ? 'text-warning' : ''}`}
             title={adjusted ? `Effective ${displayValue} (${breakdown})` : undefined}
           >
             {displayValue}
@@ -556,6 +605,7 @@ function SecondaryModCell({
               {tempTotal !== 0 && (
                 <span className="text-warning">{fmtSignedDelta(tempTotal, modScale ?? 1)}</span>
               )}
+              <SituationDelta standing={standing} scale={modScale ?? 1} />
             </span>
           )
         }
@@ -806,10 +856,10 @@ function AttributesPanel({
           baseValue={character.st}
           axis="st"
           tempEffects={tempEffects}
-          effective={character.derived.effectiveSt}
+          effective={({ derived }) => derived.effectiveSt}
           min={1}
           max={99}
-          characterId={character.id}
+          character={character}
           canWrite={canWrite}
         />
         <PrimaryAttrCell
@@ -818,10 +868,10 @@ function AttributesPanel({
           baseValue={character.dx}
           axis="dx"
           tempEffects={tempEffects}
-          effective={character.derived.effectiveDx}
+          effective={({ derived }) => derived.effectiveDx}
           min={1}
           max={enforceAttributeCaps ? 20 : 99}
-          characterId={character.id}
+          character={character}
           canWrite={canWrite}
         />
         <PrimaryAttrCell
@@ -830,14 +880,14 @@ function AttributesPanel({
           baseValue={character.iq}
           axis="iq"
           tempEffects={tempEffects}
-          effective={character.derived.effectiveIq}
+          effective={({ derived }) => derived.effectiveIq}
           min={1}
           max={
             enforceAttributeCaps
               ? maxIqWithMentalSecondaryCaps(character.willMod, character.perMod)
               : 99
           }
-          characterId={character.id}
+          character={character}
           canWrite={canWrite}
         />
         <PrimaryAttrCell
@@ -846,10 +896,10 @@ function AttributesPanel({
           baseValue={character.ht}
           axis="ht"
           tempEffects={tempEffects}
-          effective={character.derived.effectiveHt}
+          effective={({ derived }) => derived.effectiveHt}
           min={1}
           max={enforceAttributeCaps ? 20 : 99}
-          characterId={character.id}
+          character={character}
           canWrite={canWrite}
         />
       </div>
@@ -886,9 +936,9 @@ function SecondaryModsPanel({
           modValue={character.hpMod}
           axis="hp"
           tempEffects={tempEffects}
-          derived={character.derived.hp}
+          derived={({ derived }) => derived.hp}
           infoKey="hp"
-          characterId={character.id}
+          character={character}
           canWrite={canWrite}
         />
         <SecondaryModCell
@@ -897,9 +947,9 @@ function SecondaryModsPanel({
           modValue={character.willMod}
           axis="will"
           tempEffects={tempEffects}
-          derived={character.derived.will}
+          derived={({ derived }) => derived.will}
           infoKey="will"
-          characterId={character.id}
+          character={character}
           permMax={enforceAttributeCaps ? maxMentalSecondaryModifier(character.iq) : undefined}
           canWrite={canWrite}
         />
@@ -909,9 +959,9 @@ function SecondaryModsPanel({
           modValue={character.perMod}
           axis="per"
           tempEffects={tempEffects}
-          derived={character.derived.per}
+          derived={({ derived }) => derived.per}
           infoKey="per"
-          characterId={character.id}
+          character={character}
           permMax={enforceAttributeCaps ? maxMentalSecondaryModifier(character.iq) : undefined}
           canWrite={canWrite}
         />
@@ -921,9 +971,9 @@ function SecondaryModsPanel({
           modValue={character.fpMod}
           axis="fp"
           tempEffects={tempEffects}
-          derived={character.derived.fp}
+          derived={({ derived }) => derived.fp}
           infoKey="fp"
-          characterId={character.id}
+          character={character}
           canWrite={canWrite}
         />
         <SecondaryModCell
@@ -932,11 +982,11 @@ function SecondaryModsPanel({
           modValue={character.speedQuarterMod}
           axis="speedQuarter"
           tempEffects={tempEffects}
-          derived={character.derived.basicSpeedQuarters}
+          derived={({ derived }) => derived.basicSpeedQuarters}
           derivedDisplay={character.derived.basicSpeed.toFixed(2)}
           modScale={0.25}
           infoKey="speed"
-          characterId={character.id}
+          character={character}
           canWrite={canWrite}
         />
         <SecondaryModCell
@@ -945,9 +995,9 @@ function SecondaryModsPanel({
           modValue={character.moveMod}
           axis="move"
           tempEffects={tempEffects}
-          derived={character.derived.basicMove}
+          derived={({ derived }) => derived.basicMove}
           infoKey="move"
-          characterId={character.id}
+          character={character}
           canWrite={canWrite}
         />
       </div>
@@ -956,9 +1006,52 @@ function SecondaryModsPanel({
 }
 
 /** Derived combat stats that aren't already surfaced by the Secondary card. */
-function StatusPanel({ character }: { character: CharacterDetail }) {
+function StatusPanel({ character, canWrite }: { character: SituationSheet; canWrite: boolean }) {
   const d = character.derived;
   const effects = character.effects;
+  const number = (
+    name: string,
+    value: (detail: CharacterDetail) => number,
+    print: (value: number) => string = String,
+  ) => {
+    const standing = standingOf(character, value);
+    const now = value(character);
+    return {
+      offered: standing.changes.length > 0,
+      value: (
+        <span className="situation-inline flex items-center">
+          <span className={standing.added > 0 ? 'text-warning' : ''}>{print(now)}</span>
+          <SituationTag character={character} canWrite={canWrite} name={name} standing={standing} />
+        </span>
+      ),
+      ...(standing.added === 0
+        ? {}
+        : {
+            derived: (
+              <>
+                {print(now - standing.added)} <SituationDelta standing={standing} />
+              </>
+            ),
+          }),
+    };
+  };
+  const { offered: _dodge, ...dodge } = number('Dodge', ({ derived }) => derived.dodge);
+  const { offered: parryOffered, ...parry } = number(
+    'Parry',
+    ({ derived }) => derived.parryMod,
+    formatSigned,
+  );
+  const { offered: blockOffered, ...block } = number(
+    'Block',
+    ({ derived }) => derived.blockMod,
+    formatSigned,
+  );
+  const { offered: _dr, ...traitDr } = number('DR (trait)', ({ derived }) => derived.traitDr);
+  const { offered: _fright, ...fright } = number(
+    'Fright',
+    ({ derived }) => derived.frightCheckMod,
+    formatSigned,
+  );
 
   return (
     <StatCard title="Status">
@@ -978,9 +1071,9 @@ function StatusPanel({ character }: { character: CharacterDetail }) {
               <span>Dodge</span>
             </InfoTooltip>
           }
-          value={d.dodge}
+          {...dodge}
         />
-        {d.parryMod !== 0 && (
+        {(d.parryMod !== 0 || parryOffered) && (
           <Stat
             singleLine
             label={
@@ -1000,10 +1093,10 @@ function StatusPanel({ character }: { character: CharacterDetail }) {
                 <span>Parry +</span>
               </InfoTooltip>
             }
-            value={formatSigned(d.parryMod)}
+            {...parry}
           />
         )}
-        {d.blockMod !== 0 && (
+        {(d.blockMod !== 0 || blockOffered) && (
           <Stat
             singleLine
             label={
@@ -1023,7 +1116,7 @@ function StatusPanel({ character }: { character: CharacterDetail }) {
                 <span>Block +</span>
               </InfoTooltip>
             }
-            value={formatSigned(d.blockMod)}
+            {...block}
           />
         )}
         <Stat
@@ -1045,7 +1138,7 @@ function StatusPanel({ character }: { character: CharacterDetail }) {
               <span>DR (trait)</span>
             </InfoTooltip>
           }
-          value={character.libraryEffectsKnown === false ? '—' : d.traitDr}
+          {...(character.libraryEffectsKnown === false ? { value: '—' } : traitDr)}
         />
         <Stat
           singleLine
@@ -1066,7 +1159,7 @@ function StatusPanel({ character }: { character: CharacterDetail }) {
               <span>Fright +</span>
             </InfoTooltip>
           }
-          value={formatSigned(d.frightCheckMod)}
+          {...fright}
         />
         <Stat
           singleLine
@@ -1634,13 +1727,10 @@ export function CharacterSheetPage() {
                     tempEffects={tempEffects}
                     enforceAttributeCaps={campaign?.enforceAttributeCaps ?? false}
                   />
-                  <StatusPanel character={character} />
+                  <StatusPanel character={character} canWrite={canWrite} />
                   <div className="flex min-w-0 flex-col gap-3 md:gap-4">
                     <PointsPanel character={character} pointTarget={pointTarget} />
                     <EncumbrancePanel character={character} className="flex-1" />
-                    {campaign?.experimentalActiveEffects === true && (
-                      <ActiveConditionsPanel character={character} canWrite={canWrite} foldable />
-                    )}
                   </div>
                 </div>
               )}

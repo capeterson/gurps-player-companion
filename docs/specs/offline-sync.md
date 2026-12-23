@@ -1132,9 +1132,17 @@ reference preparation, owned-snapshot refresh and campaign-revision fan-out
 cannot drift (`AGENTS.md` S12). The envelope `parentId` names the campaign; the
 dispatcher requires campaign ownership and that the row belongs to that
 campaign. Creates adopt the client UUID (S7); a duplicate natural key is a
-`conflict`; replayed creates and deletes are idempotent.
+`conflict`; replayed creates and deletes are idempotent. A patch that changes an
+entry's type, key or book also saves the entries that refer to it (see
+[identity](library-calculation-rules.md#identity-sources-and-completeness)); they
+reach every device, including the sender, through the cursor. Until then
+`useLocalLibrary` applies the same rewrite to what it reads, so prices keep resolving
+while the move waits in the outbox. An edit to an entry that names the moved one is
+queued with the rewritten references, and `localSettledPrev` records how the server's
+row will look after the move, so the edit is not mistaken for a conflict. Moving onto
+another entry's identity is `rejected`.
 
-Library edits are **whole-entry patches** (`AGENTS.md` S13): the form's full
+Library edits are **whole-entry patches** (`AGENTS.md` S13): the entry's full
 update body travels as one op without a `fieldPath`, because the server
 validates fields together (a skill's specialization policy and default, or TL
 policy and TL). `enqueueEntityPatch` coalesces per entity with the same
@@ -1145,14 +1153,19 @@ its body from cursor rows (S4). Rejection restores the changed keys (or adopts
 `${entityClass}:${entityId}:entry`, the row's name cell. `stale_base` resends
 against the new revision only when the server has not changed any edited key.
 Create rejections flash the section's add button
-(`${entityClass}:${campaignId}:create`). The page validates each draft with the
-shared schemas, the specialization rule and a local unique-name check before
-enqueueing, so a draft the client can already tell is invalid stays open in its
-form.
+(`${entityClass}:${campaignId}:create`). The page reads an entry's lines and validates
+the result with the shared schemas, the specialization and race rules, and the whole
+local library (natural keys and references) before enqueueing, so a draft the client
+can already tell is invalid stays open.
+
+A change to several selected entries is queued in one Dexie transaction with one
+history batch id. Deletes in one gesture replay in order, each rule before the entry
+it refers to, because the server refuses to delete a definition that a price or
+modifier still names.
 
 The YAML import stays an online bulk REST operation (up to 20 MB, server-side
-upsert/prune in one transaction), on the campaign Import & export tab. It carries
-the reviewed `expected` snapshot and `excludeSections`; a 409 conflict rolls back and
+upsert/prune in one transaction), on the campaign Import & export page. It carries
+the reviewed `expected` snapshot; a 409 conflict rolls back and
 the client pulls the cursor before asking for a new review. Sourcebook
 replacement prunes only selected source-UUID entries after translating YAML labels. On success the page
 triggers a cursor pull. A GM restriction change sends a removal event to
@@ -1178,16 +1191,16 @@ update reactively in player and GM views when the campaign cursor changes.
 ## Active effects
 
 The owner-only `experimentalActiveEffects` campaign setting is an online campaign
-PATCH, mirrored by REST/cursor into Dexie. Missing/false settings hide active and
-conditional controls and suppress their contributions in player/GM local builders,
-matching the server builder. Disabled campaigns keep stored definitions, instances
-and groups; local instance/group mutations check the latest campaign row inside
+PATCH, mirrored by REST/cursor into Dexie. Missing/false settings hide active-effect
+controls and suppress their contributions in player/GM local builders,
+matching the server builder. Disabled campaigns keep stored definitions and
+instances; local instance mutations check the latest campaign row inside
 their outbox transaction, and shared server REST/sync handlers reject dedicated
-instance/group/definition writes while disabled. YAML archive transfer does not opt in.
+instance/definition writes while disabled. YAML archive transfer does not opt in.
 
 `characters.activeEffects` is a validated root-field outbox surface, independent
 of manual `tempEffects`. Its transactional helper composes current local arrays
-before enqueueing. Condition groups now use the outbox too. Existing character
+before enqueueing. Situations left on (`activeConditionGroups`) use the outbox in every campaign. Existing character
 cursor protection, toast/flash rejection, transfer undo, privacy masking and purge
 apply. Campaign cursor rows additionally carry read-only active-effect definitions
 for offline selection; calculation uses each instance's owned snapshot. Wall-clock

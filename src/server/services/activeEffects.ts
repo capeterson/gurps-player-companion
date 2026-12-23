@@ -31,18 +31,15 @@ export async function prepareActiveEffects(
   campaignId: string | null,
   updates: Record<string, unknown>,
 ) {
-  if (updates.activeEffects === undefined && updates.activeConditionGroups === undefined) return;
-  // Create schemas supply empty defaults even when callers omit these fields.
+  if (updates.activeEffects === undefined) return;
+  // Create schemas supply an empty default even when callers omit the field.
   if (
     characterId === null &&
     Array.isArray(updates.activeEffects) &&
-    updates.activeEffects.length === 0 &&
-    Array.isArray(updates.activeConditionGroups) &&
-    updates.activeConditionGroups.length === 0
+    updates.activeEffects.length === 0
   )
     return;
   await requireExperimentalActiveEffects(tx, campaignId);
-  if (updates.activeEffects === undefined) return;
   const entries = activeEffectsField.parse(updates.activeEffects);
   const [previousCharacter] = characterId
     ? await tx

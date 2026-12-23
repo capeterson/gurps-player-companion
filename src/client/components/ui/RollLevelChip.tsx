@@ -1,9 +1,9 @@
 /**
  * Tappable skill/spell level for a table row's "Lvl" column. A computed
  * level opens the shared roll sheet for that target (dispatch only —
- * it mutates nothing, so read-only viewers can roll too); a null level
+ * it mutates nothing, so read-only viewers can roll too). A null level
  * (e.g. a 0-point Very Hard skill, which has no attribute default —
- * B173/B170) stays a plain em-dash, matching the pre-existing display.
+ * B173/B170) stays a plain em-dash unless a situation could give one.
  */
 interface RollLevelChipProps {
   level: number | null;
@@ -11,11 +11,19 @@ interface RollLevelChipProps {
   name: string;
   /** Overrides the null-level span's title (e.g. an explanatory B173 note). */
   title?: string | undefined;
-  onRoll: (level: number) => void;
+  /** A missing level still opens the roll, where a situation supplies it. */
+  opensWithoutLevel?: boolean;
+  onRoll: (level: number | null) => void;
 }
 
-export function RollLevelChip({ level, name, title, onRoll }: RollLevelChipProps) {
-  if (level == null) {
+export function RollLevelChip({
+  level,
+  name,
+  title,
+  opensWithoutLevel = false,
+  onRoll,
+}: RollLevelChipProps) {
+  if (level == null && !opensWithoutLevel) {
     return (
       <span className="num text-right font-medium" aria-label={`${name} level`} title={title}>
         —
@@ -31,7 +39,7 @@ export function RollLevelChip({ level, name, title, onRoll }: RollLevelChipProps
       title={`Roll ${name}`}
       onClick={() => onRoll(level)}
     >
-      {level}
+      {level ?? '—'}
     </button>
   );
 }

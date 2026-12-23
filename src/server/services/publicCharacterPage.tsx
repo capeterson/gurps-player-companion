@@ -20,6 +20,11 @@ import { effectiveMove } from '../../shared/domain/encumbrance.ts';
 import { type LedgerRow, buildInventoryLedger } from '../../shared/domain/inventoryLedger.ts';
 import { raceName } from '../../shared/domain/race.ts';
 import { formatRangedRange } from '../../shared/domain/rangedRange.ts';
+import {
+  type SituationSheet,
+  rollSituationsOf,
+  standingText,
+} from '../../shared/domain/rollSituations.ts';
 import { characterCanCast } from '../../shared/domain/spellCalc.ts';
 import { weaponModes } from '../../shared/domain/weaponModes.ts';
 import { formatEquipmentNumber, formatSigned } from '../../shared/format/number.ts';
@@ -27,6 +32,7 @@ import type { CharacterDetail } from '../../shared/schemas/character.ts';
 import type { InventoryItemOut } from '../../shared/schemas/inventory.ts';
 import { FLUENCY_LABELS } from '../../shared/schemas/language.ts';
 import { TECHNIQUE_DIFFICULTY_LABELS } from '../../shared/schemas/technique.ts';
+import { type SummaryInput, buildCharacterSheet } from './characterSummary.ts';
 import { collectMarkdownSources, renderMarkdownSources } from './publicCharacterMarkdown.ts';
 import { navigationScript, styles } from './publicCharacterStyles.ts';
 
@@ -78,6 +84,26 @@ type Fact = readonly [label: string, value: Value];
 const present = (value: Value): value is string | number =>
   value != null && value !== '' && value !== false;
 
+/** `standingText` puts what situations would make of a value after it, past a semicolon. */
+function standingParts(value: string): [string, string] {
+  const at = value.indexOf('; ');
+  return at < 0 ? [value, ''] : [value.slice(0, at), value.slice(at + 2)];
+}
+
+/** The saved number stands out; what a situation would make of it reads under it. */
+function statValue(value: Fact[1]) {
+  if (typeof value !== 'string') return value;
+  const [base, rest] = standingParts(value);
+  if (!rest) return base;
+  return (
+    <>
+      {base}
+      <span className="sr">; </span>
+      <small className="alt">{rest}</small>
+    </>
+  );
+}
+
 function Stats({ items, small = false }: { items: readonly Fact[]; small?: boolean }) {
   const shown = items.filter(([, value]) => present(value));
   if (shown.length === 0) return null;
@@ -86,7 +112,7 @@ function Stats({ items, small = false }: { items: readonly Fact[]; small?: boole
       {shown.map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>
-          <dd>{value}</dd>
+          <dd>{statValue(value)}</dd>
         </div>
       ))}
     </dl>
@@ -225,18 +251,40 @@ const dash = '—';
 const levelCell = (level: number | null | undefined, known: boolean) =>
   !known ? 'Unavailable' : (level ?? dash);
 
-function Overview({ detail, known }: { detail: CharacterDetail; known: boolean }) {
+/** Anyone with the link can ask for the page, so its longest calculation has an end. */
+const MOST_SITUATIONS = 40;
+
+function Overview({ detail, known }: { detail: SituationSheet; known: boolean }) {
   const { derived, combat, points, encumbrance, earnedPoints } = detail;
   const currentHp = combat?.currentHp ?? derived.hp;
   const currentFp = combat?.currentFp ?? derived.fp;
   const adjustments = known ? characterCombatAdjustments(detail) : null;
-  const dodge = adjustments?.defense(
-    'dodge',
-    effectiveDodge(derived.dodge, encumbrance.dodgePenalty),
-  );
+  const dodge = known
+    ? standingText(
+        detail,
+        (sheet) =>
+          characterCombatAdjustments(sheet).defense(
+            'dodge',
+            effectiveDodge(sheet.derived.dodge, sheet.encumbrance.dodgePenalty),
+          ),
+        { most: MOST_SITUATIONS },
+      )
+    : null;
   const move = known ? effectiveMove(derived.basicMove, encumbrance) : null;
   const currentMove = move == null ? null : (adjustments?.movement(move) ?? null);
   const stat = (value: string | number) => (known ? value : 'Unavailable');
+  // Nothing here can be pressed, so each number says what a situation would make of it.
+  const standing = (
+    value: (sheet: CharacterDetail) => number,
+    print: (value: number) => string = String,
+  ) => (known ? standingText(detail, value, { print, most: MOST_SITUATIONS }) : 'Unavailable');
+  /** Left out while it is nothing and no situation would change that. */
+  const bonus = (value: (sheet: CharacterDetail) => number) => {
+    const text = known
+      ? standingText(detail, value, { print: formatSigned, most: MOST_SITUATIONS })
+      : null;
+    return text === formatSigned(0) ? null : text;
+  };
   const maneuver = combat?.maneuver;
   const maneuverLabel = maneuver
     ? (MANEUVERS.find((m) => m.id === maneuver)?.label ?? conditionLabel(maneuver))
@@ -257,14 +305,14 @@ function Overview({ detail, known }: { detail: CharacterDetail; known: boolean }
           <h3>Attributes</h3>
           <Stats
             items={[
-              ['ST', stat(derived.effectiveSt)],
-              ['DX', stat(derived.effectiveDx)],
-              ['IQ', stat(derived.effectiveIq)],
-              ['HT', stat(derived.effectiveHt)],
-              ['Will', stat(derived.will)],
-              ['Perception', stat(derived.per)],
-              ['Basic Speed', stat(derived.basicSpeed)],
-              ['Basic Move', stat(derived.basicMove)],
+              ['ST', standing((sheet) => sheet.derived.effectiveSt)],
+              ['DX', standing((sheet) => sheet.derived.effectiveDx)],
+              ['IQ', standing((sheet) => sheet.derived.effectiveIq)],
+              ['HT', standing((sheet) => sheet.derived.effectiveHt)],
+              ['Will', standing((sheet) => sheet.derived.will)],
+              ['Perception', standing((sheet) => sheet.derived.per)],
+              ['Basic Speed', standing((sheet) => sheet.derived.basicSpeed)],
+              ['Basic Move', standing((sheet) => sheet.derived.basicMove)],
               ['Basic Lift', stat(pounds(derived.basicLift))],
             ]}
           />
@@ -273,14 +321,25 @@ function Overview({ detail, known }: { detail: CharacterDetail; known: boolean }
           <h3>Combat</h3>
           <Stats
             items={[
-              ['HP', known ? `${currentHp} / ${derived.hp}` : combat?.currentHp],
-              ['FP', known ? `${currentFp} / ${derived.fp}` : combat?.currentFp],
+              [
+                'HP',
+                known
+                  ? `${currentHp} / ${standing((sheet) => sheet.derived.hp)}`
+                  : combat?.currentHp,
+              ],
+              [
+                'FP',
+                known
+                  ? `${currentFp} / ${standing((sheet) => sheet.derived.fp)}`
+                  : combat?.currentFp,
+              ],
               ['Dodge before DB', dodge ?? 'Unavailable'],
               ['Thrust', stat(derived.thrust)],
               ['Swing', stat(derived.swing)],
-              ['Innate DR', stat(derived.traitDr)],
-              ['Parry bonus', known && derived.parryMod ? formatSigned(derived.parryMod) : null],
-              ['Block bonus', known && derived.blockMod ? formatSigned(derived.blockMod) : null],
+              ['Innate DR', standing((sheet) => sheet.derived.traitDr)],
+              ['Parry bonus', bonus((sheet) => sheet.derived.parryMod)],
+              ['Block bonus', bonus((sheet) => sheet.derived.blockMod)],
+              ['Fright Check', bonus((sheet) => sheet.derived.frightCheckMod)],
             ]}
           />
           <div className="status">
@@ -289,7 +348,13 @@ function Overview({ detail, known }: { detail: CharacterDetail; known: boolean }
               items={[
                 ['Posture', combat ? conditionLabel(combat.posture) : null],
                 ['Maneuver', maneuverLabel],
-                ['Conditions', combat?.conditions.map(conditionLabel).join(', ')],
+                [
+                  'Conditions',
+                  [
+                    ...(combat?.conditions ?? []).map(conditionLabel),
+                    ...detail.situations.flatMap(({ active, label }) => (active ? [label] : [])),
+                  ].join(', '),
+                ],
                 ['Current Move', currentMove !== move ? currentMove : null],
               ]}
             />
@@ -618,7 +683,7 @@ function CharacterSheet({
   portraitUrl,
   plainHtml,
 }: {
-  detail: CharacterDetail;
+  detail: SituationSheet;
   portraitUrl: string | null;
   plainHtml: boolean;
 }) {
@@ -629,6 +694,17 @@ function CharacterSheet({
     (skill) => !skill.attribute || !skill.difficulty,
   );
   const known = detail.libraryEffectsKnown !== false && detail.houseRulesKnown !== false;
+  const skillLevel = (skill: CharacterDetail['skills'][number]) => {
+    const text = known
+      ? standingText(
+          detail,
+          (sheet) => sheet.skills.find(({ id }) => id === skill.id)?.effectiveLevel ?? null,
+          // "11 mounted" would promise a roll against 11 where the skill itself takes 3 off.
+          { most: MOST_SITUATIONS, except: rollSituationsOf(skill) },
+        )
+      : null;
+    return known ? (text ?? dash) : 'Unavailable';
+  };
   const spellLevelsKnown = known && detail.manaLevelKnown;
   let spellIntro: string | undefined;
   if (spells.length) {
@@ -678,26 +754,35 @@ function CharacterSheet({
   ];
 
   const skillRows: EntryRow[] = [
-    ...skills.map((skill) => ({
-      key: skill.id,
-      name: skillDisplayName(skill.name, skill.specialization),
-      sub: skill.racialTrainingPoints
-        ? `${pts(skill.racialTrainingPoints)} racial training points`
-        : skill.raceGranted
-          ? 'Racial'
-          : null,
-      compact: [
-        `${skill.attribute}/${skill.difficulty}`,
-        skill.techLevel == null ? null : `TL ${skill.techLevel}`,
-      ],
-      cells: [
-        `${skill.attribute}/${skill.difficulty}`,
-        skill.techLevel ?? dash,
-        levelCell(skill.effectiveLevel, known),
-        skill.raceGranted ? dash : pts(skill.points),
-      ],
-      detail: skill.notes?.trim() ? <Md source={skill.notes} /> : null,
-    })),
+    ...skills.map((skill) => {
+      const [level, otherwise] = standingParts(String(skillLevel(skill)));
+      return {
+        key: skill.id,
+        name: skillDisplayName(skill.name, skill.specialization),
+        sub:
+          [
+            skill.racialTrainingPoints
+              ? `${pts(skill.racialTrainingPoints)} racial training points`
+              : skill.raceGranted
+                ? 'Racial'
+                : null,
+            otherwise,
+          ]
+            .filter(Boolean)
+            .join(' · ') || null,
+        compact: [
+          `${skill.attribute}/${skill.difficulty}`,
+          skill.techLevel == null ? null : `TL ${skill.techLevel}`,
+        ],
+        cells: [
+          `${skill.attribute}/${skill.difficulty}`,
+          skill.techLevel ?? dash,
+          level,
+          skill.raceGranted ? dash : pts(skill.points),
+        ],
+        detail: skill.notes?.trim() ? <Md source={skill.notes} /> : null,
+      };
+    }),
     ...(racialReferences ?? []).map((skill) => ({
       key: `race:${skill.key}`,
       name: skillDisplayName(skill.name, skill.specialization),
@@ -936,7 +1021,7 @@ function CharacterSheet({
 }
 
 export async function renderPublicCharacter(
-  detail: CharacterDetail,
+  detail: SituationSheet,
   portraitUrl: string | null,
   plainHtml: boolean,
 ): Promise<string> {
@@ -946,6 +1031,57 @@ export async function renderPublicCharacter(
       <CharacterSheet detail={detail} portraitUrl={portraitUrl} plainHtml={plainHtml} />
     </MarkdownContext.Provider>,
   );
+}
+
+const pages = new Map<string, { readonly html: string; readonly until: number }>();
+const MOST_PAGES = 100;
+/** The page for one saved state of a character. It is worked out again once anything on it changes. */
+export async function publicCharacterHtml(
+  input: SummaryInput,
+  portraitUrl: string | null,
+  plainHtml: boolean,
+): Promise<string> {
+  const { character, traits, skills, spells, languages, techniques, inventory, combat, campaign } =
+    input;
+  const rows = [
+    character,
+    ...traits,
+    ...skills,
+    ...spells,
+    ...languages,
+    ...techniques,
+    ...inventory,
+    ...(combat ? [combat] : []),
+    ...(campaign ? [campaign] : []),
+  ];
+  const key = JSON.stringify([
+    plainHtml,
+    portraitUrl && Bun.hash(portraitUrl).toString(36),
+    rows.map(({ id, revision }) => [id, revision]),
+  ]);
+  const now = Date.now();
+  const known = pages.get(key);
+  pages.delete(key);
+  const page =
+    known && now < known.until
+      ? known
+      : {
+          html: await renderPublicCharacter(buildCharacterSheet(input), portraitUrl, plainHtml),
+          // Nothing is saved when a timed effect runs out.
+          until: Math.min(
+            ...character.activeEffects.flatMap(({ expiresAt }) => {
+              const ends = expiresAt ? Date.parse(expiresAt) : 0;
+              return ends > now ? [ends] : [];
+            }),
+          ),
+        };
+  // The pages read last stay.
+  pages.set(key, page);
+  for (const [oldest] of pages) {
+    if (pages.size <= MOST_PAGES) break;
+    pages.delete(oldest);
+  }
+  return page.html;
 }
 
 const unavailablePage = serialize(

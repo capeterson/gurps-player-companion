@@ -38,18 +38,22 @@ export function maintenanceDueAtRound(last: number | null, started: number) {
 export function isMaintenanceDue(last: number | null, started: number, current: number) {
   return current >= maintenanceDueAtRound(last, started);
 }
-export function parseSpellDurationText(text: string): EffectDuration | null {
-  const match = text
-    .trim()
-    .toLowerCase()
-    .match(/\b(\d+)\s*(second|sec|round|minute|min|hour|hr)s?\b/);
-  if (!match) return null;
-  const amount = Number(match[1]);
-  if (!Number.isSafeInteger(amount) || amount < 1) return null;
-  const unit = match[2];
-  return unit === 'second' || unit === 'sec' || unit === 'round'
-    ? { unit: 'rounds', amount }
-    : unit === 'minute' || unit === 'min'
-      ? { unit: 'minutes', amount }
-      : { unit: 'hours', amount };
+/** The first "number + unit" in a spell's duration, and where it stands. */
+export function findSpellDuration(
+  text: string,
+): { readonly start: number; readonly end: number; readonly duration: EffectDuration } | null {
+  const match = /\b(\d+)\s*(second|sec|round|minute|min|hour|hr)s?\b/i.exec(text);
+  const amount = Number(match?.[1]);
+  if (!match || !Number.isSafeInteger(amount) || amount < 1) return null;
+  const unit = match[2]?.toLowerCase() ?? '';
+  return {
+    start: match.index,
+    end: match.index + match[0].length,
+    duration: {
+      unit: unit.startsWith('m') ? 'minutes' : unit.startsWith('h') ? 'hours' : 'rounds',
+      amount,
+    },
+  };
 }
+export const parseSpellDurationText = (text: string): EffectDuration | null =>
+  findSpellDuration(text)?.duration ?? null;
