@@ -96,7 +96,10 @@ editing or live update controls.
 Its section links switch the visible section when JavaScript is available,
 preserving deep links and Back/Forward. Without JavaScript, they jump within the
 full page. **Plain HTML** opens a standalone copy for browser Save As; printing
-from either view includes all sections and notes.
+from either view includes all sections and notes. The page has no folding
+sections. Notes render as Markdown; collections are compact tables; Equipment
+shows nested containers as indented rows under their container in one table per
+location. See [campaign-content-sharing.md](campaign-content-sharing.md#public-character-links).
 
 ## Identity images and campaign settings
 

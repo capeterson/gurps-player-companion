@@ -260,6 +260,8 @@ through search and column filters without automatically opening its editor.
 create and manage independent public links.
 Anyone with a link can open a read-only sheet without an account. The page shows
 saved character data as of that load and does not update until refreshed.
+Notes render as sanitized Markdown, collections are compact tables, and
+Equipment lays nested containers out in one indented table per location.
 Section navigation is enhanced when JavaScript is available; **Plain HTML**
 can be saved for offline reading, and both views print the complete sheet.
 Revoking one link leaves the others alone. See
@@ -1524,7 +1526,8 @@ src/
     routes/      One file per resource group (auth, characters, campaigns,
                  campaignLibrary, invitations, notifications, notificationPreferences, sync, syncWs,
                  history, admin, adventureLog, characterSubResources, characterLoadouts, apiKeys,
-                 health, encounters, preview — the guest-session entry). campaignLibrary.ts is now a thin factory wiring:
+                 health, encounters, characterShares (owner-managed public links and the
+                 anonymous /share/{token} page), preview — the guest-session entry). campaignLibrary.ts is now a thin factory wiring:
                  campaignLibraryEntities.ts (per-entity-kind config: schemas,
                  DTO/insert/update mappers, natural key) and
                  campaignLibraryCrud.ts (generic POST/PATCH/DELETE route
@@ -1547,6 +1550,9 @@ src/
                  userPurge (nightly account deletion and refresh-token expiry cleanup at 03:00 UTC),
                  nightlyMaintenance (the 03:00 UTC scheduler for userPurge and recycleBin),
                  recycleBin (30-day soft delete, restore, purge and sweep for characters/campaigns),
+                 publicCharacterPage/Styles/Markdown (server-rendered public share sheet; the
+                 pure inventory ledger is shared/domain/inventoryLedger.ts and the Markdown
+                 pipeline shared/markdown/markdownProcessor.ts),
                  defaultCampaignSources (new-campaign GURPS 4e source list),
                  libraryReferences (transactional source authorization for all
                  six character reference types plus nested item enchantments), ownedLibraryMechanics (saved

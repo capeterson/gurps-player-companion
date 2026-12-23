@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { renderMarkdown } from '../../../shared/markdown/markdownProcessor.ts';
 import { Markdown } from '../../components/markdown/Markdown.tsx';
-import { renderMarkdown } from '../../components/markdown/markdownProcessor.ts';
 import { useAppHeaderBottom } from '../../hooks/useAppHeaderBottom.ts';
 import { useExperimentalActiveEffects } from '../../hooks/useExperimentalActiveEffects.ts';
 import guide from './campaign-library.md?raw';

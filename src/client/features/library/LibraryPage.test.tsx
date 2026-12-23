@@ -17,8 +17,8 @@ vi.mock('../../lib/api.ts', async (original) => ({
 }));
 vi.mock('./EffectsEditor.tsx', () => ({ EffectsEditor: () => null, effectPreview: () => '' }));
 const { renderMarkdown } = vi.hoisted(() => ({ renderMarkdown: vi.fn() }));
-vi.mock('../../components/markdown/markdownProcessor.ts', async (original) => {
-  const actual = await original<typeof import('../../components/markdown/markdownProcessor.ts')>();
+vi.mock('../../../shared/markdown/markdownProcessor.ts', async (original) => {
+  const actual = await original<typeof import('../../../shared/markdown/markdownProcessor.ts')>();
   renderMarkdown.mockImplementation(actual.renderMarkdown);
   return { ...actual, renderMarkdown };
 });
