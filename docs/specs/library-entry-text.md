@@ -141,6 +141,7 @@ stored as `notes`; every other category uses `description`. `UNPRINTED_FIELDS`
 | `effects.ts`, `activeEffects.ts`, `enchantments.ts` | Gives, Lasts, Grants, With other, Fits and Level. |
 | `races.ts`, `races/` | Race parts, lenses, and variants written as differences. |
 | `spells.ts`, `techniques.ts`, `styles.ts`, `languages.ts`, `sources.ts` | The remaining categories. |
+| `buildTemplates/` | Build templates: Points and the indented Plan block ([build-templates.md](build-templates.md)). |
 | `../ruleText.ts` | Readers and writers for skill defaults, prerequisites, trait cost and attacks. |
 
 ## Rules that stay YAML

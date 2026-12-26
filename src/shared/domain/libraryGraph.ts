@@ -1,3 +1,4 @@
+import type { BuildPlanV1 } from '../schemas/buildTemplate.ts';
 import type { RuleReference } from '../schemas/calculation.ts';
 import type { LibraryMetadata } from '../schemas/libraryMetadata.ts';
 import { canonicalLibraryKey, libraryEntryKey } from './libraryIdentity.ts';
@@ -20,6 +21,13 @@ export type LibraryGraph = Record<string, readonly LibraryGraphEntry[]>;
 function sourceIdentity(entry: LibraryGraphEntry): string {
   if (!entry.id) throw new Error(`Sourcebook UUID required for ${entry.name}`);
   return entry.id;
+}
+
+function planSourceIds(value: unknown): string[] {
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, child]) =>
+    key === 'sourceId' && typeof child === 'string' ? [child] : planSourceIds(child),
+  );
 }
 
 /** Validate the resulting library, not merely the rows carried by a patch/import. */
@@ -52,6 +60,13 @@ export function validateLibraryGraph(graph: LibraryGraph): void {
     modifiers: graph.modifiers ?? [],
   };
   validatePricingCatalog(pricing);
+  // A plan names exact editions; YAML export needs every book it cites.
+  for (const { name, plan } of (graph.buildTemplates ?? []) as readonly (LibraryGraphEntry & {
+    plan?: BuildPlanV1;
+  })[]) {
+    for (const sourceId of planSourceIds(plan))
+      if (!sources.has(sourceId)) throw new Error(`Unknown source ${sourceId} for ${name}`);
+  }
   for (const modifier of graph.modifiers ?? []) {
     if (typeof modifier.applicability !== 'object') continue;
     for (const ref of modifier.applicability.traits) {

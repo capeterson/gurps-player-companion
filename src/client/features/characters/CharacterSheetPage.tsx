@@ -28,6 +28,7 @@ import {
   TEMP_STAT_AXES,
   type TempStatAxis,
 } from '../../../shared/schemas/character.ts';
+import { BuildEntry } from '../../buildTemplates/builder/BuildEntry.tsx';
 import { MediaImage } from '../../components/MediaImage.tsx';
 import { Markdown } from '../../components/markdown/Markdown.tsx';
 import { RichTextEditor } from '../../components/markdown/RichTextEditor.tsx';
@@ -1200,9 +1201,11 @@ function StatusPanel({ character, canWrite }: { character: SituationSheet; canWr
 function PointsPanel({
   character,
   pointTarget,
+  canWrite,
 }: {
   character: CharacterDetail;
   pointTarget: number | null;
+  canWrite: boolean;
 }) {
   const p = character.points;
   const unspent = pointTarget != null ? pointTarget - p.total : null;
@@ -1264,7 +1267,9 @@ function PointsPanel({
           )}
         </span>
       }
-    />
+    >
+      {canWrite && character.campaignId ? <BuildEntry characterId={character.id} /> : null}
+    </StatCard>
   );
 }
 
@@ -1729,7 +1734,11 @@ export function CharacterSheetPage() {
                   />
                   <StatusPanel character={character} canWrite={canWrite} />
                   <div className="flex min-w-0 flex-col gap-3 md:gap-4">
-                    <PointsPanel character={character} pointTarget={pointTarget} />
+                    <PointsPanel
+                      character={character}
+                      pointTarget={pointTarget}
+                      canWrite={canWrite}
+                    />
                     <EncumbrancePanel character={character} className="flex-1" />
                   </div>
                 </div>

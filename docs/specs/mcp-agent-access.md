@@ -689,6 +689,16 @@ handlers enforce campaign ownership of each UUID, backed by database foreign key
 
 The `library_race` tool covers owner-only race create/update/delete with REST-shared schemas and handlers. Existing library list, YAML import/export and character operations include races. The owned-snapshot server trust boundary, campaign restrictions, audit/history, cursor invalidation and minimal-view masking apply equally to MCP. See [races.md](races.md).
 
+## Build templates
+
+The `library_build_template` tool covers owner-only template create/update/delete with the
+REST schemas and handlers; templates also round-trip through library reads (including
+printed lines) and YAML. `preview_character_build` and `apply_character_build`, both
+`gpc:write`, call `POST /characters/{id}/build-templates/preview` and `…/apply`. Preview
+saves nothing, so it is neither replayed by idempotency nor broadcast. Apply takes the
+exact reviewed command and an `applicationId` that makes retries safe; the server
+recomputes prices and refuses a stale review. See [build-templates.md](build-templates.md).
+
 ## Equipment loadouts
 
 `get_character_loadouts` reads `GET /characters/{id}/loadouts` (full view only).

@@ -40,7 +40,9 @@ campaign_library_trait  campaign_library_skill  campaign_library_spell
 campaign_library_item  campaign_library_language  campaign_library_technique
 campaign_library_style  campaign_library_enchantment
 campaign_library_active_effect  campaign_library_source  campaign_library_modifier
-campaign_library_race
+campaign_library_race  campaign_library_build_template
+
+character_build_application (create only; see Build template applications)
 ```
 
 Everything else is either read-only in the local store or fully online:
@@ -83,6 +85,8 @@ unresolved. Server and client derive from the same owned copy; the cursor reads
 it after the character share gate without fetching live source data. The field
 is read-only and never accepted as an outbox patch or caller-supplied snapshot.
 
+Character traits carry a writable `disadvantageLimitExempt` flag (campaign-required
+disadvantages that don't count toward the limit).
 Character traits additionally carry writable `customEffects`. The trait editor
 commits the validated whole array as a normal coalesced `character_trait` field
 patch, so exact inventory-item bindings work offline and receive the standard
@@ -1117,7 +1121,7 @@ orchestrator test files are the working references.
 
 ## Campaign library
 
-All twelve library classes are sync-backed (races use Dexie v16; other categories use v11/v12 stores
+All thirteen library classes are sync-backed (races use Dexie v16, build templates v22; other categories use v11/v12 stores
 `campaignLibrary*`, indexed by `campaignId`). Reads are local-first for every
 campaign member: `/sync/cursor` emits each row's REST projection plus `revision`
 for campaigns in the viewer's accessible set, and migration 0051 adds
@@ -1318,6 +1322,21 @@ Rejection restores the previous switch record, toasts and flashes affected
 controls, and clears the `character` and `character_inventory` cursors to
 reconcile with the server.
 See [equipment-loadouts.md](equipment-loadouts.md).
+
+### Build template applications
+
+`character_build_application` is one `create` whose `entityId` is the application id,
+`parentId` the character and value the `BuildApplyCommandV1`. Dexie v22 adds
+`campaignLibraryBuildTemplates` and `characterBuildReceipts`. The enqueue transaction
+re-evaluates the review and writes every purchase (child ids derived from the application
+id), the receipt, the undo images and the operation together; it is never coalesced and
+runs after every operation it was planned on. Receipts have no cursor rows. While it is
+unsettled, cursor rows keep the fields it owns. Rejection unwinds it and later
+applications of the character newest first, keeps newer edits (which inherit the restored
+baseline), withdraws edits of purchases it created, toasts, flashes and re-pulls. The
+working answers return to the player. The server replays an identical retry before it
+checks for staleness. Protocol version 7 introduced these classes. See
+[build-templates.md](build-templates.md).
 
 ### Group gear
 

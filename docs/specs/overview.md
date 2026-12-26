@@ -61,6 +61,7 @@ to confirm the original or destination campaign in the sync log before replay.
 | [notifications.md](notifications.md) | Notification recipients, account settings, email policy, desktop opt-in and durable delivery. |
 | [equipment-loadouts.md](equipment-loadouts.md) | Complete and partial packing instructions, encumbrance previews and atomic Equip/Restore from Inventory or Combat. |
 | [group-gear.md](group-gear.md) | Optional campaign inventory, permissions, sharing loot and taking gear onto a sheet. |
+| [build-templates.md](build-templates.md) | Campaign build templates written as printed lines, book-priced preview and atomic application to a character. |
 | [json-fields.md](json-fields.md) | Catalog of every JSON/JSONB field, its Zod schema, and where it's validated. |
 | [recycle-bin.md](recycle-bin.md) | The 30-day recycle bin for characters and campaigns: soft delete, restore, nightly purge, sync behaviour and the agent restriction. |
 | [preview-mode.md](preview-mode.md) | The read-only guest preview: guest tokens, the route allow-list, the database guard, system accounts and provisioning. |
@@ -396,7 +397,11 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   Lift rounds to the nearest whole number once it reaches 10 (B15). All
   GURPS math is pure and shared (`src/shared/domain/`).
 - **Points.** Live point totals vs the campaign point target (the header shows the total and **Available**, which goes negative when over), with
-  disadvantage / quirk cap warnings. Warning codes stay stable for API and
+  disadvantage / quirk cap warnings. The disadvantage limit counts each negative
+  purchase separately (low attributes, lowered secondaries, negative traits and
+  language deficits); quirks have their own limit, racial costs are exempt, and a
+  trait marked **Doesn't count toward disadvantage limit** (campaign-required,
+  B11) still costs its points but is left out. Warning codes stay stable for API and
   dismissal persistence, while every active and dismissed warning is presented
   with a human-readable label; legacy unknown codes receive a readable fallback.
 - **Offline mechanical definitions.** Trait/skill cursor rows carry validated
@@ -597,9 +602,11 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   its pieces, so there is no per-character style row.
 - **Languages** (`character_languages`, sync-backed) with independent
   **spoken** and **written** fluency (None / Broken / Accented / Native,
-  plus `n/a` for sign languages, B23-24). Points auto-seed from the
-  fluency pair on the add form and stay overridable, so a free mother
-  tongue and a house-ruled cost are both expressible. They bill to their
+  plus `n/a` for sign languages, B23-24). Each half costs 0/1/2/3; the add
+  form's **Free native language** choice deducts 3 per unused half (IQ 6+), so
+  illiteracy is −3. Points auto-seed and stay overridable (−6 to 100).
+  Cultural Familiarity is a trait priced by culture: home 0, same species 1,
+  other species 2. They bill to their
   own **languages** bucket in the point ledger rather than inflating
   advantages, and the add form autocompletes against the campaign's
   language library. Rendered on the Skills tab under the skills table, with
@@ -1169,8 +1176,11 @@ settings sections; switching sections retains drafts.
 - **Library authoring guidance.** `/help/campaign-library` explains writing an entry, books and editions, player access, what is not automated, temporary effects, importing and bulk changes. It lists every line an entry can have, with examples taken from the reader itself. The **Library guide** link opens in a new tab.
 - **Faithful library pricing and editions.** Sources and standalone modifiers share the local-first library. Complete definitions resolve bounded declarative points, percentage, cost and weight rules; character purchases retain pricing snapshots and require explicit re-resolution after source changes. Incomplete/example/reference records stay searchable but cannot be adopted. Source-qualified editions coexist, with campaign priority and preferred overrides. Items support independent stable weapon modes and simultaneous facets. See [calculation rules](library-calculation-rules.md).
 - **New-campaign sourcebooks.** Campaign creation seeds 16 common GURPS Fourth Edition source records, including the combined Basic Set, Fourth Edition Revised (`B`) in place of the separate unrevised Characters and Campaigns books. Sources appear as a flat list. Library rows and entries contain no metadata badges. The owner can delete any source they want to exclude; existing campaigns are not changed.
+- **Build templates**: occupational, cultural and dramatic templates that the campaign
+  owner writes as printed lines in Library → Build templates, and that buy ordinary sheet
+  entries after a reviewed preview. See [build-templates.md](build-templates.md).
 - **Campaign library**: per-campaign catalog of sources, modifiers, races, traits, skills, spells,
-  items, enchantments, active effects, languages, techniques, and styles. It is
+  items, enchantments, active effects, languages, techniques, styles and build templates. It is
   **fully sync-backed**: every member browses it from Dexie (offline too), and
   the owner's creates, edits and deletes go through the outbox (edits are
   whole-entry patches, AGENTS.md S13) with the standard rejection toast and row

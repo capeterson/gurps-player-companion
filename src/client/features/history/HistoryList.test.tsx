@@ -39,7 +39,7 @@ const props = {
 };
 
 it('filters every campaign library category and composes search and operation filters', () => {
-  expect(LIBRARY_ENTITY_CLASSES).toHaveLength(12);
+  expect(LIBRARY_ENTITY_CLASSES).toHaveLength(13);
   expect([...LIBRARY_ENTITY_CLASSES].sort()).toEqual(
     entityClass.options.filter((name) => name.startsWith('campaign_library_')).sort(),
   );

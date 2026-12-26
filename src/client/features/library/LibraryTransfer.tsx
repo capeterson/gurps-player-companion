@@ -487,7 +487,7 @@ function formatImportResult(r: ImportResult): string {
     ? `; ${r.incomplete} incomplete/reference ${r.incomplete === 1 ? 'entry' : 'entries'} blocked from adoption`
     : '';
   const settingsNote = r.campaignSettingsApplied ? '; campaign settings applied' : '';
-  return `Imported in ${r.mode} mode — ${totals('races')}, ${totals('traits')}, ${totals('skills')}, ${totals('spells')}, ${totals('items')}, ${totals('languages')}, ${totals('techniques')}, ${totals('styles')}, ${totals('enchantments')}, ${totals('sources')}, ${totals('modifiers')}${settingsNote}${blockedNote}`;
+  return `Imported in ${r.mode} mode — ${totals('races')}, ${totals('traits')}, ${totals('skills')}, ${totals('spells')}, ${totals('items')}, ${totals('languages')}, ${totals('techniques')}, ${totals('styles')}, ${totals('enchantments')}, ${totals('sources')}, ${totals('modifiers')}, ${totals('buildTemplates')}${settingsNote}${blockedNote}`;
 }
 
 function slugify(name: string): string {

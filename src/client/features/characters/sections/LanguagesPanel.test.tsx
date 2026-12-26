@@ -115,8 +115,8 @@ function makeLanguage(overrides: Partial<LanguageOut> = {}): LanguageOut {
   };
 }
 
-function makeCharacter(languages: LanguageOut[]): CharacterDetail {
-  return { id: CHAR_ID, campaignId: null, languages } as unknown as CharacterDetail;
+function makeCharacter(languages: LanguageOut[], iq = 10): CharacterDetail {
+  return { id: CHAR_ID, campaignId: null, languages, iq, traits: [] } as unknown as CharacterDetail;
 }
 
 function renderPanel(character: CharacterDetail, canWrite = true) {
@@ -362,7 +362,7 @@ describe('LanguagesPanel points and name', () => {
     await waitFor(() => expect(points.value).toBe('1'));
     expect(enqueueFieldPatch).not.toHaveBeenCalled();
     expect(
-      screen.getByText(/Couldn't save Latin points — non-negative integer only/),
+      screen.getByText(/Couldn't save Latin points — whole number from -6 to 100 only/),
     ).toBeInTheDocument();
   });
 
@@ -430,11 +430,19 @@ describe('LanguagesPanel add form', () => {
     const spoken = screen.getByLabelText('Spoken') as HTMLSelectElement;
     const written = screen.getByLabelText('Written') as HTMLSelectElement;
 
-    // Defaults are native/native — a mother tongue, which the auto-cost
-    // suggests at the written-native cost of 3.
+    const points = screen.getByLabelText('Points') as HTMLInputElement;
+    const claim = screen.getByRole('checkbox', { name: 'Free native language (B23)' });
+    // Defaults are a native tongue, which is free; without the claim it is 6.
+    expect(points.value).toBe('0');
+    fireEvent.click(claim);
+    expect(points.value).toBe('6');
+    fireEvent.click(claim);
+    fireEvent.change(written, { target: { value: 'none' } });
+    expect(points.value).toBe('-3');
+    fireEvent.click(claim);
+
     fireEvent.change(spoken, { target: { value: 'accented' } });
     fireEvent.change(written, { target: { value: 'broken' } });
-    const points = screen.getByLabelText('Points') as HTMLInputElement;
     expect(points.value).toBe('3'); // accented spoken (2) + broken written (1)
 
     fireEvent.change(name, { target: { value: '  Latin  ' } });
@@ -455,6 +463,63 @@ describe('LanguagesPanel add form', () => {
       ),
     );
     await waitFor(() => expect(name.value).toBe(''));
+  });
+
+  it('charges a second native language once the sheet has used the free one', () => {
+    renderPanel(
+      makeCharacter([
+        makeLanguage({ spokenFluency: 'native', writtenFluency: 'native', points: 0 }),
+      ]),
+    );
+    openAddLanguageForm();
+    expect((screen.getByLabelText('Points') as HTMLInputElement).value).toBe('6');
+    expect(screen.queryByRole('checkbox', { name: 'Free native language (B23)' })).toBeNull();
+  });
+
+  it.each([null, 'Deafness', 'Mute'])(
+    'prices a second language after native sign with %s',
+    (name) => {
+      const character = makeCharacter([
+        makeLanguage({ spokenFluency: 'native', writtenFluency: 'n/a', points: 0 }),
+      ]);
+      if (name)
+        character.traits.push({ kind: 'disadvantage', name } as CharacterDetail['traits'][number]);
+      renderPanel(character);
+      openAddLanguageForm();
+      const claim = screen.queryByRole('checkbox', { name: 'Free native language (B23)' });
+      if (name) expect(claim).toBeChecked();
+      else expect(claim).toBeNull();
+      expect(screen.getByLabelText('Points')).toHaveValue(name ? '3' : '6');
+    },
+  );
+
+  it('does not offer the written half again after native sign and paid speech', () => {
+    const character = makeCharacter([
+      makeLanguage({ spokenFluency: 'native', writtenFluency: 'n/a', points: 0 }),
+      makeLanguage({
+        id: 'letters',
+        name: 'Letters',
+        spokenFluency: 'accented',
+        writtenFluency: 'native',
+        points: 2,
+      }),
+    ]);
+    character.traits.push({
+      kind: 'disadvantage',
+      name: 'Deafness',
+    } as CharacterDetail['traits'][number]);
+    renderPanel(character);
+    openAddLanguageForm();
+    expect(screen.queryByRole('checkbox', { name: 'Free native language (B23)' })).toBeNull();
+    expect(screen.getByLabelText('Points')).toHaveValue('6');
+  });
+
+  it('offers no free native language below IQ 6', () => {
+    renderPanel(makeCharacter([], 5));
+    openAddLanguageForm();
+    expect((screen.getByLabelText('Points') as HTMLInputElement).value).toBe('6');
+    expect(screen.queryByRole('checkbox', { name: 'Free native language (B23)' })).toBeNull();
+    expect(screen.getByText('IQ 6 is needed for a native or new language (B23).')).toBeVisible();
   });
 
   it('an explicit points override wins over the fluency-derived suggestion', async () => {
@@ -523,14 +588,14 @@ describe('LanguagesPanel add form', () => {
 
     // Never enqueued, the typed value stays in the box, and the error is shown.
     expect(enqueueCreate).not.toHaveBeenCalled();
-    expect(screen.getByText('Points must be an integer between 0 and 100')).toBeInTheDocument();
+    expect(screen.getByText('Points must be an integer between -6 and 100')).toBeInTheDocument();
     expect(points.value).toBe('abc');
 
     // Correcting the value and re-submitting clears the error and works.
     fireEvent.change(points, { target: { value: '4' } });
     fireEvent.submit(name.closest('form') as HTMLFormElement);
     expect(
-      screen.queryByText('Points must be an integer between 0 and 100'),
+      screen.queryByText('Points must be an integer between -6 and 100'),
     ).not.toBeInTheDocument();
     expect(enqueueCreate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -572,11 +637,7 @@ describe('LanguagesPanel library picks', () => {
         }),
     );
     // campaignId present ⇨ the autocomplete branch renders (mocked).
-    renderPanel({
-      id: CHAR_ID,
-      campaignId: 'camp-1',
-      languages: [],
-    } as unknown as CharacterDetail);
+    renderPanel({ ...makeCharacter([]), campaignId: 'camp-1' });
     openAddLanguageForm();
     const name = screen.getByLabelText('Language') as HTMLInputElement;
 

@@ -16,6 +16,7 @@ import { followLibraryIdentity } from '../../../shared/domain/libraryReferences.
 import { validateLibrarySkillSpecializationDefault } from '../../../shared/domain/librarySkillSpecializations.ts';
 import { validateRaceDefinition } from '../../../shared/domain/race.ts';
 import { activeEffectDefinitionUpdate } from '../../../shared/schemas/activeEffects.ts';
+import { libraryBuildTemplateUpdate } from '../../../shared/schemas/buildTemplate.ts';
 import {
   LIBRARY_SECTIONS,
   type LibrarySectionKey,
@@ -34,7 +35,7 @@ import {
 } from '../../../shared/schemas/libraryMetadata.ts';
 import { libraryRaceCreate, libraryRaceUpdate } from '../../../shared/schemas/race.ts';
 import type { LibraryEntityClass } from '../../../shared/schemas/sync.ts';
-import type { LocalLibraryRace } from '../../db/dexie.ts';
+import type { LocalLibraryBuildTemplate, LocalLibraryRace } from '../../db/dexie.ts';
 import { LIBRARY_STORE_NAMES } from '../../db/dexie.ts';
 import type { LocalLibraryModifier, LocalLibrarySource } from '../../db/dexie.ts';
 import {
@@ -63,6 +64,7 @@ import { sectionInfo } from './librarySections.ts';
 
 export type LocalLibrary = {
   races: LocalLibraryRace[];
+  buildTemplates: LocalLibraryBuildTemplate[];
   sources: LocalLibrarySource[];
   modifiers: LocalLibraryModifier[];
   traits: LocalLibraryTrait[];
@@ -146,6 +148,7 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
       effects,
       sources,
       modifiers,
+      buildTemplates,
       pending,
     ] = await Promise.all([
       db.campaignLibraryRaces.where('campaignId').equals(campaignId).toArray(),
@@ -160,6 +163,7 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
       db.campaignLibraryActiveEffects.where('campaignId').equals(campaignId).toArray(),
       db.campaignLibrarySources.where('campaignId').equals(campaignId).toArray(),
       db.campaignLibraryModifiers.where('campaignId').equals(campaignId).toArray(),
+      db.campaignLibraryBuildTemplates.where('campaignId').equals(campaignId).toArray(),
       db.outbox.where('status').anyOf(['pending', 'in_flight', 'transient_retry']).toArray(),
     ]);
     const queued = pending.filter(
@@ -168,6 +172,7 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
     const followed = followQueuedMoves(
       {
         races,
+        buildTemplates,
         sources,
         modifiers,
         traits,
@@ -190,6 +195,7 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
     const { keep, commit } = reuse();
     const library: LocalLibrary = {
       races: keep(pricingRows(followed.races)).sort(byName),
+      buildTemplates: keep(followed.buildTemplates).sort(byName),
       traits: keep(pricingRows(followed.traits)).sort(
         (a, b) => a.kind.localeCompare(b.kind) || byName(a, b),
       ),
@@ -212,6 +218,7 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
 export function emptyLibrary(): LocalLibrary {
   return {
     races: [],
+    buildTemplates: [],
     sources: [],
     modifiers: [],
     traits: [],
@@ -229,6 +236,10 @@ export function emptyLibrary(): LocalLibrary {
 /** How each category is stored and patched; creation uses the shared entry schemas. */
 export const LIBRARY_CLASSES = {
   races: { entityClass: 'campaign_library_race', update: libraryRaceUpdate },
+  buildTemplates: {
+    entityClass: 'campaign_library_build_template',
+    update: libraryBuildTemplateUpdate,
+  },
   sources: { entityClass: 'campaign_library_source', update: librarySourceUpdate },
   modifiers: { entityClass: 'campaign_library_modifier', update: libraryModifierUpdate },
   traits: { entityClass: 'campaign_library_trait', update: libraryTraitUpdate },

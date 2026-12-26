@@ -10,6 +10,7 @@ import {
   libraryImportConflicts,
 } from '../../shared/domain/libraryImportConflicts.ts';
 import { activeEffectDefinitionOut } from '../../shared/schemas/activeEffects.ts';
+import { libraryBuildTemplateOut } from '../../shared/schemas/buildTemplate.ts';
 import { libraryModifierOut, librarySourceOut } from '../../shared/schemas/libraryMetadata.ts';
 import { libraryRaceOut } from '../../shared/schemas/race.ts';
 import {
@@ -18,6 +19,7 @@ import {
   sourceExportKeys,
 } from '../../shared/yaml/sourceReferences.ts';
 import { campaignLibrarySources } from '../db/schema.ts';
+import { buildTemplateEntity } from '../services/buildTemplateLibrary/entity.ts';
 import { loadLibraryGraph } from '../services/libraryPricing.ts';
 import { importSourcebooks } from '../services/librarySourceImport.ts';
 import { modifierEntity, sourceEntity } from './campaignLibraryEntities.ts';
@@ -123,6 +125,7 @@ const libraryReadQuery = z.object({
       'enchantments',
       'activeEffects',
       'races',
+      'buildTemplates',
     ])
     .optional()
     .describe('Return only this library section; every other section is an empty array.'),
@@ -173,6 +176,7 @@ router.openapi(
               enchantments: z.array(libraryEnchantmentOut),
               activeEffects: z.array(activeEffectDefinitionOut),
               races: z.array(libraryRaceOut),
+              buildTemplates: z.array(libraryBuildTemplateOut),
             }),
           },
         },
@@ -209,6 +213,9 @@ router.openapi(
       ? await selectLibrarySection(db, enchantmentEntity, id)
       : [];
     const races = includes('races') ? await selectLibrarySection(db, raceEntity, id) : [];
+    const buildTemplates = includes('buildTemplates')
+      ? await selectLibrarySection(db, buildTemplateEntity, id)
+      : [];
     const activeEffects = includes('activeEffects')
       ? await selectLibrarySection(db, activeEffectEntity, id)
       : [];
@@ -245,6 +252,12 @@ router.openapi(
           offset,
         ),
         races: narrowLibraryRows(visible(races).map(raceEntity.toOut), search, limit, offset),
+        buildTemplates: narrowLibraryRows(
+          visible(buildTemplates).map(buildTemplateEntity.toOut),
+          search,
+          limit,
+          offset,
+        ),
         activeEffects: narrowLibraryRows(
           visible(activeEffects).map(activeEffectEntity.toOut),
           search,
@@ -310,6 +323,7 @@ registerLibraryCrud(router, styleEntity);
 registerLibraryCrud(router, enchantmentEntity);
 registerLibraryCrud(router, activeEffectEntity);
 registerLibraryCrud(router, raceEntity);
+registerLibraryCrud(router, buildTemplateEntity);
 
 // ===================== YAML EXPORT =====================
 
@@ -385,7 +399,9 @@ router.openapi(
         const enchantments = await selectLibrarySection(tx, enchantmentEntity, id);
         const activeEffects = await selectLibrarySection(tx, activeEffectEntity, id);
         const races = await selectLibrarySection(tx, raceEntity, id);
+        const buildTemplates = await selectLibrarySection(tx, buildTemplateEntity, id);
         return {
+          buildTemplates,
           campaign,
           sources,
           modifiers,
@@ -417,6 +433,7 @@ router.openapi(
       enchantments,
       activeEffects,
       races,
+      buildTemplates,
     } = snapshot;
     const visible = <T extends { restricted?: boolean }>(rows: T[]): T[] =>
       campaign.ownerId === user.id ? rows : rows.filter((row) => !row.restricted);
@@ -443,6 +460,7 @@ router.openapi(
           enchantments: visible(enchantments).map(enchantmentEntity.rowToCreate),
           activeEffects: visible(activeEffects).map(activeEffectEntity.rowToCreate),
           races: visible(races).map(raceEntity.rowToCreate),
+          buildTemplates: visible(buildTemplates).map(buildTemplateEntity.rowToCreate),
         },
         sources,
       ),
@@ -466,6 +484,7 @@ router.openapi(
           enchantments: scoped.enchantments ?? [],
           activeEffects: scoped.activeEffects ?? [],
           races: scoped.races ?? [],
+          buildTemplates: scoped.buildTemplates ?? [],
         };
       } catch (error) {
         throw new HTTPException(400, { message: (error as Error).message });
@@ -787,6 +806,15 @@ router.openapi(
         scopedSet ? onlySelected : undefined,
       );
 
+      const buildTemplates = await upsertByKey(
+        tx,
+        buildTemplateEntity,
+        id,
+        liveIncoming.buildTemplates?.map((entry) => buildTemplateEntity.createSchema.parse(entry)),
+        mode,
+        scopedSet ? onlySelected : undefined,
+      );
+
       // Prune books only after their old contents have been pruned. The FK
       // must never force deletion of surviving links in a replace import.
       if (mode === 'replace' && !scopedKeys && incoming.sources !== undefined) {
@@ -831,6 +859,7 @@ router.openapi(
         enchantments,
         activeEffects,
         races,
+        buildTemplates,
         campaignSettingsApplied,
       };
     }).catch((error: unknown) => {

@@ -99,7 +99,7 @@ export const durableIdempotency: MiddlewareHandler<AppEnv> = async (c, next) => 
   }
   const key = c.req.header('idempotency-key');
   const policy = matchOperation(c.req.method, new URL(c.req.url).pathname);
-  if (!key || !policy || policy.kind !== 'tool' || policy.method === 'GET') {
+  if (!key || !policy || policy.kind !== 'tool' || policy.method === 'GET' || policy.savesNothing) {
     await next();
     return;
   }

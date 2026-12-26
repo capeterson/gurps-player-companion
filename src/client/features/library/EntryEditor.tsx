@@ -36,6 +36,7 @@ import {
 import { ENTRY_LINES } from '../../../shared/domain/entryText/sections.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
 import type { RaceOption } from '../../../shared/schemas/race.ts';
+import { PlanField } from '../../buildTemplates/author/PlanField.tsx';
 import { RichTextEditor } from '../../components/markdown/RichTextEditor.tsx';
 import {
   DraftConflictReview,
@@ -635,7 +636,12 @@ export function EntryEditor({
       (line.repeats || !itemsOf(line.id).length),
   );
   const helped = ENTRY_LINES[section].find(
-    (line) => line.id === focused && line.examples.length && entryLineEnabled(line.id, context),
+    // A build plan offers its own examples, which keep their indentation.
+    (line) =>
+      line.id === focused &&
+      line.id !== 'plan' &&
+      line.examples.length &&
+      entryLineEnabled(line.id, context),
   );
   const listed = typeof failure === 'object' && failure ? [...problems, failure] : problems;
   const hasAccess = publication && ENTRY_LINES[section].some((line) => line.id === 'access');
@@ -1127,6 +1133,23 @@ function EntryLineField({
   const found = problem ?? clash;
   const clauses: readonly Clause[] =
     found && !own.some((clause) => clause.problem) ? withProblem(text, own, found) : own;
+  if (line.id === 'plan')
+    return (
+      <PlanField
+        text={text}
+        context={place.context}
+        problem={found}
+        submitted={problem !== undefined}
+        fieldKey={fieldKey}
+        autoFocus={field.autoFocus}
+        strip={field.strip}
+        panel={field.panel}
+        links={field.links}
+        suggestions={field.suggestions}
+        onChange={field.onChange}
+        onBlur={field.onBlur}
+      />
+    );
   return (
     <RuleLine
       {...field}

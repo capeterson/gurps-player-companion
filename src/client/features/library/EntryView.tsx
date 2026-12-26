@@ -142,7 +142,11 @@ export function EntryView({
             return shared ? (
               <span key={key}>{words}</span>
             ) : (
-              <div key={key} className={`library-line ${inset ? 'library-inset' : ''}`}>
+              <div
+                key={key}
+                // A block's indentation is its meaning.
+                className={`library-line ${line.id === 'plan' ? 'library-block' : ''} ${inset ? 'library-inset' : ''}`}
+              >
                 {words}
               </div>
             );

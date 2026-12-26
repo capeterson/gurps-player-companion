@@ -19,7 +19,7 @@
 export const SYNC_PROTOCOL_HEADER = 'x-gpc-sync-protocol';
 
 /** The protocol this build speaks. */
-export const SYNC_PROTOCOL_VERSION = 6;
+export const SYNC_PROTOCOL_VERSION = 7;
 
 /** Older clients don't understand split stacks in a loadout switch, a stack
  * quantity in an instruction, or included loadouts; they could drop those

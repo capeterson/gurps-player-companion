@@ -22,6 +22,8 @@ const okPoints = {
   unspent: 0,
 } as const;
 
+const okCaps = { capUsage: { disadvantages: 0, quirks: 0 }, permanentIq: 10, languageCount: 0 };
+
 const okEnc = {
   level: 0 as const,
   label: 'None' as const,
@@ -73,6 +75,7 @@ describe('evaluateWarnings', () => {
   it('emits no warnings for a typical character with no campaign caps', () => {
     expect(
       evaluateWarnings({
+        ...okCaps,
         attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
         points: okPoints,
         encumbrance: okEnc,
@@ -83,6 +86,7 @@ describe('evaluateWarnings', () => {
 
   it('warns on ST below 1', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 0, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
       points: okPoints,
       encumbrance: okEnc,
@@ -93,6 +97,7 @@ describe('evaluateWarnings', () => {
 
   it('notes IQ above 20', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 21, ht: 10, hpMod: 0, fpMod: 0 },
       points: okPoints,
       encumbrance: okEnc,
@@ -104,6 +109,7 @@ describe('evaluateWarnings', () => {
 
   it('does not flag ST above 20 because B14 explicitly exempts it', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 30, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
       points: okPoints,
       encumbrance: okEnc,
@@ -114,6 +120,7 @@ describe('evaluateWarnings', () => {
 
   it('warns when encumbrance level is Heavy', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
       points: okPoints,
       encumbrance: { ...okEnc, level: 3, label: 'Heavy', moveMultiplier: 0.4, dodgePenalty: -3 },
@@ -124,6 +131,7 @@ describe('evaluateWarnings', () => {
 
   it('warns when total points exceed campaign target', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
       points: { ...okPoints, total: 175 },
       encumbrance: okEnc,
@@ -134,6 +142,7 @@ describe('evaluateWarnings', () => {
 
   it('notes when total points are under target', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
       points: { ...okPoints, total: 120 },
       encumbrance: okEnc,
@@ -144,8 +153,10 @@ describe('evaluateWarnings', () => {
 
   it('warns when quirks exceed default cap of 5', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
       points: { ...okPoints, quirks: -6 },
+      capUsage: { disadvantages: 0, quirks: 6 },
       encumbrance: okEnc,
       campaign: noCaps,
     });
@@ -154,8 +165,10 @@ describe('evaluateWarnings', () => {
 
   it('warns when disadvantage cap is exceeded', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
       points: { ...okPoints, disadvantages: -75 },
+      capUsage: { disadvantages: 75, quirks: 0 },
       encumbrance: okEnc,
       campaign: { ...noCaps, disadvantageCap: 50 },
     });
@@ -164,6 +177,7 @@ describe('evaluateWarnings', () => {
 
   it('warns when the HP modifier exceeds ±30% of ST (B16)', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 4, fpMod: 0 },
       points: okPoints,
       encumbrance: okEnc,
@@ -172,6 +186,7 @@ describe('evaluateWarnings', () => {
     expect(ws.find((w) => w.code === 'hp.mod_out_of_range')).toBeDefined();
     // ±3 for ST 10 is legal.
     const ok = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 3, fpMod: 0 },
       points: okPoints,
       encumbrance: okEnc,
@@ -182,6 +197,7 @@ describe('evaluateWarnings', () => {
 
   it('warns when the FP modifier exceeds ±30% of HT (B16)', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: -4 },
       points: okPoints,
       encumbrance: okEnc,
@@ -192,6 +208,7 @@ describe('evaluateWarnings', () => {
 
   it('warns that an exceptional back load costs 1 FP/second between 10× and 15× BL', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
       points: okPoints,
       encumbrance: {
@@ -212,6 +229,7 @@ describe('evaluateWarnings', () => {
 
   it('warns that loads above 15×BL exceed carrying-on-back capacity', () => {
     const ws = evaluateWarnings({
+      ...okCaps,
       attrs: { st: 10, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
       points: okPoints,
       encumbrance: {
@@ -233,6 +251,7 @@ describe('evaluateWarnings', () => {
   it('skips dismissed codes', () => {
     const ws = evaluateWarnings(
       {
+        ...okCaps,
         attrs: { st: 0, dx: 10, iq: 10, ht: 10, hpMod: 0, fpMod: 0 },
         points: okPoints,
         encumbrance: okEnc,

@@ -92,6 +92,7 @@ export const mutationInvalidation: MiddlewareHandler<AppEnv> = async (c, next) =
     !policy ||
     policy.kind !== 'tool' ||
     policy.method === 'GET' ||
+    policy.savesNothing ||
     pathname.includes('/library/')
   ) {
     await next();

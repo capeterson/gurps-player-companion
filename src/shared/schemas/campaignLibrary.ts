@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { MANA_LEVELS } from '../constants/magic.ts';
 import { portableLibraryEntry } from '../yaml/sourceReferences.ts';
 import { activeEffectDefinitionCreate } from './activeEffects.ts';
+import { libraryBuildTemplateCreate } from './buildTemplate.ts';
 import { calculationDefinition } from './calculation.ts';
 import { campaignHouseRules } from './campaign.ts';
 import { patchOf, timestamps, uuid } from './common.ts';
@@ -473,6 +474,7 @@ export const importResult = z.object({
   enchantments: importSectionResult,
   activeEffects: importSectionResult,
   races: importSectionResult.optional(),
+  buildTemplates: importSectionResult.optional(),
   /** Whether the opt-in `applyCampaignSettings` flag actually updated the
    * campaigns row (false when the flag was off or the doc had no `campaign`
    * block). */
@@ -493,6 +495,7 @@ export const LIBRARY_SECTIONS = [
   'enchantments',
   'activeEffects',
   'races',
+  'buildTemplates',
 ] as const;
 export const librarySectionKey = z.enum(LIBRARY_SECTIONS);
 export type LibrarySectionKey = z.infer<typeof librarySectionKey>;
@@ -557,7 +560,7 @@ export const libraryImportRequest = z.object({
    * carries for them (including the `traits`/`skills`/`items` defaults). Replace
    * never prunes an excluded category.
    */
-  excludeSections: z.array(libraryImportExcludableSection).max(11).optional(),
+  excludeSections: z.array(libraryImportExcludableSection).max(12).optional(),
   /** Optional optimistic-concurrency precondition; see `libraryImportExpectation`. */
   expected: libraryImportExpectation.optional(),
 });
@@ -606,6 +609,7 @@ export const libraryYamlVersion = z.union([
   z.literal(13),
   z.literal(14),
   z.literal(15),
+  z.literal(16),
 ]);
 
 export const librarySourceScope = z
@@ -664,6 +668,8 @@ export const libraryYamlDoc = z
         enchantments: z.array(portableLibraryEntry(libraryEnchantmentCreate)).optional(),
         activeEffects: z.array(portableLibraryEntry(activeEffectDefinitionCreate)).optional(),
         races: z.array(portableLibraryEntry(libraryRaceCreate)).optional(),
+        /** Build templates were added in v16. */
+        buildTemplates: z.array(portableLibraryEntry(libraryBuildTemplateCreate)).optional(),
       })
       .strict(),
   })
@@ -704,6 +710,22 @@ export type LibraryYamlDoc = z.infer<typeof libraryYamlDoc>;
  * explicit; the YAML tests also compare these keys to the runtime Zod shapes.
  */
 export const libraryPortableFieldManifest = {
+  buildTemplates: {
+    key: true,
+    sourceId: true,
+    sourceLocator: true,
+    status: true,
+    role: true,
+    preferredEdition: true,
+    restricted: true,
+    extraction: true,
+    name: true,
+    plan: true,
+    printedPoints: true,
+    description: true,
+    source: true,
+    tags: true,
+  } satisfies Record<keyof z.infer<typeof libraryBuildTemplateCreate>, true>,
   races: {
     key: true,
     sourceId: true,

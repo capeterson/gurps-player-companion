@@ -62,6 +62,8 @@ requirement — not optional documentation.**
   - `notifications.md` — event recipients, inbox/email preferences, desktop opt-in and durable delivery.
   - `equipment-loadouts.md` — named equipment loadouts and the atomic
     Equip/Restore Last Equipped switch.
+  - `build-templates.md` — campaign build templates, evaluation and the atomic,
+    replayable application to a sheet.
   - `group-gear.md` — campaign-owned shared inventory and atomic transfers.
   - `json-fields.md` — catalog of every JSON/JSONB field and its Zod
     schema; a new JSON-typed field is incomplete without a schema and a

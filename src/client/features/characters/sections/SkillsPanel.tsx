@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { skillDisplayName } from '../../../../shared/domain/defenseCalc.ts';
+import { skillPurchaseMechanics } from '../../../../shared/domain/libraryPurchaseMechanics.ts';
 import {
   type ResolvedLibrarySkillSpecialization,
   effectiveSpecializationPolicy,
@@ -10,7 +11,6 @@ import {
 import { canGainLevel } from '../../../../shared/domain/rollSituations.ts';
 import type { LibrarySkillOut } from '../../../../shared/schemas/campaignLibrary.ts';
 import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
-import { libraryMechanics } from '../../../../shared/schemas/libraryMechanics.ts';
 import type { SkillOut } from '../../../../shared/schemas/skill.ts';
 import { Markdown } from '../../../components/markdown/Markdown.tsx';
 import { AppIcon } from '../../../components/ui/AppIcon.tsx';
@@ -210,26 +210,7 @@ function AddSkillForm({ characterId, campaignId, canWrite, creation }: AddSkillF
         }
         creation.clearSubmitted({ points: snap.pointsRaw });
       },
-      snap.picked
-        ? libraryMechanics.parse({
-            sourceId: snap.picked.id,
-            campaignId: snap.picked.campaignId,
-            sourceRevision: null,
-            effects: snap.picked.effects ?? null,
-            skillRules: {
-              techLevelPolicy:
-                snap.picked.techLevelPolicy ??
-                (snap.picked.techLevel == null
-                  ? { kind: 'not_applicable' }
-                  : { kind: 'fixed', techLevel: snap.picked.techLevel }),
-              prerequisites: resolved.prerequisiteRules ?? null,
-              defaults: resolved.defaults ?? null,
-              groups: snap.picked.groups ?? [],
-              tags: snap.picked.tags ?? [],
-              procedures: snap.picked.procedures,
-            },
-          })
-        : null,
+      snap.picked ? skillPurchaseMechanics(snap.picked, resolved) : null,
     );
   }
 

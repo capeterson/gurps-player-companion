@@ -74,6 +74,8 @@ import { connectionStore } from '../lib/connectionState.ts';
 import { isNetworkError } from '../lib/networkErrors.ts';
 import { tokenStore } from '../lib/tokenStore.ts';
 import { clearActiveUser } from './activeUser.ts';
+import { buildFlashKeys, protectPendingBuild, revertBuildApply } from './buildApply.ts';
+import { buildPlannedOn, isBuildApply } from './buildApplyOps.ts';
 import { flashBus, makeFlashKey } from './flashBus.ts';
 import {
   isCampaignContentClass,
@@ -814,7 +816,7 @@ class SyncOrchestrator {
             : snapshotValue(op.attemptedValue),
         newValue: snapshotValue(restoredValue),
       });
-      if (isGroupGearTransfer(op)) {
+      if (isGroupGearTransfer(op) || isBuildApply(op)) {
         for (const key of rollbackFlashKeys(op))
           flashBus.emit({ key, reason: 'Local change reverted by user' });
       } else if (op.fieldPath) {
@@ -1257,7 +1259,7 @@ class SyncOrchestrator {
                 if (
                   (op.entityClass === 'character' && (fieldPath === 'race' || laterRace)) ||
                   compositionPatch(op) ||
-                  (await this.plannedOnBySwitch(op))
+                  (await this.plannedOnByLater(op))
                 ) {
                   // These fields form a causal sequence: adoption resolves against the
                   // campaign at that moment, and a loadout switch was planned on this
@@ -1430,6 +1432,12 @@ class SyncOrchestrator {
     await db.transaction('rw', ALL_STORE_NAMES, async () => {
       if (!this.sessionIsCurrent(generation)) return;
       for (const { op, outcome } of run) {
+        // An application has no row of its own; its revision is the character's.
+        if (isBuildApply(op)) {
+          if (op.parentId && typeof outcome.newRevision === 'number')
+            await this.stampRevision('character', op.parentId, outcome.newRevision);
+          continue;
+        }
         if (op.localMediaUploadId) await db.mediaUploads.delete(op.localMediaUploadId);
         if (op.fieldPath === 'portraitAssetId' || op.fieldPath === 'coverAssetId')
           await db.mediaUploads
@@ -1481,6 +1489,10 @@ class SyncOrchestrator {
     const op = (await getLocalDb().outbox.get(originalOp.clientOpId)) ?? originalOp;
     if (isEquipmentSwitchOp(op)) {
       await this.revertEquipmentSwitch(op);
+      return undefined;
+    }
+    if (isBuildApply(op)) {
+      await this.revertBuild(op);
       return undefined;
     }
     if (
@@ -1767,6 +1779,20 @@ class SyncOrchestrator {
     });
     for (const rec of notices) notifyRejection(rec);
     for (const [key, reason] of flashes) flashBus.emit({ key, reason });
+  }
+
+  /** Undo a refused build application; see `revertBuildApply`. */
+  private async revertBuild(op: OutboxEntry): Promise<void> {
+    const notices: RejectionRecord[] = [];
+    const flashes = new Set<string>();
+    let reason = '';
+    await revertBuildApply(op, async (entry, why) => {
+      reason = why;
+      notices.push(await this.withdrawDependent(entry, why, entry.humanName));
+      for (const key of rollbackFlashKeys(entry)) flashes.add(key);
+    });
+    for (const rec of notices) notifyRejection(rec);
+    for (const key of flashes) flashBus.emit({ key, reason });
   }
 
   /**
@@ -2078,8 +2104,8 @@ class SyncOrchestrator {
     const db = getLocalDb();
     await db.transaction('rw', ALL_STORE_NAMES, async () => {
       await this.stampRevision(entityClass, op.entityId, newRevision);
-      if (await this.plannedOnBySwitch(op)) {
-        // A loadout switch was planned on this edit: retry it in its place.
+      if (await this.plannedOnByLater(op)) {
+        // A loadout switch or build was planned on this edit: retry it in its place.
         await db.outbox.update(op.clientOpId, {
           baseRevision: newRevision,
           prevValue: latest,
@@ -2135,17 +2161,15 @@ class SyncOrchestrator {
     return true;
   }
 
-  /** An unsettled loadout switch was planned on the result of inventory edit `op`. */
-  private async plannedOnBySwitch(op: OutboxEntry): Promise<boolean> {
-    if (op.entityClass !== 'character_inventory' || !op.parentId) return false;
+  /**
+   * An unsettled loadout switch or build application was planned on the result
+   * of `op`, so a retry of `op` must keep its place ahead of it.
+   */
+  private async plannedOnByLater(op: OutboxEntry): Promise<boolean> {
     const later = await getLocalDb()
-      .outbox.where('entityId')
-      .equals(op.parentId)
-      .filter(
-        (candidate) =>
-          ['pending', 'in_flight', 'transient_retry'].includes(candidate.status) &&
-          switchPlannedOn(candidate, op),
-      )
+      .outbox.where('status')
+      .anyOf(['pending', 'in_flight', 'transient_retry'])
+      .filter((candidate) => switchPlannedOn(candidate, op) || buildPlannedOn(candidate, op))
       .first();
     return later !== undefined;
   }
@@ -2475,6 +2499,7 @@ class SyncOrchestrator {
 
   private async discardSpeculativeCreate(op: OutboxEntry): Promise<void> {
     if (op.entityClass === 'campaign_shared_item') return this.revertGroupGear(op);
+    if (isBuildApply(op)) return this.revertBuild(op);
     const db = getLocalDb();
     const relatedEntityIds = new Set([op.entityId]);
     if (op.entityClass === 'character_inventory') {
@@ -2503,6 +2528,7 @@ class SyncOrchestrator {
       await db.characterInventory.where('characterId').equals(op.entityId).delete();
       await db.characterLoadouts.where('characterId').equals(op.entityId).delete();
       await db.characterCombat.delete(op.entityId);
+      await db.characterBuildReceipts.where('characterId').equals(op.entityId).delete();
     } else if (op.entityClass === 'character_inventory') {
       speculativeInventoryIds = new Set(
         candidateOps
@@ -2717,6 +2743,8 @@ class SyncOrchestrator {
         if (!existingRow) return;
         Reflect.deleteProperty(merged, 'quantity');
       }
+      // An unsettled build owns the fields it wrote and keeps removals removed.
+      if (!(await protectPendingBuild(entityClass, id, merged, row.characterId))) return;
     }
     if (!opts.ignoreOutboxConflict && entityClass === 'character_inventory') {
       const deletes = await db.outbox
@@ -2992,8 +3020,10 @@ class SyncOrchestrator {
         db.characterInventory,
         db.characterCombat,
         db.characterLoadouts,
+        db.characterBuildReceipts,
       ],
       async () => {
+        await db.characterBuildReceipts.where('characterId').anyOf(idArray).delete();
         await db.characterTraits.where('characterId').anyOf(idArray).delete();
         await db.characterSkills.where('characterId').anyOf(idArray).delete();
         await db.characterSpells.where('characterId').anyOf(idArray).delete();
@@ -3145,6 +3175,9 @@ class SyncOrchestrator {
       )
       .toArray();
     const dirtyEntityIds = new Set(dirtyOps.map((o) => o.entityId));
+    // A build application is queued under its own id, not its character's.
+    const builds = await db.outbox.filter(isBuildApply).toArray();
+    for (const build of builds) if (build.parentId) dirtyEntityIds.add(build.parentId);
 
     const charIdsToDelete = staleCharacterIds.filter((id) => !dirtyEntityIds.has(id));
     const campaignIdsToDelete = staleCampaignIds.filter((id) => !dirtyEntityIds.has(id));
@@ -3190,10 +3223,12 @@ class SyncOrchestrator {
         db.characterInventory,
         db.characterCombat,
         db.characterLoadouts,
+        db.characterBuildReceipts,
         db.campaigns,
       ],
       async () => {
         if (charIdsToDelete.length > 0) {
+          await db.characterBuildReceipts.where('characterId').anyOf(charIdsToDelete).delete();
           await db.characterTraits.where('characterId').anyOf(charIdsToDelete).delete();
           await db.characterSkills.where('characterId').anyOf(charIdsToDelete).delete();
           await db.characterSpells.where('characterId').anyOf(charIdsToDelete).delete();
@@ -3372,6 +3407,7 @@ function toEnvelope(op: OutboxEntry): OperationEnvelope {
  * and, for a give, every item returned to the character.
  */
 function rollbackFlashKeys(op: OutboxEntry): string[] {
+  if (isBuildApply(op)) return buildFlashKeys(op);
   if (
     op.entityClass === 'campaign_shared_item' &&
     (isGroupGearTransfer(op) || op.command === 'delete')

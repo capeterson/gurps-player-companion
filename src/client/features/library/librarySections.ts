@@ -187,6 +187,18 @@ const SECTIONS: { readonly [K in LibrarySectionKey]: SectionInfo<K> } = {
         : `${row.duration.amount} ${row.duration.amount === 1 ? row.duration.kind.replace(/s$/, '') : row.duration.kind}`,
     deleteNote: 'Characters already under this effect keep it until it ends.',
   },
+  buildTemplates: {
+    label: 'Build templates',
+    noun: 'build template',
+    plural: 'build templates',
+    group: (row) => row.tags[0]?.trim() || 'Untagged',
+    value: (row) => {
+      if (row.printedPoints != null) return minus(String(row.printedPoints));
+      const varies = row.plan.nodes.some(({ kind }) => kind === 'choose' || kind === 'spend');
+      return varies ? 'Varies' : '';
+    },
+    deleteNote: 'Characters built from it keep what they bought.',
+  },
 };
 
 /** The category's facts for rows of any category; the caller pairs a row with its own section. */

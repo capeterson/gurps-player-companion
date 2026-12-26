@@ -26,6 +26,8 @@ const PURPOSE: Readonly<Record<LibrarySectionKey, string>> = {
     'A temporary effect that can be put on a character, such as a spell or condition, with its bonuses, duration and stacking. It needs the campaign’s active effects setting to change numbers.',
   races:
     'A racial template or a lens: point cost, attribute changes, traits, skills, variants and other forms. Its traits and skills are written out in the entry; they are not links to library entries.',
+  buildTemplates:
+    'A build template: a printed plan of the traits, skills and attributes a kind of character buys, with the choices it offers. A player applies it to their own character; nothing is enforced afterwards.',
 };
 /** Agent-facing descriptions for one kind of entry's create, update and delete operations. */
 export function libraryEntryDescriptions(section: LibrarySectionKey, label: string) {

@@ -44,6 +44,7 @@ import type {
 // and the wire contract can't drift apart.  The catalog of jsonb
 // columns and their owning schemas lives in docs/specs/json-fields.md.
 import type { XpAward } from '../../shared/schemas/adventureLog.ts';
+import type { BuildPlanV1, BuildReceiptV1 } from '../../shared/schemas/buildTemplate.ts';
 import type { CampaignHouseRules } from '../../shared/schemas/campaign.ts';
 import type {
   LibrarySkillSpecializationPolicy,
@@ -770,6 +771,8 @@ export const characterTraits = pgTable(
     libraryMechanics: jsonb('library_mechanics').$type<LibraryMechanics>(),
     /** User-authored mechanics; validated by traitEffect in trait create/update. */
     customEffects: jsonb('custom_effects').$type<TraitEffect[]>().notNull().default([]),
+    /** Campaign-required disadvantages are not counted toward the limit (B11). */
+    disadvantageLimitExempt: boolean('disadvantage_limit_exempt').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     revision: revision(),
@@ -1996,3 +1999,55 @@ export const campaignSharedItems = pgTable(
 );
 
 export type DbCampaignSharedItem = typeof campaignSharedItems.$inferSelect;
+
+export const campaignLibraryBuildTemplates = pgTable(
+  'campaign_library_build_templates',
+  {
+    ...libraryMetadataColumns(),
+    id: id(),
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => campaigns.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 160 }).notNull(),
+    /** Validated by `buildPlan` (src/shared/schemas/buildTemplate.ts). */
+    plan: jsonb('plan').$type<BuildPlanV1>().notNull(),
+    printedPoints: integer('printed_points'),
+    description: text('description'),
+    source: varchar('source', { length: 160 }),
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    revision: revision(),
+  },
+  (t) => ({
+    sourceBookFk: foreignKey({
+      name: 'campaign_library_build_templates_source_book_fk',
+      columns: [t.campaignId, t.sourceId],
+      foreignColumns: [campaignLibrarySources.campaignId, campaignLibrarySources.id],
+    }),
+    naturalKey: uniqueIndex('campaign_library_build_templates_key').on(
+      t.campaignId,
+      sql`lower(coalesce(nullif(${t.key}, ''), ${t.name}))`,
+      sql`coalesce(${t.sourceId}::text, '')`,
+    ),
+    campaignRevisionIdx: index('campaign_library_build_templates_campaign_revision_idx').on(
+      t.campaignId,
+      t.revision,
+    ),
+  }),
+);
+
+/** Immutable build receipts, one per applied command. `id` is its applicationId. */
+export const characterBuildReceipts = pgTable(
+  'character_build_receipts',
+  {
+    id: uuid('id').primaryKey(),
+    characterId: uuid('character_id')
+      .notNull()
+      .references(() => characters.id, { onDelete: 'cascade' }),
+    /** Validated by `buildReceipt` (src/shared/schemas/buildTemplate.ts). */
+    receipt: jsonb('receipt').$type<BuildReceiptV1>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => ({ characterIdx: index('character_build_receipts_character_idx').on(t.characterId) }),
+);

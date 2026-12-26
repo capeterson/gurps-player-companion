@@ -45,8 +45,9 @@ const libraryEntryKey = (entry: {
  * v13 replaces weapon Range text with structured fixed/ST-multiplier values.
  * v14 adds GM restrictions and sourcebook-scoped packages.
  * v15 adds racial templates with complete variants/forms and additive lenses.
+ * v16 adds build templates.
  */
-export const LIBRARY_YAML_VERSION = 15 as const;
+export const LIBRARY_YAML_VERSION = 16 as const;
 export const LIBRARY_YAML_MAX_BYTES = 20 * 1024 * 1024; // 20 MB
 
 export class LibraryYamlError extends Error {
@@ -130,6 +131,7 @@ export function sourceScopedLibrary(
     enchantments: library.enchantments?.filter(selected),
     activeEffects: library.activeEffects?.filter(selected),
     races: library.races?.filter(selected),
+    buildTemplates: library.buildTemplates?.filter(selected),
   };
 }
 
@@ -192,6 +194,13 @@ function assertNoDuplicateKeys(doc: LibraryYamlDoc): void {
     const key = libraryEntryKey(entry);
     if (raceKeys.has(key)) throw new LibraryYamlError(`duplicate race (${entry.name})`);
     raceKeys.add(key);
+  }
+  const templateKeys = new Set<string>();
+  for (const entry of doc.library.buildTemplates ?? []) {
+    const key = libraryEntryKey(entry);
+    if (templateKeys.has(key))
+      throw new LibraryYamlError(`duplicate build template (${entry.name})`);
+    templateKeys.add(key);
   }
   const effectKeys = new Set<string>();
   for (const entry of doc.library.activeEffects ?? []) {
@@ -300,6 +309,7 @@ export function emitLibraryYaml(input: LibraryYamlExportInput): string {
     enchantments,
     activeEffects: sortedByName(input.activeEffects ?? []).map((entry) => compact(entry)),
     races: sortedByName(input.races ?? []).map((entry) => compact(entry)),
+    buildTemplates: sortedByName(input.buildTemplates ?? []).map((entry) => compact(entry)),
   };
 
   const doc = new Document(payload);

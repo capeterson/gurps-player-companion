@@ -61,6 +61,14 @@ function dependencies(value: unknown): Dependencies {
   const raceSelection = record(record(body.race).selection);
   if (typeof raceSelection.raceId === 'string') result.ids.add(raceSelection.raceId);
   for (const id of array(raceSelection.lensIds)) if (typeof id === 'string') result.ids.add(id);
+  // A build template names definitions inside its plan lines.
+  for (const node of array(record(body.plan).nodes)) {
+    const target = record(record(node).target);
+    const sourceId = record(target.entry).sourceId;
+    if (typeof sourceId === 'string') result.ids.add(sourceId);
+    for (const modifier of array(target.modifiers))
+      reference({ section: 'modifiers', ...record(record(modifier).rule) });
+  }
   calculation(body.calculation);
   snapshot(body.pricingResolution);
   for (const modifier of [...array(body.availableModifiers), ...array(body.modifiers)]) {

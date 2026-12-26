@@ -31,6 +31,7 @@ export const REVIEW_SECTIONS: readonly LibrarySectionKey[] = [
   'languages',
   'techniques',
   'styles',
+  'buildTemplates',
 ];
 
 export const LIBRARY_SECTION_LABELS: Record<LibrarySectionKey, string> = {
@@ -46,6 +47,7 @@ export const LIBRARY_SECTION_LABELS: Record<LibrarySectionKey, string> = {
   styles: 'Styles',
   enchantments: 'Enchantments',
   activeEffects: 'Active effects',
+  buildTemplates: 'Build templates',
 };
 
 /** Writable content after schema defaults, independent of key order and transport fields. */

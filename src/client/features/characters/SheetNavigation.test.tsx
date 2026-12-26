@@ -83,6 +83,7 @@ describe('SheetNavigation', () => {
     expect(Array.from(sheetTabsWithDrafts(new Set(SHEET_CREATE_DRAFT_KINDS))).sort()).toEqual([
       'Inventory',
       'Magic',
+      'Overview',
       'Skills',
       'Traits',
     ]);

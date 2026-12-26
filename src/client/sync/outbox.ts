@@ -9,6 +9,7 @@ import {
 import { localInventoryPromotionUndo } from '../../shared/schemas/inventory.ts';
 import { type EquipmentSwitch, equipmentSwitch } from '../../shared/schemas/loadout.ts';
 import { HUMAN_RACE, characterRace } from '../../shared/schemas/race.ts';
+import { buildOrderHeld, buildPlannedOn, isBuildApply } from './buildApplyOps.ts';
 import {
   groupGearTransferCharacter,
   isCampaignContentClass,
@@ -405,7 +406,7 @@ async function coalesceSameKeyOps(
           transfers.some(
             (transfer) => transfer.enqueuedAt > d.enqueuedAt && transferPlannedOn(transfer, d),
           ) ||
-          unsettled.some((other) => switchPlannedOn(other, d)) ||
+          unsettled.some((other) => switchPlannedOn(other, d) || buildPlannedOn(other, d)) ||
           (compositionPatch(d) &&
             unsettled.some(
               (other) =>
@@ -777,8 +778,10 @@ export async function enqueueCreate<T extends Record<string, unknown>>(
           .first(),
       );
     }
-    if (args.entityClass === 'character_inventory')
-      op.enqueuedAt = await afterInventoryBarriers(op.parentId, op.enqueuedAt);
+    op.enqueuedAt = await afterInventoryBarriers(
+      args.entityClass === 'character_inventory' ? op.parentId : undefined,
+      op.enqueuedAt,
+    );
     await applyLocalCreate(args);
     await db.outbox.add(op);
   });
@@ -1100,6 +1103,8 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
       .filter(
         (op) =>
           op.command === 'create' &&
+          // A build waits for earlier moves itself; a move must not wait for it.
+          !isBuildApply(op) &&
           (op.localSourceMigrationUnknown ||
             op.localCampaignDependencyUnknown ||
             (op.localRequiredCampaignId === undefined && !op.localWaitForCampaignAssignment)) &&
@@ -1217,6 +1222,7 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
           (move) => move.enqueuedAt < op.enqueuedAt,
         ));
     const dependencyHeld =
+      buildOrderHeld(op, unsettled) ||
       earlierRaceCampaignPatch ||
       compositionHeld ||
       inventoryOrderHeld ||
@@ -1279,7 +1285,7 @@ export async function inventoryOrderTime(characterId: string, entityId: string):
     Math.max(
       Date.parse(await nextPatchTime(entityId)),
       ...unsettled
-        .filter((op) => inventoryOrderCharacter(op) === characterId)
+        .filter((op) => isBuildApply(op) || inventoryOrderCharacter(op) === characterId)
         .map((op) => Date.parse(op.enqueuedAt) + 1),
     ),
   ).toISOString();
@@ -1518,17 +1524,22 @@ export const MAX_ATTEMPTS = 8;
 
 /**
  * A character's inventory operations replay after its earlier loadout
- * switches and group gear transfers (see `readDrainableOps`), so never let
- * them share a timestamp.
+ * switches and group gear transfers, and edits replay after an earlier build
+ * application (see `readDrainableOps`), so never let them share a timestamp.
  */
 async function afterInventoryBarriers(characterId: string | undefined, at: string) {
-  if (!characterId) return at;
   const barriers = (
     await getLocalDb()
       .outbox.where('status')
       .anyOf(['pending', 'in_flight', 'transient_retry'])
       .toArray()
-  ).filter((op) => isInventoryBarrier(op) && inventoryOrderCharacter(op) === characterId);
+  ).filter(
+    (op) =>
+      isBuildApply(op) ||
+      (characterId !== undefined &&
+        isInventoryBarrier(op) &&
+        inventoryOrderCharacter(op) === characterId),
+  );
   return new Date(
     Math.max(Date.parse(at), ...barriers.map((op) => Date.parse(op.enqueuedAt) + 1)),
   ).toISOString();

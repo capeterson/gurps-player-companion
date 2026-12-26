@@ -55,6 +55,12 @@ const ENTITIES: Record<EntityClass, EntityPresentation> = {
     section: 'enchantments',
   },
   campaign_library_race: { label: 'Library race', destination: 'library', section: 'races' },
+  campaign_library_build_template: {
+    label: 'Library build template',
+    destination: 'library',
+    section: 'buildTemplates',
+  },
+  character_build_application: { label: 'Build from template', destination: 'characterChild' },
   campaign_library_active_effect: {
     label: 'Library active effect',
     destination: 'library',
@@ -122,6 +128,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   powerstoneData: 'Powerstone',
   magicItemData: 'Magic item',
   dismissedWarnings: 'Dismissed warnings',
+  disadvantageLimitExempt: 'Disadvantage limit exemption',
   appearance: 'Description',
 };
 

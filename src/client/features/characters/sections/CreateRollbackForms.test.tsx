@@ -18,6 +18,7 @@ for (const [entityClass, Panel] of [
       id: 'character',
       campaignId: null,
       languages: [],
+      traits: [],
       techniques: [],
       inventory: [],
       skills: [],

@@ -9,6 +9,14 @@ export const traitKindEnum = z.enum(TRAIT_KINDS);
 export const modifierCategoryEnum = z.enum(MODIFIER_CATEGORIES);
 export const modifierCostTypeEnum = z.enum(MODIFIER_COST_TYPES);
 
+/** Cultural Familiarity by how alien the culture is; the home culture is free (B23). */
+export const CULTURAL_FAMILIARITY_POINTS = {
+  home: 0,
+  same_species: 1,
+  other_species: 2,
+} as const;
+export type CultureOrigin = keyof typeof CULTURAL_FAMILIARITY_POINTS;
+
 export const traitModifier = z
   .object({
     name: z.string().min(1).max(160),
@@ -78,6 +86,7 @@ export const traitOut = z.object({
     .describe(
       'Character-owned mechanics. May use inventory_item selectors that bind exact inventory UUIDs.',
     ),
+  disadvantageLimitExempt: z.boolean().optional(),
   ...timestamps,
 });
 
@@ -97,6 +106,12 @@ export const traitCreate = z.object({
     .default([])
     .describe(
       'Character-owned mechanics. May use inventory_item selectors that bind exact inventory UUIDs.',
+    ),
+  disadvantageLimitExempt: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Campaign-required disadvantage that doesn't count toward the disadvantage limit (B11).",
     ),
 });
 

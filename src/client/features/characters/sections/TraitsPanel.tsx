@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { locationLabel } from '../../../../shared/constants/hitLocations.ts';
+import { traitPurchaseMechanics } from '../../../../shared/domain/libraryPurchaseMechanics.ts';
 import { computeTraitCost } from '../../../../shared/domain/traitCost.ts';
 import { formatSigned } from '../../../../shared/format/number.ts';
 import type { PricingResolution } from '../../../../shared/schemas/calculation.ts';
 import type { LibraryTraitOut } from '../../../../shared/schemas/campaignLibrary.ts';
 import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
 import { type TraitEffect, traitEffect } from '../../../../shared/schemas/effects.ts';
-import { libraryMechanics } from '../../../../shared/schemas/libraryMechanics.ts';
+import {
+  CULTURAL_FAMILIARITY_POINTS,
+  type CultureOrigin,
+} from '../../../../shared/schemas/trait.ts';
 import type { TraitModifier as AppliedTraitModifier } from '../../../../shared/schemas/trait.ts';
 import type { TraitOut, TraitVariant } from '../../../../shared/schemas/trait.ts';
 import { Markdown } from '../../../components/markdown/Markdown.tsx';
@@ -263,7 +267,7 @@ function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitF
   // Live cost preview when the picker is open: re-derives points from
   // level + variant + selected modifier names, so the form's `points`
   // field stays in sync with what the user is toggling.
-  const livePoints =
+  const computedPoints =
     pickedTrait !== null
       ? previewLeveledCost(
           pricing?.outputs.points ?? pickedTrait.basePoints,
@@ -279,12 +283,16 @@ function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitF
       : null;
 
   const usePreview =
-    livePoints !== null &&
+    computedPoints !== null &&
     (pricing !== null ||
       resolvedModifiers.length > 0 ||
       selectedModifiers.length > 0 ||
       isLeveled ||
       selectedVariant !== null);
+  // A culture's price depends on the character, not the library entry, so it
+  // stays editable unless the entry computes it.
+  const isCulture = kind === 'cultural_familiarity';
+  const livePoints = isCulture && !usePreview ? null : computedPoints;
   const pointsCheck: IntCheck = usePreview
     ? checkInt(String(livePoints), -1000, 1000, 'Enter points (0 for none).')
     : checkInt(points, -1000, 1000, 'Enter points (0 for none).');
@@ -342,12 +350,7 @@ function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitF
         }
       },
       snap.pickedTrait && snap.libraryTraitId
-        ? libraryMechanics.parse({
-            sourceId: snap.libraryTraitId,
-            campaignId: snap.pickedTrait.campaignId,
-            sourceRevision: null,
-            effects: snap.pickedTrait.effects ?? null,
-          })
+        ? traitPurchaseMechanics(snap.pickedTrait, snap.libraryTraitId)
         : null,
     );
   }
@@ -552,6 +555,33 @@ function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitF
                 {levelError}
               </span>
             )}
+          </label>
+        )}
+        {isCulture && livePoints === null && (
+          <label className="form-control">
+            <span className="label-text text-xs">Culture</span>
+            <select
+              className="select select-bordered select-sm"
+              value={
+                Object.entries(CULTURAL_FAMILIARITY_POINTS).find(
+                  ([, cost]) => String(cost) === points.trim(),
+                )?.[0] ?? ''
+              }
+              onChange={(e) => {
+                draftVersion.current++;
+                setField(
+                  'points',
+                  String(CULTURAL_FAMILIARITY_POINTS[e.target.value as CultureOrigin]),
+                );
+              }}
+            >
+              <option value="" disabled>
+                Custom
+              </option>
+              <option value="home">Home (0)</option>
+              <option value="same_species">Same species (1)</option>
+              <option value="other_species">Other species (2)</option>
+            </select>
           </label>
         )}
         <div className="form-control w-20">
@@ -877,6 +907,40 @@ function TraitCustomEffects({
   );
 }
 
+function DisadvantageLimitToggle({
+  trait,
+  rowPatch,
+}: {
+  trait: TraitOut;
+  rowPatch: ReturnType<typeof useEntityRowPatch>;
+}) {
+  const field = useDraftField<boolean>({
+    name: `${trait.name} disadvantage limit exemption`,
+    serverValue: trait.disadvantageLimitExempt ?? false,
+    parse: (raw) => raw === 'true',
+    ...rowPatch.draftOptions<boolean>('disadvantageLimitExempt'),
+  });
+  return (
+    <label
+      className="field-rollback-flash label min-h-11 cursor-pointer justify-start gap-2 whitespace-normal text-base-content"
+      data-flashing={field.inputProps['data-flashing']}
+      data-flash-parity={field.inputProps['data-flash-parity']}
+    >
+      <input
+        type="checkbox"
+        className="checkbox checkbox-sm"
+        aria-label={`${trait.name} doesn't count toward disadvantage limit`}
+        checked={field.value === 'true'}
+        onChange={(e) => {
+          field.setValue(String(e.target.checked));
+          field.commit();
+        }}
+      />
+      <span className="text-sm">Doesn't count toward disadvantage limit</span>
+    </label>
+  );
+}
+
 function TraitRow({
   characterId,
   campaignId,
@@ -1034,6 +1098,12 @@ function TraitRow({
                   />
                 </fieldset>
               </div>
+              {trait.kind !== 'quirk' &&
+                (trait.kind === 'disadvantage' ||
+                  trait.points < 0 ||
+                  trait.disadvantageLimitExempt) && (
+                  <DisadvantageLimitToggle trait={trait} rowPatch={rowPatch} />
+                )}
               {trait.variantName && (
                 <p className="text-xs text-base-content/70">
                   <span className="font-medium">Variant:</span> {trait.variantName}

@@ -84,6 +84,8 @@ export function sumTempMods(effects: readonly TempEffect[]): Record<TempStatAxis
 export interface CharacterTraitInput {
   readonly kind: TraitKind;
   readonly points: number;
+  /** Campaign-required: left out of the disadvantage limit, still paid for. */
+  readonly disadvantageLimitExempt?: boolean | undefined;
 }
 
 export interface CharacterSkillInput {
@@ -245,6 +247,48 @@ export function computeSecondaryPoints(attrs: CharacterAttrs): number {
     attrs.speedQuarterMod * SPEED_COST_PER_QUARTER +
     attrs.moveMod * SECONDARY_COST_PER_LEVEL.move
   );
+}
+
+/** Points counted against the disadvantage and quirk limits, as positive totals. */
+export interface CapUsage {
+  readonly disadvantages: number;
+  readonly quirks: number;
+}
+
+/**
+ * Every negative personal purchase counts on its own: low attributes, lowered
+ * secondary characteristics, disadvantages and language deficits (B11, B120).
+ * Positive purchases never offset them. Quirks have their own limit (B162).
+ * Racial costs are exempt (B11): pass personal scores and owned entries only.
+ * Campaign-required disadvantages are exempt where marked (B11, B120).
+ */
+export function computeCapUsage(
+  attrs: CharacterAttrs,
+  traits: readonly CharacterTraitInput[],
+  languages: readonly CharacterLanguageInput[] = [],
+): CapUsage {
+  let disadvantages = 0;
+  let quirks = 0;
+  const count = (points: number) => {
+    if (points < 0) disadvantages -= points;
+  };
+  for (const attr of PRIMARY_ATTRIBUTES) {
+    const value = attrs[attr.toLowerCase() as 'st' | 'dx' | 'iq' | 'ht'];
+    count((value - ATTRIBUTE_BASE) * PRIMARY_COST_PER_LEVEL[attr]);
+  }
+  count(attrs.hpMod * SECONDARY_COST_PER_LEVEL.hp);
+  count(attrs.willMod * SECONDARY_COST_PER_LEVEL.will);
+  count(attrs.perMod * SECONDARY_COST_PER_LEVEL.per);
+  count(attrs.fpMod * SECONDARY_COST_PER_LEVEL.fp);
+  count(attrs.speedQuarterMod * SPEED_COST_PER_QUARTER);
+  count(attrs.moveMod * SECONDARY_COST_PER_LEVEL.move);
+  for (const t of traits) {
+    if (!QUIRK_KINDS.has(t.kind)) {
+      if (!t.disadvantageLimitExempt) count(t.points);
+    } else if (t.points < 0) quirks -= t.points;
+  }
+  for (const language of languages) count(language.points);
+  return { disadvantages, quirks };
 }
 
 export function computePointBreakdown(

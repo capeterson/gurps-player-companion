@@ -21,6 +21,7 @@ import { adminRouter } from './routes/admin.ts';
 import { adventureLogRouter } from './routes/adventureLog.ts';
 import { apiKeysRouter } from './routes/apiKeys.ts';
 import { authRouter } from './routes/auth.ts';
+import { buildTemplateApplyRouter } from './routes/buildTemplateApply.ts';
 import { campaignLibraryRouter } from './routes/campaignLibrary.ts';
 import { campaignsRouter } from './routes/campaigns.ts';
 import { characterLoadoutsRouter } from './routes/characterLoadouts.ts';
@@ -321,6 +322,7 @@ export function createApp(
   app.route('/api/v1', charactersRouter);
   app.route('/api/v1', characterSubResourcesRouter);
   app.route('/api/v1', characterLoadoutsRouter);
+  app.route('/api/v1', buildTemplateApplyRouter);
   app.route('/api/v1', historyRouter);
   app.route('/api/v1', createOAuthAccountRouter(config));
 

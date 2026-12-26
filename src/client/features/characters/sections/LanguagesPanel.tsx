@@ -1,12 +1,19 @@
 import { useId, useState } from 'react';
+import { racialProfile } from '../../../../shared/domain/race.ts';
 import type { LibraryLanguageOut } from '../../../../shared/schemas/campaignLibrary.ts';
 import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
 import {
   FLUENCY_LABELS,
   FLUENCY_LEVELS,
   type FluencyLevel,
+  LANGUAGE_MAX_POINTS,
+  LANGUAGE_MIN_IQ,
+  LANGUAGE_MIN_POINTS,
   type LanguageOut,
+  type NativeAllowance,
+  allowsSplitNativeTongue,
   computeLanguagePoints,
+  usedNativeAllowance,
 } from '../../../../shared/schemas/language.ts';
 import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.tsx';
 import { Table, TableBody, TableHeader } from '../../../components/ui/Table.tsx';
@@ -36,6 +43,10 @@ interface AddLanguageFormProps {
   creation: SheetCreationDraft<LanguageCreationValues>;
   pointsError: string | null;
   setPointsError: (error: string | null) => void;
+  /** IQ including racial adjustments. */
+  iq: number;
+  usedAllowance: Required<NativeAllowance>;
+  maySplit: boolean;
 }
 
 type LanguageCreationValues = {
@@ -47,6 +58,8 @@ type LanguageCreationValues = {
    * override and stops re-seeding it from the fluency pair.
    */
   pointsOverride: string | null;
+  /** `null` claims the free allowance whenever a half is at Native. */
+  nativeClaim: boolean | null;
   libraryLanguageId: string | null;
 };
 
@@ -55,8 +68,19 @@ const LANGUAGE_CREATION_DEFAULTS: LanguageCreationValues = {
   spokenFluency: 'native',
   writtenFluency: 'native',
   pointsOverride: null,
+  nativeClaim: null,
   libraryLanguageId: null,
 };
+
+function parsePoints(raw: string): number | null {
+  const points = Number(raw);
+  return raw.trim() !== '' &&
+    Number.isInteger(points) &&
+    points >= LANGUAGE_MIN_POINTS &&
+    points <= LANGUAGE_MAX_POINTS
+    ? points
+    : null;
+}
 
 function describeLanguageDraft(values: LanguageCreationValues): string {
   const name = values.name.trim();
@@ -71,11 +95,23 @@ function AddLanguageForm({
   creation,
   pointsError,
   setPointsError,
+  iq,
+  usedAllowance,
+  maySplit,
 }: AddLanguageFormProps) {
   const { draft, values, setField, setValues } = creation;
   const { name, spokenFluency: spoken, writtenFluency: written, pointsOverride } = values;
 
-  const suggestedPoints = computeLanguagePoints(spoken, written);
+  const open = {
+    spoken: !usedAllowance.spoken && spoken !== 'n/a',
+    written: !usedAllowance.written && written !== 'n/a',
+  };
+  const canClaim =
+    iq >= LANGUAGE_MIN_IQ &&
+    (open.spoken || open.written) &&
+    (maySplit || (!usedAllowance.spoken && !usedAllowance.written));
+  const claimed = canClaim && (values.nativeClaim ?? (spoken === 'native' || written === 'native'));
+  const suggestedPoints = computeLanguagePoints(spoken, written, claimed ? open : undefined);
   // An empty override means "follow the fluency dropdowns" again.
   const points =
     pointsOverride === null || pointsOverride === '' ? String(suggestedPoints) : pointsOverride;
@@ -108,11 +144,12 @@ function AddLanguageForm({
         // value the user actually typed: an invalid draft blocks the
         // submit (and stays in the box for correction) instead of
         // durably saving something they never entered.
-        const override = pointsOverride;
-        const hasOverride = override !== null && override.trim() !== '';
-        const parsed = Number(override);
-        if (hasOverride && (!Number.isInteger(parsed) || parsed < 0 || parsed > 100)) {
-          setPointsError('Points must be an integer between 0 and 100');
+        const hasOverride = pointsOverride !== null && pointsOverride.trim() !== '';
+        const parsed = hasOverride ? parsePoints(pointsOverride) : suggestedPoints;
+        if (parsed === null) {
+          setPointsError(
+            `Points must be an integer between ${LANGUAGE_MIN_POINTS} and ${LANGUAGE_MAX_POINTS}`,
+          );
           return;
         }
         setPointsError(null);
@@ -120,7 +157,7 @@ function AddLanguageForm({
           name: name.trim(),
           spokenFluency: spoken,
           writtenFluency: written,
-          points: hasOverride ? parsed : suggestedPoints,
+          points: parsed,
           characterId,
           ...(values.libraryLanguageId ? { libraryLanguageId: values.libraryLanguageId } : {}),
         });
@@ -206,6 +243,25 @@ function AddLanguageForm({
           }}
         />
       </label>
+      {canClaim && (
+        <label className="label col-span-2 min-h-11 cursor-pointer justify-start gap-2 whitespace-normal sm:col-span-4">
+          <input
+            type="checkbox"
+            className="checkbox checkbox-sm"
+            checked={claimed}
+            onChange={(e) => {
+              setField('nativeClaim', e.target.checked);
+              setPointsError(null);
+            }}
+          />
+          <span className="text-sm">Free native language (B23)</span>
+        </label>
+      )}
+      {iq < LANGUAGE_MIN_IQ && (
+        <p className="col-span-2 text-xs sm:col-span-4">
+          IQ {LANGUAGE_MIN_IQ} is needed for a native or new language (B23).
+        </p>
+      )}
       <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 sm:col-span-4">
         <DraftStatus draft={draft} className="mr-auto" />
         {draft.dirty && (
@@ -257,9 +313,9 @@ function LanguageRow({ characterId, language, canWrite }: LanguageRowProps) {
     FLUENCY_LEVELS,
   );
   const pointsField = useEntityPointsField(rowPatch, language.name, language.points, (s) => {
-    const n = Number(s);
-    if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
-      throw new Error('non-negative integer only');
+    const n = parsePoints(s);
+    if (n === null) {
+      throw new Error(`whole number from ${LANGUAGE_MIN_POINTS} to ${LANGUAGE_MAX_POINTS} only`);
     }
     return n;
   });
@@ -426,6 +482,7 @@ function LanguagesTable({
     },
   });
 
+  const race = racialProfile(character.race);
   const total = character.languages.reduce((sum, entry) => sum + entry.points, 0);
   return (
     <section className="min-w-0">
@@ -455,6 +512,11 @@ function LanguagesTable({
           creation={creation}
           pointsError={pointsError}
           setPointsError={setPointsError}
+          iq={character.iq + (race.attributeModifiers.iq ?? 0)}
+          maySplit={
+            allowsSplitNativeTongue(character.traits) || allowsSplitNativeTongue(race.traits)
+          }
+          usedAllowance={usedNativeAllowance(character.languages)}
           characterId={character.id}
           campaignId={character.campaignId ?? null}
           canWrite={canWrite}

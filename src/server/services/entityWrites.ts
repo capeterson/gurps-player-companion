@@ -100,6 +100,7 @@ export function traitInsertValues(
     pricingResolution: body.pricingResolution ?? null,
     libraryTraitId: body.libraryTraitId ?? null,
     customEffects: body.customEffects ?? [],
+    disadvantageLimitExempt: body.disadvantageLimitExempt ?? false,
   };
 }
 

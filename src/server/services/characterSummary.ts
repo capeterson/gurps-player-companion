@@ -60,7 +60,8 @@ export interface SummaryInput {
   readonly campaign: DbCampaign | null;
 }
 
-function adapt(input: SummaryInput) {
+/** The shared builder's input, with each row's owned library effects resolved. */
+export function adaptSummaryInput(input: SummaryInput) {
   let libraryEffectsKnown = true;
   const effects = (id: string | null, snapshot: unknown) => {
     const value = ownedLibraryEffects(id, input.character.campaignId, snapshot);
@@ -88,7 +89,7 @@ function adapt(input: SummaryInput) {
 }
 
 export function buildCharacterDetail(input: SummaryInput) {
-  const { adapted, libraryEffectsKnown } = adapt(input);
+  const { adapted, libraryEffectsKnown } = adaptSummaryInput(input);
   return { ...buildCharacterDetailShared(adapted), libraryEffectsKnown };
 }
 
@@ -108,7 +109,7 @@ export async function loadCharacterDetail(
 }
 /** The same detail, for a page that also says what each situation would change. */
 export function buildCharacterSheet(input: SummaryInput): SituationSheet {
-  const { adapted } = adapt(input);
+  const { adapted } = adaptSummaryInput(input);
   return {
     ...buildCharacterDetail(input),
     rebuild: (state) => buildCharacterDetailShared(adapted, state),

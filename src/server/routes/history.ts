@@ -20,6 +20,7 @@ import { loadCampaignOr403 } from '../auth/permissions.ts';
 import { getDb } from '../db/client.ts';
 import { characters, entityHistory, oauthClients, users } from '../db/schema.ts';
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
+import { redactBuildReceipts } from '../services/buildTemplateApply/historyRedaction.ts';
 import { resolveCharacterView } from '../services/characterAccess.ts';
 import { decideCharacterAccess } from './sync.ts';
 
@@ -208,7 +209,9 @@ router.openapi(
       .orderBy(desc(entityHistory.revision))
       .limit(limit);
 
-    const events = rows.map((row) => toHistoryEvent(row, detail));
+    const events = (await redactBuildReceipts(rows, user.id)).map((row) =>
+      toHistoryEvent(row, detail),
+    );
     return c.json(events, 200);
   },
 );
@@ -313,6 +316,7 @@ router.openapi(
             AND NOT EXISTS (SELECT 1 FROM campaign_library_styles r WHERE r.id = ${table.entityId} AND r.restricted)
             AND NOT EXISTS (SELECT 1 FROM campaign_library_enchantments r WHERE r.id = ${table.entityId} AND r.restricted)
             AND NOT EXISTS (SELECT 1 FROM campaign_library_races r WHERE r.id = ${table.entityId} AND r.restricted)
+            AND NOT EXISTS (SELECT 1 FROM campaign_library_build_templates r WHERE r.id = ${table.entityId} AND r.restricted)
             AND NOT EXISTS (SELECT 1 FROM campaign_library_active_effects r WHERE r.id = ${table.entityId} AND r.restricted)
             AND NOT EXISTS (SELECT 1 FROM campaign_library_modifiers r WHERE r.id = ${table.entityId} AND r.restricted)
           )
@@ -346,7 +350,9 @@ router.openapi(
       .orderBy(desc(entityHistory.revision))
       .limit(limit);
 
-    const events = rows.map((row) => toHistoryEvent(row, detail));
+    const events = (await redactBuildReceipts(rows, user.id)).map((row) =>
+      toHistoryEvent(row, detail),
+    );
     return c.json(events, 200);
   },
 );

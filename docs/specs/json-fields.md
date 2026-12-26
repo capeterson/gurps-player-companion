@@ -189,6 +189,18 @@ retain their original recorded shape.
 | `campaign_library_races.compatible_race_keys`, `.removes_traits`, `.removes_skills`, `.tags` | Bounded string-key/tag arrays from `libraryRaceCreate`; same boundaries and indexed Drizzle types. |
 | `campaign_library_races.extraction` | Nullable `extractionRecord` via library metadata; same REST/sync/YAML/client boundaries and `$type<LibraryMetadata['extraction']>`. |
 
+## Build templates and receipts
+
+| JSONB field | Schema and boundaries |
+| --- | --- |
+| `campaign_library_build_templates.plan` | `buildPlan` (buildTemplate.ts), a bounded rooted tree; `libraryBuildTemplateCreate`/update at REST, sync, YAML and the client. Drizzle `$type<BuildPlanV1>`. |
+| `campaign_library_build_templates.tags` | `libraryBuildTemplateCreate.shape.tags`: max 100 strings of 1–40 characters; same boundaries. |
+| `campaign_library_build_templates.extraction` | Nullable `extractionRecord` via library metadata; same boundaries. |
+| `character_build_receipts.receipt` | `BuildReceiptV1` (buildTemplate.ts), holding the applied command and review; written only by the server apply service, immutable, `$type<BuildReceiptV1>`. The device mirror is Dexie `characterBuildReceipts`. |
+
+The sync command value is `buildApplyCommand`. Client-only `OutboxEntry.localBuildUndo`
+(`LocalBuildUndo`, dexie.ts) holds rejection before images and never enters a sync envelope.
+
 Client-only container deletion undo uses `OutboxEntry.localInventoryPromotionUndo`,
 validated by `localInventoryPromotionUndo` (inventory.ts) at capture and recovery.
 Each entry records a child UUID and before/after parent, root-carried and external

@@ -8,6 +8,7 @@ import {
   resolveLibraryPricing,
   resolveLocalModifier,
 } from '../../shared/domain/libraryPricing.ts';
+import { purchasePermissions } from '../../shared/domain/libraryPurchaseMechanics.ts';
 import {
   librarySkillCopyNotes,
   resolveLibrarySkillSpecialization,
@@ -23,7 +24,6 @@ import { campaignHouseRules } from '../../shared/schemas/campaign.ts';
 import { inventoryItemUpdate } from '../../shared/schemas/inventory.ts';
 import { enchantmentRef } from '../../shared/schemas/inventory.ts';
 import { libraryMechanics } from '../../shared/schemas/libraryMechanics.ts';
-import type { SkillPrerequisite } from '../../shared/schemas/skill.ts';
 import { traitUpdate } from '../../shared/schemas/trait.ts';
 import { assertWrite, canWriteCharacter } from '../auth/permissions.ts';
 import type { AuditTx } from '../db/auditContext.ts';
@@ -166,12 +166,6 @@ export async function hydrateItemEnchantmentDefinitions<T extends Record<string,
     );
   }
   return { ...values, enchantments: hydrated };
-}
-
-function gmPermissionLabels(rule: SkillPrerequisite): string[] {
-  if (rule.kind === 'gm_permission') return [rule.label];
-  if (rule.kind === 'all' || rule.kind === 'any') return rule.children.flatMap(gmPermissionLabels);
-  return [];
 }
 
 /** Lock campaign before character, matching library writes and member removal. */
@@ -516,20 +510,13 @@ export async function prepareLibraryReference<T extends Record<string, unknown>>
           ? (existing as unknown as Record<string, unknown>)[cfg.field]
           : undefined;
       const referenceChanged = !existing || existingReference !== canonicalSourceId;
-      const existingMechanics = libraryMechanics.safeParse(
+      const granted = purchasePermissions(
+        canonicalSourceId,
+        campaign.id,
+        resolved,
         existing && 'libraryMechanics' in existing ? existing.libraryMechanics : null,
+        campaign.ownerId === userId,
       );
-      const granted = new Set(
-        existingMechanics.success &&
-          existingMechanics.data.sourceId === canonicalSourceId &&
-          existingMechanics.data.campaignId === campaign.id &&
-          existingMechanics.data.skillRules?.gmPermissionSpecialization === resolved.specialization
-          ? existingMechanics.data.skillRules?.gmPermissions
-          : [],
-      );
-      if (campaign.ownerId === userId && resolved.prerequisiteRules) {
-        for (const label of gmPermissionLabels(resolved.prerequisiteRules)) granted.add(label);
-      }
       skillGmPermissions = [...granted];
       const requestedTechLevel =
         values.techLevel === undefined
