@@ -304,20 +304,25 @@ describe('public character links', () => {
       expect(page).toContain('<caption>On person');
       expect(page).toContain('Stashed — Cellar');
       const order = ['Backpack', 'Pouch', 'Rations', 'Dagger'].map((name) =>
-        page.indexOf(`>${name}`),
+        page.indexOf(`<span class="item-name">${name}</span>`),
       );
       expect(order.every((position) => position > 0)).toBe(true);
       // Containers precede their contents; Dagger sorts after the Backpack tree.
       expect(order).toEqual([...order].sort((a, b) => a - b));
-      expect(page).toContain('Contents: 2 entries');
-      expect(page).toContain('Contents: 1 entry');
-      expect(page).toContain(', inside Pouch');
-      expect(page).toContain('Equipped');
+      expect(page).toContain('<span class="count">2 items</span>');
+      expect(page).toContain('<span class="count">1 item</span>');
+      expect(page).toContain('<span class="inside">in Pouch</span>');
+      expect(page).toContain('<h3>Equipped (1)</h3>');
+      expect(page).toMatch(/<span class="item-name">Dagger<\/span><span class="pill">✓ Equipped</);
       expect(page).toMatch(/<th scope="row" id="inv0-\d+" style="--depth:2">/);
     }
     const plain = await readPublic(`/share/${share.id}?view=html`, 200);
     expect(plain).not.toMatch(/<script\b/i);
-    expect(await readPublic(`/share/${share.id}`, 200)).toMatch(/<script>/);
+    // Nothing in the saveable view can be pressed or typed into.
+    expect(plain).not.toMatch(/<(button|input|select)\b/i);
+    const browser = await readPublic(`/share/${share.id}`, 200);
+    expect(browser).toMatch(/<script>/);
+    expect(browser).toContain('aria-label="Filter inventory"');
   });
 
   it('requires an interactive owner and leaves the campaign share gate unchanged', async () => {

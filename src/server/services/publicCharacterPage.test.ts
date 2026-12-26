@@ -154,6 +154,78 @@ describe('public equipment details', () => {
     }
   });
 
+  it('explains weight reductions, container value, enchantment effects and weapon rules', async () => {
+    const character = sheet({
+      more: {
+        inventory: [
+          {
+            ...gear,
+            id: 'pack',
+            name: 'Pack',
+            worn: true,
+            equipped: false,
+            isContainer: true,
+            enchantments: [],
+            weaponData: null,
+          },
+          {
+            ...gear,
+            id: 'axe',
+            name: 'Throwing Axe',
+            parentId: 'pack',
+            worn: true,
+            equipped: false,
+            enchantments: [],
+            weaponData: { modes: [{ key: 'throw', name: 'Throw', strengthKind: 'bow' }] },
+          },
+          {
+            ...gear,
+            id: 'shield',
+            name: 'Light Shield',
+            worn: true,
+            isArmor: false,
+            weightLbs: 10,
+            enchantments: [],
+            weaponData: { db: 1 },
+          },
+        ],
+      },
+    });
+    // As the sheet builder leaves a Lightened shield with a suppressed enchantment.
+    const resolved: SituationSheet = {
+      ...character,
+      inventory: character.inventory.map((item) =>
+        item.id === 'shield'
+          ? {
+              ...item,
+              effectiveWeightLbs: 5,
+              effectiveWeightReductionPercent: 50,
+              enchantmentBreakdown: [
+                {
+                  sourceName: 'Fortify',
+                  target: 'dr',
+                  value: 2,
+                  active: false,
+                  inactiveReason: 'no mana',
+                  suppressedByStacking: false,
+                  stackingKey: 'fortify',
+                },
+              ],
+            }
+          : item,
+      ),
+    };
+
+    for (const plainHtml of [false, true]) {
+      const page = await renderPublicCharacter(resolved, null, plainHtml);
+      expect(page).toContain('Full weight 10 lb');
+      expect(page).toContain('Lighten: 50% of equipped armor or shield weight (M67).');
+      expect(page).toContain('Fortify: dr +2 (no mana)');
+      expect(page).toContain('<span class="k">Damage strength rule </span>Bow');
+      expect(page).toContain('$50 + $50 contents');
+    }
+  });
+
   it('shows ammo weight for the recorded attack mode only, in either document', async () => {
     const character = sheet({
       more: {

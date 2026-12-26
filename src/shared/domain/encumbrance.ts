@@ -13,6 +13,8 @@
  *   5. Root worn=false items are stashed and do not add to the carried load.
  */
 
+import { formatEquipmentNumber } from '../format/number.ts';
+
 export interface InventoryItemRow {
   readonly id: string;
   readonly parentId: string | null;
@@ -145,6 +147,19 @@ export function lighterEncumbrance(level: number, basicLift: number) {
   return lighter && basicLift > 0
     ? { label: lighter.label, maxWeightLbs: basicLift * lighter.maxRatio }
     : null;
+}
+
+/** What it takes to change tier: the weight to shed, or the room left before Light. */
+export function encumbranceThresholdText({
+  level,
+  basicLift,
+  playerWeightLbs,
+}: { level: number; basicLift: number; playerWeightLbs: number }): string | null {
+  if (basicLift <= 0) return null;
+  const lighter = lighterEncumbrance(level, basicLift);
+  return lighter
+    ? `Remove ${formatEquipmentNumber(playerWeightLbs - lighter.maxWeightLbs)} lb to reach ${lighter.label}.`
+    : `${formatEquipmentNumber(basicLift - playerWeightLbs)} lb remaining before Light.`;
 }
 
 export function computeEncumbrance(playerWeightLbs: number, basicLift: number): EncumbranceResult {

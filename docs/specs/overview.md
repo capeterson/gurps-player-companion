@@ -267,6 +267,9 @@ through search and column filters without automatically opening its editor.
 create and manage independent public links.
 Anyone with a link can open a read-only sheet without an account. The page shows
 saved character data as of that load and does not update until refreshed.
+Its equipment can be searched, filtered to equipped gear or one item type,
+grouped, sorted and folded without an account; the Plain HTML copy marks equipped
+gear and container contents without any controls.
 Notes render as sanitized Markdown, collections are compact tables, and
 Equipment lays nested containers out in one indented table per location.
 Section navigation is enhanced when JavaScript is available; **Plain HTML**
@@ -1546,7 +1549,9 @@ src/
                  userPurge (nightly account deletion and refresh-token expiry cleanup at 03:00 UTC),
                  nightlyMaintenance (the 03:00 UTC scheduler for userPurge and recycleBin),
                  recycleBin (30-day soft delete, restore, purge and sweep for characters/campaigns),
-                 publicCharacterPage/Styles/Markdown (server-rendered public share sheet; the
+                 publicCharacterPage/Parts/Styles/Markdown (server-rendered public share sheet),
+                 publicCharacterInventory and publicCharacterInventoryScript (its Equipment
+                 section and read-only browsing controls; the
                  pure inventory ledger is shared/domain/inventoryLedger.ts and the Markdown
                  pipeline shared/markdown/markdownProcessor.ts),
                  defaultCampaignSources (new-campaign GURPS 4e source list),
@@ -1604,7 +1609,8 @@ src/
                                       inventoryMoves (the one move path for the Location select,
                                       bulk Move menu and drag and drop), enchantment effects form and
                                       update preview, library link/Unlink,
-                                      and itemCategories (the category list behind tags and type filters);
+                                      (the category list behind tags and type filters is
+                                      shared/domain/itemCategories.ts);
                                       LoadoutsMenu, LoadoutEditor, LoadoutPreview, LoadoutWarnings,
                                       loadoutMutations and loadoutPresentation (equipment loadouts;
                                       planning lives in shared/domain/loadouts.ts)

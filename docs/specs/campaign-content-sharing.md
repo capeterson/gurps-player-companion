@@ -59,8 +59,9 @@ sections in place and keeps fragment links and browser Back/Forward working.
 Without JavaScript, section links jump through the complete document. **Plain
 HTML** (`?view=html`) omits the script and embeds any available portrait
 thumbnail so the file can be saved and opened offline. Printing includes every
-section and its notes, regardless of the active section. Nothing in either view
-folds: every note and detail is visible.
+section and its notes, regardless of the active section. Every note and detail
+starts visible; only a reader folding or filtering equipment in the browser view
+hides any, and printing shows them again.
 
 Notes and descriptions render as Markdown through the same sanitizing pipeline
 as the app (`src/shared/markdown/`): raw HTML stays inert text and unsafe links
@@ -69,16 +70,56 @@ it never loads remote content. Layout is a dense reference document: ruled
 tables for traits, skills, techniques, languages and spells (secondary columns
 move under the name below 36rem), and an Overview that places attributes next
 to combat. Recorded spell classes and plain resistance wording appear with the
-spell details in the browser, plain HTML, and print. Equipment is one table per
-location (On person, then each stash),
-with containers listed before their contents, indented and marked as inside
-their parent, summarizing their contents, weight and cost. Recorded equipment
-Tech Level and Superscience appear in details, as does Legality Class when the
-campaign enables it. It follows the
-sheet's rules: Wt is the row's own load (reduced when carried, full when
-stashed) and container cost includes contents. Items whose container is missing
-appear as roots; containers that contain each other are listed together under
+spell details in the browser, plain HTML, and print.
+
+### Equipment on the public sheet
+
+Equipment opens with carried weight, encumbrance and the weight to shed for the
+next lighter level, Basic Lift, the weight of everything, total value, and the
+stashed gear's item count, weight and value. Stashed gear without a location is
+listed under **Stashed — No location**.
+Encumbrance reads **Unavailable** when linked or house rules are missing.
+
+There is one table per location (On person, then each stash), captioned with its
+item count, weight and value. Containers come before their contents. A
+container row is shaded and carries a package mark and its item count, and one
+guide line per enclosing container runs down every row inside it. Its details
+give the contents' weight, its load when that is less, its own value plus the
+contents' value, and Hideaway capacity. Indentation stops at six levels (four
+on narrow screens); deeper rows also name their container.
+
+Gear in effect is marked **✓ Equipped** at the right of the name column. Gear
+marked equipped that has no effect (stashed, quantity zero, in a container at
+quantity zero, missing its container, or in a containment loop) is marked
+**Equipped, not in effect** with the reason. The plain view and print also list
+the equipped items by name, each linking to its row.
+
+Rows show Full weight when the load differs from it, Lighten on armor and
+shields, recorded Tech Level, Superscience and (when the campaign enables it)
+Legality Class, weapon modes including the damage strength rule, and each
+enchantment's calculated effect, including why it is inactive or suppressed.
+Wt is the row's own load (reduced when carried, full when stashed) and container
+cost includes contents. An item whose container is missing is shown as a root,
+on the person or stashed according to its own carried flag, matching
+encumbrance. Containers that contain each other are listed together under
 **Unresolved containment** without totals.
+
+The browser view adds read-only browsing while its script runs:
+
+- **Filter item names…**, **Equipped only** and **Type** narrow the list. A
+  match keeps the containers around it, and the count and **Clear filters**
+  show what is narrowed. A folded container or stash opens for matches.
+- **Group by type** lists each item once under its first category, naming its
+  container. Each type section shows its item count and folds.
+- **Item**, **Qty**, **Wt** and **Cost** sort each table; containers move with
+  their contents.
+- Each container and stash location folds. Everything starts expanded;
+  **Collapse containers** and **Expand containers** act on all of them.
+- A link to an item opens whatever hides its row and goes to it.
+
+None of this is saved, and nothing on the page changes the character. Printing,
+and a copy of the page without its script, show every item whatever was filtered
+or folded. The plain view has no controls.
 
 Numbers and skill levels print what [situations](active-effects-skill-procedures.md#situations)
 would make them ("9; 8 mounted"), and Conditions lists the ones left on. A skill's level

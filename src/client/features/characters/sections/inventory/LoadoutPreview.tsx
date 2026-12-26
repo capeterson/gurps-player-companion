@@ -1,6 +1,9 @@
 import { memo } from 'react';
 import { resolveDodge } from '../../../../../shared/domain/defenseCalc.ts';
-import { effectiveMove, lighterEncumbrance } from '../../../../../shared/domain/encumbrance.ts';
+import {
+  effectiveMove,
+  encumbranceThresholdText,
+} from '../../../../../shared/domain/encumbrance.ts';
 import type { PlannedSwitch } from '../../../../../shared/domain/loadouts.ts';
 import { formatEquipmentNumber } from '../../../../../shared/format/number.ts';
 import type { EncumbranceOut } from '../../../../../shared/schemas/character.ts';
@@ -9,16 +12,8 @@ import type { EffectAwareCharacterDetail as CharacterDetail } from '../../useCha
 import { projectLoadout } from './loadoutPresentation.ts';
 
 export function LoadoutThreshold({ encumbrance }: { encumbrance: EncumbranceOut }) {
-  const { level, basicLift, playerWeightLbs } = encumbrance;
-  const lighter = lighterEncumbrance(level, basicLift);
-  if (basicLift <= 0) return null;
-  return (
-    <span className="text-xs text-base-content/70 tabular-nums">
-      {lighter
-        ? `Remove ${formatEquipmentNumber(playerWeightLbs - lighter.maxWeightLbs)} lb to reach ${lighter.label}.`
-        : `${formatEquipmentNumber(basicLift - playerWeightLbs)} lb remaining before Light.`}
-    </span>
-  );
+  const text = encumbranceThresholdText(encumbrance);
+  return text && <span className="text-xs text-base-content/70 tabular-nums">{text}</span>;
 }
 
 function scores(

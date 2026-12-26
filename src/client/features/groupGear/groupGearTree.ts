@@ -4,14 +4,17 @@
  * filter values and the column sort.
  */
 
+import {
+  CATEGORY_LABELS,
+  INVENTORY_OTHER_TYPE,
+  categories,
+} from '../../../shared/domain/itemCategories.ts';
 import { canSplitStack, sharedGearTotals } from '../../../shared/domain/sharedGear.ts';
 import type {
   SharedGearContent,
   SharedGearDetails,
   SharedGearOut,
 } from '../../../shared/schemas/sharedGear.ts';
-import { CATEGORY_LABELS, categories } from '../characters/sections/inventory/itemCategories.ts';
-import { INVENTORY_OTHER_TYPE } from '../characters/sections/inventoryTree.ts';
 
 export type GroupGearSort = 'item' | 'qty' | 'wt' | 'value';
 

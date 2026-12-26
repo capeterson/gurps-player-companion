@@ -6,6 +6,9 @@
  */
 import { inventoryAvailability, inventoryOnPlayer } from './inventoryAvailability.ts';
 
+/** Why an item marked equipped is not in effect (B266). */
+export type EquippedBlocker = 'stashed' | 'quantity' | 'container' | 'missing-container' | 'loop';
+
 export interface LedgerItem {
   readonly id: string;
   readonly parentId: string | null;
@@ -35,7 +38,10 @@ export interface LedgerRow<T extends LedgerItem> {
   readonly parentName: string | null;
   readonly lastSibling: boolean;
   readonly onPlayer: boolean;
+  /** In effect: marked equipped, and available along its whole containment path. */
   readonly equipped: boolean;
+  /** Set when the item is marked equipped but that has no effect. */
+  readonly blocked: EquippedBlocker | null;
   /** Carried items count their reduced load; stashed items their full weight. */
   readonly weightLbs: number;
   /** The item's price times quantity, plus everything inside it. */
@@ -92,8 +98,9 @@ interface Node<T extends LedgerItem> {
  * Group the inventory by where it is: on the player first, then each named
  * stash alphabetically, then unlocated stashes. A container always precedes
  * everything inside it, siblings are alphabetical, and every item appears
- * exactly once. An item whose container is missing is shown as a root, as in
- * the sheet itself; items in a containment loop go to a final "Unresolved" group.
+ * exactly once. An item whose container is missing is shown as a root, located
+ * by its own carried flag as encumbrance counts it; items in a containment loop
+ * go to a final "Unresolved" group.
  */
 export function buildInventoryLedger<T extends LedgerItem>(items: readonly T[]): LedgerGroup<T>[] {
   const ids = new Set(items.map((item) => item.id));
@@ -109,7 +116,20 @@ export function buildInventoryLedger<T extends LedgerItem>(items: readonly T[]):
     }
   }
   const availability = inventoryAvailability(items);
-  const location = inventoryOnPlayer(items);
+  const orphans = new Set(
+    items.filter((item) => item.parentId !== null && !ids.has(item.parentId)).map(({ id }) => id),
+  );
+  const location = inventoryOnPlayer(
+    items.map((item) => (orphans.has(item.id) ? { ...item, parentId: null } : item)),
+  );
+
+  function blocker(item: T, resolved: boolean): EquippedBlocker | null {
+    if (!item.equipped || availability.get(item.id)?.equipped) return null;
+    if (item.quantity <= 0) return 'quantity';
+    if (!resolved) return 'loop';
+    if (!location.get(item.id)) return 'stashed';
+    return orphans.has(item.id) ? 'missing-container' : 'container';
+  }
   const emitted = new Set<string>();
 
   /** Preorder walk without recursion, so arbitrarily deep chains are safe. */
@@ -172,6 +192,7 @@ export function buildInventoryLedger<T extends LedgerItem>(items: readonly T[]):
       lastSibling: node.lastSibling,
       onPlayer: location.get(node.item.id) === true,
       equipped: availability.get(node.item.id)?.equipped === true,
+      blocked: blocker(node.item, resolved),
       weightLbs: rowWeight[i] ?? 0,
       costTotal: cost[i] ?? 0,
       contents:
@@ -201,7 +222,7 @@ export function buildInventoryLedger<T extends LedgerItem>(items: readonly T[]):
     const label = labels.get(key.slice(6));
     return summarize(
       key === '' ? 'person' : key,
-      key === '' ? 'On person' : label ? `Stashed — ${label}` : 'Stashed',
+      key === '' ? 'On person' : `Stashed — ${label ?? 'No location'}`,
       key === '',
       false,
       rows,

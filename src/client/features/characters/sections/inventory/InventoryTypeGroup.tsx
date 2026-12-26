@@ -1,11 +1,11 @@
 import { useState } from 'react';
+import { CATEGORY_LABELS, type ItemCategory } from '../../../../../shared/domain/itemCategories.ts';
 import type { InventoryItemOut } from '../../../../../shared/schemas/inventory.ts';
 import { AppIcon } from '../../../../components/ui/AppIcon.tsx';
 import { useTableFiltersActive, useTableRowMatches } from '../../../../components/ui/Table.tsx';
 import { CATEGORY_ICONS, InventoryRow, type InventoryRowProps } from '../InventoryRow.tsx';
 import { readTypeGroupExpanded, writeTypeGroupExpanded } from '../inventoryContainerState.ts';
 import { type InventoryTypeGroup as Group, inventoryFilterValues } from '../inventoryTree.ts';
-import { CATEGORY_LABELS, type ItemCategory } from './itemCategories.ts';
 
 const ICON_BY_LABEL = new Map(
   (Object.keys(CATEGORY_LABELS) as ItemCategory[]).map((category) => [

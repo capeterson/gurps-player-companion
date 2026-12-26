@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { formatEquipmentRatings } from '../../../shared/domain/equipmentRatings.ts';
+import { CATEGORY_LABELS, categories } from '../../../shared/domain/itemCategories.ts';
 import { sharedGearTotals } from '../../../shared/domain/sharedGear.ts';
 import { formatEquipmentNumber } from '../../../shared/format/number.ts';
 import type {
@@ -26,7 +27,6 @@ import { makeFlashKey } from '../../sync/flashBus.ts';
 import { enqueueFieldPatch } from '../../sync/outbox.ts';
 import { CATEGORY_ICONS } from '../characters/sections/InventoryRow.tsx';
 import { InventoryItemDetails } from '../characters/sections/inventory/InventoryItemDetails.tsx';
-import { CATEGORY_LABELS, categories } from '../characters/sections/inventory/itemCategories.ts';
 import {
   type GroupGearContentNode,
   flattenContentTree,
