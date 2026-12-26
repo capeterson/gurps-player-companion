@@ -14,8 +14,16 @@ import { getLocalDb } from '../../../../db/dexie.ts';
 import { makeFlashKey } from '../../../../sync/flashBus.ts';
 import { enqueueFieldPatches } from '../../../../sync/outbox.ts';
 
-export { CATEGORY_LABELS, type ItemCategory, categories } from './itemCategories.ts';
-import { CATEGORY_LABELS, type ItemCategory, categories } from './itemCategories.ts';
+export {
+  CATEGORY_LABELS,
+  type ItemCategory,
+  categories,
+} from '../../../../../shared/domain/itemCategories.ts';
+import {
+  CATEGORY_LABELS,
+  type ItemCategory,
+  categories,
+} from '../../../../../shared/domain/itemCategories.ts';
 export type ItemSection = ItemCategory | 'basics' | 'add';
 
 /** Read/modify/write in the same IndexedDB transaction. Two inputs editing

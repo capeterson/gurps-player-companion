@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import { inventoryScript } from './publicCharacterInventoryScript.ts';
 
 /**
  * Section navigation for browsers that support custom-element states. The
  * custom element state is live only, so a saved copy of the page (which no
  * longer runs the script) always shows every section.
  */
-export const navigationScript = `
+const navigationScript = `
 (() => {
   if (!globalThis.ElementInternals || !('states' in ElementInternals.prototype)) return;
   const nav = document.getElementById('sheet-navigation');
@@ -41,7 +42,9 @@ export const navigationScript = `
 })();
 `;
 
-const scriptHash = createHash('sha256').update(navigationScript).digest('base64');
+export const pageScript = navigationScript + inventoryScript;
+
+const scriptHash = createHash('sha256').update(pageScript).digest('base64');
 
 /** The page's only script is authorized by its hash; it has no network access. */
 export const publicShareCsp = `default-src 'none'; script-src 'sha256-${scriptHash}'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
@@ -56,13 +59,13 @@ export const styles = `
 :root {
   color-scheme: light dark;
   --paper: #f7f5ef; --ink: #20242c; --muted: #4f5563; --rule: #d6d2c8; --rule-strong: #8d8a80;
-  --accent: #1d4e78; --code: #ebe7dc;
+  --accent: #1d4e78; --code: #ebe7dc; --band: #ebe6d7; --rail: #9c9789;
   font: .9375rem/1.4 system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --paper: #15181e; --ink: #f1eee6; --muted: #bcc1cc; --rule: #3d4452; --rule-strong: #7b8394;
-    --accent: #a7d4fd; --code: #232834;
+    --accent: #a7d4fd; --code: #232834; --band: #222836; --rail: #6b7385;
   }
 }
 * { box-sizing: border-box; }
@@ -118,7 +121,6 @@ h3 { font-size: .9375rem; font-weight: 650; margin-block-end: .35rem; }
 .sheet .level { font-weight: 650; }
 .meta { display: block; font-weight: 400; color: var(--muted); font-size: .8125rem; }
 .compact { display: none; }
-.tag { font-weight: 700; }
 .detail > td, .detail > th { padding: .0625rem .5rem .5rem 1.25rem; font-size: .8125rem; }
 .detail .prose { font-size: .875rem; }
 .runs > span + span::before { content: " · "; color: var(--muted); }
@@ -130,12 +132,67 @@ h3 { font-size: .9375rem; font-weight: 650; margin-block-end: .35rem; }
 .inv thead th.num { inline-size: 4.75rem; }
 .inv thead th.num:last-child { inline-size: 6.25rem; }
 .inv thead { display: table-header-group; }
-.inv .elbow { color: var(--muted); font-weight: 400; margin-inline-end: .2rem; white-space: pre; }
-.inv tbody th[scope="row"] { padding-inline-start: calc(.5rem + min(var(--depth, 0), var(--cap, 4)) * 1rem); }
-.inv .detail > td { padding-inline-start: calc(1.25rem + min(var(--depth, 0), var(--cap, 4)) * 1rem); }
-.inv + .inv, .inv-head + .inv { margin-block-start: 1.1rem; }
+.inv + .inv { margin-block-start: 1.1rem; }
 .inv caption { border-block-end: 1px solid var(--rule-strong); }
-.inv .root-start { border-block-start: 1px solid var(--rule-strong); }
+.inv .root-start, .inv .type-head { border-block-start: 1px solid var(--rule-strong); }
+.inv .type-head th { font-weight: 650; background: var(--code); print-color-adjust: exact; }
+.inv .container { background: var(--band); print-color-adjust: exact; }
+.inv tbody:target { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* One continuous guide per enclosing container, drawn from the row's depth. */
+.inv { --step: 20px; --cap: 6; overflow-anchor: none; }
+.inv tbody th[scope="row"], .inv .detail > td {
+  --levels: min(var(--depth, 0), var(--cap));
+  background-image: repeating-linear-gradient(90deg, var(--rail) 0 2px, transparent 2px var(--step));
+  background-repeat: no-repeat;
+  background-position: 1.3rem 0;
+  /* Stops short of the next stripe, so rounding never draws one container too many. */
+  background-size: max(0px, var(--levels) * var(--step) - 4px) 100%;
+  print-color-adjust: exact;
+}
+.inv tbody th[scope="row"] { padding-inline-start: calc(.85rem + var(--levels) * var(--step)); }
+.inv .detail > td { padding-inline-start: calc(2.45rem + var(--levels) * var(--step)); }
+.inv .flat th[scope="row"], .inv .flat .detail > td { --levels: 0; }
+.item-line { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .45rem; }
+.item-name { min-inline-size: 0; }
+.inv th > .meta { padding-inline-start: 1.6rem; }
+.slot { display: inline-flex; align-items: center; justify-content: center; flex: none; inline-size: 1.15rem; block-size: 1.15rem; }
+.slot svg { inline-size: 1.05rem; block-size: 1.05rem; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.count { font-size: .75rem; font-weight: 600; border: 1px solid var(--rail); border-radius: 1rem; padding: 0 .45rem; white-space: nowrap; }
+.pill { font-size: .75rem; font-weight: 700; margin-inline-start: auto; padding: 0 .4rem; white-space: nowrap;
+  color: var(--paper); background: var(--accent); border: 1.5px solid var(--accent); border-radius: .25rem; print-color-adjust: exact; }
+.pill.blocked { color: var(--ink); background: transparent; border: 1.5px dashed var(--ink); }
+/* Read by screen readers; shown where indentation alone no longer says which container. */
+.inside { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.inv .flat .inside, .inv .deep .inside { position: static; inline-size: auto; block-size: auto; clip-path: none; white-space: normal;
+  font-weight: 400; color: var(--muted); font-size: .8125rem; }
+
+.eq-index { margin-block: .6rem .8rem; }
+.eq-index h3 { margin-block-end: .1rem; }
+.eq-index ul { display: flex; flex-wrap: wrap; gap: .15rem 1.1rem; padding: 0; list-style: none; }
+
+/* Controls work only with the script, so they read as plain text or stay away without it. */
+.inv button, .inv-tools button, .inv-tools input, .inv-tools select { font: inherit; color: inherit; }
+.inv button { background: none; border: 0; padding: 0; font-weight: inherit; text-align: inherit; }
+.inv button:enabled, .inv-tools button { cursor: pointer; }
+.inv .fold { position: relative; }
+.inv .fold:enabled::after { content: ""; position: absolute; inset: -.5rem -.25rem -.5rem -.75rem; }
+.chevron { display: none; inline-size: .4rem; block-size: .4rem; flex: none;
+  border-inline-end: 2px solid currentColor; border-block-end: 2px solid currentColor; }
+.fold .chevron { position: absolute; inset-inline-start: -.6rem; inset-block-start: .3rem; }
+button:enabled > .chevron { display: inline-block; transform: rotate(45deg); }
+button:enabled[aria-expanded="false"] > .chevron { transform: rotate(-45deg); }
+.fold-group, .fold-type { display: inline-flex; align-items: center; gap: .5rem; }
+[aria-sort="ascending"] > button:enabled::after { content: " \\2191"; }
+[aria-sort="descending"] > button:enabled::after { content: " \\2193"; }
+.inv-none { display: none; }
+.inv-tools { display: none; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin-block: .6rem; }
+.inv-tools input[type="search"] { flex: 1 1 12rem; max-inline-size: 20rem; }
+.inv-tools input[type="search"], .inv-tools select, .inv-tools button {
+  min-block-size: 2.25rem; padding: .25rem .6rem; background: var(--paper); border: 1px solid var(--rule-strong); border-radius: .35rem; }
+.inv-tools label { display: inline-flex; align-items: center; gap: .35rem; min-block-size: 2.25rem; }
+.inv-tools button:disabled { cursor: default; opacity: .55; }
+.inv-tools input[type="checkbox"] { inline-size: 1.05rem; block-size: 1.05rem; margin: 0; }
 
 .prose { max-inline-size: 80ch; min-inline-size: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .prose > * { margin-block: .35em; }
@@ -154,24 +211,41 @@ h3 { font-size: .9375rem; font-weight: 650; margin-block-end: .35rem; }
 
 @media screen {
   share-sections:state(navigating) > :not([data-current]) { display: none; }
+  share-sections:state(navigating) .inv-tools { display: flex; }
+  /* The Equipped only filter does this here; print and the plain view list them. */
+  share-sections:state(navigating) .eq-index { display: none; }
+  /* Screen only and only while the script runs: paper and saved copies get every item. */
+  share-sections:state(navigating) .inv[data-hidden],
+  share-sections:state(navigating) .inv [data-hidden] { display: none; }
+  share-sections:state(navigating) .inv-none[data-shown] { display: block; }
 }
 @media screen and (max-width: 35.99rem) {
   .portrait { inline-size: 3.5rem; block-size: 3.5rem; }
   .wide { display: none; }
   .compact { display: block; }
-  .inv { --cap: 2; }
+  /* Fixed columns would keep the hidden numbers' width through the spanning detail cells. */
+  .inv { table-layout: auto; --cap: 4; --step: 13px; }
+  .inv .deep-narrow .inside { position: static; inline-size: auto; block-size: auto; clip-path: none; white-space: normal;
+    font-weight: 400; color: var(--muted); font-size: .8125rem; }
+  share-sections:state(navigating) .inv thead tr { display: flex; justify-content: space-between;
+    border-block-end: 1px solid var(--rule-strong); }
+  share-sections:state(navigating) .inv thead th { border: 0; }
+  share-sections:state(navigating) .inv thead th.wide { display: block; inline-size: auto; }
+  .inv thead button { min-block-size: 2rem; }
   .sheet th, .sheet td { padding-inline: .35rem; }
 }
 @page { margin: 12mm; }
 @media print {
   :root { color-scheme: light; --paper: #fff; --ink: #000; --muted: #000; --rule: #aaa; --rule-strong: #666;
-    --accent: #000; --code: #eee; font-size: 10pt; }
+    --accent: #000; --code: #eee; --band: #eee; --rail: #777; font-size: 10pt; }
   main { max-inline-size: none; padding: 0; }
   nav { display: none; }
   section { margin-block: .9rem; }
   thead { display: table-header-group; }
   h1, h2, h3, caption, .has-detail { break-after: avoid; }
   .sheet tbody { break-inside: auto; }
+  .inv-tools, .chevron, .inv button::after { display: none !important; }
+  .pill, .pill.blocked { color: #000; background: transparent; border-color: #000; }
   .sheet tr.entry { break-inside: avoid; }
   .prose-table { overflow: visible; }
   .prose table { table-layout: fixed; }

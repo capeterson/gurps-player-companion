@@ -1,15 +1,7 @@
-import {
-  type CSSProperties,
-  type ReactNode,
-  createContext,
-  createElement,
-  useContext,
-} from 'react';
+import { type ReactNode, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MANEUVERS } from '../../shared/constants/combat.ts';
-import { locationLabel } from '../../shared/constants/hitLocations.ts';
 import { MANA_LEVEL_LABELS } from '../../shared/constants/magic.ts';
-import { formatAmmoWeight } from '../../shared/domain/ammoWeight.ts';
 import { characterCombatAdjustments } from '../../shared/domain/combatAdjustments.ts';
 import { conditionLabel } from '../../shared/domain/conditions.ts';
 import {
@@ -18,10 +10,7 @@ import {
   skillReferenceDisplayName,
 } from '../../shared/domain/defenseCalc.ts';
 import { effectiveMove } from '../../shared/domain/encumbrance.ts';
-import { formatEquipmentRatings } from '../../shared/domain/equipmentRatings.ts';
-import { type LedgerRow, buildInventoryLedger } from '../../shared/domain/inventoryLedger.ts';
 import { raceName } from '../../shared/domain/race.ts';
-import { formatRangedRange } from '../../shared/domain/rangedRange.ts';
 import {
   type SituationSheet,
   rollSituationsOf,
@@ -29,27 +18,27 @@ import {
 } from '../../shared/domain/rollSituations.ts';
 import { characterCanCast } from '../../shared/domain/spellCalc.ts';
 import { formatSpellClasses } from '../../shared/domain/spellClassText.ts';
-import { weaponModes } from '../../shared/domain/weaponModes.ts';
-import { formatEquipmentNumber, formatSigned } from '../../shared/format/number.ts';
+import { formatSigned } from '../../shared/format/number.ts';
 import type { CharacterDetail } from '../../shared/schemas/character.ts';
-import type { InventoryItemOut } from '../../shared/schemas/inventory.ts';
 import { FLUENCY_LABELS } from '../../shared/schemas/language.ts';
 import { TECHNIQUE_DIFFICULTY_LABELS } from '../../shared/schemas/technique.ts';
 import { type SummaryInput, buildCharacterSheet } from './characterSummary.ts';
+import { Equipment } from './publicCharacterInventory.tsx';
 import { collectMarkdownSources, renderMarkdownSources } from './publicCharacterMarkdown.ts';
-import { navigationScript, styles } from './publicCharacterStyles.ts';
+import {
+  Collection,
+  MarkdownContext,
+  Md,
+  Runs,
+  SectionHead,
+  Stats,
+  pounds,
+  present,
+  standingParts,
+} from './publicCharacterParts.tsx';
+import { pageScript, styles } from './publicCharacterStyles.ts';
 
 export { publicShareCsp } from './publicCharacterStyles.ts';
-
-const MarkdownContext = createContext<ReadonlyMap<string, string>>(new Map());
-
-/** Sanitized Markdown, prepared before rendering; a `<div>` because it may hold blocks. */
-function Md({ source }: { source: string | null | undefined }) {
-  const html = useContext(MarkdownContext).get(source ?? '');
-  if (!html) return null;
-  // biome-ignore lint/security/noDangerouslySetInnerHtml: Output of the shared sanitizing Markdown pipeline, which escapes raw HTML and strips unsafe URLs.
-  return <div className="prose" dangerouslySetInnerHTML={{ __html: html }} />;
-}
 
 function Document({
   title,
@@ -69,7 +58,7 @@ function Document({
         <main>{children}</main>
         {enhance && (
           // biome-ignore lint/security/noDangerouslySetInnerHtml: Fixed script, authorized by its CSP hash.
-          <script dangerouslySetInnerHTML={{ __html: navigationScript }} />
+          <script dangerouslySetInnerHTML={{ __html: pageScript }} />
         )}
       </body>
     </html>
@@ -81,81 +70,7 @@ function serialize(page: ReactNode): string {
   return `<!doctype html>${renderToStaticMarkup(page)}`;
 }
 
-type Value = string | number | null | undefined | false;
-type Fact = readonly [label: string, value: Value];
-
-const present = (value: Value): value is string | number =>
-  value != null && value !== '' && value !== false;
-
-/** `standingText` puts what situations would make of a value after it, past a semicolon. */
-function standingParts(value: string): [string, string] {
-  const at = value.indexOf('; ');
-  return at < 0 ? [value, ''] : [value.slice(0, at), value.slice(at + 2)];
-}
-
-/** The saved number stands out; what a situation would make of it reads under it. */
-function statValue(value: Fact[1]) {
-  if (typeof value !== 'string') return value;
-  const [base, rest] = standingParts(value);
-  if (!rest) return base;
-  return (
-    <>
-      {base}
-      <span className="sr">; </span>
-      <small className="alt">{rest}</small>
-    </>
-  );
-}
-
-function Stats({ items, small = false }: { items: readonly Fact[]; small?: boolean }) {
-  const shown = items.filter(([, value]) => present(value));
-  if (shown.length === 0) return null;
-  return (
-    <dl className={small ? 'stats small' : 'stats'}>
-      {shown.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{statValue(value)}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-/** A wrapping "Label value · Label value" line. A blank label renders the value alone. */
-function Runs({
-  items,
-}: { items: readonly (readonly [label: string, value: ReactNode | Value])[] }) {
-  const shown = items.filter(([, value]) => value != null && value !== '' && value !== false);
-  if (shown.length === 0) return null;
-  return (
-    <p className="line runs">
-      {shown.map(([label, value]) => (
-        <span key={`${label}:${String(value)}`}>
-          {label ? <span className="k">{label} </span> : null}
-          {value}
-        </span>
-      ))}
-    </p>
-  );
-}
-
-const pounds = (weight: number) => `${formatEquipmentNumber(weight)} lb`;
-const money = (value: number) => `$${formatEquipmentNumber(value)}`;
 const pts = (points: number) => String(points);
-
-function SectionHead({
-  id,
-  title,
-  count,
-}: { id: string; title: string; count?: string | undefined }) {
-  return (
-    <div className="sec-head">
-      <h2 id={`${id}-heading`}>{title}</h2>
-      {count ? <span className="muted">{count}</span> : null}
-    </div>
-  );
-}
 
 interface Column {
   label: string;
@@ -219,34 +134,6 @@ function EntryTable({
         );
       })}
     </table>
-  );
-}
-
-function Collection({
-  id,
-  title,
-  count,
-  empty,
-  intro,
-  children,
-}: {
-  id: string;
-  title: string;
-  count: number;
-  empty: string;
-  intro?: string | undefined;
-  children: ReactNode;
-}) {
-  return (
-    <section id={id} aria-labelledby={`${id}-heading`}>
-      <SectionHead
-        id={id}
-        title={title}
-        count={count ? `${count} ${count === 1 ? 'entry' : 'entries'}` : undefined}
-      />
-      {intro ? <p className="muted intro">{intro}</p> : null}
-      {count ? children : <p className="muted">{empty}</p>}
-    </section>
   );
 }
 
@@ -424,275 +311,6 @@ function Overview({ detail, known }: { detail: SituationSheet; known: boolean })
         </div>
       ) : null}
     </section>
-  );
-}
-
-type Armor = NonNullable<InventoryItemOut['armor']>;
-
-function ArmorLine({ armor }: { armor: Armor }) {
-  const items: Array<readonly [string, ReactNode | Value]> = [
-    ['Armor DR', armor.dr],
-    ['Crushing DR', armor.drCrushing],
-    ...Object.entries(armor.typedDr).map(([type, dr]): readonly [string, Value] => [
-      `DR (${type})`,
-      dr,
-    ]),
-    ['Covers', armor.locations.map(locationLabel).join(', ')],
-    ['DB', armor.db],
-    [
-      '',
-      [
-        armor.flexible ? 'Flexible' : null,
-        armor.concealable ? 'Concealable' : null,
-        armor.frontOnly ? 'Front only' : null,
-        armor.backOnly ? 'Back only' : null,
-      ]
-        .filter(Boolean)
-        .join(', '),
-    ],
-  ];
-  return (
-    <>
-      <Runs items={items} />
-      <Md source={armor.notes} />
-    </>
-  );
-}
-
-function ItemMechanics({ item }: { item: InventoryItemOut }) {
-  const { armor, weaponData, powerstoneData, magicItemData, enchantments } = item;
-  return (
-    <>
-      {armor ? <ArmorLine armor={armor} /> : null}
-      {weaponData ? (
-        <>
-          {weaponData.db == null ? null : (
-            <Runs
-              items={[
-                ['Shield DB', weaponData.db],
-                ['Wielded', weaponData.wieldedSide ? conditionLabel(weaponData.wieldedSide) : null],
-              ]}
-            />
-          )}
-          {weaponModes(weaponData).map((mode) => (
-            <div key={mode.key} className="mode">
-              <Runs
-                items={[
-                  ['', <strong key="n">{mode.name}</strong>],
-                  ['Damage', mode.damage],
-                  ['Skill', mode.skill ? skillReferenceDisplayName(mode.skill) : null],
-                  ['Reach', mode.reach],
-                  ['Parry', mode.parry],
-                  ['Min ST', mode.stRequired],
-                  ['Weapon ST', mode.weaponSt],
-                  ['Acc', mode.ranged?.acc],
-                  ['Range', formatRangedRange(mode.ranged?.range)],
-                  ['RoF', mode.ranged?.rof],
-                  ['Shots', mode.ranged?.shots],
-                  ['Ammo weight', mode.ammoWeight ? formatAmmoWeight(mode.ammoWeight) : null],
-                  ['Bulk', mode.ranged?.bulk],
-                  ['Recoil', mode.ranged?.recoil],
-                ]}
-              />
-              <Md source={mode.notes} />
-            </div>
-          ))}
-          <Md source={weaponData.notes} />
-        </>
-      ) : null}
-      {powerstoneData ? (
-        <>
-          <Runs
-            items={[
-              [
-                'Powerstone',
-                `${powerstoneData.currentEnergy} / ${powerstoneData.maxEnergy} energy`,
-              ],
-            ]}
-          />
-          <Md source={powerstoneData.notes} />
-        </>
-      ) : null}
-      {magicItemData ? (
-        <>
-          <Runs
-            items={[
-              ['Item spell', magicItemData.spellName],
-              ['Power', magicItemData.spellSkillLevel],
-              [
-                'Energy',
-                magicItemData.mode === 'continuous'
-                  ? 'Always on'
-                  : (magicItemData.energyCost ?? 'Not recorded'),
-              ],
-            ]}
-          />
-          <Md source={magicItemData.notes} />
-        </>
-      ) : null}
-      {enchantments.map((enchantment, index) => (
-        <div key={`${enchantment.spellName}:${index}`}>
-          <Runs
-            items={[
-              ['Enchantment', enchantment.spellName],
-              ['Category', enchantment.category],
-              ['Level', enchantment.level],
-              ['Power', enchantment.spellLevel],
-            ]}
-          />
-          <Md source={enchantment.notes} />
-        </div>
-      ))}
-    </>
-  );
-}
-
-const DEEP_NESTING = 4;
-
-function InventoryRow({
-  row,
-  tableId,
-  index,
-  enforceLegalityClass,
-}: {
-  row: LedgerRow<InventoryItemOut>;
-  tableId: string;
-  index: number;
-  enforceLegalityClass: boolean;
-}) {
-  const { item, depth, contents } = row;
-  const id = `${tableId}-${index}`;
-  const style = { '--depth': depth } as CSSProperties;
-  const reduction = item.effectiveWeightReductionPercent ?? item.weightReductionPercent;
-  const each =
-    item.quantity !== 1 ? `${pounds(item.weightLbs)} each · ${money(item.cost)} each` : null;
-  const loadDiffers =
-    contents && row.onPlayer && Math.abs(contents.rawLbs - contents.rowLbs) > 0.004;
-  const summary = contents ? (
-    <Runs
-      items={[
-        [
-          '',
-          contents.entries === 0
-            ? 'Empty'
-            : `Contents: ${contents.entries} ${contents.entries === 1 ? 'entry' : 'entries'}`,
-        ],
-        ['', contents.entries > 0 ? `${pounds(contents.rawLbs)} raw` : null],
-        ['', loadDiffers ? `${pounds(contents.rowLbs)} load` : null],
-        ['Hideaway capacity', item.hideawayCapacityLbs ? pounds(item.hideawayCapacityLbs) : null],
-        ['Weight reduction', reduction ? `${reduction}%` : null],
-      ]}
-    />
-  ) : null;
-  const hasMechanics = Boolean(
-    item.armor ||
-      item.weaponData ||
-      item.powerstoneData ||
-      item.magicItemData ||
-      item.enchantments.length,
-  );
-  const ratings = formatEquipmentRatings(item, enforceLegalityClass);
-  const deep = depth > DEEP_NESTING;
-  const hasDetail = Boolean(summary || hasMechanics || ratings || item.notes?.trim() || deep);
-  const compact = `Qty ${item.quantity} · ${pounds(row.weightLbs)} · ${money(row.costTotal)}`;
-  return (
-    <tbody className={depth === 0 ? 'root-start' : undefined}>
-      <tr className="entry">
-        <th scope="row" id={id} style={style}>
-          {depth > 0 ? (
-            <span className="elbow" aria-hidden="true">
-              {row.lastSibling ? '└─' : '├─'}
-            </span>
-          ) : null}
-          {item.name}
-          {depth > 0 ? <span className="sr">, inside {row.parentName}</span> : null}
-          {row.equipped ? <span className="tag"> · Equipped</span> : null}
-          {each ? <span className="meta">{each}</span> : null}
-          <span className="compact meta">{compact}</span>
-        </th>
-        <td className="num wide">{item.quantity}</td>
-        <td className="num wide">{formatEquipmentNumber(row.weightLbs)}</td>
-        <td className="num wide">{formatEquipmentNumber(row.costTotal)}</td>
-      </tr>
-      {hasDetail ? (
-        <tr className="detail">
-          <td colSpan={4} headers={id} style={style}>
-            {summary}
-            {deep ? (
-              <p className="line muted">
-                Inside: {row.parentName} · Depth {depth}
-              </p>
-            ) : null}
-            {ratings && <p className="line">{ratings}</p>}
-            {hasMechanics && <ItemMechanics item={item} />}
-            <Md source={item.notes} />
-          </td>
-        </tr>
-      ) : null}
-    </tbody>
-  );
-}
-
-function Equipment({ detail }: { detail: CharacterDetail }) {
-  const items = detail.inventory;
-  const groups = buildInventoryLedger(items);
-  const cost = groups.reduce((total, group) => total + group.costTotal, 0);
-  return (
-    <Collection
-      id="equipment"
-      title="Equipment"
-      count={items.length}
-      empty="No equipment."
-      intro="Wt is each item's own load: carried items count their reduced weight, stashed items their full weight. Container costs include their contents."
-    >
-      <p className="line">
-        <strong>{pounds(detail.encumbrance.playerWeightLbs)}</strong> carried ·{' '}
-        <strong>{money(cost)}</strong> total value
-      </p>
-      {groups.map((group, groupIndex) => {
-        const tableId = `inv${groupIndex}`;
-        return (
-          <table key={group.key} className="sheet inv">
-            <caption>
-              {group.title}
-              <span className="muted">
-                {' '}
-                · {pounds(group.weightLbs)}
-                {group.onPlayer ? ' load' : ''} · {money(group.costTotal)}
-              </span>
-              {group.unresolved ? (
-                <span className="meta">
-                  These containers contain each other, so their totals are not shown.
-                </span>
-              ) : null}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Item</th>
-                <th scope="col" className="num wide">
-                  Qty
-                </th>
-                <th scope="col" className="num wide">
-                  Wt (lb)
-                </th>
-                <th scope="col" className="num wide">
-                  Cost ($)
-                </th>
-              </tr>
-            </thead>
-            {group.rows.map((row, index) => (
-              <InventoryRow
-                key={row.item.id}
-                row={row}
-                tableId={tableId}
-                index={index}
-                enforceLegalityClass={detail.enforceLegalityClass !== false}
-              />
-            ))}
-          </table>
-        );
-      })}
-    </Collection>
   );
 }
 
@@ -1050,7 +668,7 @@ function CharacterSheet({
         >
           <EntryTable nameLabel="Spell" columns={spellColumns} rows={spellRows} />
         </Collection>,
-        <Equipment detail={detail} />,
+        <Equipment detail={detail} known={known} plainHtml={plainHtml} />,
       )}
     </Document>
   );

@@ -9,8 +9,12 @@
  * descent rules match what playtesters are already used to.
  */
 
+import {
+  INVENTORY_OTHER_TYPE,
+  INVENTORY_TYPE_LABELS,
+  inventoryTypeLabels,
+} from '../../../../shared/domain/itemCategories.ts';
 import type { InventoryItemOut } from '../../../../shared/schemas/inventory.ts';
-import { CATEGORY_LABELS, categories } from './inventory/itemCategories.ts';
 
 export interface InventoryTree {
   /** Children of each node, keyed by parentId (null = root). */
@@ -22,15 +26,6 @@ export interface InventoryTree {
 export interface FilteredInventoryTree extends InventoryTree {
   /** Items matching the filters directly; ancestor containers are not counted. */
   readonly matchedIds: ReadonlySet<string>;
-}
-
-/** Type filter value for items without any category. */
-export const INVENTORY_OTHER_TYPE = 'Other';
-
-/** The item's category labels, so new categories join the type filter automatically. */
-export function inventoryTypeLabels(item: InventoryItemOut): string[] {
-  const labels = categories(item).map((category) => CATEGORY_LABELS[category]);
-  return labels.length > 0 ? labels : [INVENTORY_OTHER_TYPE];
 }
 
 export type InventorySort = 'item' | 'qty' | 'wt' | 'cost';
@@ -128,7 +123,6 @@ export function groupInventoryByType(
   items: readonly InventoryItemOut[],
   compare: (a: InventoryItemOut, b: InventoryItemOut) => number,
 ): InventoryTypeGroup[] {
-  const order = [...Object.values(CATEGORY_LABELS), INVENTORY_OTHER_TYPE] as string[];
   const byType = new Map<string, InventoryItemOut[]>();
   for (const item of items) {
     const type = inventoryTypeLabels(item)[0] ?? INVENTORY_OTHER_TYPE;
@@ -136,7 +130,7 @@ export function groupInventoryByType(
     if (bucket) bucket.push(item);
     else byType.set(type, [item]);
   }
-  return order.flatMap((type) => {
+  return INVENTORY_TYPE_LABELS.flatMap((type) => {
     const bucket = byType.get(type);
     return bucket ? [{ type, items: [...bucket].sort(compare) }] : [];
   });

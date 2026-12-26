@@ -1,16 +1,18 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import type { InventoryItemOut } from '../../../../shared/schemas/inventory.ts';
-import { CATEGORY_LABELS } from './inventory/itemCategories.ts';
 import {
+  CATEGORY_LABELS,
   INVENTORY_OTHER_TYPE,
+  inventoryTypeLabels,
+} from '../../../../shared/domain/itemCategories.ts';
+import type { InventoryItemOut } from '../../../../shared/schemas/inventory.ts';
+import {
   buildTree,
   descendantsOf,
   filterInventoryTree,
   flattenDFS,
   groupInventoryByLocation,
   inventoryCostTotals,
-  inventoryTypeLabels,
   sortInventoryTree,
   stashLocationNames,
 } from './inventoryTree.ts';

@@ -74,7 +74,7 @@ describe('buildInventoryLedger', () => {
       'On person',
       'Stashed — Saddlebags',
       'Stashed — Town house',
-      'Stashed',
+      'Stashed — No location',
     ]);
     expect(groups[1]?.rows.map((r) => r.item.id)).toEqual(['Rope', 'Tent']);
     expect(groups[1]?.weightLbs).toBe(7);
@@ -110,6 +110,43 @@ describe('buildInventoryLedger', () => {
   it('treats an item whose container is missing as a root', () => {
     const [group] = buildInventoryLedger([item('Orphan', { parentId: 'gone' })]);
     expect(group?.rows.map((r) => [r.item.id, r.depth])).toEqual([['Orphan', 0]]);
+  });
+
+  it('says why an item marked equipped has no effect', () => {
+    const groups = buildInventoryLedger([
+      item('Sword', { equipped: true }),
+      item('Cloak', { equipped: true, externalLocation: 'Inn' }),
+      item('Wand', { equipped: true, quantity: 0 }),
+      item('Sold', { quantity: 0, isContainer: true }),
+      item('Ring', { equipped: true, parentId: 'Sold' }),
+      item('Orb', { equipped: true, parentId: 'gone' }),
+      item('A', { parentId: 'B', equipped: true }),
+      item('B', { parentId: 'A' }),
+      item('Rope'),
+    ]);
+    const reasons = Object.fromEntries(
+      groups.flatMap((g) => g.rows).map((r) => [r.item.id, [r.equipped, r.blocked]]),
+    );
+    expect(reasons).toMatchObject({
+      Sword: [true, null],
+      Cloak: [false, 'stashed'],
+      Wand: [false, 'quantity'],
+      Ring: [false, 'container'],
+      Orb: [false, 'missing-container'],
+      A: [false, 'loop'],
+      Rope: [false, null],
+    });
+  });
+
+  it('locates an item whose container is missing where encumbrance counts it', () => {
+    const groups = buildInventoryLedger([
+      item('Kept', { parentId: 'gone', effectiveWeightLbs: 2, weightLbs: 2 }),
+      item('Left', { parentId: 'gone', externalLocation: 'Barn' }),
+    ]);
+    expect(groups.map((g) => [g.title, g.rows.map((r) => r.item.id), g.weightLbs])).toEqual([
+      ['On person', ['Kept'], 2],
+      ['Stashed — Barn', ['Left'], 1],
+    ]);
   });
 
   it('lists each member of a containment loop once, without roll-ups', () => {

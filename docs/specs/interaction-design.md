@@ -1003,7 +1003,7 @@ cleared at logout. Cost shows and sorts by price × quantity; a container's cost
 adds the full value of everything inside it (shown as “+ contents”, like
 weight), and a multi-unit row shows its single-item price as “ea”. Wt sorts by
 the weight the row shows. The Item heading's filter selects item types, derived
-from the item category list (`inventory/itemCategories.ts`) plus **Other** for
+from the item category list (`shared/domain/itemCategories.ts`) plus **Other** for
 items without a category, so a new category joins the filter automatically.
 Equipped is not a type; it has its own icon. The same filter menu's **Group by
 type** switch replaces a list's container tree with folding type sections
