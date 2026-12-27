@@ -26,6 +26,8 @@ const PURPOSE: Readonly<Record<LibrarySectionKey, string>> = {
     'A temporary effect that can be put on a character, such as a spell or condition, with its bonuses, duration and stacking. It needs the campaign’s active effects setting to change numbers.',
   races:
     'A racial template or a lens: point cost, attribute changes, traits, skills, variants and other forms. Its traits and skills are written out in the entry; they are not links to library entries.',
+  maneuvers:
+    'A campaign maneuver with optional choices, bounded movement, attack and defense rules, and ordered procedures for decisions at the table. Citations, eligibility notes and procedure text do not activate rules or change roll numbers.',
   buildTemplates:
     'A build template: a printed plan of the traits, skills and attributes a kind of character buys, with the choices it offers. A player applies it to their own character; nothing is enforced afterwards.',
 };
@@ -47,16 +49,20 @@ export function libraryEntryDescriptions(section: LibrarySectionKey, label: stri
       `Change one ${label} (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first.`,
       book
         ? 'Entries keep citing it; the citation text copied to character sheets does not change.'
-        : `To rewrite an entry as printed lines, use write_library_entries with its id. Changing its ${typed ? 'type, ' : ''}key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key.`,
-      section === 'traits' || section === 'skills'
-        ? 'Copies on characters pick up new rules, but keep the points already paid.'
-        : 'Characters keep what they already have.',
+        : `To rewrite an entry as printed lines, use write_library_entries with its id. Changing its ${typed ? 'type, ' : ''}key or book makes it a different edition.${section === 'maneuvers' ? '' : ' Prices, modifiers and lenses that refer to it follow.'} Renaming alone does not change its key.`,
+      section === 'maneuvers'
+        ? 'Already accepted declarations keep their saved rules while the character can still access them.'
+        : section === 'traits' || section === 'skills'
+          ? 'Copies on characters pick up new rules, but keep the points already paid.'
+          : 'Characters keep what they already have.',
     ].join(' '),
     delete: [
       `Delete one ${label} for good (owner only).`,
       book
         ? 'Refused while any entry cites it.'
-        : 'Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library.',
+        : section === 'maneuvers'
+          ? 'The deleted definition cannot be chosen again. Already accepted declarations retain their saved rules where the viewer still has access.'
+          : 'Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library.',
       'Delete only what the user named. To hide an entry from players, restrict it instead.',
     ].join(' '),
   };

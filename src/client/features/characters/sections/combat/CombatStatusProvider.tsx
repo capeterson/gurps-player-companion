@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { maneuverIdentity } from '../../../../../shared/domain/maneuvers.ts';
 import { type SituationSheet, leftOn, since } from '../../../../../shared/domain/rollSituations.ts';
 import type { SituationState } from '../../../../../shared/domain/situations.ts';
 import { useAppHeaderBottom } from '../../../../hooks/useAppHeaderBottom.ts';
@@ -49,9 +50,14 @@ export function CombatStatusProvider({
   const patchCombat = useCombatPatch(character);
   const bumpers = usePoolBumpers(character, canWrite, patchCombat);
   const [rollRequest, setRollRequest] = useState<RollRequest | null>(null);
+  const declaration = maneuverIdentity(
+    character.combat?.maneuver,
+    character.combat?.maneuverSelection,
+  );
   // What the last attack was made with, until its damage has been rolled.
   const carried = useRef<{
     attack: string;
+    declaration: string | null;
     state: SituationState;
     left: SituationState['on'];
   } | null>(null);
@@ -59,12 +65,16 @@ export function CombatStatusProvider({
   useEffect(() => {
     const last = carried.current;
     if (!last) return;
+    if (declaration !== last.declaration) {
+      carried.current = null;
+      return;
+    }
     carried.current = {
       ...last,
       state: since(character, last.state, last.left),
       left: leftOn(character).on,
     };
-  }, [character]);
+  }, [character, declaration]);
   const damageRolled = useRef(false);
   // The provider is keyed by character and survives section changes.
   const [lastDistance, setLastDistance] = useState<number | null>(null);
@@ -113,7 +123,9 @@ export function CombatStatusProvider({
           onDistanceRolled={setLastDistance}
           character={character}
           carried={
-            rollRequest.damage && rollRequest.carries === carried.current?.attack
+            rollRequest.damage &&
+            rollRequest.carries === carried.current?.attack &&
+            declaration === carried.current?.declaration
               ? carried.current?.state
               : undefined
           }
@@ -122,6 +134,7 @@ export function CombatStatusProvider({
             else if (rollRequest.carries)
               carried.current = {
                 attack: rollRequest.carries,
+                declaration,
                 state: since(character, state, left),
                 left: leftOn(character).on,
               };

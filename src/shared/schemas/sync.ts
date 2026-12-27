@@ -29,6 +29,7 @@ export const entityClass = z.enum([
   'campaign_library_enchantment',
   'campaign_library_active_effect',
   'campaign_library_race',
+  'campaign_library_maneuver',
   'campaign_library_build_template',
   'campaign_library_source',
   'campaign_library_modifier',
@@ -53,6 +54,7 @@ export const LIBRARY_ENTITY_CLASSES = [
   'campaign_library_enchantment',
   'campaign_library_active_effect',
   'campaign_library_race',
+  'campaign_library_maneuver',
   'campaign_library_build_template',
   'campaign_library_source',
   'campaign_library_modifier',
@@ -121,7 +123,8 @@ export const operationOutcome = z.object({
   newRevision: revision.optional(),
   /** Human-readable reason for non-applied statuses. */
   reason: z.string().optional(),
-  /** When status === stale_base or conflict, the latest server entity. */
+  maneuverFailure: z.enum(['definition_unavailable', 'intent_scope_mismatch']).optional(),
+  /** Authorized current data on conflicts, definition refusals, or dependency acknowledgements. */
   latestEntity: z.unknown().optional(),
 });
 
@@ -147,6 +150,8 @@ export const syncCursorChange = z.object({
   revision,
   data: z.unknown().optional(),
   deletedAt: isoTimestamp.optional(),
+  /** A formerly visible entry is now restricted, not deleted. */
+  redacted: z.literal(true).optional(),
 });
 
 export const syncCursorResponse = z.object({

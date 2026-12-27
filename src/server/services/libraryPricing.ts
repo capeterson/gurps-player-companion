@@ -17,6 +17,7 @@ import {
   campaignLibraryBuildTemplates,
   campaignLibraryEnchantments,
   campaignLibraryLanguages,
+  campaignLibraryManeuvers,
   campaignLibraryRaces,
   campaignLibrarySkills,
   campaignLibrarySpells,
@@ -139,6 +140,7 @@ export async function loadLibraryGraph(tx: AuditTx, campaignId: string): Promise
     enchantments: campaignLibraryEnchantments,
     activeEffects: campaignLibraryActiveEffects,
     races: campaignLibraryRaces,
+    maneuvers: campaignLibraryManeuvers,
     buildTemplates: campaignLibraryBuildTemplates,
   };
   // One transaction is one connection: issue the reads in turn. Overlapping

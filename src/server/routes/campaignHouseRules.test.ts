@@ -40,6 +40,41 @@ function request(token: string, path: string, method = 'GET', body?: unknown) {
 }
 
 describe('campaign house rules', () => {
+  it('rejects a stale rules save atomically without overwriting the newer combat policy', async () => {
+    const owner = await user();
+    const created = await request(owner.accessToken, '/campaigns', 'POST', {
+      name: 'Combat policy',
+    });
+    expect(created.status).toBe(201);
+    const initial = (await created.json()) as CampaignOut;
+    const path = `/campaigns/${initial.id}`;
+
+    const first = await request(owner.accessToken, path, 'PATCH', {
+      expectedRevision: initial.revision,
+      houseRules: { combatOptions: { defensive_attack: 'martial_arts' } },
+    });
+    expect(first.status).toBe(200);
+    const saved = (await first.json()) as CampaignOut;
+    const stale = await request(owner.accessToken, path, 'PATCH', {
+      expectedRevision: initial.revision,
+      houseRules: { combatOptions: { defensive_attack: 'revised' } },
+      pointTarget: 275,
+    });
+    expect(stale.status).toBe(409);
+
+    const latest = (await (await request(owner.accessToken, path)).json()) as CampaignOut;
+    expect(latest.revision).toBe(saved.revision);
+    expect(latest.pointTarget).toBe(initial.pointTarget);
+    expect(latest.houseRules.combatOptions).toEqual({ defensive_attack: 'martial_arts' });
+
+    const retry = await request(owner.accessToken, path, 'PATCH', {
+      expectedRevision: latest.revision,
+      houseRules: {},
+    });
+    expect(retry.status).toBe(200);
+    expect(((await retry.json()) as CampaignOut).houseRules.combatOptions).toBeUndefined();
+  });
+
   it('materializes named bundles and preserves their values when saved as Custom', async () => {
     const owner = await user();
     const created = await request(owner.accessToken, '/campaigns', 'POST', {

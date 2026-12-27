@@ -37,8 +37,10 @@ import {
   integrationTestConfig,
 } from '../../src/server/testConfig.ts';
 import { adventureLogOut } from '../../src/shared/schemas/adventureLog.ts';
+import { campaignOut } from '../../src/shared/schemas/campaign.ts';
 import { librarySkillOut, libraryTraitOut } from '../../src/shared/schemas/campaignLibrary.ts';
 import { characterDetail } from '../../src/shared/schemas/character.ts';
+import { libraryManeuverOut } from '../../src/shared/schemas/maneuver.ts';
 import { parseLibraryYaml } from '../../src/shared/yaml/library.ts';
 
 configureIntegrationTestEnvironment();
@@ -151,6 +153,7 @@ function normalize(value: unknown) {
     'modifiers',
     'enchantments',
     'activeEffects',
+    'maneuvers',
     'combatants',
     'warnings',
     'capabilities',
@@ -395,6 +398,20 @@ describe('Lantern Coast MCP seed acceptance', () => {
         });
       }
       const library = actual.library as Record<string, unknown>;
+      const maneuvers = libraryManeuverOut.array().parse(library.maneuvers);
+      expect(maneuvers.map(({ name }) => name).sort()).toEqual([
+        'Crossing Signals',
+        'Lantern Guard',
+      ]);
+      expect(maneuvers.find(({ key }) => key === 'lantern_guard')?.mechanics).toEqual({
+        movement: { allowance: 'step' },
+        attack: { mode: 'none' },
+        defense: { unavailable: ['parry'] },
+      });
+      expect(campaignOut.parse(actual.campaign).houseRules.combatOptions).toEqual({
+        all_out_concentrate: 'revised',
+        ma_defensive_feint: 'martial_arts',
+      });
       const skills = librarySkillOut.array().parse(library.skills);
       const traits = libraryTraitOut.array().parse(library.traits);
       expect(skills).toHaveLength(48);

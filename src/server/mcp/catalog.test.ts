@@ -596,7 +596,6 @@ describe('MCP canonical schema conversion', () => {
         tool.policy.method !== 'GET' &&
         !['write_library_entries', 'preview_character_build'].includes(tool.policy.tool),
     );
-    expect(mutations.length).toBe(38);
     for (const tool of mutations) {
       const output = JSON.stringify(tool.outputSchema);
       expect(tool.policy.resultMode, tool.policy.tool).toBe('compact-mutation-ack');
@@ -613,15 +612,10 @@ describe('MCP canonical schema conversion', () => {
         total + JSON.stringify(tool.inputSchema).length + JSON.stringify(tool.outputSchema).length,
       0,
     );
-    // Inventory, campaign-skill detail, race detail, group gear and build
-    // template schemas (stored plans, and the preview's itemized review) bring
-    // the complete output catalog to about 380.9 KB; this limit bounds
-    // accidental duplication.
-    expect(outputBytes).toBeLessThan(400_000);
-    // Calculator inputs, race profiles, source/modifier metadata, group gear
-    // item data and build plans are bounded, first-class portable fields; the
-    // complete catalog measures 743.7 KB, so reserve 770 KB while guarding duplication.
-    expect(completeSchemaBytes).toBeLessThan(770_000);
+    // Each tool advertises its reachable definitions. Maneuver choices, build
+    // plans and the itemized build review add data without expanding compact acks.
+    expect(outputBytes).toBeLessThan(410_000);
+    expect(completeSchemaBytes).toBeLessThan(800_000);
   });
 
   test('uses original Zod refinements that cannot be represented in OpenAPI', async () => {

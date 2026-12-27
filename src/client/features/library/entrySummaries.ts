@@ -94,10 +94,12 @@ export interface EntryAccess {
   readonly status: 'complete' | 'needs_review' | 'reference_only';
 }
 /** Who can see the entry and whether it can be added to a character, in a few words. */
-export function accessLabel({ restricted, status }: EntryAccess): string {
+export function accessLabel({ restricted, status }: EntryAccess, declaration = false): string {
   const use =
     status === 'complete'
-      ? 'Players can add'
+      ? declaration
+        ? 'Players can declare'
+        : 'Players can add'
       : status === 'needs_review'
         ? 'Needs review'
         : 'Reference only';

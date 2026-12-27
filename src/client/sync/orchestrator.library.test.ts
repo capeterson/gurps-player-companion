@@ -90,6 +90,19 @@ const NEW_LIBRARY_ROWS = [
     },
   },
   {
+    label: 'maneuver',
+    entityClass: 'campaign_library_maneuver',
+    store: 'campaignLibraryManeuvers',
+    entityId: '0193b3c0-f1f0-7000-8000-00000000c005',
+    attemptedValue: { name: 'Lantern Guard', mechanics: { defense: { unavailable: ['parry'] } } },
+    baseValue: {
+      name: 'Lantern Guard',
+      description: 'Server text',
+      source: 'C222',
+      mechanics: { defense: { unavailable: ['parry'] } },
+    },
+  },
+  {
     label: 'style',
     entityClass: 'campaign_library_style',
     store: 'campaignLibraryStyles',

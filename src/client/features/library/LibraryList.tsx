@@ -3,7 +3,7 @@
  * opens its entry and the pencil edits it. Built for hundreds of entries: rows
  * are memoized and folded headings render none of theirs.
  */
-import { memo } from 'react';
+import { type ReactNode, memo } from 'react';
 import type { EntryContext } from '../../../shared/domain/entryText/contract.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
@@ -70,6 +70,7 @@ export function LibraryList({
   onEdit,
   selection,
   priceOf,
+  leading,
 }: {
   section: LibrarySectionKey;
   groups: readonly LibraryGroup[];
@@ -89,9 +90,11 @@ export function LibraryList({
   } | null;
   /** Replaces the category's own value, such as a sourcebook's number of entries. */
   priceOf?: ((row: LibraryRow) => string) | undefined;
+  leading?: ReactNode;
 }) {
   return (
     <div className="card card-border min-w-0 bg-base-100">
+      {leading}
       {groups.map(({ label, rows }) => {
         const folded = Boolean(label && isFolded?.(label));
         // Editions of one name are told apart by their book.

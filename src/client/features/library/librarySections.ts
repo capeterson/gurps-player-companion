@@ -3,6 +3,7 @@ import { locationLabel } from '../../../shared/constants/hitLocations.ts';
 import { SKILL_ATTRIBUTES } from '../../../shared/constants/skills.ts';
 import { TRAIT_KINDS } from '../../../shared/constants/traits.ts';
 import type { EntryContext } from '../../../shared/domain/entryText/contract.ts';
+import { MANEUVER_MOVEMENT_NAMES } from '../../../shared/domain/entryText/maneuvers.ts';
 import { ENTRY_LINES } from '../../../shared/domain/entryText/sections.ts';
 import { DIFFICULTY_NAMES } from '../../../shared/domain/entryText/skills.ts';
 import { formatSigned } from '../../../shared/format/number.ts';
@@ -155,6 +156,17 @@ const SECTIONS: { readonly [K in LibrarySectionKey]: SectionInfo<K> } = {
     group: (row) => row.defaultSkillName,
     summary: (row) => (row.difficulty === 'A' ? 'Average' : 'Hard'),
     deleteNote: 'Characters that have this technique keep it.',
+  },
+  maneuvers: {
+    label: 'Maneuvers',
+    noun: 'maneuver',
+    plural: 'maneuvers',
+    group: () => 'Campaign',
+    summary: (row) => {
+      const movement = row.mechanics?.movement;
+      return movement ? MANEUVER_MOVEMENT_NAMES[movement.allowance] : '';
+    },
+    deleteNote: 'This maneuver will no longer be available for new declarations.',
   },
   styles: {
     label: 'Styles',

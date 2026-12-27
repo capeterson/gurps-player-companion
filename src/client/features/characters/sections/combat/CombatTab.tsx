@@ -13,6 +13,7 @@
  * one pool-bumper instance so every section shares the same queued intent.
  */
 
+import { maneuverIdentity } from '../../../../../shared/domain/maneuvers.ts';
 import type { CharacterDetail } from '../../../../../shared/schemas/character.ts';
 import { LoadoutsMenu } from '../inventory/LoadoutsMenu.tsx';
 import { useCharacterLoadouts } from '../inventory/useCharacterLoadouts.ts';
@@ -47,7 +48,10 @@ export function CombatTab({
   const { bumpers, openRoll } = useCombatStatus();
 
   return (
-    <DualWeaponProvider characterId={character.id} maneuver={character.combat?.maneuver}>
+    <DualWeaponProvider
+      characterId={character.id}
+      maneuver={maneuverIdentity(character.combat?.maneuver, character.combat?.maneuverSelection)}
+    >
       <div className="space-y-4 pb-4">
         <AttacksCard
           character={character}

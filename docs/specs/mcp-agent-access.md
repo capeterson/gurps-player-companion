@@ -299,10 +299,10 @@ parent's revision to the deleted child. Target selection follows route parameter
 order, independent of input object key order. Media cancellation by
 `clientUploadId` reports the canonical asset ID from the validated manifest;
 the retry alias is never labeled as the affected resource ID.
-The complete generated input/output catalog, including shared gear and nested
-item data, has a regression budget of 680 KB. Compact mutation acknowledgements
+The complete generated input/output catalog, including shared gear and maneuver
+definitions, has a regression budget of 720 KB. Compact mutation acknowledgements
 remain independently capped at 2 KB per mutation tool (including grouped
-actions) and aggregate outputs at 360 KB, so future schema growth
+actions) and aggregate outputs at 380 KB, so future schema growth
 must remain bounded and avoid duplicating shared definitions.
 Tool names are server-local, unprefixed snake_case identifiers such as
 `list_characters`, `character_skill`, and `media`. The MCP naming guidance
@@ -393,7 +393,7 @@ clear result for partial/bulk failures consistent with the underlying operation.
 ## Operation execution and parity evidence
 
 `src/server/mcp/operationManifest.ts` is the exact mapping for every OpenAPI
-method/path. It exposes 60 player-domain tools covering 126 exact operations and gives each excluded
+method/path. It exposes 64 player-domain tools covering 134 exact operations and gives each excluded
 operation its own reason. Agents can list the recycle bin (`list_recycle_bin`) and
 restore characters and campaigns; permanent deletion from the bin
 (`DELETE /api/v1/recycle-bin/characters/{id}` and `/campaigns/{id}`) is excluded and
@@ -475,9 +475,9 @@ The same generated tools expose library `techLevelPolicy`, nested
 and `campaign.skillPrerequisitePolicy`. Because MCP executes the raw OpenAPI
 handler, required-TL and block/warn enforcement is identical to REST and sync.
 
-Library export returns YAML v15 as typed text, retaining effect order, scaling,
+Library export returns YAML v17 as typed text, retaining effect order, scaling,
 conditions and mode names. Library-item selectors export their portable name
-without the campaign-local library UUID. Import accepts the existing v1–v12
+without the campaign-local library UUID. Import accepts older v1–v16
 formats and preserves shared merge/replace and campaign-settings options. No
 extra tools or scopes are required for effects authoring. The manifest links
 these operations to the focused `effects-authoring-parity` fixture, which checks
@@ -609,10 +609,22 @@ scope, audit and sync guards. New operations must satisfy the existing raw-API
 parity and delegated OAuth release gates; no private importer-only write path is
 introduced. See [library-calculation-rules.md](library-calculation-rules.md).
 
+## Campaign maneuver parity
+
+`library_maneuver` maps its `create`, `update` and `delete` actions to the
+owner-only routes for `/campaigns/{id}/library/maneuvers`. Creation and updates
+require `gpc:write`; deletion requires `gpc:manage`. Responses follow the usual
+mutation acknowledgement convention. Narrow `get_campaign_library`,
+`read_library_entries` and `get_library_line_reference` to `maneuvers` for
+readback, and prefer `write_library_entries` for authoring supported lines.
+The same owner/member checks hide restricted entries from structured, printed
+and YAML reads; authoring uses the same bounded mechanics and procedure schemas
+as REST and sync. A source citation does not enable a published rule.
+
 ## Structured weapon Range parity
 
 Inventory and campaign-library item `weaponData` use the shared `rangedRange`
-schema at REST, sync, MCP and YAML v15 boundaries. Each attack mode may carry
+schema at REST, sync, MCP and YAML boundaries. Each attack mode may carry
 a fixed-yard Max and optional 1/2D/minimum, or an ST multiplier with an explicit
 wielder/weapon strength source. Legacy notation is retained for repair after
 migration; the roll path does not parse it. MCP tool schemas and the checked-in catalog are generated from the
@@ -621,8 +633,8 @@ same route schemas; old free-text Range writes are rejected.
 ## Image upload task tool
 
 One `media` tool exposes four explicit actions: `capabilities` and `status`
-require `gpc:read`; `upload` and `cancel` require `gpc:write`. The 51-tool catalog
-maps 109 player operations; each action retains an exact method/path mapping,
+require `gpc:read`; `upload` and `cancel` require `gpc:write`. Each action
+retains an exact method/path mapping,
 canonical request/response validators and REST parity coverage. An unknown
 action, a mixed-action payload or insufficient scope cannot dispatch a request.
 

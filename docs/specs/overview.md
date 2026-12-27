@@ -111,7 +111,7 @@ then resumes the complete consent request after login.
 Authorization discovery supports ChatGPT-style Client ID Metadata Documents and
 Claude-compatible Dynamic Client Registration, so supported public clients need
 no per-client server configuration or shared secret.
-The 60 tools use server-local names such as `list_characters` and `character_skill`,
+The tools use server-local names such as `list_characters` and `character_skill`,
 without an application prefix. Related writes share entity tools with explicit
 actions; reads remain separate. Clients refresh tool discovery after the rename.
 Every player-domain raw API operation has an exact tool/action mapping; typed
@@ -840,9 +840,11 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
   - **Current Status** — compact HP/FP controls show their current/max values and
     important warnings. Opening a pool reveals ±1 controls, reset, a range
     control, threshold/recovery guidance, death-check actions, and the FP-floor
-    warning. Posture and maneuver (when the status header is shown) close after a preset selection;
-    conditions stay open for multi-selection until **Done**. The maneuver editor retains the active
-    preset's rules guidance and supports a custom free-text fallback. The collapsed condition summary shows
+    warning. Posture closes after a selection; conditions stay open for multi-selection until
+    **Done**. The **Maneuver** picker previews Standard, Campaign and Custom choices without saving.
+    **Declare** records the maneuver and variant; **Declare again** starts a distinct declaration,
+    and **Clear** stops tracking it. Custom text does not activate a published maneuver.
+    The collapsed condition summary shows
     the first active condition plus `+N`. All common-condition chips normalize
     legacy Capitalized entries so old data still lights the right chip. Below 1280px,
     HP and FP share the first row with navigation and sync actions; posture,
@@ -968,8 +970,8 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     attack. Dodge, available parries and Block show their rollable scores
     directly. The governing skill opens the breakdown, including encumbrance
     where relevant. Unavailable options are grouped separately with a tooltip
-    explaining each missing roll; restrictions
-    and All-Out Defense choices remain visible. A single Defense bonus
+    explaining each missing roll; the declared maneuver's restrictions
+    and modifiers remain visible. A single Defense bonus
     disclosure identifies contributing equipment. Choosing a score records the
     defense in the workspace; changing location, facing or score, or applying
     injury, clears that selection. Situational modifiers and applying damage
@@ -997,22 +999,21 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     one-third HP and below one-third FP, cumulatively with rounding up
     (B419/B426; [official FAQ 3.4.5.7](https://www.sjgames.com/gurps/faq/FAQ4-3.html)).
     Encumbrance precedes these reductions; DB and situational defense modifiers
-    follow them (B374). Low FP also halves usable ST for minimum-ST penalties
-    on both weapon attacks and parries,
-    without changing ST-based damage. Manual Reeling and Shock chips do not
-    trigger a second numerical penalty. Recorded stun adds −4, posture adds
-    the B551 defense penalty and limits movement, and known maneuvers limit
-    movement to their full/half/step/none allowance. All-Out Attack, unconsciousness,
-    sleeping, and the negative-FP floor disable defense actions; Move and Attack
-    disables parry. Permanent non-rollable parries retain their raw notation and
-    missing-skill diagnostics during these restrictions. All-Out Defense offers
-    a local roll option: +2 to the chosen
-    defense or Double Defense (no numerical bonus), with the selected chip highlighted.
-    Only Increased Dodge permits half Move; the other options permit a step (B366).
-    Evaluate permits a step; Wait permits no movement until its trigger (B364/B366).
-    Dodge has no minimum introduced by pool reductions. Changing character/maneuver
-    clears that selection. Breakdowns name pool/posture/stun/maneuver adjustments;
-    unmodeled tactical situations and custom maneuvers remain player-supplied.
+    follow them (B374). Low FP halves ST for direct rolls, not weapon damage or
+    minimum-ST calculations (B426 and FAQ 3.4.1.9). Manual Reeling and Shock
+    chips do not trigger a second numerical penalty. Recorded stun adds −4,
+    and posture limits movement and defenses. Maneuvers can further limit
+    movement and forbid defenses. They never restore a defense otherwise
+    unavailable. All-Out Defense applies its declared variant, not a second
+    picker. Increased Dodge permits half Move; other standard variants allow a
+    step (B366). Double Defense needs a failed first defense against the same
+    attack and a different legal defense; resolve it at the table when the
+    sheet has no such context. Wait allows no movement until triggered
+    (B366). Expanded Move and Attack distinguishes the attacking arm, shield
+    or cloak, and attacks by another body part (MA107). Encounter rosters
+    record baseline Move and Dodge with encumbrance, not temporary maneuver
+    adjustments. A maneuver-dependent roll is no longer valid after redeclaration,
+    even if the name and target stay the same.
   - **Attacks** — a ledger table with one dense row per attack mode, grouped by
     equipped weapon; the weapon name (linked to its inventory entry) starts its
     group beside the first mode. Each row shows the mode and governing skill with
@@ -1020,8 +1021,11 @@ unavailable mechanics hide their numbers. GM name links open the sheet in a new 
     damage type, and a **Reach / Range** column (the ranged stat line for ranged
     modes, reach otherwise). Damage-bonus effects such as enchantments are listed
     under the damage chip. A **Dual-Weapon Attack** chip lets the player choose two
-    attacks from different weapons (−4 each unless All-Out Attack, off-hand −4 for
-    non-Ambidextrous characters; the foe defends at −1). Weapon, governing skill, and damage type headers are
+    attacks from different weapons. Dual-Weapon Attack skill and the off-hand
+    penalty are resolved separately; the defender's −1 applies only against
+    the same foe (B417, MA83). Sequential All-Out Attack (Double) is not
+    Dual-Weapon Attack. Move and Attack applies its final skill cap only to
+    ordinary melee; ranged attacks use Bulk and lose Aim. Weapon, governing skill, and damage type headers are
     the only sort controls and toggle ascending / descending. Drag handles
     (including touch long-press) are always present; focused handles also move
     with the up/down arrow keys, and moving a weapon while sorted returns the table
@@ -1180,12 +1184,13 @@ settings sections; switching sections retains drafts.
   owner writes as printed lines in Library → Build templates, and that buy ordinary sheet
   entries after a reviewed preview. See [build-templates.md](build-templates.md).
 - **Campaign library**: per-campaign catalog of sources, modifiers, races, traits, skills, spells,
-  items, enchantments, active effects, languages, techniques, styles and build templates. It is
+  items, enchantments, active effects, languages, techniques, styles, maneuvers and build templates. It is
   **fully sync-backed**: every member browses it from Dexie (offline too), and
   the owner's creates, edits and deletes go through the outbox (edits are
   whole-entry patches, AGENTS.md S13) with the standard rejection toast and row
   flash. **Restricted** entries remain GM-only across library reads, export,
-  sync and history; existing character snapshots remain usable.
+  sync and history. Purchases keep their saved rules; a restricted maneuver needs
+  current access even after it has been declared.
   At `/campaigns/:id/library` the categories, a list and one entry sit side by side
   from 1024px; below that the list and the entry are separate screens. A name opens
   the entry to read, with its real rules; the pencil edits it. An entry is **edited as

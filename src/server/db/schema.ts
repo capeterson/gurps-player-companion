@@ -68,6 +68,12 @@ import type {
 import { FLUENCY_LEVELS } from '../../shared/schemas/language.ts';
 import type { LibraryMechanics } from '../../shared/schemas/libraryMechanics.ts';
 import type { EquipmentSwitch, LoadoutEntry, LoadoutMode } from '../../shared/schemas/loadout.ts';
+import type {
+  ManeuverMechanics,
+  ManeuverProcedure,
+  ManeuverSelection,
+  ManeuverVariant,
+} from '../../shared/schemas/maneuver.ts';
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   type NotificationPreferences,
@@ -651,6 +657,7 @@ export const characters = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     campaignId: uuid('campaign_id').references(() => campaigns.id, { onDelete: 'set null' }),
+    maneuverAssignment: integer('maneuver_assignment').notNull().default(0),
 
     name: varchar('name', { length: 120 }).notNull(),
     height: varchar('height', { length: 40 }),
@@ -1043,6 +1050,7 @@ export const combatStates = pgTable(
      * (src/shared/schemas/combat.ts). */
     conditions: jsonb('conditions').$type<string[]>().notNull().default([]),
     maneuver: varchar('maneuver', { length: 80 }),
+    maneuverSelection: jsonb('maneuver_selection').$type<ManeuverSelection>(),
     posture: postureEnum('posture').notNull().default('standing'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1050,6 +1058,12 @@ export const combatStates = pgTable(
   },
   (t) => ({
     characterKey: uniqueIndex('combat_states_character_key').on(t.characterId),
+    maneuverDefinitionIdx: index('combat_states_maneuver_definition_idx')
+      .on(
+        sql`(${t.maneuverSelection}->>'campaignId')`,
+        sql`(${t.maneuverSelection}->>'definitionId')`,
+      )
+      .where(sql`${t.maneuverSelection}->>'kind' = 'campaign'`),
   }),
 );
 
@@ -1697,6 +1711,15 @@ export const entityHistory = pgTable(
     ),
     ownerRevisionIdx: index('entity_history_owner_revision_idx').on(t.ownerUserId, t.revision),
     batchIdx: index('entity_history_batch_idx').on(t.batchId),
+    deletedManeuverIdx: index('entity_history_deleted_maneuver_idx')
+      .on(t.campaignId, t.entityId, t.revision)
+      .where(sql`${t.entityClass} = 'campaign_library_maneuver' AND ${t.op} = 'delete'`),
+    maneuverDeclarationIdx: index('entity_history_maneuver_declaration_idx')
+      .on(t.characterId, sql`(${t.newRow}->'maneuver_selection'->>'declarationId')`)
+      .where(sql`${t.entityClass} = 'character_combat'`),
+    maneuverTriggerIdx: index('entity_history_maneuver_trigger_idx')
+      .on(t.characterId, sql`(${t.newRow}->'maneuver_selection'->'wait'->>'triggerId')`)
+      .where(sql`${t.entityClass} = 'character_combat'`),
   }),
 );
 
@@ -1953,6 +1976,43 @@ export const campaignLibraryRaces = pgTable(
       sql`coalesce(${t.sourceId}::text, '')`,
     ),
     campaignRevisionIdx: index('campaign_library_races_campaign_revision_idx').on(
+      t.campaignId,
+      t.revision,
+    ),
+  }),
+);
+
+export const campaignLibraryManeuvers = pgTable(
+  'campaign_library_maneuvers',
+  {
+    ...libraryMetadataColumns(),
+    id: id(),
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => campaigns.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 80 }).notNull(),
+    description: text('description'),
+    source: varchar('source', { length: 160 }),
+    eligibility: text('eligibility'),
+    mechanics: jsonb('mechanics').$type<ManeuverMechanics>(),
+    procedures: jsonb('procedures').$type<ManeuverProcedure[]>(),
+    variants: jsonb('variants').$type<ManeuverVariant[]>(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    revision: revision(),
+  },
+  (t) => ({
+    sourceBookFk: foreignKey({
+      name: 'campaign_library_maneuvers_source_book_fk',
+      columns: [t.campaignId, t.sourceId],
+      foreignColumns: [campaignLibrarySources.campaignId, campaignLibrarySources.id],
+    }),
+    naturalKey: uniqueIndex('campaign_library_maneuvers_key').on(
+      t.campaignId,
+      sql`lower(coalesce(nullif(${t.key}, ''), ${t.name}))`,
+      sql`coalesce(${t.sourceId}::text, '')`,
+    ),
+    campaignRevisionIdx: index('campaign_library_maneuvers_campaign_revision_idx').on(
       t.campaignId,
       t.revision,
     ),

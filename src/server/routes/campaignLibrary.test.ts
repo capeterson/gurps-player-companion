@@ -9,11 +9,16 @@
  */
 
 import { describe, expect, it } from 'bun:test';
+import { and, eq, sql } from 'drizzle-orm';
 import { stringify } from 'yaml';
 import { fixedCalculation } from '../../shared/domain/calculation.ts';
 import type { SyncCursorResponse } from '../../shared/schemas/sync.ts';
 import { SYNC_PROTOCOL_HEADER, SYNC_PROTOCOL_VERSION } from '../../shared/syncProtocol.ts';
+import { parseLibraryYaml } from '../../shared/yaml/library.ts';
 import { createApp } from '../app.ts';
+import { withAudit } from '../db/auditContext.ts';
+import { getDb } from '../db/client.ts';
+import { campaignMemberships, campaigns } from '../db/schema.ts';
 import { configureIntegrationTestEnvironment, integrationTestConfig } from '../testConfig.ts';
 import { createTestActor } from '../testFixtures.ts';
 
@@ -88,6 +93,207 @@ async function createTrait(
   });
   return { res, body: (await res.json()) as Record<string, unknown> };
 }
+
+it.each(['create', 'patch', 'delete', 'printed entries', 'YAML replace'] as const)(
+  'rechecks library ownership after waiting for a transfer: %s',
+  async (operation) => {
+    const owner = await registerUser('library-lock-owner');
+    const successor = await registerUser('library-lock-successor');
+    const campaign = await createCampaign(owner.accessToken);
+    const id = String(campaign.id);
+    await addMember(owner.accessToken, id, successor.email);
+    const libraryPath = `/api/v1/campaigns/${id}/library`;
+    const initial = await app.request(`${libraryPath}/maneuvers`, {
+      method: 'POST',
+      headers: jsonHeaders(owner.accessToken),
+      body: JSON.stringify({ name: 'Lamp Watch', restricted: true }),
+    });
+    expect(initial.status).toBe(201);
+    const guarded = (await initial.json()) as { id: string; revision: number };
+
+    const [method, suffix, body] = (
+      {
+        create: ['POST', '/maneuvers', { name: 'Unwanted' }],
+        patch: ['PATCH', `/maneuvers/${guarded.id}`, { name: 'Changed' }],
+        delete: ['DELETE', `/maneuvers/${guarded.id}`, undefined],
+        'printed entries': [
+          'POST',
+          '/entries',
+          { entries: [{ section: 'maneuvers', text: 'Name: Unwanted' }] },
+        ],
+        'YAML replace': [
+          'POST',
+          '/import',
+          { yaml: 'version: 16\nlibrary:\n  maneuvers: []', mode: 'replace' },
+        ],
+      } as const
+    )[operation];
+
+    const ready = Promise.withResolvers<number>();
+    const release = Promise.withResolvers<void>();
+    const transfer = withAudit(owner.userId, undefined, async (tx) => {
+      await tx.update(campaigns).set({ ownerId: successor.userId }).where(eq(campaigns.id, id));
+      for (const [userId, role] of [
+        [owner.userId, 'member'],
+        [successor.userId, 'owner'],
+      ] as const)
+        await tx
+          .update(campaignMemberships)
+          .set({ role })
+          .where(
+            and(eq(campaignMemberships.campaignId, id), eq(campaignMemberships.userId, userId)),
+          );
+      const pid = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+      ready.resolve(Number(pid.rows[0]?.pid));
+      await release.promise;
+    });
+    void transfer.catch(ready.reject);
+    const pid = await ready.promise;
+    const racing = app.request(`${libraryPath}${suffix}`, {
+      method,
+      headers: jsonHeaders(owner.accessToken),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    let blocked = false;
+    try {
+      // Wait for PostgreSQL to see the blocked request, not for an assumed request duration.
+      const deadline = performance.now() + 2000;
+      while (!blocked && performance.now() < deadline) {
+        const result = await getDb().execute(sql`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))
+        ) AS blocked`);
+        blocked = result.rows[0]?.blocked === true;
+      }
+    } finally {
+      release.resolve();
+      await transfer;
+    }
+    const response = await racing;
+    expect(blocked).toBe(true);
+    expect(response.status).toBe(403);
+    const visible = await app.request(`${libraryPath}?section=maneuvers`, {
+      headers: bearer(successor.accessToken),
+    });
+    expect(await visible.json()).toMatchObject({
+      maneuvers: [expect.objectContaining({ ...guarded, name: 'Lamp Watch', restricted: true })],
+    });
+  },
+);
+
+it('round-trips scoped maneuver editions without exposing restricted ones or pruning omitted ones', async () => {
+  const owner = await registerUser('maneuver-library-owner');
+  const manager = await registerUser('maneuver-library-manager');
+  const origin = await createCampaign(owner.accessToken);
+  const target = await createCampaign(owner.accessToken);
+  const sourcePath = `/api/v1/campaigns/${origin.id}/library`;
+  const targetPath = `/api/v1/campaigns/${target.id}/library`;
+  await addMember(owner.accessToken, String(origin.id), manager.email, 'manager');
+
+  const request = (url: string, method: string, body?: unknown, token = owner.accessToken) =>
+    app.request(url, {
+      method,
+      headers: jsonHeaders(token),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const bookRes = await request(`${sourcePath}/sources`, 'POST', {
+    name: 'Training Notes',
+    abbreviation: 'TN',
+    edition: 'Test edition',
+  });
+  expect(bookRes.status).toBe(201);
+  const book = (await bookRes.json()) as { id: string };
+  const entry = {
+    name: 'Lamp Ward',
+    sourceId: book.id,
+    sourceLocator: '12',
+    mechanics: { movement: { allowance: 'step' }, defense: { unavailable: ['parry'] } },
+    procedures: [{ phase: 'declaration', operation: 'choose', guidance: 'Name a lantern.' }],
+    variants: [
+      { key: 'stationary', name: 'Stationary', mechanics: { movement: { allowance: 'none' } } },
+    ],
+  };
+  expect((await request(`${targetPath}/maneuvers`, 'POST', entry)).status).toBe(400);
+  expect(
+    (await request(`${sourcePath}/maneuvers`, 'POST', entry, manager.accessToken)).status,
+  ).toBe(403);
+  const added = await request(`${sourcePath}/maneuvers`, 'POST', entry);
+  expect(added.status).toBe(201);
+  const created = (await added.json()) as { id: string };
+  const restricted = await request(`${sourcePath}/maneuvers/${created.id}`, 'PATCH', {
+    restricted: true,
+  });
+  expect(restricted.status).toBe(200);
+  expect(await restricted.json()).toMatchObject({ ...entry, restricted: true });
+
+  const memberList = await request(
+    `${sourcePath}?section=maneuvers`,
+    'GET',
+    undefined,
+    manager.accessToken,
+  );
+  expect(await memberList.json()).toMatchObject({ maneuvers: [] });
+  const exportPath = `${sourcePath}/export?sourceIds=${encodeURIComponent(JSON.stringify([book.id]))}`;
+  const memberExport = await request(exportPath, 'GET', undefined, manager.accessToken);
+  expect(parseLibraryYaml(await memberExport.text()).library.maneuvers).toEqual([]);
+
+  const historyPath = `/api/v1/campaigns/${origin.id}/history?detail=1`;
+  const memberHistory = await request(historyPath, 'GET', undefined, manager.accessToken);
+  expect(await memberHistory.json()).not.toContainEqual(
+    expect.objectContaining({ entityId: created.id }),
+  );
+  const ownerHistory = await request(historyPath, 'GET');
+  expect(await ownerHistory.json()).toContainEqual(
+    expect.objectContaining({
+      entityClass: 'campaign_library_maneuver',
+      entityId: created.id,
+      op: 'insert',
+      summary: 'Added library maneuver Lamp Ward',
+    }),
+  );
+
+  const ownerExport = await request(exportPath, 'GET');
+  const yaml = await ownerExport.text();
+  expect(parseLibraryYaml(yaml).library.maneuvers?.[0]).toMatchObject({
+    sourceLocator: entry.sourceLocator,
+    mechanics: entry.mechanics,
+    procedures: entry.procedures,
+    variants: entry.variants,
+    restricted: true,
+  });
+  expect(yaml).not.toContain(book.id);
+  expect((await request(`${sourcePath}/maneuvers/${created.id}`, 'DELETE')).status).toBe(204);
+  const historyAfterDelete = await request(historyPath, 'GET', undefined, manager.accessToken);
+  expect(await historyAfterDelete.json()).not.toContainEqual(
+    expect.objectContaining({ entityId: created.id }),
+  );
+
+  const imported = await request(`${targetPath}/import`, 'POST', { yaml, mode: 'merge' });
+  expect(imported.status).toBe(200);
+  expect(await imported.json()).toMatchObject({ maneuvers: { created: 1 } });
+
+  const older = await request(`${targetPath}/import`, 'POST', {
+    yaml: stringify({ version: 15, library: {} }),
+    mode: 'replace',
+  });
+  expect(older.status).toBe(200);
+  const list = (await (await request(targetPath, 'GET')).json()) as {
+    sources: { id: string; name: string }[];
+    maneuvers: { sourceId: string }[];
+  };
+  const newBookId = list.sources.find(({ name }) => name === 'Training Notes')?.id;
+  expect(newBookId).toBeDefined();
+  expect(newBookId).not.toBe(book.id);
+  expect(list.maneuvers).toEqual([
+    expect.objectContaining({ ...entry, restricted: true, sourceId: newBookId }),
+  ]);
+
+  const cleared = await request(`${targetPath}/import`, 'POST', {
+    yaml: stringify({ version: 16, library: { maneuvers: [] } }),
+    mode: 'replace',
+  });
+  expect(cleared.status).toBe(200);
+  expect(await cleared.json()).toMatchObject({ maneuvers: { deleted: 1 } });
+});
 
 it('keeps restricted entries GM-only and replaces only selected sourcebooks', async () => {
   const owner = await registerUser('scoped-owner');
@@ -281,6 +487,7 @@ it.each([
   'enchantments',
   'sources',
   'modifiers',
+  'maneuvers',
 ])(
   '%s CRUD and YAML import advance the campaign HTTP cursor without any owned copies',
   async (kind) => {
@@ -1264,7 +1471,7 @@ describe('YAML export/import round trip', () => {
     expect(modifierResponse.status).toBe(201);
     const modifier = (await modifierResponse.json()) as { id: string };
     const exportBefore = await exportYaml(owner.accessToken, String(campaign.id));
-    expect(exportBefore).toContain('version: 16');
+    expect(exportBefore).toContain('version: 17');
     expect(exportBefore).toContain('preferredEdition: true');
 
     const doc = (sources: unknown[], traits: unknown[], modifiers: unknown[]) =>
@@ -1386,7 +1593,7 @@ describe('YAML export/import round trip', () => {
     const campaign = await createCampaign(owner.accessToken);
     await seedLibrary(owner.accessToken, campaign.id as string);
     const yaml = await exportYaml(owner.accessToken, campaign.id as string);
-    expect(yaml).toContain('version: 16');
+    expect(yaml).toContain('version: 17');
     expect(yaml).toContain('Toughness');
     expect(yaml).toContain('Fencing');
     expect(yaml).toContain('Fireball');
@@ -1895,7 +2102,7 @@ library:
     expect(list.items.find((i) => i.name === 'Phoenix Cloak')?.enchantments).toEqual(enchantments);
 
     const firstYaml = await exportYaml(owner.accessToken, campaign.id as string);
-    expect(firstYaml).toContain('version: 16');
+    expect(firstYaml).toContain('version: 17');
     expect(firstYaml).toContain('enchantments:');
 
     const importRes = await app.request(`/api/v1/campaigns/${campaign.id}/library/import`, {

@@ -32,7 +32,7 @@ import { prepareRace } from './races.ts';
  */
 
 import { isDeepStrictEqual } from 'node:util';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, exists, isNull, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { buildApplyCommand } from '../../shared/schemas/buildTemplate.ts';
@@ -64,18 +64,19 @@ import {
   assertWrite,
   loadCampaignOr403,
   loadCharacterOr403,
+  lockCampaignOwner,
   requireCampaignOwner,
 } from '../auth/permissions.ts';
 import { type AuditTx, withAudit } from '../db/auditContext.ts';
 import { getDb } from '../db/client.ts';
 import { driverError, isUniqueViolation } from '../db/errors.ts';
 import {
+  campaignLibraryManeuvers,
   campaignMemberships,
   campaignSharedItems,
   campaigns,
   characterLoadouts,
   characters,
-  combatStates,
   entityHistory,
   inventoryItems,
 } from '../db/schema.ts';
@@ -84,7 +85,11 @@ import {
   deleteLibraryEntry,
   updateLibraryEntry,
 } from '../routes/campaignLibraryCrud.ts';
-import { libraryEntityConfig, libraryRowOut } from '../routes/campaignLibraryEntities.ts';
+import {
+  type AnyLibraryEntityConfig,
+  libraryEntityConfig,
+  libraryRowOut,
+} from '../routes/campaignLibraryEntities.ts';
 import {
   type AttributeCapPatch,
   assertAttributeCaps,
@@ -101,12 +106,8 @@ import {
   insertCharacterChild,
   isCharacterChildClass,
 } from './characterChildren.ts';
-import { loadCharacterDetail } from './characterSummary.ts';
-import {
-  characterInsertValues,
-  combatUpsertValues,
-  inventoryInsertValues,
-} from './entityWrites.ts';
+import { CombatManeuverRejection, writeCombatState } from './combatState.ts';
+import { characterInsertValues, inventoryInsertValues } from './entityWrites.ts';
 import { publishLibraryInvalidation } from './libraryInvalidation.ts';
 import {
   applyEquipmentSwitch,
@@ -115,7 +116,6 @@ import {
   prepareLoadoutUpdate,
 } from './loadouts.ts';
 import { detachLibraryReferencesForTransfer } from './ownedLibraryMechanics.ts';
-import { buildPatchSet } from './patchSet.ts';
 import { binCharacter } from './recycleBin.ts';
 import {
   createSharedGear,
@@ -179,6 +179,7 @@ const WRITABLE_FOR_PATCH: Record<EntityClass, readonly string[] | null> = {
   campaign_library_style: null,
   campaign_library_enchantment: null,
   campaign_library_race: null,
+  campaign_library_maneuver: null,
   campaign_library_build_template: null,
   campaign_library_active_effect: null,
   campaign_library_source: null,
@@ -257,6 +258,7 @@ const DISPATCHABLE_CLASSES = new Set<EntityClass>([
   'campaign_library_style',
   'campaign_library_enchantment',
   'campaign_library_race',
+  'campaign_library_maneuver',
   'campaign_library_build_template',
   'campaign_library_active_effect',
   'campaign_library_source',
@@ -370,6 +372,15 @@ export async function dispatchOperation(
     }
     return outcome;
   } catch (err) {
+    if (err instanceof CombatManeuverRejection) {
+      return {
+        clientOpId: op.clientOpId,
+        status: 'rejected',
+        maneuverFailure: err.maneuverFailure,
+        reason: err.message,
+        ...(err.latestEntity === undefined ? {} : { latestEntity: err.latestEntity }),
+      };
+    }
     // The first create may have committed before its response was lost. A
     // retry can now fail source validation (deleted source, moved campaign,
     // removed membership) before reaching the unique constraint. Resolve the
@@ -463,7 +474,19 @@ function invalidatedClasses(op: OperationEnvelope): EntityClass[] {
       'character_spell',
       'character_language',
     ];
-  return groupGearCharacterId(op) ? [op.entityClass, 'character_inventory'] : [op.entityClass];
+  if (groupGearCharacterId(op)) return [op.entityClass, 'character_inventory'];
+  if (
+    op.entityClass === 'character' &&
+    op.command === 'patch' &&
+    (op.fieldPath === 'campaignId' ||
+      (!op.fieldPath &&
+        op.attemptedValue &&
+        typeof op.attemptedValue === 'object' &&
+        'campaignId' in op.attemptedValue))
+  ) {
+    return [op.entityClass, 'character_combat'];
+  }
+  return [op.entityClass];
 }
 
 async function characterInvalidationRecipients(
@@ -539,6 +562,7 @@ async function campaignRecipients(campaignId: string): Promise<string[]> {
 const LIBRARY_INVALIDATION_CLASSES: readonly string[] = [
   'character_trait',
   'character_skill',
+  'character_combat',
   ...LIBRARY_ENTITY_CLASSES,
 ];
 
@@ -656,9 +680,42 @@ async function resolveReplayedCreate(
           // other classes have no create dispatcher.
           return null;
         }
-        const campaignId = op.parentId as string;
-        await requireCampaignOwner(campaignId, userId);
+        const campaignId = requireParentId(op);
         const cfg = libraryEntityConfig(op.entityClass);
+        if (op.entityClass === 'campaign_library_maneuver') {
+          // A replay discloses a definition only if the caller still owns it
+          // and originally created this row with this operation or audit batch.
+          const [found] = await db
+            .select({ entry: campaignLibraryManeuvers })
+            .from(campaignLibraryManeuvers)
+            .innerJoin(campaigns, eq(campaignLibraryManeuvers.campaignId, campaigns.id))
+            .where(
+              and(
+                eq(campaignLibraryManeuvers.id, op.entityId),
+                eq(campaignLibraryManeuvers.campaignId, campaignId),
+                eq(campaigns.ownerId, userId),
+                isNull(campaigns.deletedAt),
+                exists(
+                  db
+                    .select({ id: entityHistory.id })
+                    .from(entityHistory)
+                    .where(
+                      and(
+                        eq(entityHistory.entityClass, 'campaign_library_maneuver'),
+                        eq(entityHistory.entityId, campaignLibraryManeuvers.id),
+                        eq(entityHistory.campaignId, campaignId),
+                        eq(entityHistory.actorUserId, userId),
+                        eq(entityHistory.batchId, op.batchId ?? op.clientOpId),
+                        eq(entityHistory.op, 'insert'),
+                        sql`${entityHistory.newRow}->>'revision' = ${campaignLibraryManeuvers.revision}::text`,
+                      ),
+                    ),
+                ),
+              ),
+            );
+          return found ? appliedLibraryOutcome(op, cfg, found.entry) : null;
+        }
+        await requireCampaignOwner(campaignId, userId);
         const [row] = (await db
           .select()
           // biome-ignore lint/suspicious/noExplicitAny: generic library table runtime object
@@ -726,6 +783,7 @@ async function dispatchOperationInner(
     case 'campaign_library_style':
     case 'campaign_library_enchantment':
     case 'campaign_library_race':
+    case 'campaign_library_maneuver':
     case 'campaign_library_build_template':
     case 'campaign_library_active_effect':
     case 'campaign_library_source':
@@ -928,12 +986,12 @@ async function dispatchLibrary(
     return { clientOpId: op.clientOpId, status: 'rejected', reason: 'campaign id required' };
   }
   const cfg = libraryEntityConfig(entityClass);
-  await requireCampaignOwner(campaignId, ctx.userId);
+  await lockCampaignOwner(tx, campaignId, ctx.userId);
 
   if (op.command === 'create') {
     const body = cfg.createSchema.parse(op.attemptedValue);
     const created = await createLibraryEntry(tx, cfg, campaignId, body, op.entityId);
-    return appliedOutcome(op, Number((created as { revision: unknown }).revision));
+    return appliedLibraryOutcome(op, cfg, created);
   }
 
   if (op.command === 'delete') {
@@ -957,6 +1015,27 @@ async function dispatchLibrary(
     return { clientOpId: op.clientOpId, status: 'unauthorized', reason: 'not found' };
   }
   if (result.kind === 'stale') {
+    if (entityClass === 'campaign_library_maneuver' && !op.batchId) {
+      // Only a proven retry of this exact still-current revision is applied;
+      // returning a newer row as the acknowledgement could silently rebind an
+      // offline declaration to a definition the player did not choose.
+      const [receipt] = await tx
+        .select({ id: entityHistory.id })
+        .from(entityHistory)
+        .where(
+          and(
+            eq(entityHistory.entityClass, entityClass),
+            eq(entityHistory.entityId, op.entityId),
+            eq(entityHistory.campaignId, campaignId),
+            eq(entityHistory.actorUserId, ctx.userId),
+            eq(entityHistory.batchId, op.clientOpId),
+            eq(entityHistory.op, 'update'),
+            sql`${entityHistory.newRow}->>'revision' = ${String(result.current.revision)}`,
+          ),
+        )
+        .limit(1);
+      if (receipt) return appliedLibraryOutcome(op, cfg, result.current);
+    }
     return {
       clientOpId: op.clientOpId,
       status: 'stale_base',
@@ -966,7 +1045,18 @@ async function dispatchLibrary(
       latestEntity: libraryRowOut(cfg, result.current),
     };
   }
-  return appliedOutcome(op, Number((result.row as { revision: unknown }).revision));
+  return appliedLibraryOutcome(op, cfg, result.row);
+}
+
+function appliedLibraryOutcome(
+  op: OperationEnvelope,
+  cfg: AnyLibraryEntityConfig,
+  row: Record<string, unknown>,
+): OperationOutcome {
+  const outcome = appliedOutcome(op, Number(row.revision));
+  return op.entityClass === 'campaign_library_maneuver'
+    ? { ...outcome, latestEntity: libraryRowOut(cfg, row) }
+    : outcome;
 }
 
 // ---------- library-linked children (trait/skill/spell/language/technique) ----------
@@ -1354,53 +1444,19 @@ async function dispatchCombat(
     };
   }
   const characterId = requireParentId(op);
-  const access = await loadChildParentAccess(ctx, characterId);
-  assertWrite(access);
-
-  // Combat state is 1:1 keyed on character_id.  Whether the client
-  // sends `(command='patch', fieldPath='currentHp', attemptedValue=10)`
-  // or `(command='create', attemptedValue={ currentHp: 10, ... })`,
-  // we treat both as upserts: the legacy CRUD route was always an
-  // upsert (PATCH /characters/{id}/combat created on first call), and
-  // a field-path patch hitting a missing row should not 404 just
-  // because no combat row has been persisted yet.
-  let body: Record<string, unknown>;
-  if (op.command === 'patch' && op.fieldPath) {
-    // Validate the single field through the partial schema so it
-    // gets the same constraints as a whole-body patch (e.g. posture
-    // enum, hp/fp range), then build a one-key body.
-    const fieldShape = (combatStateUpdate.shape as Record<string, z.ZodTypeAny>)[op.fieldPath];
-    if (!fieldShape) {
-      return {
-        clientOpId: op.clientOpId,
-        status: 'rejected',
-        reason: `field "${op.fieldPath}" not writable on character_combat`,
-      };
-    }
-    const parsed = fieldShape.parse(op.attemptedValue);
-    body = { [op.fieldPath]: parsed };
-  } else {
-    body = combatStateUpdate.parse(op.attemptedValue) as Record<string, unknown>;
+  const candidate =
+    op.command === 'patch' && op.fieldPath
+      ? { [op.fieldPath]: op.attemptedValue }
+      : op.attemptedValue;
+  if (op.fieldPath && !Object.hasOwn(combatStateUpdate.shape, op.fieldPath)) {
+    return {
+      clientOpId: op.clientOpId,
+      status: 'rejected',
+      reason: `field "${op.fieldPath}" not writable on character_combat`,
+    };
   }
-
-  const setOnUpdate = buildPatchSet(body);
-  // Default the missing pool to the character's derived value, not the
-  // literal 10.  Without this, a per-field patch on a character with
-  // no combat row yet (e.g. a first-cast spending FP from CastSpellDialog)
-  // would create the row at currentHp=10 even when derived HP is 14,
-  // and the cursor pull would clobber the local pool.  The legacy CRUD
-  // route in characterSubResources.ts already computes derived for the
-  // same reason.
-  const { derived } = await loadCharacterDetail(characterId, tx);
-  const [row] = await tx
-    .insert(combatStates)
-    .values(combatUpsertValues(body, { characterId, derived }))
-    .onConflictDoUpdate({
-      target: combatStates.characterId,
-      set: setOnUpdate,
-    })
-    .returning();
-  if (!row) throw new HTTPException(500, { message: 'combat upsert failed' });
+  const body = combatStateUpdate.parse(candidate);
+  const row = await writeCombatState(tx, ctx.userId, characterId, body);
   return appliedOutcome(op, Number(row.revision));
 }
 

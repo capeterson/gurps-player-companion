@@ -384,6 +384,27 @@ export const OPERATION_POLICY: readonly OperationPolicy[] = [
   ),
   task(
     'POST',
+    '/api/v1/campaigns/{id}/library/maneuvers',
+    'library_maneuver',
+    'create',
+    'gpc:write',
+  ),
+  task(
+    'PATCH',
+    '/api/v1/campaigns/{id}/library/maneuvers/{maneuverId}',
+    'library_maneuver',
+    'update',
+    'gpc:write',
+  ),
+  task(
+    'DELETE',
+    '/api/v1/campaigns/{id}/library/maneuvers/{maneuverId}',
+    'library_maneuver',
+    'delete',
+    'gpc:manage',
+  ),
+  task(
+    'POST',
     '/api/v1/campaigns/{id}/library/active-effects',
     'library_active_effect',
     'create',

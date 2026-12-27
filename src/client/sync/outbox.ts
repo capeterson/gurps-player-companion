@@ -6,8 +6,18 @@ import {
   equipmentSwitchProblem,
   isRedundantSwitch,
 } from '../../shared/domain/loadouts.ts';
+import {
+  catalogScopeRequired,
+  maneuverDisplay,
+  resolveManeuverIntent,
+} from '../../shared/domain/maneuvers.ts';
 import { localInventoryPromotionUndo } from '../../shared/schemas/inventory.ts';
 import { type EquipmentSwitch, equipmentSwitch } from '../../shared/schemas/loadout.ts';
+import {
+  type ManeuverIntent,
+  maneuverIntent,
+  maneuverLabel,
+} from '../../shared/schemas/maneuver.ts';
 import { HUMAN_RACE, characterRace } from '../../shared/schemas/race.ts';
 import { buildOrderHeld, buildPlannedOn, isBuildApply } from './buildApplyOps.ts';
 import {
@@ -40,6 +50,7 @@ import {
   isLibraryEntityClass,
 } from '../../shared/schemas/sync.ts';
 import {
+  type LocalCharacterCombat,
   type LocalCharacterInventory,
   type OutboxEntry,
   type OutboxStatus,
@@ -53,14 +64,32 @@ import {
   updateSyncEntity,
   writableSyncEntityTable,
 } from '../db/syncEntityStore.ts';
+import { canEditCharacter } from '../features/characters/useCharacterAccess.ts';
 import { assertWritableSession } from '../lib/guestSession.ts';
+import { readUserIdFromToken } from '../lib/tokenStore.ts';
 import { makeFlashKey } from './flashBus.ts';
 import {
   campaignTransferStores,
   detachLocalCampaignReferences,
   mergeCampaignTransferUndo,
+  rebaseLocalManeuverAssignment,
   restoreLocalCampaignReferences,
 } from './localCampaignTransfer.ts';
+import {
+  LocalManeuverError,
+  MANEUVER_ACCESS_LOST,
+  MANEUVER_FIELD,
+  MANEUVER_PREDECESSOR_CHANGED,
+  MANEUVER_SCOPE_CHANGED,
+  type ManeuverProposal,
+  type ManeuverScope,
+  activeManeuverPatches,
+  isManeuverPatch,
+  maneuverDefinitionId,
+  maneuverScope,
+  readManeuverDefinition,
+  sameManeuverScope,
+} from './localManeuvers.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const BROKEN_FALLBACK_UUID_RE =
@@ -104,6 +133,8 @@ export interface EnqueueFieldPatchArgs {
   readonly localMediaUploadId?: string;
   /** Internal retry metadata; never part of the wire value. */
   readonly localCampaignTransferUndo?: OutboxEntry['localCampaignTransferUndo'];
+  /** Server-confirmed generation used to retry a stale campaign assignment. */
+  readonly campaignAssignmentBase?: number | undefined;
   /** Internal stale-base replay retains the current assignment generation. */
   readonly preserveCampaignCreateDependencies?: boolean;
   readonly entityClass: EntityClass;
@@ -130,6 +161,186 @@ export interface EnqueueFieldPatchArgs {
   readonly nextEarliestAttemptAt?: string | undefined;
 }
 
+export function newLocalCombat(characterId: string, hp: number, fp: number): LocalCharacterCombat {
+  const now = new Date().toISOString();
+  return {
+    id: characterId,
+    characterId,
+    currentHp: hp,
+    currentFp: fp,
+    conditions: [],
+    maneuver: null,
+    posture: 'standing',
+    createdAt: now,
+    updatedAt: now,
+    revision: -1,
+  };
+}
+
+/** A declaration's speculative projection and its bare intent become durable together. */
+export async function enqueueManeuver(
+  characterId: string,
+  renderedScope: ManeuverScope,
+  defaults: { hp: number; fp: number },
+  proposal: ManeuverProposal,
+  declarationId = newClientId(),
+): Promise<void> {
+  assertWritableSession();
+  const db = getLocalDb();
+  const viewerId = readUserIdFromToken();
+  await db.transaction(
+    'rw',
+    [db.characters, db.characterCombat, db.campaigns, db.campaignLibraryManeuvers, db.outbox],
+    async () => {
+      const character = await db.characters.get(characterId);
+      const campaign = character?.campaignId
+        ? await db.campaigns.get(character.campaignId)
+        : undefined;
+      if (
+        !character ||
+        character.accessRevoked ||
+        character.minimalViewMasked ||
+        !canEditCharacter(
+          character.ownerId,
+          viewerId,
+          campaign
+            ? {
+                ownerId: campaign.ownerId,
+                ...(campaign.viewerRole ? { viewerRole: campaign.viewerRole } : {}),
+                allowGmCharacterEditing: campaign.allowGmCharacterEditing === true,
+              }
+            : undefined,
+        )
+      )
+        throw new LocalManeuverError(MANEUVER_ACCESS_LOST);
+      const scope = maneuverScope(character);
+      if (!sameManeuverScope(scope, renderedScope))
+        throw new LocalManeuverError(MANEUVER_SCOPE_CHANGED);
+
+      const stored = await db.characterCombat.get(characterId);
+      const current = stored ?? newLocalCombat(characterId, defaults.hp, defaults.fp);
+      const currentSelection = current.maneuverWithheld
+        ? null
+        : (current.maneuverSelection ?? null);
+      if (
+        proposal.kind === 'trigger_wait' &&
+        currentSelection?.declarationId !== proposal.expectedId
+      )
+        throw new LocalManeuverError(MANEUVER_PREDECESSOR_CHANGED);
+      const previous = {
+        maneuver: current.maneuver,
+        maneuverSelection: currentSelection,
+        maneuverWithheld: current.maneuverWithheld === true,
+      };
+      const declaration = {
+        declarationId,
+        previousId: currentSelection?.declarationId ?? null,
+        assignment: scope.assignment,
+      };
+      if (proposal.kind === 'custom' && !maneuverLabel.safeParse(proposal.label).success) {
+        throw new LocalManeuverError('Enter a custom maneuver of 1–80 characters.');
+      }
+      const choice =
+        proposal.kind === 'campaign'
+          ? await readManeuverDefinition(proposal, campaign, viewerId)
+          : undefined;
+      let intent: ManeuverIntent;
+      if (proposal.kind === 'campaign' && choice) {
+        intent = maneuverIntent.parse({
+          ...declaration,
+          kind: 'campaign',
+          campaignId: choice.definition.campaignId,
+          definitionId: choice.definition.id,
+          // A speculative selection is resolved locally, but this envelope
+          // isn't drainable until its exact definition has been acknowledged.
+          definitionRevision: Math.max(0, choice.definition.revision),
+          variant: proposal.variant,
+        });
+      } else if (proposal.kind === 'catalog') {
+        const { source, ...catalogChoice } = proposal;
+        const scoped = catalogScopeRequired(catalogChoice.key, catalogChoice.variant);
+        if (scoped && (!scope.campaignId || !source))
+          throw new LocalManeuverError('This combat option is no longer available as selected.');
+        intent = maneuverIntent.parse({
+          ...catalogChoice,
+          ...declaration,
+          ...(scoped ? { scope: { campaignId: scope.campaignId, source } } : {}),
+        });
+      } else {
+        const input =
+          proposal.kind === 'trigger_wait'
+            ? { kind: proposal.kind, defended: proposal.defended }
+            : proposal;
+        intent = maneuverIntent.parse({ ...input, ...declaration });
+      }
+      const selection = resolveManeuverIntent(intent, {
+        current: currentSelection,
+        ...scope,
+        ...(campaign?.houseRules?.combatOptions
+          ? { options: campaign.houseRules.combatOptions }
+          : {}),
+        ...(choice
+          ? {
+              definition: {
+                ...choice.definition,
+                revision: Math.max(0, choice.definition.revision),
+              },
+            }
+          : {}),
+      });
+      // Keep no wire revision at rest until the exact optimistic write
+      // resolves. The nonnegative placeholder above is only a local resolver
+      // input, never a promise about the version to be sent.
+      let attemptedValue: unknown = intent;
+      if (choice?.dependency && intent.kind === 'campaign') {
+        const { definitionRevision: _localOnly, ...unversioned } = intent;
+        attemptedValue = unversioned;
+      }
+      const projection = {
+        maneuver: maneuverDisplay(selection),
+        maneuverWithheld: false,
+        maneuverSelection:
+          choice?.dependency && selection.kind === 'campaign'
+            ? { ...selection, definitionRevision: -1 }
+            : selection,
+      };
+      const predecessor = (await activeManeuverPatches(characterId)).at(-1);
+      const baselineTime = await nextPatchTime(characterId);
+      const exactWrites = choice?.dependency
+        ? await db.outbox.bulkGet(choice.dependency.remaining)
+        : [];
+      const now = new Date(
+        Math.max(
+          Date.parse(baselineTime),
+          ...exactWrites.map((write) => (write ? Date.parse(write.enqueuedAt) + 1 : 0)),
+        ),
+      ).toISOString();
+      if (stored) await db.characterCombat.update(characterId, { ...projection, updatedAt: now });
+      else await db.characterCombat.add({ ...current, ...projection, updatedAt: now });
+      await db.outbox.add({
+        clientOpId: declaration.declarationId,
+        entityClass: 'character_combat',
+        entityId: characterId,
+        parentId: characterId,
+        command: 'patch',
+        fieldPath: MANEUVER_FIELD,
+        coalesceKey: coalesceKey(characterId, MANEUVER_FIELD),
+        attemptedValue,
+        prevValue: previous,
+        baseRevision: current.revision < 0 ? undefined : current.revision,
+        validationVersion: 1,
+        status: 'pending',
+        enqueuedAt: now,
+        attemptCount: 0,
+        humanName: 'maneuver',
+        flashKey: makeFlashKey('character_combat', characterId, MANEUVER_FIELD),
+        predecessorClientOpId: predecessor?.clientOpId,
+        localManeuver: { scope, projection, definition: choice?.dependency },
+      });
+    },
+  );
+}
+
 /**
  * Patch one field on one entity.  Coalesces against any pending patch
  * for the same (entityId, fieldPath).
@@ -151,6 +362,10 @@ export async function enqueueFieldPatches(
   const stores = patches.flatMap((args) =>
     storesForOp(args.entityClass).map((store) => store.name),
   );
+  if (
+    patches.some((patch) => patch.entityClass === 'character' && patch.fieldPath === 'campaignId')
+  )
+    stores.push(db.characterCombat.name);
   await db.transaction('rw', [db.outbox, ...stores], async () => {
     for (const args of patches) {
       await enqueueFieldPatchInTransaction({ ...args, batchId: args.batchId ?? batchId });
@@ -176,6 +391,8 @@ async function enqueueFieldPatchInTransaction(input: EnqueueFieldPatchArgs): Pro
   const db = getLocalDb();
   if (args.entityClass === 'campaign' && args.fieldPath !== 'coverAssetId')
     throw new Error('Only campaign cover images use the outbox');
+  if (args.entityClass === 'character_combat' && args.fieldPath === MANEUVER_FIELD)
+    throw new Error('Declare maneuvers with enqueueManeuver');
   if (args.skipIfUnchanged) {
     const row = await readFieldPatchRow(args);
     if (!row) throw new Error('This entry is no longer available');
@@ -230,6 +447,7 @@ async function enqueueFieldPatchInTransaction(input: EnqueueFieldPatchArgs): Pro
   }
   const { coalescable, carriedPrev, predecessorClientOpId } = await coalesceSameKeyOps(dupes);
   let localCampaignTransferUndo = args.localCampaignTransferUndo;
+  let localManeuverAssignment: OutboxEntry['localManeuverAssignment'];
   for (const entry of coalescable) {
     localCampaignTransferUndo = mergeCampaignTransferUndo(
       localCampaignTransferUndo,
@@ -275,7 +493,18 @@ async function enqueueFieldPatchInTransaction(input: EnqueueFieldPatchArgs): Pro
   const baseRev = args.baseRevision ?? (await readEntityRevision(args));
   if (args.entityClass === 'character' && args.fieldPath === 'campaignId') {
     const current = await db.characters.get(args.entityId);
+    const before =
+      args.campaignAssignmentBase ??
+      coalescable.sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt))[0]
+        ?.localManeuverAssignment?.before ??
+      current?.maneuverAssignment ??
+      0;
+    const changesAssignment = prev !== args.attemptedValue;
+    localManeuverAssignment = { before, after: before + Number(changesAssignment) };
     if (current && (current.campaignId?.toLowerCase() ?? null) !== args.attemptedValue) {
+      await db.characters.update(args.entityId, {
+        maneuverAssignment: localManeuverAssignment.after,
+      });
       localCampaignTransferUndo = mergeCampaignTransferUndo(
         localCampaignTransferUndo,
         await detachLocalCampaignReferences(
@@ -283,6 +512,8 @@ async function enqueueFieldPatchInTransaction(input: EnqueueFieldPatchArgs): Pro
           current.campaignId?.toLowerCase() ?? null,
         ),
       );
+    } else if (current) {
+      await rebaseLocalManeuverAssignment(current, localManeuverAssignment.after);
     }
     // A coalesced return to the unchanged server campaign cancels the detach.
     if (args.attemptedValue === prev && !dupes.some((op) => op.status === 'in_flight'))
@@ -322,6 +553,7 @@ async function enqueueFieldPatchInTransaction(input: EnqueueFieldPatchArgs): Pro
     nextEarliestAttemptAt: args.nextEarliestAttemptAt,
     predecessorClientOpId,
     localCampaignTransferUndo,
+    ...(localManeuverAssignment ? { localManeuverAssignment } : {}),
     localMediaUploadId: args.localMediaUploadId,
     localMediaReady: false,
   };
@@ -406,7 +638,12 @@ async function coalesceSameKeyOps(
           transfers.some(
             (transfer) => transfer.enqueuedAt > d.enqueuedAt && transferPlannedOn(transfer, d),
           ) ||
-          unsettled.some((other) => switchPlannedOn(other, d) || buildPlannedOn(other, d)) ||
+          unsettled.some(
+            (other) =>
+              switchPlannedOn(other, d) ||
+              buildPlannedOn(other, d) ||
+              other.localManeuver?.definition?.remaining.includes(d.clientOpId),
+          ) ||
           (compositionPatch(d) &&
             unsettled.some(
               (other) =>
@@ -510,10 +747,14 @@ export async function enqueueEntityPatch(args: EnqueueEntityPatchArgs): Promise<
           Object.hasOwn(args.attemptedValue, key),
         ),
     );
-    const now = await afterInventoryBarriers(
-      args.entityClass === 'character_inventory' ? args.characterId : undefined,
-      await nextPatchTime(args.entityId),
-    );
+    const at = await nextPatchTime(args.entityId);
+    const now =
+      args.entityClass === 'campaign_library_maneuver'
+        ? await afterManeuverDeclarations(args.entityId, at)
+        : await afterInventoryBarriers(
+            args.entityClass === 'character_inventory' ? args.characterId : undefined,
+            at,
+          );
     await table.put({ ...current, ...args.attemptedValue, updatedAt: now });
     const prevValue = args.prevValue ?? (carriedPrev ? carriedPrev.value : current);
     await db.outbox.add({
@@ -830,17 +1071,22 @@ export async function enqueueDeletes(args: readonly EnqueueDeleteArgs[]): Promis
 /** Returns the enqueue time, which is at least `earliest` (epoch milliseconds). */
 async function enqueueDeleteInTransaction(args: EnqueueDeleteArgs, earliest = 0): Promise<number> {
   const db = getLocalDb();
-  const now = await afterInventoryBarriers(
-    args.entityClass === 'character_inventory' ? args.characterId : undefined,
-    new Date(
-      Math.max(
-        earliest,
-        args.entityClass === 'campaign_shared_item'
-          ? Date.parse(await nextPatchTime(args.entityId))
-          : Date.now(),
-      ),
-    ).toISOString(),
-  );
+  const at = new Date(
+    Math.max(
+      earliest,
+      args.entityClass === 'campaign_shared_item' ||
+        args.entityClass === 'campaign_library_maneuver'
+        ? Date.parse(await nextPatchTime(args.entityId))
+        : Date.now(),
+    ),
+  ).toISOString();
+  const now =
+    args.entityClass === 'campaign_library_maneuver'
+      ? await afterManeuverDeclarations(args.entityId, at)
+      : await afterInventoryBarriers(
+          args.entityClass === 'character_inventory' ? args.characterId : undefined,
+          at,
+        );
   const prevValue =
     args.prevValue === undefined
       ? await readLocalEntity(args.entityClass, args.entityId)
@@ -918,6 +1164,9 @@ function storesForOp(entityClass: EntityClass) {
 async function applyLocalPatch(args: EnqueueFieldPatchArgs): Promise<void> {
   await updateSyncEntity(args.entityClass, args.entityId, {
     [args.fieldPath]: args.attemptedValue,
+    ...(args.entityClass === 'character_combat' && args.fieldPath === 'maneuver'
+      ? { maneuverSelection: null, maneuverWithheld: false }
+      : {}),
     updatedAt: new Date().toISOString(),
   });
 }
@@ -1221,8 +1470,25 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
         assignmentsFor(groupGearTransferCharacter(op)).some(
           (move) => move.enqueuedAt < op.enqueuedAt,
         ));
+    const maneuverOrderHeld = isManeuverPatch(op)
+      ? assignmentsByCharacter.has(op.entityId) ||
+        unsettled.some(
+          (previous) =>
+            previous.entityId === op.entityId &&
+            isManeuverPatch(previous) &&
+            previous.enqueuedAt < op.enqueuedAt,
+        ) ||
+        !!op.localManeuver?.definition ||
+        op.localManeuver?.awaitingBaseline === true ||
+        !!op.localManeuver?.failure
+      : op.entityClass === 'campaign_library_maneuver' &&
+        unsettled.some(
+          (previous) =>
+            previous.enqueuedAt < op.enqueuedAt && maneuverDefinitionId(previous) === op.entityId,
+        );
     const dependencyHeld =
       buildOrderHeld(op, unsettled) ||
+      maneuverOrderHeld ||
       earlierRaceCampaignPatch ||
       compositionHeld ||
       inventoryOrderHeld ||
@@ -1265,6 +1531,17 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
     }
   }
   return ready;
+}
+
+async function afterManeuverDeclarations(definitionId: string, at: string): Promise<string> {
+  const latest = (
+    await getLocalDb()
+      .outbox.filter((op) => unsettledPatch(op) && maneuverDefinitionId(op) === definitionId)
+      .sortBy('enqueuedAt')
+  ).at(-1);
+  return latest && latest.enqueuedAt >= at
+    ? new Date(Date.parse(latest.enqueuedAt) + 1).toISOString()
+    : at;
 }
 
 /** The character whose inventory replay order an operation joins, if any. */

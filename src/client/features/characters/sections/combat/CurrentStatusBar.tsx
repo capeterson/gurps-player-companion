@@ -10,15 +10,14 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { COMMON_CONDITIONS, MANEUVERS, POSTURES } from '../../../../../shared/constants/combat.ts';
+import { COMMON_CONDITIONS, POSTURES } from '../../../../../shared/constants/combat.ts';
 import { conditionLabel, conditionsInclude } from '../../../../../shared/domain/conditions.ts';
 import type { SituationSheet } from '../../../../../shared/domain/rollSituations.ts';
 import { useCharacterHeaderChrome } from '../../../../components/CharacterHeaderChromeContext.tsx';
 import { ConditionChip } from '../../../../components/ui/ConditionChip.tsx';
 import { InfoTooltip } from '../../../../components/ui/InfoTooltip.tsx';
-import { getLocalDb } from '../../../../db/dexie.ts';
-import { DRAFT_FIELD_CLASS, useDraftField } from '../../../../hooks/useDraftField.ts';
-import { useFlashState } from '../../../../hooks/useFlashState.ts';
+import { DRAFT_FIELD_CLASS } from '../../../../hooks/useDraftField.ts';
+import { type FlashDataProps, useFlashState } from '../../../../hooks/useFlashState.ts';
 import { useViewportBoundedOverlay } from '../../../../hooks/useViewportBoundedOverlay.ts';
 import type { StatusBarPreferences } from '../../../../lib/statusBarPreferences.ts';
 import { makeFlashKey } from '../../../../sync/flashBus.ts';
@@ -30,6 +29,7 @@ import { useSituationSwitch } from '../situations/useSituationSwitch.ts';
 import type { CombatPatch } from '../useCombatPatch.ts';
 import { useConditionsToggle } from '../useConditionsToggle.ts';
 import type { PoolBumpers } from '../usePoolBumpers.ts';
+import { ManeuverChoices, useManeuverChoices } from './ManeuverChoices.tsx';
 
 type StatusPanel = 'HP' | 'FP' | 'posture' | 'maneuver' | 'conditions';
 
@@ -324,11 +324,6 @@ function poolWarnings(bumpers: PoolBumpers): { hp?: string; fp?: string } {
   return result;
 }
 
-function nullableTextParser(value: string): string | null {
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 /**
  * Invisible stand-in for a pool button at its widest reachable state: HP's
  * longest warning ("Stay conscious") at the −5×max floor, FP's at −max. The header layout is measured against this, so stepping
@@ -370,6 +365,9 @@ function StateTrigger({
   panelId,
   onToggle,
   flat = false,
+  accessibleSummary = summary,
+  readOnly = false,
+  flashProps,
 }: {
   label: string;
   summary: string;
@@ -377,12 +375,17 @@ function StateTrigger({
   panelId: string;
   onToggle: (trigger: HTMLButtonElement) => void;
   flat?: boolean;
+  accessibleSummary?: string;
+  readOnly?: boolean;
+  flashProps?: FlashDataProps;
 }) {
   return (
     <button
       type="button"
-      className={`btn btn-sm min-h-11 w-full min-w-0 justify-between gap-1 px-1.5 text-left ${flat ? 'min-[1280px]:h-9 min-[1280px]:min-h-9' : 'min-[1280px]:min-h-10'} min-[1280px]:gap-2 min-[1280px]:px-2 ${flat ? 'btn-ghost rounded-none max-[1279px]:border-0! max-[1279px]:shadow-none! min-[1280px]:rounded-field' : ''}`}
-      aria-label={`Change ${label.toLowerCase()}, current ${summary}`}
+      className={`${flashProps ? DRAFT_FIELD_CLASS : ''} btn btn-sm min-h-11 w-full min-w-0 justify-between gap-1 px-1.5 text-left ${flat ? 'min-[1280px]:h-9 min-[1280px]:min-h-9' : 'min-[1280px]:min-h-10'} min-[1280px]:gap-2 min-[1280px]:px-2 ${flat ? 'btn-ghost rounded-none max-[1279px]:border-0! max-[1279px]:shadow-none! min-[1280px]:rounded-field' : ''}`}
+      {...flashProps}
+      id={`${panelId}-${label.toLowerCase()}`}
+      aria-label={`${readOnly ? 'View' : 'Change'} ${label.toLowerCase()}, current ${accessibleSummary}`}
       aria-expanded={open}
       aria-controls={panelId}
       onClick={(event) => onToggle(event.currentTarget)}
@@ -524,7 +527,7 @@ export function CurrentStatusBar({
   const hpFlash = useFlashState(makeFlashKey('character_combat', character.id, 'currentHp'));
   const fpFlash = useFlashState(makeFlashKey('character_combat', character.id, 'currentFp'));
   const [openPanel, setOpenPanel] = useState<StatusPanel | null>(null);
-  const [customManeuver, setCustomManeuver] = useState(false);
+  const maneuver = useManeuverChoices(character, canWrite, preferences.showStatusHeader);
   const barRef = useRef<HTMLElement>(null);
   const lastTrigger = useRef<HTMLButtonElement | null>(null);
   const { conditions, toggle: toggleCondition } = useConditionsToggle(
@@ -537,11 +540,6 @@ export function CurrentStatusBar({
   const leftOn = situations.filter(({ active }) => active).length;
   const posture = character.combat?.posture ?? 'standing';
   const postureSummary = `${posture.charAt(0).toUpperCase()}${posture.slice(1)}`;
-  const storedManeuver = character.combat?.maneuver ?? null;
-  const activeManeuver = MANEUVERS.find(
-    (entry) =>
-      storedManeuver != null && entry.label.toLowerCase() === storedManeuver.trim().toLowerCase(),
-  );
   const warnings = poolWarnings(bumpers);
   const hpColor = hpVarFor(bumpers.hpMax > 0 ? bumpers.hp / bumpers.hpMax : 0);
   const fpColor = hpVarFor(bumpers.fpMax > 0 ? bumpers.fp / bumpers.fpMax : 0);
@@ -555,29 +553,6 @@ export function CurrentStatusBar({
     bumpers.hpMax > 0 &&
     bumpers.hp < Math.ceil(bumpers.hpMax / 3) &&
     !conditionsInclude(conditions, 'reeling');
-
-  const maneuverField = useDraftField<string | null>({
-    name: 'maneuver',
-    serverValue: storedManeuver,
-    format: (value) => value ?? '',
-    parse: nullableTextParser,
-    onSave: (value) => patchCombat('maneuver', value),
-    enqueueOnCommit: {
-      readCommitted: async () => {
-        const db = getLocalDb();
-        return db.transaction('r', [db.characters, db.characterCombat], async () => {
-          const characterRow = await db.characters.get(character.id);
-          if (!characterRow) throw new Error('Character no longer exists');
-          return (await db.characterCombat.get(character.id))?.maneuver ?? null;
-        });
-      },
-    },
-    flashKey: makeFlashKey('character_combat', character.id, 'maneuver'),
-  });
-  const commitManeuver = maneuverField.commit;
-  const commitPendingCustomManeuver = useCallback(() => {
-    if (openPanel === 'maneuver' && customManeuver && canWrite) commitManeuver();
-  }, [canWrite, commitManeuver, customManeuver, openPanel]);
 
   const hpPoints = [
     { value: -bumpers.hpMax, label: 'Death check' },
@@ -638,20 +613,43 @@ export function CurrentStatusBar({
     return () => observer.disconnect();
   }, [onHeightChange]);
 
+  const closeAndFocus = useCallback(
+    (panel?: StatusPanel) => {
+      const trigger = currentTrigger(lastTrigger, panelId);
+      if (
+        !trigger ||
+        (panel &&
+          (trigger.id !== `${panelId}-${panel}` ||
+            trigger.getAttribute('aria-expanded') !== 'true'))
+      )
+        return;
+      const triggerId = trigger.id;
+      setOpenPanel(null);
+      requestAnimationFrame(() => {
+        if (trigger.isConnected) trigger.focus();
+        else document.getElementById(triggerId)?.focus();
+      });
+    },
+    [panelId],
+  );
+
   useEffect(() => {
     if (openPanel === null) return;
     const dismissOutside = (event: PointerEvent) => {
       const activeDropdown = currentTrigger(lastTrigger, panelId)?.closest('.dropdown');
       if (!activeDropdown?.contains(event.target as Node)) {
-        commitPendingCustomManeuver();
         setOpenPanel(null);
       }
     };
     const dismissWithEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      commitPendingCustomManeuver();
-      setOpenPanel(null);
-      requestAnimationFrame(() => currentTrigger(lastTrigger, panelId)?.focus());
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        (event.target as Element | null)?.closest?.('dialog[open]')
+      )
+        return;
+      closeAndFocus();
     };
     document.addEventListener('pointerdown', dismissOutside);
     document.addEventListener('keydown', dismissWithEscape);
@@ -659,13 +657,37 @@ export function CurrentStatusBar({
       document.removeEventListener('pointerdown', dismissOutside);
       document.removeEventListener('keydown', dismissWithEscape);
     };
-  }, [commitPendingCustomManeuver, openPanel, panelId]);
+  }, [closeAndFocus, openPanel, panelId]);
 
   const showStatusHeader = preferences.showStatusHeader;
   // compact: below 1280px (the strip lives in the mobile grid); strip: its own
   // header line after the right-hand controls; inline: inside the header row.
   const [mode, setMode] = useState<'compact' | 'strip' | 'inline'>('compact');
   const inline = mode === 'inline';
+  const previousManeuverFocus = useRef<{ element: HTMLElement; scrollTop: number } | null>(null);
+  useLayoutEffect(() => {
+    const previous = previousManeuverFocus.current;
+    if (!previous || previous.element.isConnected) return;
+    previousManeuverFocus.current = null;
+    if (document.activeElement !== document.body) return;
+    const panel = document.getElementById(panelId);
+    if (panel) panel.scrollTop = previous.scrollTop;
+    const target =
+      document.getElementById(previous.element.id) ??
+      document.getElementById(`${panelId}-maneuver`);
+    target?.focus({ preventScroll: true });
+    if (
+      previous.element instanceof HTMLInputElement &&
+      target instanceof HTMLInputElement &&
+      previous.element.selectionStart !== null
+    ) {
+      target.setSelectionRange(
+        previous.element.selectionStart,
+        previous.element.selectionEnd,
+        previous.element.selectionDirection ?? undefined,
+      );
+    }
+  });
   useLayoutEffect(() => {
     const header = barRef.current?.closest('header');
     if (!embedded || !showStatusHeader || !header) {
@@ -673,12 +695,19 @@ export function CurrentStatusBar({
       return;
     }
     const wide = window.matchMedia('(min-width: 1280px)');
-    const measure = () =>
+    const measure = () => {
+      const active = document.activeElement;
+      const maneuverTrigger = document.getElementById(`${panelId}-maneuver`);
+      previousManeuverFocus.current =
+        active instanceof HTMLElement && maneuverTrigger?.closest('.dropdown')?.contains(active)
+          ? { element: active, scrollTop: document.getElementById(panelId)?.scrollTop ?? 0 }
+          : null;
       setMode((was) => {
         if (!wide.matches) return 'compact';
         // Situations left on need the strip's room beside Conditions.
         return !leftOn && shouldInlineStatusStrip(header, was === 'inline') ? 'inline' : 'strip';
       });
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
@@ -694,21 +723,18 @@ export function CurrentStatusBar({
       observer.disconnect();
       wide.removeEventListener('change', measure);
     };
-  }, [embedded, showStatusHeader, leftOn]);
+  }, [embedded, showStatusHeader, leftOn, panelId]);
   useEffect(() => {
     if (showStatusHeader) return;
-    if (openPanel === 'maneuver') commitPendingCustomManeuver();
     if (openPanel === 'posture' || openPanel === 'maneuver' || openPanel === 'conditions') {
       setOpenPanel(null);
     }
-  }, [commitPendingCustomManeuver, openPanel, showStatusHeader]);
-
-  const closeAndFocus = () => {
-    setOpenPanel(null);
-    requestAnimationFrame(() => currentTrigger(lastTrigger, panelId)?.focus());
-  };
+  }, [openPanel, showStatusHeader]);
   const togglePanel = (panel: StatusPanel, trigger: HTMLButtonElement) => {
     lastTrigger.current = trigger;
+    // A defense may have happened while the picker was closed. This resets
+    // only the trigger's answer, not the next declaration's working draft.
+    if (panel === 'maneuver' && openPanel !== 'maneuver') maneuver.resetWaitAnswer();
     setOpenPanel((current) => (current === panel ? null : panel));
   };
   // Fixed overlays must start on the first whole pixel after the bar. Using
@@ -776,7 +802,10 @@ export function CurrentStatusBar({
       >
         <StateTrigger
           label="Maneuver"
-          summary={storedManeuver ?? 'None'}
+          summary={maneuver.summary}
+          accessibleSummary={maneuver.accessibleSummary}
+          readOnly={!maneuver.canWrite}
+          flashProps={maneuver.flash.flashProps}
           open={openPanel === 'maneuver'}
           panelId={panelId}
           onToggle={(trigger) => togglePanel('maneuver', trigger)}
@@ -784,52 +813,12 @@ export function CurrentStatusBar({
         />
         {openPanel === 'maneuver' && (
           <ChoicePanel id={panelId} panelTop={panelTop} title="Maneuver" embedded={embedded}>
-            <div className="mb-3 flex gap-2">
-              <button
-                type="button"
-                className={`btn btn-xs ${customManeuver ? '' : 'btn-primary'}`}
-                onClick={() => setCustomManeuver(false)}
-              >
-                Presets
-              </button>
-              <button
-                type="button"
-                className={`btn btn-xs ${customManeuver ? 'btn-primary' : ''}`}
-                onClick={() => setCustomManeuver(true)}
-              >
-                Custom
-              </button>
-            </div>
-            {customManeuver ? (
-              <input
-                aria-label="Custom maneuver"
-                className={`${DRAFT_FIELD_CLASS} input input-bordered input-sm w-full`}
-                placeholder="e.g. Ready — draw sword"
-                disabled={!canWrite}
-                {...maneuverField.inputProps}
-              />
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {MANEUVERS.map((entry) => (
-                  <ConditionChip
-                    key={entry.id}
-                    label={entry.label}
-                    active={activeManeuver?.id === entry.id}
-                    onClick={() => {
-                      void patchCombat(
-                        'maneuver',
-                        activeManeuver?.id === entry.id ? null : entry.label,
-                      );
-                      closeAndFocus();
-                    }}
-                    disabled={!canWrite}
-                  />
-                ))}
-              </div>
-            )}
-            {activeManeuver && (
-              <p className="mt-3 text-xs text-base-content/70">{activeManeuver.blurb}</p>
-            )}
+            <ManeuverChoices
+              key={`${character.id}:${character.campaignId}:${character.maneuverAssignment ?? 0}`}
+              id={`${panelId}-maneuver-choices`}
+              model={maneuver}
+              close={() => closeAndFocus('maneuver')}
+            />
           </ChoicePanel>
         )}
       </div>
@@ -892,7 +881,11 @@ export function CurrentStatusBar({
               </p>
             )}
             <div className="mt-4 flex justify-end">
-              <button type="button" className="btn btn-primary btn-sm" onClick={closeAndFocus}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => closeAndFocus()}
+              >
                 Done
               </button>
             </div>

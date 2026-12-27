@@ -9,7 +9,7 @@ this file describes what exists.
 ## Authoring
 
 - Campaign → Library → **Build templates**, owner-authored like every library category:
-  local-first, outbox, YAML (library version 16) and history.
+  local-first, outbox, YAML (library version 17) and history.
 - Entries are printed lines ([library-entry-text.md](library-entry-text.md)). `Plan` is one
   indented block; `Points` records the printed price; `Tags` groups the list. The registry
   is `src/shared/domain/entryText/buildTemplates/`; the plan editor is

@@ -113,7 +113,7 @@ async function withMember() {
 describe('migration 0085', () => {
   it('replays over its own result', async () => {
     const statements = readFileSync(
-      `${import.meta.dir}/../../db/migrations/0085_build_templates.sql`,
+      `${import.meta.dir}/../../db/migrations/0086_build_templates.sql`,
       'utf8',
     ).split('--> statement-breakpoint');
     const rollback = new Error('rollback');
@@ -309,7 +309,7 @@ describe('build template YAML', () => {
     await ok(owner.token, 'POST', path(campaignId), template(source.id, { restricted: true }));
     const yaml = await ok<string>(owner.token, 'GET', `/campaigns/${campaignId}/library/export`);
     expect(yaml).not.toContain(source.id);
-    expect(yaml).toContain('version: 16');
+    expect(yaml).toContain('version: 17');
 
     const target = (await campaign(owner.token)).id;
     await ok(owner.token, 'POST', path(target), template(null, { name: 'Local Only' }));

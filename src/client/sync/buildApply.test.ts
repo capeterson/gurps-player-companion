@@ -29,6 +29,7 @@ import {
   enqueueCreate,
   enqueueEntityPatch,
   enqueueFieldPatch,
+  enqueueManeuver,
   readDrainableOps,
 } from './outbox.ts';
 import { syncStateStore } from './state.ts';
@@ -378,6 +379,29 @@ describe('applying a build on this device', () => {
       ['character_build_application'],
       ['campaignId'],
     ]);
+  });
+
+  it('drains a destination maneuver and build after their queued campaign move', async () => {
+    await getLocalDb().characters.update(CHARACTER, { campaignId: null });
+    await patch('campaignId', CAMPAIGN);
+    await enqueueManeuver(
+      CHARACTER,
+      { campaignId: CAMPAIGN, assignment: 1 },
+      { hp: 10, fp: 10 },
+      { kind: 'custom', label: 'Brace' },
+    );
+    await apply();
+    const sent = stubServer(applied);
+
+    for (let i = 0; i < 3; i++) await drain();
+
+    expect(sent.map((ops) => ops.map((op) => op.entityClass))).toEqual([
+      ['character'],
+      ['character_combat'],
+      ['character_build_application'],
+    ]);
+    expect(await getLocalDb().characterCombat.get(CHARACTER)).toMatchObject({ maneuver: 'Brace' });
+    expect(await dx()).toBe(11);
   });
 
   it('sends a build between two queued campaign moves', async () => {

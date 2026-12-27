@@ -6,9 +6,8 @@ describes three mechanisms for sharing within a campaign:
 1. **Membership & roles** — who is in a campaign and what they can do.
 2. **The character-sheet share gate** — how much of a player's sheet other
    members can see, enforced on both server and client.
-3. **The campaign library** — a per-campaign catalog of traits/skills/spells/
-   items/languages/techniques/styles, editable by the owner and portable as
-   versioned YAML.
+3. **The campaign library** — a per-campaign catalog of shared character and
+   combat rules, editable by the owner and portable as versioned YAML.
 
 Plus the **adventure log** (per-entry visibility) and **invitations**
 (how people join). Memberships, settings, invitations, and adventure-log entries
@@ -157,6 +156,15 @@ and ownership actions remain immediate;
 transfer candidates expand inline so they remain reachable in the scrolling dialog.
 
 ## House rules
+
+**Combat options** under Rules are independent of the house-rule preset.
+An owner can opt into individual Revised or Martial Arts options, choosing a
+source where the books provide alternatives. Options are off by default,
+and adding or citing a sourcebook does not enable them. Turning one off
+does not rewrite an accepted declaration. The next declaration cannot use
+the disabled option. A public character sheet shows permitted saved status
+without campaign entries or guidance, and withholds results that would need
+a private maneuver to calculate.
 
 Campaign settings include a House rule set selector, editable by the owner and
 readable by managers. Its choices are **None**, **J Talisar**, and **Custom**.
@@ -547,14 +555,15 @@ campaign's past-encounter list with an on-page final-round summary.
 
 ## The campaign library
 
-A per-campaign catalog of reusable content, backed by twelve tables:
+A per-campaign catalog of reusable content:
 `campaign_library_traits`, `campaign_library_skills`,
 `campaign_library_spells`, `campaign_library_items`,
 `campaign_library_languages`, `campaign_library_techniques`,
 `campaign_library_styles`, `campaign_library_enchantments`,
-`campaign_library_active_effects`, `campaign_library_races`, `campaign_library_sources`, and
-`campaign_library_modifiers`. It's what lets a GM define campaign-specific
-advantages, skills, spells, gear, languages, and martial-arts content
+`campaign_library_active_effects`, `campaign_library_races`, `campaign_library_sources`,
+`campaign_library_modifiers`, `campaign_library_maneuvers`, and
+`campaign_library_build_templates`. It's what lets a GM
+define campaign-specific advantages, skills, spells, gear, languages, and combat content
 once and have players pull them onto their sheets.
 
 Creating a campaign inserts the owner membership and 16 common GURPS Fourth
@@ -572,8 +581,8 @@ delete them to control the campaign's allowed books. Creation does not add
 entries to existing campaigns.
 
 Sources appear as a flat list. Each row totals the entries linked directly by
-`sourceId` across all eleven non-source library categories, including modifiers,
-races and active effects. It shows zero for unused books and updates from the
+`sourceId` across all non-source library categories, including modifiers,
+races, active effects, maneuvers and build templates. It shows zero for unused books and updates from the
 campaign's local library as entries are added, relinked or deleted. Search and the
 source filter do not change these totals. Members count only entries available to
 them; restricted entries are included for owners.
@@ -590,14 +599,17 @@ seeds the character row's written fluency to `n/a`.
   cursor reads deliver removal events instead of their data, and the client
   purges cached restricted rows after an owner loses ownership. Campaign history
   excludes restricted entries from member feeds. Already owned character
-  snapshots remain usable; new member links to a restricted definition are denied.
+  purchases keep their rules; new member links to a restricted definition are denied.
+  Accepted maneuvers are not purchases: loss of access hides the restricted selection.
 - **Write** (per-entity CRUD): campaign **owner** only, through REST
-  (`POST/PATCH/DELETE /campaigns/{id}/library/{sources|modifiers|traits|skills|spells|items|enchantments|active-effects|languages|techniques|styles}[/{id}]`
+  (`POST/PATCH/DELETE /campaigns/{id}/library/{sources|modifiers|traits|skills|spells|items|enchantments|active-effects|languages|techniques|styles|races|maneuvers}[/{id}]`
   in `src/server/routes/campaignLibrary.ts`) or `/sync/operations`. Both
   doors share one service layer (`createLibraryEntry` / `updateLibraryEntry` /
-  `deleteLibraryEntry`). The PWA editor always uses the outbox, with whole-entry
+  `deleteLibraryEntry`). The write checks the current owner under the campaign
+  lock before reading or changing entries, including printed-line batches and
+  YAML import. The PWA editor always uses the outbox, with whole-entry
   patches, so the owner can edit offline; see offline-sync.md "Campaign
-  library". All twelve categories use one editor. Languages and
+  library". All categories use one editor. Languages and
   techniques are consumed on the character sheet; styles describe their component
   skills, perks and techniques without creating a separate character style row.
 - Client surfaces: `CampaignLibraryPage` (`/campaigns/:id/library`, rendering
@@ -734,7 +746,7 @@ mechanism for sharing content between campaigns or seeding a new one.
   or unknown keys at the document, library, entity, and nested JSON-object
   levels; `emitLibraryYaml` produces **byte-stable** output via canonical
   sorting, key ordering, and field compaction, so import → export → diff yields
-  the same bytes. `LIBRARY_YAML_VERSION = 15`; max payload 20 MB. v1
+  the same bytes. `LIBRARY_YAML_VERSION = 17`; max payload 20 MB. v1
   (pre-effects), v2 (effects on traits/skills), v3 (container/powerstone/
   magic-item item fields + `campaign.manaLevel`), and v4 (languages +
   techniques/styles sections) documents still parse — the
@@ -749,7 +761,9 @@ mechanism for sharing content between campaigns or seeding a new one.
   per-catalog-option rule overrides. The
   parser unions on the literal `version` field and newer fields default/absent
   on older docs. v14 adds per-entry `restricted` and optional explicit
-  `scope: { kind: sources, sourceKeys: [...] }` for sourcebook packages. v15 adds optional racial templates, variants/forms, and lenses.
+  `scope: { kind: sources, sourceKeys: [...] }` for sourcebook packages. v15 adds optional
+  racial templates, variants/forms and lenses. v16 adds optional campaign maneuver definitions.
+  v17 adds optional build templates.
 - **Item fields (v3):** library items carry the same container/powerstone/
   magic-item shape as character inventory rows (`src/shared/schemas/inventory.ts`):
   `isContainer`, `hideawayCapacityLbs`, `weightReductionPercent`,
@@ -877,7 +891,8 @@ Names are display labels and duplicate names can coexist under distinct canonica
 keys or editions. Sourcebooks are identified by UUID; import matches declared publication metadata.
 The final source/reference graph is validated inside the import transaction, including entries retained by omitted
 sections. Source and modifier sections follow the omission-versus-empty replace
-rule. Export is canonical YAML v15; v1–v14 remain valid compatibility inputs. Older weapon Range strings convert on import; v13 and later require structured Range objects.
+rule. Export is canonical YAML v17; v1–v16 remain valid compatibility inputs. Older weapon
+Range strings convert on import; v13 and later require structured Range objects.
 
 See [library-calculation-rules.md](library-calculation-rules.md) for standalone
 modifiers, completeness/adoption gates, calculation rules, explicit character
@@ -1038,6 +1053,19 @@ with no browser-side mirror or direct HTTP calls in the embedded MCP card.
 ## Racial templates
 
 YAML v15 adds optional `library.races`, including templates, variants, forms and lenses. Omission in an older replace import preserves the race catalog. Source-scoped packages and owner restrictions apply to races. Minimal character views expose raceName only, never owned racial mechanics. See [races.md](races.md).
+
+## Campaign maneuvers
+
+Owners can write maneuvers in the library with movement, attack and defense rules,
+variants and steps for decisions at the table. Campaign members can choose accessible
+campaign definitions alongside the standard choices on the character sheet. Citing a
+sourcebook does not enable an optional published rule. Accepted declarations keep the
+rules originally chosen while access lasts, not an edited entry's new rules.
+
+`library.maneuvers` in YAML v16 carries definitions, not character declarations.
+A source-scoped export includes the chosen books' visible maneuvers, and import
+matches each cited book to the target campaign's source UUID. Replace leaves maneuvers
+alone if the section is absent; `maneuvers: []` clears the imported scope.
 
 ## Group gear
 

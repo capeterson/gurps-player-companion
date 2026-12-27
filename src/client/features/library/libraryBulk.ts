@@ -120,8 +120,8 @@ export function planAccess(
     changes.push({
       id: row.id,
       name: row.name,
-      before: accessLabel(before),
-      after: accessLabel(after),
+      before: accessLabel(before, section === 'maneuvers'),
+      after: accessLabel(after, section === 'maneuvers'),
       body,
     });
   }

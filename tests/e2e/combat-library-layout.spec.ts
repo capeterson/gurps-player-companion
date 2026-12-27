@@ -4,9 +4,12 @@ import {
   addEntry,
   descriptionField,
   entryRow,
+  expectInViewport,
   editor as libraryEditor,
+  nameField,
   saveEntry,
   storedEntry,
+  writeRule,
 } from './library-editor';
 import { attachReviewScreenshot } from './review-artifacts';
 
@@ -421,6 +424,8 @@ for (const width of [320, 1280]) {
     await rollDefense(1);
     await expect(defenseRoll.getByText(/^Success · margin/)).toBeVisible();
     await expect(defenseRoll.getByRole('button', { name: 'Incoming damage…' })).toHaveCount(0);
+    await defenseRoll.getByText('Close', { exact: true }).click();
+    await incomingAttack.getByRole('button', { name: /^Dodge \d+$/ }).click();
     await rollDefense(6);
     await expect(defenseRoll.getByText(/^Failure · margin/)).toBeVisible();
     const failedDefenseDamage = defenseRoll.getByRole('button', { name: 'Incoming damage…' });
@@ -458,11 +463,12 @@ for (const width of [320, 1280]) {
       .first()
       .getByRole('button', { name: 'Attack', exact: true })
       .click();
+    await page.getByRole('button', { name: 'Declare', exact: true }).click();
     await expect(
       page
         .locator('header')
         .first()
-        .getByRole('button', { name: 'Change maneuver, current Attack' }),
+        .getByRole('button', { name: 'Change maneuver, current Attack (Standard)' }),
     ).toBeVisible();
     await page
       .locator('header')
@@ -490,7 +496,7 @@ for (const width of [320, 1280]) {
       page
         .locator('header')
         .first()
-        .getByRole('button', { name: 'Change maneuver, current Attack' }),
+        .getByRole('button', { name: 'Change maneuver, current Attack (Standard)' }),
     ).toBeVisible();
     await selectCharacterSection(page, 'Combat');
     await expect(incomingAttack).toBeVisible();
@@ -570,6 +576,85 @@ for (const width of [320, 1280]) {
     }
   });
 }
+
+test('a campaign maneuver can be authored, declared, and cleared without inheriting a standard name', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 840 });
+  await register(page);
+  const campaign = await api(page, '/campaigns', { name: 'Training hall' });
+  await page.goto(`/campaigns/${campaign.id}/library?section=maneuvers`);
+  const edit = await addEntry(page, 'maneuver');
+  await nameField(edit).fill('All-Out Attack');
+  await writeRule(edit, 'Defenses: No Dodge');
+  await writeRule(edit, 'Eligibility: Carry a practice lantern.');
+  await attachReviewScreenshot(page, testInfo, 'campaign-maneuver-editor');
+  await saveEntry(edit, 'Add maneuver');
+  await expect
+    .poll(
+      async () => (await storedEntry(page, campaign.id, 'maneuvers', 'All-Out Attack'))?.mechanics,
+    )
+    .toEqual({ defense: { unavailable: ['dodge'] } });
+
+  await page.goto('/settings');
+  await page.getByRole('checkbox', { name: 'Show status header' }).check();
+  const character = await api(page, '/characters', {
+    name: 'Practice scout',
+    campaignId: campaign.id,
+  });
+  await api(page, `/characters/${character.id}/skills`, {
+    name: 'Broadsword',
+    attribute: 'DX',
+    difficulty: 'A',
+    points: 4,
+  });
+  await api(page, `/characters/${character.id}/inventory`, {
+    name: 'Practice blade',
+    worn: true,
+    equipped: true,
+    weaponData: { damage: 'sw cut', skill: 'Broadsword', parry: '0' },
+  });
+  await page.goto(`/characters/${character.id}`);
+  await expectCharacterNavigationReady(page);
+  await selectCharacterSection(page, 'Combat');
+  const controls = page.getByRole('complementary', { name: 'Current Status' });
+  const trigger = controls.getByRole('button', { name: /^Change maneuver,/ });
+  const defenses = page.getByRole('list', { name: 'Defenses' });
+  const dodge = defenses.getByRole('button', { name: /^Dodge \d/ });
+  const parry = defenses.getByRole('button', { name: /^Parry.*\d/ });
+  await expect(dodge).toBeVisible();
+  await expect(parry).toBeVisible();
+  await trigger.click();
+  const panel = page.getByRole('heading', { name: 'Maneuver', exact: true }).locator('xpath=..');
+  await expect(panel.getByRole('button', { name: 'All-Out Attack', exact: true })).toBeVisible();
+  const campaignChoice = panel.getByRole('button', {
+    name: 'All-Out Attack (Campaign)',
+    exact: true,
+  });
+  await campaignChoice.click();
+  await expect(panel.getByText('Carry a practice lantern.', { exact: false })).toBeVisible();
+  const declare = panel.getByRole('button', { name: 'Declare', exact: true });
+  await declare.scrollIntoViewIfNeeded();
+  await expectInViewport(page, panel);
+  await attachReviewScreenshot(page, testInfo, 'campaign-maneuver-preview');
+  await declare.click();
+  await expect(trigger).toHaveAccessibleName('Change maneuver, current All-Out Attack (Campaign)');
+  await expect(dodge).toHaveCount(0);
+  await expect(parry).toBeVisible();
+  await parry.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: /^Broadsword \d/ })).toBeVisible();
+
+  await trigger.click();
+  await panel.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(trigger).not.toHaveAccessibleName(/All-Out Attack/);
+  const refused = page.getByText(/^Unavailable defenses \(\d+\)$/);
+  await refused.click();
+  await page.getByRole('button', { name: 'Why is Dodge unavailable?' }).focus();
+  await expect(page.getByRole('tooltip').getByText(/No maneuver is tracked/)).toBeVisible();
+});
 
 test('library search and markdown toolbar retain drafts and render formatted descriptions', async ({
   page,

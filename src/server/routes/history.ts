@@ -22,6 +22,7 @@ import { characters, entityHistory, oauthClients, users } from '../db/schema.ts'
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
 import { redactBuildReceipts } from '../services/buildTemplateApply/historyRedaction.ts';
 import { resolveCharacterView } from '../services/characterAccess.ts';
+import { projectManeuverRows } from '../services/maneuverProjection.ts';
 import { decideCharacterAccess } from './sync.ts';
 
 const router = createOpenApiApp();
@@ -94,6 +95,59 @@ function baseHistorySelect(batchSize: SQL<number> | SQL.Aliased<number>) {
 }
 
 type HistoryEventRow = Awaited<ReturnType<typeof baseHistorySelect>>[number];
+
+/** Revisions emitted only to replace cached visibility do not describe an edit. */
+type CombatAuditColumns = Record<'entityClass' | 'op' | 'oldRow' | 'newRow', AnyPgColumn>;
+function visibleCombatEvent(table: CombatAuditColumns) {
+  return sql`NOT (
+    ${table.entityClass} = 'character_combat' AND ${table.op} = 'update'
+    AND (${table.oldRow} - 'revision') IS NOT DISTINCT FROM (${table.newRow} - 'revision')
+  )`;
+}
+
+async function projectHistoryEvents(rows: HistoryEventRow[], userId: string, detail: boolean) {
+  const hiddenCandidates: {
+    row: HistoryEventRow;
+    side: 'oldRow' | 'newRow';
+    snapshot: Record<string, unknown>;
+    characterId: string;
+    maneuver: string | null;
+    maneuverSelection: unknown;
+  }[] = [];
+  for (const row of rows) {
+    if (row.entityClass !== 'character_combat' || !row.characterId) continue;
+    for (const side of ['oldRow', 'newRow'] as const) {
+      const snapshot = row[side];
+      if (
+        !snapshot ||
+        typeof snapshot !== 'object' ||
+        !('maneuver_selection' in snapshot) ||
+        snapshot.maneuver_selection == null
+      )
+        continue;
+      hiddenCandidates.push({
+        row,
+        side,
+        snapshot,
+        characterId: row.characterId,
+        maneuver:
+          'maneuver' in snapshot && typeof snapshot.maneuver === 'string'
+            ? snapshot.maneuver
+            : null,
+        maneuverSelection: snapshot.maneuver_selection,
+      });
+    }
+  }
+  const projected = await projectManeuverRows(getDb(), hiddenCandidates, userId);
+  for (const candidate of projected) {
+    candidate.row[candidate.side] = {
+      ...candidate.snapshot,
+      maneuver: candidate.maneuver,
+      maneuver_selection: candidate.maneuverSelection,
+    };
+  }
+  return (await redactBuildReceipts(rows, userId)).map((row) => toHistoryEvent(row, detail));
+}
 
 /**
  * Project one `entity_history` row (+ joined actor name) to the
@@ -191,27 +245,37 @@ router.openapi(
     if (view === 'minimal') throw new HTTPException(403, { message: 'forbidden' });
 
     // Query entity_history for this character, paginated by revision DESC.
-    const whereClause = before
-      ? and(eq(entityHistory.characterId, characterId), lt(entityHistory.revision, before))
-      : eq(entityHistory.characterId, characterId);
+    const whereClause = and(
+      eq(entityHistory.characterId, characterId),
+      before ? lt(entityHistory.revision, before) : undefined,
+      visibleCombatEvent(entityHistory),
+    );
 
     // Compute batch cardinality independently of the page cursor. A later
     // page may contain only an older suffix of an explicit batch, but the UI
     // still needs to know that the batch has siblings and must not treat it
     // as a synthetic singleton eligible for burst folding.
-    const batchSize = sql<number>`CASE WHEN ${entityHistory.batchId} IS NULL THEN 0 ELSE (
-      SELECT count(*) FROM entity_history AS batch_members
-      WHERE batch_members.batch_id = ${entityHistory.batchId}
-        AND batch_members.character_id = ${characterId}
-    ) END`.as('batch_size');
+    const batchMembers = alias(entityHistory, 'batch_members');
+    const batchCount = db
+      .select({ value: count() })
+      .from(batchMembers)
+      .where(
+        and(
+          eq(batchMembers.batchId, entityHistory.batchId),
+          eq(batchMembers.characterId, characterId),
+          visibleCombatEvent(batchMembers),
+        ),
+      );
+    const batchSize =
+      sql<number>`CASE WHEN ${entityHistory.batchId} IS NULL THEN 0 ELSE (${batchCount}) END`.as(
+        'batch_size',
+      );
     const rows = await baseHistorySelect(batchSize)
       .where(whereClause)
       .orderBy(desc(entityHistory.revision))
       .limit(limit);
 
-    const events = (await redactBuildReceipts(rows, user.id)).map((row) =>
-      toHistoryEvent(row, detail),
-    );
+    const events = await projectHistoryEvents(rows, user.id, detail);
     return c.json(events, 200);
   },
 );
@@ -277,14 +341,9 @@ router.openapi(
     // Apply visibility BEFORE pagination and to batch cardinality too. Neither
     // summaries, details, nor counts may disclose hidden rows. A long hidden
     // prefix must not make the client mistake a short page for end-of-history.
-    const visible = (table: {
-      entityClass: AnyPgColumn;
-      entityId: AnyPgColumn;
-      op: AnyPgColumn;
-      oldRow: AnyPgColumn;
-      newRow: AnyPgColumn;
-      ownerUserId: AnyPgColumn;
-    }) =>
+    const visible = (
+      table: CombatAuditColumns & Record<'entityId' | 'ownerUserId' | 'revision', AnyPgColumn>,
+    ) =>
       and(
         // Cursor-only bookkeeping remains audited but is absent from this feed.
         sql`NOT (
@@ -292,6 +351,7 @@ router.openapi(
           AND (${table.oldRow} - 'updated_at' - 'revision')
             IS NOT DISTINCT FROM (${table.newRow} - 'updated_at' - 'revision')
         )`,
+        visibleCombatEvent(table),
         scopeFilter === 'character' ? inArray(table.ownerUserId, visibleOwners) : undefined,
         // Either private snapshot hides the whole event from non-authors,
         // including an update that later publishes a private adventure log.
@@ -316,6 +376,14 @@ router.openapi(
             AND NOT EXISTS (SELECT 1 FROM campaign_library_styles r WHERE r.id = ${table.entityId} AND r.restricted)
             AND NOT EXISTS (SELECT 1 FROM campaign_library_enchantments r WHERE r.id = ${table.entityId} AND r.restricted)
             AND NOT EXISTS (SELECT 1 FROM campaign_library_races r WHERE r.id = ${table.entityId} AND r.restricted)
+            AND NOT EXISTS (SELECT 1 FROM campaign_library_maneuvers r WHERE r.id = ${table.entityId} AND r.restricted)
+            AND (${table.entityClass} <> 'campaign_library_maneuver' OR NOT EXISTS (
+              SELECT 1 FROM entity_history removed
+              WHERE removed.campaign_id = ${campaignId}
+                AND removed.entity_id = ${table.entityId} AND removed.revision > ${table.revision}
+                AND removed.entity_class = 'campaign_library_maneuver' AND removed.op = 'delete'
+                AND removed.old_row->>'restricted' = 'true'
+            ))
             AND (${table.entityClass} <> 'campaign_library_build_template' OR (
               NOT EXISTS (SELECT 1 FROM campaign_library_build_templates r
                 WHERE r.campaign_id = ${campaignId} AND r.id = ${table.entityId} AND r.restricted)
@@ -359,9 +427,7 @@ router.openapi(
       .orderBy(desc(entityHistory.revision))
       .limit(limit);
 
-    const events = (await redactBuildReceipts(rows, user.id)).map((row) =>
-      toHistoryEvent(row, detail),
-    );
+    const events = await projectHistoryEvents(rows, user.id, detail);
     return c.json(events, 200);
   },
 );

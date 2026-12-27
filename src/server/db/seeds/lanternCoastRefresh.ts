@@ -28,6 +28,7 @@ import {
   libraryModifierOut,
   librarySourceOut,
 } from '../../../shared/schemas/libraryMetadata.ts';
+import { libraryManeuverOut } from '../../../shared/schemas/maneuver.ts';
 import { skillCreate } from '../../../shared/schemas/skill.ts';
 import { skillProcedures } from '../../../shared/schemas/skillProcedures.ts';
 import { traitCreate } from '../../../shared/schemas/trait.ts';
@@ -113,9 +114,6 @@ export async function refreshLanternCoast(
     if (await lanternSeedIsCurrent(campaign.id))
       return { campaignId: campaign.id, created: false, refreshed: false, skippedCharacters: [] };
 
-    const baseline = baselineSchema.parse(
-      JSON.parse(await readFile(new URL('./lanternCoastV1.json', import.meta.url), 'utf8')),
-    );
     const document = parseLibraryYaml(
       libraryText ??
         (await readFile(
@@ -197,26 +195,56 @@ export async function refreshLanternCoast(
         );
       return skipped;
     };
-    // Each later revision runs alone on a campaign that already received the
-    // earlier ones, so deleted V2 skills/notes and V3 equipment are not restored.
-    if (await lanternSeedIsCurrent(campaign.id, 4)) {
-      const skippedCharacters = await refreshLoadouts();
+    const refreshManeuvers = async () => {
+      const authored = document.library.maneuvers;
+      if (!authored?.length) return;
+      const library = z
+        .object({ maneuvers: libraryManeuverOut.array() })
+        .parse(await request(ownerToken, `${campaignPath}/library`, 'GET'));
+      // Do not replace edited rows, including an independently authored entry
+      // with the same name or key. Published rules remain in the global catalog.
+      const occupied = new Set(
+        library.maneuvers.flatMap(({ key, name }) => [
+          canonicalLibraryKey(key ?? name),
+          canonicalLibraryKey(name),
+        ]),
+      );
+      const maneuvers = authored.filter(
+        ({ key, name }) =>
+          !occupied.has(canonicalLibraryKey(key ?? name)) &&
+          !occupied.has(canonicalLibraryKey(name)),
+      );
+      if (!maneuvers.length) return;
+      await request(ownerToken, `${campaignPath}/library/import`, 'POST', {
+        yaml: emitLibraryYaml({ traits: [], skills: [], items: [], maneuvers }),
+        mode: 'merge',
+        applyCampaignSettings: false,
+      });
+    };
+    const finish = async (skippedCharacters: string[]): Promise<LanternRefreshResult> => {
+      await refreshManeuvers();
+      // Last write: a rerun must not recreate deliberate deletions after enrichment.
       await recordLanternSeedVersion(campaign.id, ownerId);
       return { campaignId: campaign.id, created: false, refreshed: true, skippedCharacters };
-    }
+    };
+    // Each later revision runs alone on a campaign that already received the
+    // earlier ones, so deleted V2 skills/notes and V3 equipment are not restored.
+    if (await lanternSeedIsCurrent(campaign.id, 5)) return finish([]);
+    if (await lanternSeedIsCurrent(campaign.id, 4)) return finish(await refreshLoadouts());
     if (await lanternSeedIsCurrent(campaign.id, 3)) {
       const skippedCharacters = await refreshContentV4();
       await refreshLoadouts();
-      await recordLanternSeedVersion(campaign.id, ownerId);
-      return { campaignId: campaign.id, created: false, refreshed: true, skippedCharacters };
+      return finish(skippedCharacters);
     }
     if (await lanternSeedIsCurrent(campaign.id, 2)) {
       const skippedCharacters = await refreshEquipment();
       await refreshContentV4();
       await refreshLoadouts();
-      await recordLanternSeedVersion(campaign.id, ownerId);
-      return { campaignId: campaign.id, created: false, refreshed: true, skippedCharacters };
+      return finish(skippedCharacters);
     }
+    const baseline = baselineSchema.parse(
+      JSON.parse(await readFile(new URL('./lanternCoastV1.json', import.meta.url), 'utf8')),
+    );
     let catalog = catalogSchema.parse(await request(ownerToken, `${campaignPath}/library`, 'GET'));
 
     // Import only new definitions. Merge of the complete document would silently
@@ -626,9 +654,7 @@ export async function refreshLanternCoast(
     ]) {
       if (!skippedCharacters.includes(name)) skippedCharacters.push(name);
     }
-    // Last write: a rerun must not recreate deliberate deletions after enrichment.
-    await recordLanternSeedVersion(campaign.id, ownerId);
-    return { campaignId: campaign.id, created: false, refreshed: true, skippedCharacters };
+    return finish(skippedCharacters);
   });
 }
 

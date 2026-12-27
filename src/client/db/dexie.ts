@@ -43,7 +43,8 @@ import { normalizeLegacyLoadouts } from './normalizeLegacyLoadouts.ts';
  *   campaigns          pk=id
  *   campaignLibrary*   pk=id, index campaignId  (v11, one per library class)
  *   campaignSharedItems pk=id, index campaignId  (v20, group gear)
- *   campaignLibraryBuildTemplates / characterBuildReceipts  (v22)
+ *   campaignLibraryManeuvers  (v22)
+ *   campaignLibraryBuildTemplates / characterBuildReceipts  (v23)
  *   outbox             pk=clientOpId
  *   syncCursors        pk=entityClass
  *   syncMeta           pk=key
@@ -74,11 +75,13 @@ import {
 } from '../../shared/schemas/character.ts';
 import type { TraitEffect } from '../../shared/schemas/effects.ts';
 import type { LibraryMechanics } from '../../shared/schemas/libraryMechanics.ts';
+import type { LibraryManeuverOut, ManeuverSelection } from '../../shared/schemas/maneuver.ts';
 import {
   type EntityClass,
   type OperationCommand,
   entityClass as entityClassSchema,
 } from '../../shared/schemas/sync.ts';
+import type { LocalManeuverOperation } from '../sync/localManeuvers.ts';
 import { inferLegacyCampaignOrder, legacyReferenceFields } from './legacyCampaignDependencies.ts';
 
 /**
@@ -93,6 +96,7 @@ export interface LocalCharacter {
   id: string;
   ownerId: string;
   campaignId: string | null;
+  maneuverAssignment?: number;
   name: string;
   height: string | null;
   weight: string | null;
@@ -287,6 +291,8 @@ export interface LocalCharacterCombat {
   currentFp: number;
   conditions: string[];
   maneuver: string | null;
+  maneuverSelection?: ManeuverSelection | null;
+  maneuverWithheld?: boolean | undefined;
   posture: 'standing' | 'prone' | 'kneeling' | 'crawling' | 'sitting' | 'crouching' | 'lying';
   createdAt: string;
   updatedAt: string;
@@ -379,6 +385,7 @@ export interface LocalBuildUndo {
 }
 export type LocalLibraryLanguage = LocalLibraryRow<LibraryLanguageOut>;
 export type LocalLibraryTechnique = LocalLibraryRow<LibraryTechniqueOut>;
+export type LocalLibraryManeuver = LocalLibraryRow<LibraryManeuverOut>;
 export type LocalLibraryStyle = LocalLibraryRow<LibraryStyleOut>;
 export type LocalLibraryEnchantment = LocalLibraryRow<LibraryEnchantmentOut>;
 export type LocalLibraryActiveEffect = ActiveEffectDefinitionOut;
@@ -452,6 +459,8 @@ export interface OutboxEntry {
   /** Proven campaign for a migrated create; permits replay between successive assignments. */
   localRequiredCampaignId?: string | null;
   localCampaignTransferUndo?: LocalCampaignTransferUndo[] | undefined;
+  localManeuver?: LocalManeuverOperation | undefined;
+  localManeuverAssignment?: { before: number; after: number } | undefined;
   clientOpId: string;
   entityClass: EntityClass;
   entityId: string;
@@ -602,6 +611,7 @@ export interface TombstoneRow {
   entityId: string;
   revision: number;
   deletedAt: string;
+  redacted?: true;
 }
 
 /**
@@ -767,6 +777,7 @@ class LocalDb extends Dexie {
   characterBuildReceipts!: Table<LocalBuildReceipt, string>;
   campaignLibraryLanguages!: Table<LocalLibraryLanguage, string>;
   campaignLibraryTechniques!: Table<LocalLibraryTechnique, string>;
+  campaignLibraryManeuvers!: Table<LocalLibraryManeuver, string>;
   campaignLibraryStyles!: Table<LocalLibraryStyle, string>;
   campaignLibraryEnchantments!: Table<LocalLibraryEnchantment, string>;
   campaignLibraryActiveEffects!: Table<LocalLibraryActiveEffect, string>;
@@ -782,15 +793,15 @@ class LocalDb extends Dexie {
 
   constructor() {
     super('gurps-pc-local');
-    // v21 backfills loadout fields added after rows were cached, in the store
-    // and in queued intents, so rollback baselines are never undefined.
-    this.version(21).stores({}).upgrade(normalizeLegacyLoadouts);
-    // v22 adds build templates and their receipts. The template cursor is
-    // absent, so the next pull backfills from 0.
-    this.version(22).stores({
+    // The template cursor is absent, so the next pull backfills from 0.
+    this.version(23).stores({
       campaignLibraryBuildTemplates: 'id, campaignId, revision',
       characterBuildReceipts: 'id, characterId',
     });
+    this.version(22).stores({ campaignLibraryManeuvers: 'id, campaignId, revision' });
+    // v21 backfills loadout fields added after rows were cached, in the store
+    // and in queued intents, so rollback baselines are never undefined.
+    this.version(21).stores({}).upgrade(normalizeLegacyLoadouts);
     // v20 adds group gear; its cursor is absent, so the next pull backfills from 0.
     this.version(20).stores({ campaignSharedItems: 'id, campaignId, revision' });
     this.version(19).stores({
@@ -992,7 +1003,7 @@ export async function resetLocalDb(): Promise<void> {
   dbInstance = null;
 }
 
-/** Campaign-library stores, in `LIBRARY_ENTITY_CLASSES` order. */
+/** Stores included in shared campaign-library transactions. */
 export const LIBRARY_STORE_NAMES = [
   'campaignLibrarySources',
   'campaignLibraryModifiers',
@@ -1004,6 +1015,7 @@ export const LIBRARY_STORE_NAMES = [
   'campaignLibraryBuildTemplates',
   'campaignLibraryLanguages',
   'campaignLibraryTechniques',
+  'campaignLibraryManeuvers',
   'campaignLibraryStyles',
   'campaignLibraryEnchantments',
   'campaignLibraryActiveEffects',
@@ -1067,6 +1079,7 @@ const STORE_BY_ENTITY_CLASS: Readonly<Record<EntityClass, keyof LocalDb | null>>
   character_build_application: null,
   campaign_library_language: 'campaignLibraryLanguages',
   campaign_library_technique: 'campaignLibraryTechniques',
+  campaign_library_maneuver: 'campaignLibraryManeuvers',
   campaign_library_style: 'campaignLibraryStyles',
   campaign_library_enchantment: 'campaignLibraryEnchantments',
   campaign_library_active_effect: 'campaignLibraryActiveEffects',

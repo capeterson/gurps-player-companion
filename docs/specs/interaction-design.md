@@ -830,6 +830,21 @@ the strip is a labelled **Status header** group, outside the **Current Status**
 landmark (HP and FP) when it sits on its own line. With
 the preference off there is no strip. HP/FP and choice popovers open 13px below
 their trigger, at the header's bottom edge, and may cover the strip.
+The maneuver trigger shows the current declaration; opening it does not change it.
+Browse Standard, Campaign or Custom, choose any required variant or Wait details,
+then select **Declare** or **Declare again**. **Clear** stops tracking a maneuver.
+An unfinished choice survives closing the panel or reloading, and rejection
+names the problem in a toast and flashes the trigger. Read-only viewers can
+inspect authorized guidance without declaring. Triggering Wait requires a fresh
+answer about prior defense; after triggering, the picker names the actual
+response and its limits separately from the next declaration. The sheet records
+the standard Wait responses; enabled Martial Arts conversions to Committed or
+Defensive Attack show table guidance instead.
+**Incoming attack → Confirm defense facts** asks only about facts that affect
+a roll, such as a prior firearm Dodge declaration, kick, or attacking source.
+Unconfirmed defenses stay unavailable. These answers reset when the incoming
+attack or maneuver changes. An open roll also stops being valid if a defense
+fact, chosen attack pair or required weapon changes.
 Below 1280px, large current/maximum HP and FP values may wrap between the two
 numbers, and warnings wrap within their pool button so the adjacent header
 controls stay clear; from 1280px the pool buttons stay on one line.
@@ -976,14 +991,13 @@ Flaming Weapon) are listed under the damage chip as signed lines (`+2 Flaming
 Weapon`) in addition to the ✦ breakdown. The **Dual-Weapon Attack** chip above
 the table turns on a checkbox per attack line; two lines from different weapons
 may be chosen (a third, or a second line of the same weapon, is disabled), and
-each chosen line shows its target −4 (MA83, MA127), waived under All-Out Attack.
-The −1 is the foe's penalty to defend against the attack (MA83), so it is stated
-in the status line and tooltip, never subtracted from the player's own defenses.
+each line uses the trained Dual-Weapon Attack technique or defaults at −4
+(MA83, MA127). A same-target attack gives the foe −1 to defend (B417);
+it is not subtracted from the player's own defenses.
 A character without Ambidexterity names which chosen attack uses the off hand and
 that line takes a further −4 (B14, MA83) unless Off-Hand Weapon Training covers
 its skill (MA50). The choice is turn-local, held in `DualWeaponProvider`, and
-cleared by a new maneuver or character. B417 itself was not readable; the rule is
-taken from the Martial Arts entries that restate it. Below 640px the same table rows become a
+cleared by a new declaration or character. Below 640px the same table rows become a
 grid: the weapon name and handle take the group's first line (a one-line name
 centers on the handle's 44px coarse-pointer target), each mode keeps its
 skill/level and damage/type chips on one line, Reach / Range drops to a muted

@@ -5,6 +5,7 @@ const CATEGORIES: readonly (readonly [LibrarySectionKey, string])[] = [
   ['traits', 'Traits'],
   ['skills', 'Skills'],
   ['techniques', 'Techniques'],
+  ['maneuvers', 'Maneuvers'],
   ['styles', 'Styles'],
   ['spells', 'Spells'],
   ['items', 'Items'],

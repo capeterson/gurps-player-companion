@@ -1,9 +1,23 @@
 /** Shared local-first combat patch helper for the status panel and Combat tab. */
 import { useCallback } from 'react';
+import { ManeuverDeclarationError } from '../../../../shared/domain/maneuvers.ts';
 import type { CharacterDetail } from '../../../../shared/schemas/character.ts';
 import { type LocalCharacterCombat, getLocalDb } from '../../../db/dexie.ts';
-import { makeFlashKey } from '../../../sync/flashBus.ts';
-import { enqueueFieldPatches } from '../../../sync/outbox.ts';
+import { useToasts } from '../../../lib/toast.tsx';
+import { flashBus, makeFlashKey } from '../../../sync/flashBus.ts';
+import {
+  LocalManeuverError,
+  MANEUVER_FIELD,
+  type ManeuverProposal,
+} from '../../../sync/localManeuvers.ts';
+import {
+  enqueueFieldPatches,
+  enqueueManeuver,
+  newClientId,
+  newLocalCombat,
+} from '../../../sync/outbox.ts';
+
+export type { ManeuverProposal } from '../../../sync/localManeuvers.ts';
 
 export type CombatFields = Readonly<Record<string, unknown>>;
 /** Evaluated once against the latest local row inside the write transaction. */
@@ -42,18 +56,7 @@ export function useCombatPatch(character: CharacterDetail): CombatPatch {
       await db.transaction('rw', db.characterCombat, db.outbox, async () => {
         let current = await db.characterCombat.get(characterId);
         if (!current) {
-          current = {
-            id: characterId,
-            characterId,
-            currentHp: defaultHp,
-            currentFp: defaultFp,
-            conditions: [],
-            maneuver: null,
-            posture: 'standing',
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            revision: -1,
-          };
+          current = newLocalCombat(characterId, defaultHp, defaultFp);
           await db.characterCombat.add(current);
         }
         const fields =
@@ -81,5 +84,44 @@ export function useCombatPatch(character: CharacterDetail): CombatPatch {
       });
     },
     [characterId, defaultHp, defaultFp],
+  );
+}
+
+/** Declare explicitly; the transaction stamps the preceding declaration ID. */
+export function useDeclareManeuver(
+  character: CharacterDetail,
+): (proposal: ManeuverProposal, declarationId?: string) => Promise<void> {
+  const { push } = useToasts();
+  const {
+    id,
+    campaignId,
+    maneuverAssignment,
+    derived: { hp, fp },
+  } = character;
+  return useCallback(
+    async (proposal, declarationId = newClientId()) => {
+      try {
+        await enqueueManeuver(
+          id,
+          { campaignId: campaignId?.toLowerCase() ?? null, assignment: maneuverAssignment ?? 0 },
+          { hp, fp },
+          proposal,
+          declarationId,
+        );
+      } catch (error) {
+        const reason =
+          error instanceof LocalManeuverError || error instanceof ManeuverDeclarationError
+            ? error.message
+            : 'The maneuver could not be saved on this device.';
+        push(`Couldn't save maneuver — ${reason}`, { kind: 'error' });
+        flashBus.emit({
+          key: makeFlashKey('character_combat', id, MANEUVER_FIELD),
+          reason,
+          operationId: declarationId,
+        });
+        throw new LocalManeuverError(reason);
+      }
+    },
+    [id, campaignId, maneuverAssignment, hp, fp, push],
   );
 }

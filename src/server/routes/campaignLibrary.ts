@@ -12,6 +12,7 @@ import {
 import { activeEffectDefinitionOut } from '../../shared/schemas/activeEffects.ts';
 import { libraryBuildTemplateOut } from '../../shared/schemas/buildTemplate.ts';
 import { libraryModifierOut, librarySourceOut } from '../../shared/schemas/libraryMetadata.ts';
+import { libraryManeuverOut } from '../../shared/schemas/maneuver.ts';
 import { libraryRaceOut } from '../../shared/schemas/race.ts';
 import {
   exportSourceReferences,
@@ -61,6 +62,7 @@ import {
   libraryImportRequest,
   libraryItemOut,
   libraryLanguageOut,
+  librarySectionKey,
   librarySkillOut,
   librarySpellOut,
   libraryStyleOut,
@@ -76,7 +78,11 @@ import {
   sourceScopedLibrary,
 } from '../../shared/yaml/library.ts';
 import { requireActiveUser } from '../auth/middleware.ts';
-import { requireCampaignMember, requireCampaignOwner } from '../auth/permissions.ts';
+import {
+  lockCampaignOwner,
+  requireCampaignMember,
+  requireCampaignOwner,
+} from '../auth/permissions.ts';
 import { withAudit } from '../db/auditContext.ts';
 import { getDb } from '../db/client.ts';
 import { campaigns } from '../db/schema.ts';
@@ -98,6 +104,7 @@ import {
   enchantmentEntity,
   itemEntity,
   languageEntity,
+  maneuverEntity,
   raceEntity,
   skillEntity,
   spellEntity,
@@ -111,22 +118,7 @@ const router = createOpenApiApp();
 router.use('/campaigns/*', requireActiveUser);
 
 const libraryReadQuery = z.object({
-  section: z
-    .enum([
-      'sources',
-      'modifiers',
-      'traits',
-      'skills',
-      'spells',
-      'items',
-      'languages',
-      'techniques',
-      'styles',
-      'enchantments',
-      'activeEffects',
-      'races',
-      'buildTemplates',
-    ])
+  section: librarySectionKey
     .optional()
     .describe('Return only this library section; every other section is an empty array.'),
   search: z.string().trim().min(1).max(120).optional().describe('Name substring filter.'),
@@ -176,6 +168,7 @@ router.openapi(
               enchantments: z.array(libraryEnchantmentOut),
               activeEffects: z.array(activeEffectDefinitionOut),
               races: z.array(libraryRaceOut),
+              maneuvers: z.array(libraryManeuverOut),
               buildTemplates: z.array(libraryBuildTemplateOut),
             }),
           },
@@ -213,6 +206,9 @@ router.openapi(
       ? await selectLibrarySection(db, enchantmentEntity, id)
       : [];
     const races = includes('races') ? await selectLibrarySection(db, raceEntity, id) : [];
+    const maneuvers = includes('maneuvers')
+      ? await selectLibrarySection(db, maneuverEntity, id)
+      : [];
     const buildTemplates = includes('buildTemplates')
       ? await selectLibrarySection(db, buildTemplateEntity, id)
       : [];
@@ -252,6 +248,12 @@ router.openapi(
           offset,
         ),
         races: narrowLibraryRows(visible(races).map(raceEntity.toOut), search, limit, offset),
+        maneuvers: narrowLibraryRows(
+          visible(maneuvers).map(maneuverEntity.toOut),
+          search,
+          limit,
+          offset,
+        ),
         buildTemplates: narrowLibraryRows(
           visible(buildTemplates).map(buildTemplateEntity.toOut),
           search,
@@ -323,6 +325,7 @@ registerLibraryCrud(router, styleEntity);
 registerLibraryCrud(router, enchantmentEntity);
 registerLibraryCrud(router, activeEffectEntity);
 registerLibraryCrud(router, raceEntity);
+registerLibraryCrud(router, maneuverEntity);
 registerLibraryCrud(router, buildTemplateEntity);
 
 // ===================== YAML EXPORT =====================
@@ -399,6 +402,7 @@ router.openapi(
         const enchantments = await selectLibrarySection(tx, enchantmentEntity, id);
         const activeEffects = await selectLibrarySection(tx, activeEffectEntity, id);
         const races = await selectLibrarySection(tx, raceEntity, id);
+        const maneuvers = await selectLibrarySection(tx, maneuverEntity, id);
         const buildTemplates = await selectLibrarySection(tx, buildTemplateEntity, id);
         return {
           buildTemplates,
@@ -415,6 +419,7 @@ router.openapi(
           enchantments,
           activeEffects,
           races,
+          maneuvers,
         };
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
@@ -433,6 +438,7 @@ router.openapi(
       enchantments,
       activeEffects,
       races,
+      maneuvers,
       buildTemplates,
     } = snapshot;
     const visible = <T extends { restricted?: boolean }>(rows: T[]): T[] =>
@@ -460,6 +466,7 @@ router.openapi(
           enchantments: visible(enchantments).map(enchantmentEntity.rowToCreate),
           activeEffects: visible(activeEffects).map(activeEffectEntity.rowToCreate),
           races: visible(races).map(raceEntity.rowToCreate),
+          maneuvers: visible(maneuvers).map(maneuverEntity.rowToCreate),
           buildTemplates: visible(buildTemplates).map(buildTemplateEntity.rowToCreate),
         },
         sources,
@@ -484,6 +491,7 @@ router.openapi(
           enchantments: scoped.enchantments ?? [],
           activeEffects: scoped.activeEffects ?? [],
           races: scoped.races ?? [],
+          maneuvers: scoped.maneuvers ?? [],
           buildTemplates: scoped.buildTemplates ?? [],
         };
       } catch (error) {
@@ -663,11 +671,7 @@ router.openapi(
     }
 
     const outcome = await withAudit(user.id, undefined, async (tx) => {
-      const [lockedCampaign] = await tx
-        .select()
-        .from(campaigns) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
-        .where(eq(campaigns.id, id))
-        .for('update');
+      const lockedCampaign = await lockCampaignOwner(tx, id, user.id);
       const currentGraph = await loadLibraryGraph(tx, id);
       await advanceLibraryCampaignRevision(tx, id);
       // Books receive database UUIDs first. Any later translation/graph failure
@@ -806,6 +810,14 @@ router.openapi(
         scopedSet ? onlySelected : undefined,
       );
 
+      const maneuvers = await upsertByKey(
+        tx,
+        maneuverEntity,
+        id,
+        liveIncoming.maneuvers?.map((entry) => maneuverEntity.createSchema.parse(entry)),
+        mode,
+        scopedSet ? onlySelected : undefined,
+      );
       const buildTemplates = await upsertByKey(
         tx,
         buildTemplateEntity,
@@ -859,6 +871,7 @@ router.openapi(
         enchantments,
         activeEffects,
         races,
+        maneuvers,
         buildTemplates,
         campaignSettingsApplied,
       };
@@ -868,7 +881,7 @@ router.openapi(
     });
     if (outcome instanceof LibraryImportConflictError)
       return c.json({ error: outcome.message, conflicts: outcome.conflicts }, 409);
-    await publishLibraryInvalidation(id);
+    await publishLibraryInvalidation(id, outcome.maneuvers.updated + outcome.maneuvers.deleted > 0);
     return c.json(outcome, 200);
   },
 );

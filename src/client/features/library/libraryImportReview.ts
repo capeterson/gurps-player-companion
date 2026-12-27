@@ -30,6 +30,7 @@ export const REVIEW_SECTIONS: readonly LibrarySectionKey[] = [
   'races',
   'languages',
   'techniques',
+  'maneuvers',
   'styles',
   'buildTemplates',
 ];
@@ -44,6 +45,7 @@ export const LIBRARY_SECTION_LABELS: Record<LibrarySectionKey, string> = {
   items: 'Items',
   languages: 'Languages',
   techniques: 'Techniques',
+  maneuvers: 'Maneuvers',
   styles: 'Styles',
   enchantments: 'Enchantments',
   activeEffects: 'Active effects',

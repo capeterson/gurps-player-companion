@@ -52,6 +52,10 @@ const destinations: Record<EntityClass, [string, string]> = {
     'Library technique',
     '/campaigns/parent/library?section=techniques&open=entity',
   ],
+  campaign_library_maneuver: [
+    'Library maneuver',
+    '/campaigns/parent/library?section=maneuvers&open=entity',
+  ],
   campaign_library_style: ['Library style', '/campaigns/parent/library?section=styles&open=entity'],
   campaign_library_enchantment: [
     'Library enchantment',

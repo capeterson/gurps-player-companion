@@ -1,19 +1,13 @@
 /**
  * Dual-Weapon Attack bookkeeping for the Attacks card.
  *
- * Sources (Martial Arts PDF): Dual-Weapon Attack technique, MA83 ("If you
- * attack with two weapons at once, you're normally at -4 on each attack unless
- * you All-Out Attack ... To eliminate the extra -4 for the 'off' hand, you'll
- * also need Off-Hand Weapon Training"; "You're normally at -1 to defend against
- * a Dual-Weapon Attack (p. B417)"); Multiple Attacks, MA127 ("A fighter with
- * two ready weapons in different hands can use one of his attacks to attack
- * with both weapons at once. These two attacks are at an extra -4"); Off-Hand
- * Weapon Training perk, MA50; Handedness B14 and Ambidexterity B39. The -1 is
- * the penalty the target suffers when defending, not one on the attacker. The
- * B417 text itself was not readable.
+ * Basic Set B417 and MA83/127 distinguish a simultaneous Dual-Weapon Attack
+ * from successive attacks. Training is per governing skill; the off-hand
+ * adjustment is separate (B14, B39, MA50). The defender's modifier applies
+ * when both attacks target the same foe.
  */
 export const DUAL_WEAPON_ATTACK_PENALTY = -4;
-/** Penalty the foe takes to defend against a Dual-Weapon Attack (MA83). */
+/** Same-target defense penalty (B417). */
 export const DUAL_WEAPON_TARGET_DEFENSE_PENALTY = -1;
 export const OFF_HAND_PENALTY = -4;
 

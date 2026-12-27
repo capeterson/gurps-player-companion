@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { LIBRARY_ENTITY_CLASSES } from '../../shared/schemas/sync.ts';
+import { type EntityClass, LIBRARY_ENTITY_CLASSES } from '../../shared/schemas/sync.ts';
 import type { AuditTx } from '../db/auditContext.ts';
 import { getDb } from '../db/client.ts';
 import { campaignMemberships, campaigns } from '../db/schema.ts';
@@ -17,7 +17,10 @@ export async function advanceLibraryCampaignRevision(
 export const advanceCampaignProjectionRevision = advanceLibraryCampaignRevision;
 
 /** Post-commit acceleration only; revision fan-out is the durable HTTP path. */
-export async function publishLibraryInvalidation(campaignId: string): Promise<void> {
+export async function publishLibraryInvalidation(
+  campaignId: string,
+  maneuversChanged = false,
+): Promise<void> {
   try {
     const db = getDb();
     const [campaign] = await db
@@ -29,11 +32,17 @@ export async function publishLibraryInvalidation(campaignId: string): Promise<vo
       .select({ userId: campaignMemberships.userId })
       .from(campaignMemberships)
       .where(eq(campaignMemberships.campaignId, campaignId));
+    const entityClasses: EntityClass[] = [
+      'character_trait',
+      'character_skill',
+      ...LIBRARY_ENTITY_CLASSES,
+    ];
+    if (maneuversChanged) entityClasses.push('character_combat');
     for (const userId of new Set([campaign.ownerId, ...members.map((member) => member.userId)])) {
       publish(userId, {
         kind: 'sync_invalidate',
         campaignId,
-        entityClasses: ['character_trait', 'character_skill', ...LIBRARY_ENTITY_CLASSES],
+        entityClasses,
         emittedAt: new Date().toISOString(),
       });
     }

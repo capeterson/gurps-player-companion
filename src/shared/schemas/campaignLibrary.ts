@@ -25,6 +25,7 @@ import {
   libraryModifierCreate,
   librarySourceCreate,
 } from './libraryMetadata.ts';
+import { libraryManeuverCreate } from './maneuver.ts';
 import { libraryRaceCreate } from './race.ts';
 import {
   situationalModifier,
@@ -474,6 +475,7 @@ export const importResult = z.object({
   enchantments: importSectionResult,
   activeEffects: importSectionResult,
   races: importSectionResult.optional(),
+  maneuvers: importSectionResult,
   buildTemplates: importSectionResult.optional(),
   /** Whether the opt-in `applyCampaignSettings` flag actually updated the
    * campaigns row (false when the flag was off or the doc had no `campaign`
@@ -495,6 +497,7 @@ export const LIBRARY_SECTIONS = [
   'enchantments',
   'activeEffects',
   'races',
+  'maneuvers',
   'buildTemplates',
 ] as const;
 export const librarySectionKey = z.enum(LIBRARY_SECTIONS);
@@ -610,6 +613,7 @@ export const libraryYamlVersion = z.union([
   z.literal(14),
   z.literal(15),
   z.literal(16),
+  z.literal(17),
 ]);
 
 export const librarySourceScope = z
@@ -668,7 +672,9 @@ export const libraryYamlDoc = z
         enchantments: z.array(portableLibraryEntry(libraryEnchantmentCreate)).optional(),
         activeEffects: z.array(portableLibraryEntry(activeEffectDefinitionCreate)).optional(),
         races: z.array(portableLibraryEntry(libraryRaceCreate)).optional(),
-        /** Build templates were added in v16. */
+        /** Omitting this section preserves existing maneuvers even in replace mode. */
+        maneuvers: z.array(portableLibraryEntry(libraryManeuverCreate)).optional(),
+        /** Build templates were added in v17. */
         buildTemplates: z.array(portableLibraryEntry(libraryBuildTemplateCreate)).optional(),
       })
       .strict(),
@@ -710,6 +716,23 @@ export type LibraryYamlDoc = z.infer<typeof libraryYamlDoc>;
  * explicit; the YAML tests also compare these keys to the runtime Zod shapes.
  */
 export const libraryPortableFieldManifest = {
+  maneuvers: {
+    key: true,
+    sourceId: true,
+    sourceLocator: true,
+    status: true,
+    role: true,
+    preferredEdition: true,
+    restricted: true,
+    extraction: true,
+    name: true,
+    description: true,
+    source: true,
+    eligibility: true,
+    mechanics: true,
+    procedures: true,
+    variants: true,
+  } satisfies Record<keyof z.infer<typeof libraryManeuverCreate>, true>,
   buildTemplates: {
     key: true,
     sourceId: true,

@@ -1,5 +1,5 @@
 /** Armor inspection and incoming damage share the same typed DR and divisor math. */
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HIT_LOCATIONS } from '../../../../../shared/constants/hitLocations.ts';
 import {
   type ArmorFacing,
@@ -21,6 +21,7 @@ import {
   woundingMultiplier,
 } from '../../../../../shared/domain/injuryCalc.ts';
 import { availableEquipment } from '../../../../../shared/domain/inventoryAvailability.ts';
+import { maneuverIdentity } from '../../../../../shared/domain/maneuvers.ts';
 import { type Standing, signed, standingOf } from '../../../../../shared/domain/rollSituations.ts';
 import { formatSigned } from '../../../../../shared/format/number.ts';
 import { AppIcon } from '../../../../components/ui/AppIcon.tsx';
@@ -94,23 +95,47 @@ export function DrSummaryCard({
   const [divisor, setDivisor] = useState('');
   const [customDivisor, setCustomDivisor] = useState(false);
   const [damageOpen, setDamageOpen] = useState(false);
+  const [resolvedAttacks, setResolvedAttacks] = useState(0);
   const [selectedDefense, setSelectedDefense] = useState<{
     id: string;
     label: string;
     target: number;
-    location: string;
-    facing: ArmorFacing;
+    context: string;
   } | null>(null);
   const location = controlledLocation ?? localLocation;
   const selectedFacing = facing ?? localFacing;
+  const declaration = maneuverIdentity(
+    character.combat?.maneuver,
+    character.combat?.maneuverSelection,
+  );
+  const attackDetails = JSON.stringify([type, divisor, resolvedAttacks]);
+  const defenseContext = JSON.stringify([
+    character.id,
+    location,
+    selectedFacing,
+    declaration,
+    canWrite,
+    attackDetails,
+  ]);
+  const liveContext = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    liveContext.current = defenseContext;
+    return () => {
+      liveContext.current = null;
+    };
+  }, [defenseContext]);
+  const currentDefense = selectedDefense?.context === defenseContext ? selectedDefense : null;
   useEffect(() => {
-    if (
-      selectedDefense &&
-      (selectedDefense.location !== location || selectedDefense.facing !== selectedFacing)
-    ) {
+    if (selectedDefense && selectedDefense.context !== defenseContext) {
       setSelectedDefense(null);
+      setDamageOpen(false);
     }
-  }, [location, selectedFacing, selectedDefense]);
+  }, [defenseContext, selectedDefense]);
+  const resolveAttack = () => {
+    liveContext.current = null;
+    setResolvedAttacks((count) => count + 1);
+    setSelectedDefense(null);
+  };
   const setLocation = (next: string) => {
     setLocalLocation(next);
     setSelectedDefense(null);
@@ -236,6 +261,9 @@ export function DrSummaryCard({
                   openRoll={(request) =>
                     openRoll({
                       ...request,
+                      isCurrent: () =>
+                        liveContext.current === defenseContext && request.isCurrent?.() !== false,
+                      onDefenseSucceeded: resolveAttack,
                       ...(bumpHp && hpMax != null && canWrite && validDivisor && !fatigueType
                         ? { onIncomingDamage: () => setDamageOpen(true) }
                         : {}),
@@ -243,16 +271,17 @@ export function DrSummaryCard({
                   }
                   hitLocation={location}
                   facing={selectedFacing}
+                  incomingAttackContext={attackDetails}
                   onDefenseUsed={(defense) =>
-                    setSelectedDefense({ ...defense, location, facing: selectedFacing })
+                    setSelectedDefense({ ...defense, context: defenseContext })
                   }
-                  selectedDefenseId={selectedDefense?.id ?? null}
-                  selectedDefenseTarget={selectedDefense?.target ?? null}
+                  selectedDefenseId={currentDefense?.id ?? null}
+                  selectedDefenseTarget={currentDefense?.target ?? null}
                   onDefenseInvalidated={() => setSelectedDefense(null)}
                 />
-                {selectedDefense && (
+                {currentDefense && (
                   <p aria-live="polite" className="text-xs text-muted">
-                    {`Selected defense: ${selectedDefense.label} ${selectedDefense.target} against ${locationLabel(location)} from the ${selectedFacing}.`}
+                    {`Selected defense: ${currentDefense.label} ${currentDefense.target} against ${locationLabel(location)} from the ${selectedFacing}.`}
                   </p>
                 )}
               </div>
@@ -564,14 +593,12 @@ export function DrSummaryCard({
           hpMax={hpMax}
           bumpHp={bumpHp}
           onClose={() => setDamageOpen(false)}
-          onApplied={() => setSelectedDefense(null)}
+          onApplied={resolveAttack}
           location={location}
           facing={selectedFacing}
           type={type}
           divisor={divisor}
-          defenseUsed={
-            selectedDefense ? `${selectedDefense.label} ${selectedDefense.target}` : null
-          }
+          defenseUsed={currentDefense ? `${currentDefense.label} ${currentDefense.target}` : null}
         />
       )}
     </>

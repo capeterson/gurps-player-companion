@@ -40,10 +40,21 @@ campaign_library_trait  campaign_library_skill  campaign_library_spell
 campaign_library_item  campaign_library_language  campaign_library_technique
 campaign_library_style  campaign_library_enchantment
 campaign_library_active_effect  campaign_library_source  campaign_library_modifier
-campaign_library_race  campaign_library_build_template
+campaign_library_race  campaign_library_maneuver  campaign_library_build_template
 
 character_build_application (create only; see Build template applications)
 ```
+
+A maneuver declaration and its display label are one combat-field change. The
+local mirror resolves an authorized cached definition and protects the pair
+until its ordered outbox intent settles. The server verifies the observed
+definition revision, character campaign assignment, selected policy source,
+and prior declaration before deriving its own snapshot. An edit or deletion
+does not rewrite an accepted maneuver. A transfer or known loss of access
+invalidates old campaign choices; they are not retried as Custom text or a
+Standard option. A refusal of a particular definition removes that guide and
+its queued repeats but keeps independent later choices. Loss of character
+write access withdraws the character’s pending declarations.
 
 Everything else is either read-only in the local store or fully online:
 
@@ -431,11 +442,12 @@ execution: `/sync/operations` does not persist outcome receipts by `clientOpId`.
 
 An installed PWA can stay offline across several deploys and return with outbox
 operations, and a Dexie layout, written by an older build. `src/shared/syncProtocol.ts`
-defines `SYNC_PROTOCOL_VERSION` and `MIN_SUPPORTED_SYNC_PROTOCOL` (both 6).
-Version 6 adds stack quantities, included loadouts and switches that split or
-recombine inventory rows; an older client could drop those instructions or
-mis-apply such a switch. Version 5 added packing instructions and partial
-loadouts. Stored and queued records of both remain valid, so no data rewrite is
+defines `SYNC_PROTOCOL_VERSION` (8) and `MIN_SUPPORTED_SYNC_PROTOCOL` (7).
+Version 8 adds build template applications. Version 7 adds campaign maneuver
+declarations; older clients could mistake a campaign or Custom label for a
+standard maneuver. Version 6 added stack quantities, included loadouts and
+switches that split or recombine inventory rows. Version 5 added packing
+instructions and partial loadouts. Stored and queued records of both remain valid, so no data rewrite is
 required. Version 4 added `campaign_shared_item`; 3 added `character_loadout`
 and `characters.lastEquipmentSwitch`.
 `lib/api.ts` sends `X-GPC-Sync-Protocol` on every request; a missing header counts
@@ -677,7 +689,7 @@ are reads. No time-only grouping or new write path is introduced.
 Each current subject title includes its captured name and links to the actual local
 entity when it still exists and access permits. Character traits, skills, spells,
 and inventory use their supported sheet anchors; languages, techniques, and combat
-link to the parent sheet. All twelve library categories use the library's
+link to the parent sheet. All library categories use the library's
 `?section=&open=` routes. Deleted subjects remain readable without dead links.
 Names are captured before truncation/compression, and are scrubbed with the values
 when character/campaign access is revoked. Reserved protocol classes are explicitly
@@ -1121,8 +1133,8 @@ orchestrator test files are the working references.
 
 ## Campaign library
 
-All thirteen library classes are sync-backed (races use Dexie v16, build templates v22; other categories use v11/v12 stores
-`campaignLibrary*`, indexed by `campaignId`). Reads are local-first for every
+All library classes are sync-backed. Their `campaignLibrary*` stores are indexed
+by `campaignId`; Dexie v16 added races, v22 maneuvers and v23 build templates. Reads are local-first for every
 campaign member: `/sync/cursor` emits each row's REST projection plus `revision`
 for campaigns in the viewer's accessible set, and migration 0051 adds
 `record_campaign_library_tombstone` so deletes (sync, REST, YAML replace) reach
@@ -1326,7 +1338,7 @@ See [equipment-loadouts.md](equipment-loadouts.md).
 ### Build template applications
 
 `character_build_application` is one `create` whose `entityId` is the application id,
-`parentId` the character and value the `BuildApplyCommandV1`. Dexie v22 adds
+`parentId` the character and value the `BuildApplyCommandV1`. Dexie v23 adds
 `campaignLibraryBuildTemplates` and `characterBuildReceipts`. The enqueue transaction
 re-evaluates the review and writes every purchase (child ids derived from the application
 id), the receipt, the undo images and the operation together; it is never coalesced and

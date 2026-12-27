@@ -54,6 +54,7 @@ import {
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
 import { CHARACTER_CHILD_TABLES } from '../services/characterChildren.ts';
 import { withLibraryMechanics } from '../services/libraryMechanics.ts';
+import { projectManeuverRows } from '../services/maneuverProjection.ts';
 import { sharedGearRowOut } from '../services/sharedGear.ts';
 import {
   createDispatchBatch,
@@ -662,24 +663,25 @@ async function fetchClassUpserts(
         ? await withLibraryMechanics(changes, accessibleCampaignIds)
         : changes;
     }
-    case 'character_combat':
-      // Combat is 1:1 with its character.  We emit the row keyed by
-      // characterId (not combat_states.id) so the client's local
-      // store -- which uses characterId as the primary key -- can
-      // apply upserts and tombstones with a single lookup.  Tombstone
-      // emission for combat also uses characterId (see migration
-      // 0005); the two halves stay in sync.
-      return await fetchChildClass(db, {
-        entityClass,
-        table: combatStates,
-        idCol: combatStates.id,
-        revisionCol: combatStates.revision,
-        characterIdCol: combatStates.characterId,
-        entityIdField: 'characterId',
-        accessibleCharacterIds: fullAccessCharacterIds,
-        sinceRevision,
-        limit,
-      });
+    case 'character_combat': {
+      if (fullAccessCharacterIds.length === 0) return [];
+      // Combat is 1:1; cursors and tombstones key on the parent character.
+      const rows = await db
+        .select()
+        .from(combatStates)
+        .where(
+          and(
+            gt(combatStates.revision, sinceRevision),
+            inArray(combatStates.characterId, fullAccessCharacterIds),
+          ),
+        )
+        .orderBy(asc(combatStates.revision))
+        .limit(limit);
+      const projected = await projectManeuverRows(db, rows, userId);
+      return projected.map((row) =>
+        upsertChange(entityClass, row.characterId, Number(row.revision), row),
+      );
+    }
     case 'campaign': {
       // Campaigns sync READ-ONLY: the client needs them locally so the
       // minimal-view sweep can evaluate `shareCharacterSheets` and so
@@ -745,6 +747,7 @@ async function fetchClassUpserts(
     case 'campaign_library_style':
     case 'campaign_library_enchantment':
     case 'campaign_library_race':
+    case 'campaign_library_maneuver':
     case 'campaign_library_build_template':
     case 'campaign_library_active_effect':
     case 'campaign_library_source':
@@ -823,6 +826,7 @@ async function fetchLibraryClass(
           entityClass,
           entityId: row.id,
           command: 'delete' as const,
+          ...(entityClass === 'campaign_library_maneuver' ? { redacted: true } : {}),
           revision: Number(row.revision),
           deletedAt: new Date().toISOString(),
         }
@@ -840,14 +844,6 @@ interface ChildFetchArgs {
   revisionCol: any;
   // biome-ignore lint/suspicious/noExplicitAny: drizzle column runtime object
   characterIdCol: any;
-  /**
-   * Field on the returned row to use as the sync `entityId`.  Defaults
-   * to `'id'`.  `character_combat` overrides this to `'characterId'`
-   * because its local store is keyed on the parent character (1:1
-   * relationship); using `combat_states.id` would mean upserts and
-   * tombstones never match the local row.
-   */
-  entityIdField?: 'id' | 'characterId';
   accessibleCharacterIds: string[];
   sinceRevision: number;
   limit: number;
@@ -867,14 +863,9 @@ async function fetchChildClass(db: CursorDb, args: ChildFetchArgs): Promise<Sync
     .orderBy(asc(args.revisionCol))
     .limit(args.limit)) as Array<{
     id: string;
-    characterId?: string;
     revision: number | bigint;
   }>;
-  const idField = args.entityIdField ?? 'id';
-  return rows.map((row) => {
-    const entityId = idField === 'characterId' ? (row.characterId ?? row.id) : row.id;
-    return upsertChange(args.entityClass, entityId, Number(row.revision), row);
-  });
+  return rows.map((row) => upsertChange(args.entityClass, row.id, Number(row.revision), row));
 }
 
 function upsertChange(
@@ -924,6 +915,7 @@ function projectCharacterRow(row: DbCharacter): DbCharacter & { raceName: string
     id: row.id,
     ownerId: row.ownerId,
     campaignId: row.campaignId,
+    maneuverAssignment: 0,
     name: row.name,
     height: row.height,
     weight: row.weight,

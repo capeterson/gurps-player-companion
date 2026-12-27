@@ -1,10 +1,15 @@
 /** A library entry to read: the lines it prints, then its description. */
 import { useMemo } from 'react';
 import type { PartLink } from '../../../shared/domain/entryText/clauses.ts';
-import { type EntryContext, entryLineEnabled } from '../../../shared/domain/entryText/contract.ts';
+import {
+  type EntryContext,
+  type EntryFields,
+  entryLineEnabled,
+} from '../../../shared/domain/entryText/contract.ts';
 import { markLine } from '../../../shared/domain/entryText/markLine.ts';
 import { ENTRY_LINES } from '../../../shared/domain/entryText/sections.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
+import type { LibraryMetadata } from '../../../shared/schemas/libraryMetadata.ts';
 import { Markdown } from '../../components/markdown/Markdown.tsx';
 import { DraftResumeButton } from '../../drafts/DraftUi.tsx';
 import { DRAFT_FIELD_CLASS } from '../../hooks/useDraftField.ts';
@@ -19,7 +24,6 @@ import {
   unwritableMark,
   unwritableSummary,
 } from './entrySummaries.ts';
-import type { LibraryRow } from './librarySections.ts';
 import { nameEnd } from './printLayout.ts';
 import { LIBRARY_CLASSES } from './useLocalLibrary.ts';
 
@@ -36,26 +40,28 @@ export function EntryView({
   linkTo,
   onEdit,
   back,
+  lineNotes,
 }: {
   section: LibrarySectionKey;
-  row: LibraryRow;
+  row: EntryFields & { name: string };
   context: EntryContext;
   isOwner: boolean;
   hasDraft: boolean;
   actions: readonly MenuAction[];
   /** Where a named rule is read, or null when this library does not have it. */
   linkTo: (link: PartLink) => string | null;
-  onEdit: () => void;
+  onEdit?: (() => void) | undefined;
   /** Set where the entry has the screen to itself. */
   back: EntryBack | undefined;
+  lineNotes?: Readonly<Record<string, readonly (string | undefined)[]>> | undefined;
 }) {
   const { flashProps } = useFlashState(
     undefined,
     undefined,
-    `${LIBRARY_CLASSES[section].entityClass}:${row.id}:`,
+    typeof row.id === 'string' ? `${LIBRARY_CLASSES[section].entityClass}:${row.id}:` : undefined,
   );
-  const prose = 'notes' in row ? row.notes : 'description' in row ? row.description : null;
-  const evidence = 'extraction' in row && isOwner ? row.extraction : null;
+  const prose = 'notes' in row ? row.notes : row.description;
+  const evidence = isOwner ? (row.extraction as LibraryMetadata['extraction']) : null;
   const lines = useMemo(
     () =>
       ENTRY_LINES[section].filter(
@@ -84,7 +90,7 @@ export function EntryView({
   );
   const links = { to: linkTo };
   const access = lines.find((line) => line.id === 'access')?.rules(row, context)[0];
-  const buttons = isOwner && (
+  const buttons = isOwner && onEdit && (
     <span className="flex shrink-0">
       <DraftResumeButton
         hasDraft={hasDraft}
@@ -148,12 +154,17 @@ export function EntryView({
                 className={`library-line ${line.id === 'plan' ? 'library-block' : ''} ${inset ? 'library-inset' : ''}`}
               >
                 {words}
+                {lineNotes?.[line.id]?.[index] && (
+                  <p className="mt-1 [overflow-wrap:anywhere]">{lineNotes[line.id]?.[index]}</p>
+                )}
               </div>
             );
           }}
         </PrintedEntry>
-        {prose && <Markdown source={prose} />}
-        {access !== undefined && <p>{accessLabel(access as EntryAccess)}</p>}
+        {typeof prose === 'string' && prose && <Markdown source={prose} />}
+        {access !== undefined && (
+          <p>{accessLabel(access as EntryAccess, section === 'maneuvers')}</p>
+        )}
         {(evidence?.rawText || evidence?.reviewNotes) && (
           <section aria-label="From the import" className="border-t border-base-300 pt-3 text-sm">
             <h4 className="font-semibold">From the import</h4>

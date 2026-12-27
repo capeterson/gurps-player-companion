@@ -223,7 +223,7 @@ router.openapi(
         .returning();
     });
     if (!created) throw new HTTPException(500, { message: 'insert failed' });
-    return c.json(await loadCharacterDetail(created.id), 201);
+    return c.json(await loadCharacterDetail(created.id, undefined, user.id), 201);
   },
 );
 
@@ -254,7 +254,7 @@ router.openapi(
     if (view === 'minimal') {
       return c.json(await loadMinimalCharacter(id), 200);
     }
-    return c.json(await loadCharacterDetail(id), 200);
+    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
   },
 );
 
@@ -281,7 +281,10 @@ router.openapi(
     const access = await loadCharacterOr403(id, user.id);
     if ((await resolveCharacterView(user.id, access.character)) !== 'full')
       throw new HTTPException(403, { message: 'full character access required' });
-    const detail = selectInventoryItemDetail(await loadCharacterDetail(id), itemId);
+    const detail = selectInventoryItemDetail(
+      await loadCharacterDetail(id, undefined, user.id),
+      itemId,
+    );
     if (!detail) throw new HTTPException(404, { message: 'inventory item not found' });
     return c.json(detail, 200);
   },
@@ -349,7 +352,7 @@ router.openapi(
       await detachLibraryReferencesForTransfer(tx, id, updates);
       await tx.update(characters).set(updates).where(eq(characters.id, id));
     });
-    return c.json(await loadCharacterDetail(id), 200);
+    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
   },
 );
 
@@ -433,7 +436,7 @@ router.openapi(
         .set({ dismissedWarnings: [...current], updatedAt: new Date() })
         .where(eq(characters.id, id)),
     );
-    return c.json(await loadCharacterDetail(id), 200);
+    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
   },
 );
 

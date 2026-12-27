@@ -48,6 +48,11 @@ const ENTITIES: Record<EntityClass, EntityPresentation> = {
     destination: 'library',
     section: 'techniques',
   },
+  campaign_library_maneuver: {
+    label: 'Library maneuver',
+    destination: 'library',
+    section: 'maneuvers',
+  },
   campaign_library_style: { label: 'Library style', destination: 'library', section: 'styles' },
   campaign_library_enchantment: {
     label: 'Library enchantment',

@@ -24,7 +24,6 @@ import { normalizeWeaponData } from '../../shared/domain/weaponModes.ts';
  * shape when extending these builders.
  */
 
-import type { Posture } from '../../shared/constants/combat.ts';
 import type { CharacterCreate } from '../../shared/schemas/character.ts';
 import type { InventoryItemCreate } from '../../shared/schemas/inventory.ts';
 import type { LanguageCreate } from '../../shared/schemas/language.ts';
@@ -39,7 +38,6 @@ import type {
   characterTechniques,
   characterTraits,
   characters,
-  combatStates,
   inventoryItems,
 } from '../db/schema.ts';
 
@@ -223,33 +221,5 @@ export function inventoryInsertValues(
     pricingResolution: body.pricingResolution ?? null,
     // Only a loadout switch splits stacks (services/loadouts.ts).
     splitFromId: null,
-  };
-}
-
-/**
- * Values for the `combat_states` upsert-insert branch (the row created
- * the first time a character's combat state is touched; the
- * `onConflictDoUpdate` branch is `buildPatchSet(body)` at both call
- * sites already, so it isn't duplicated here). `derived.hp` / `derived.fp`
- * — the character's computed HP/FP — are the defaults when the caller
- * didn't send `currentHp` / `currentFp`, so a first-touch combat row
- * (e.g. a field-path patch spending FP on a character with no combat row
- * yet) starts from the character's real pools instead of the column
- * default of 10.
- */
-export function combatUpsertValues(
-  body: Record<string, unknown>,
-  ctx: {
-    readonly characterId: string;
-    readonly derived: { readonly hp: number; readonly fp: number };
-  },
-): typeof combatStates.$inferInsert {
-  return {
-    characterId: ctx.characterId,
-    currentHp: (body.currentHp as number | undefined) ?? ctx.derived.hp,
-    currentFp: (body.currentFp as number | undefined) ?? ctx.derived.fp,
-    conditions: (body.conditions as string[] | undefined) ?? [],
-    maneuver: (body.maneuver as string | null | undefined) ?? null,
-    posture: (body.posture as Posture | undefined) ?? 'standing',
   };
 }

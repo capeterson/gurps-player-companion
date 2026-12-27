@@ -10,8 +10,14 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CharacterDetailInput } from '../../../../../shared/domain/characterDetail.ts';
-import { type SituationSheet, standingOf } from '../../../../../shared/domain/rollSituations.ts';
+import { characterCombatAdjustments } from '../../../../../shared/domain/combatAdjustments.ts';
+import {
+  type SituationSheet,
+  sheetFor,
+  standingOf,
+} from '../../../../../shared/domain/rollSituations.ts';
 import { effect, rules, sheet, skill } from '../../../../../shared/domain/situationFixture.ts';
+import { situationState } from '../../../../../shared/domain/situations.ts';
 import { characterCreate } from '../../../../../shared/schemas/character.ts';
 import { skillAction } from '../../../../../shared/schemas/skillProcedures.ts';
 import { getLocalDb, resetLocalDb } from '../../../../db/dexie.ts';
@@ -576,7 +582,7 @@ describe('left on', () => {
       'true',
     );
   });
-  it('keeps its calculations through a hit, and not through a change of a trait', async () => {
+  it('reuses calculations through a hit and new maneuver but still uses the live defense rules', async () => {
     await seed();
     const { result } = renderHook(() => useCharacterDetail(id));
     await waitFor(() => expect(result.current).toBeTruthy());
@@ -597,6 +603,32 @@ describe('left on', () => {
     await act(async () => void (await db.characterCombat.put(hit as never)));
     await waitFor(() => expect(result.current?.combat?.currentHp).toBe(1));
     expect(result.current?.rebuild).toBe(before);
+    const untracked = result.current;
+    if (!untracked) throw new Error('Expected the current sheet');
+    const situation = situationState();
+    expect(characterCombatAdjustments(sheetFor(untracked, situation)).defense('dodge', 8)).toBe(4);
+
+    await act(
+      async () =>
+        void (await db.characterCombat.update(id, {
+          maneuver: 'All-Out Attack',
+          maneuverSelection: {
+            kind: 'catalog',
+            key: 'all_out_attack',
+            label: 'All-Out Attack',
+            declarationId: '00000000-0000-4000-8000-000000000007',
+            mechanics: { defense: { unavailable: ['dodge', 'parry', 'block'] } },
+          },
+        })),
+    );
+    await waitFor(() => expect(result.current?.combat?.maneuver).toBe('All-Out Attack'));
+    const declared = result.current;
+    if (!declared) throw new Error('Expected the current declaration');
+    expect(declared.rebuild).toBe(before);
+    expect(
+      characterCombatAdjustments(sheetFor(declared, situation)).defense('dodge', 8),
+    ).toBeNull();
+
     await act(
       async () =>
         void (await db.characterTraits.update('00000000-0000-4000-8000-000000000005', {

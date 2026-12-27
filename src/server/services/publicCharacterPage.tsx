@@ -1,6 +1,5 @@
 import { type ReactNode, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MANEUVERS } from '../../shared/constants/combat.ts';
 import { MANA_LEVEL_LABELS } from '../../shared/constants/magic.ts';
 import { characterCombatAdjustments } from '../../shared/domain/combatAdjustments.ts';
 import { conditionLabel } from '../../shared/domain/conditions.ts';
@@ -10,6 +9,7 @@ import {
   skillReferenceDisplayName,
 } from '../../shared/domain/defenseCalc.ts';
 import { effectiveMove } from '../../shared/domain/encumbrance.ts';
+import { resolveManeuver } from '../../shared/domain/maneuvers.ts';
 import { raceName } from '../../shared/domain/race.ts';
 import {
   type SituationSheet,
@@ -148,8 +148,9 @@ function Overview({ detail, known }: { detail: SituationSheet; known: boolean })
   const { derived, combat, points, encumbrance, earnedPoints } = detail;
   const currentHp = combat?.currentHp ?? derived.hp;
   const currentFp = combat?.currentFp ?? derived.fp;
-  const adjustments = known ? characterCombatAdjustments(detail) : null;
-  const dodge = known
+  const combatKnown = known && !combat?.maneuverWithheld;
+  const adjustments = combatKnown ? characterCombatAdjustments(detail) : null;
+  const dodge = combatKnown
     ? standingText(
         detail,
         (sheet) =>
@@ -175,10 +176,12 @@ function Overview({ detail, known }: { detail: SituationSheet; known: boolean })
       : null;
     return text === formatSigned(0) ? null : text;
   };
-  const maneuver = combat?.maneuver;
-  const maneuverLabel = maneuver
-    ? (MANEUVERS.find((m) => m.id === maneuver)?.label ?? conditionLabel(maneuver))
-    : null;
+  const maneuver = resolveManeuver(combat?.maneuver, combat?.maneuverSelection);
+  const selection = combat?.maneuverSelection;
+  const maneuverLabel =
+    maneuver.label && selection?.kind === 'catalog' && selection.variantLabel
+      ? `${maneuver.label} — ${selection.variantLabel}`
+      : maneuver.label;
   const racial = detail.race?.snapshot;
   return (
     <section id="overview" aria-labelledby="overview-heading">
@@ -223,7 +226,7 @@ function Overview({ detail, known }: { detail: SituationSheet; known: boolean })
                   ? `${currentFp} / ${standing((sheet) => sheet.derived.fp)}`
                   : combat?.currentFp,
               ],
-              ['Dodge before DB', dodge ?? 'Unavailable'],
+              ['Dodge before DB', dodge ?? (combatKnown ? 'No roll' : 'Unavailable')],
               ['Thrust', stat(derived.thrust)],
               ['Swing', stat(derived.swing)],
               ['Innate DR', standing((sheet) => sheet.derived.traitDr)],
@@ -245,7 +248,14 @@ function Overview({ detail, known }: { detail: SituationSheet; known: boolean })
                     ...detail.situations.flatMap(({ active, label }) => (active ? [label] : [])),
                   ].join(', '),
                 ],
-                ['Current Move', currentMove !== move ? currentMove : null],
+                [
+                  'Current Move',
+                  combat?.maneuverWithheld
+                    ? 'Unavailable'
+                    : currentMove !== move
+                      ? currentMove
+                      : null,
+                ],
               ]}
             />
             {adjustments?.notes.length ? (

@@ -733,6 +733,7 @@ export function EntryEditor({
   const access = hasAccess && !asYaml && (
     <AccessMenu
       className={back ? 'border-t border-base-300 pt-2' : '-ml-3'}
+      declaration={section === 'maneuvers'}
       line={linesOf(values, 'access')[0]}
       context={context}
       onChange={(text) => {
