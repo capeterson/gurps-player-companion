@@ -63,7 +63,7 @@
     "dexie": "^4.0.10",
     "dexie-react-hooks": "^1.1.7",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.6.0",
+    "hono": "^4.13.26",
     "jose": "^5.9.0",
     "lucide-react": "^1.47.0",
     "mobile-drag-drop": "^3.0.0-rc.0",
@@ -111,7 +111,13 @@
     "vitest": "^4.1.12",
     "ws": "^8.23.2"
   },
+  "overrides": {
+    "@esbuild-kit/core-utils>esbuild": "0.25.12",
+    "@hono/vite-dev-server>@hono/node-server": "2.1.6",
+    "@hono/vite-dev-server>minimatch": "11.0.28",
+    "workbox-build>glob": "14.0.9"
+  },
   "engines": {
-    "bun": ">=1.1.0"
+    "bun": ">=1.5.0"
   }
 }
