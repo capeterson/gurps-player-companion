@@ -60,7 +60,7 @@ const switchResult = z.object({
   character: characterDetail,
 });
 
-async function switchResponse(id: string, plan: PlannedSwitch) {
+async function switchResponse(id: string, plan: PlannedSwitch, userId: string) {
   return {
     lastEquipmentSwitch: plan.record,
     skipped: [...plan.skipped],
@@ -70,7 +70,7 @@ async function switchResponse(id: string, plan: PlannedSwitch) {
     retrievals: [...plan.retrievals],
     shortfalls: [...plan.shortfalls],
     unsplittable: [...plan.unsplittable],
-    character: await loadCharacterDetail(id),
+    character: await loadCharacterDetail(id, undefined, userId),
   };
 }
 
@@ -245,7 +245,7 @@ router.openapi(
     const plan = await withAudit(user.id, randomUUID(), (tx) =>
       equipLoadout(tx, user.id, id, loadoutId),
     );
-    return c.json(await switchResponse(id, plan), 200);
+    return c.json(await switchResponse(id, plan, user.id), 200);
   },
 );
 
@@ -281,7 +281,7 @@ router.openapi(
     const plan = await withAudit(user.id, randomUUID(), (tx) =>
       restoreLastEquipped(tx, user.id, id, preserveChanges === 'true'),
     );
-    return c.json(await switchResponse(id, plan), 200);
+    return c.json(await switchResponse(id, plan, user.id), 200);
   },
 );
 

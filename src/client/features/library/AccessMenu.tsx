@@ -35,11 +35,13 @@ export function AccessMenu({
   line,
   context,
   className,
+  declaration = false,
   onChange,
 }: {
   line: WrittenLine | undefined;
   context: EntryContext;
   className: string;
+  declaration?: boolean;
   onChange: (text: string) => void;
 }) {
   const read = line?.text.trim() ? accessLine.read(line.text, context, undefined) : null;
@@ -55,7 +57,7 @@ export function AccessMenu({
       <details ref={menu.ref} className="dropdown dropdown-top">
         <summary className="btn btn-ghost btn-sm min-h-10 gap-1.5 font-normal">
           <span className="sr-only">Player access: </span>
-          <span aria-live="polite">{accessLabel(access)}</span>
+          <span aria-live="polite">{accessLabel(access, declaration)}</span>
           <AppIcon name="chevronDown" size={14} />
         </summary>
         <ul
@@ -69,7 +71,9 @@ export function AccessMenu({
         >
           {GROUPS.map((group) => (
             <Fragment key={group.title}>
-              <li className="menu-title">{group.title}</li>
+              <li className="menu-title">
+                {declaration && group.title === 'Characters' ? 'Declaration' : group.title}
+              </li>
               {group.choices.map(({ label, wanted }) => {
                 const chosen = Object.entries(wanted).every(
                   ([key, value]) => access[key as keyof EntryAccess] === value,
@@ -85,7 +89,7 @@ export function AccessMenu({
                         onChange(accessLine.write({ ...access, ...wanted }, context) ?? '');
                       }}
                     >
-                      {label}
+                      {declaration && label === 'Can add' ? 'Can declare' : label}
                     </button>
                   </li>
                 );

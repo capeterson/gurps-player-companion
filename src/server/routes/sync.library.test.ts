@@ -106,6 +106,7 @@ async function library(token: string, campaignId: string) {
     skills: Array<Record<string, unknown>>;
     sources: Array<Record<string, unknown>>;
     modifiers: Array<Record<string, unknown>>;
+    maneuvers: Array<Record<string, unknown>>;
   };
 }
 
@@ -128,6 +129,11 @@ describe('library classes through /sync/operations', () => {
         calculation: fixedCalculation({ modifier: { value: 10, unit: 'percentage' } }),
         applicability: { universal: true, traitKinds: [], traitTags: [], traits: [] },
       },
+    },
+    {
+      entityClass: 'campaign_library_maneuver',
+      section: 'maneuvers',
+      body: { name: 'Lantern Ward', mechanics: { defense: { unavailable: ['parry'] } } },
     },
   ] as const)(
     'matches REST create/patch/delete authorization for $section',
@@ -197,6 +203,10 @@ describe('library classes through /sync/operations', () => {
         }),
       ).toMatchObject({ status: 'applied' });
       expect((await library(owner.accessToken, campaignId))[section]).toEqual(initialRows);
+      const tombstones = (await pull(owner.accessToken, entityClass, created.newRevision)).changes;
+      expect(tombstones).toContainEqual(
+        expect.objectContaining({ entityClass, entityId: id, command: 'delete' }),
+      );
     },
   );
 

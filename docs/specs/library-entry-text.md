@@ -116,6 +116,10 @@ Three rules keep a mark true:
   as printed, including alternatives and qualifications. One line, up to 2,000
   characters; no rule interprets it. Neither this line nor `Class: Resisted`
   supplies a value for the other.
+- Campaign maneuvers use the same editor. `Movement: Step` records a step and
+  `Defenses: No Parry` removes Parry without adding a defense the character
+  cannot use. Eligibility and procedure guidance describe decisions to be
+  made at the table, not text that changes a roll.
 - A **When** line's situation is what the player switches in play, under the same words.
   Only a change "to the time" is listed as shown only.
 - An enchantment without at least Power 15 says that it needs it, and lists what it would
@@ -140,8 +144,28 @@ stored as `notes`; every other category uses `description`. `UNPRINTED_FIELDS`
 | `bonusParts.ts`, `skillParts.ts`, `procedures/marks.ts`, `races/marks.ts` | Breakdowns shared by several lines. |
 | `effects.ts`, `activeEffects.ts`, `enchantments.ts` | Gives, Lasts, Grants, With other, Fits and Level. |
 | `races.ts`, `races/` | Race parts, lenses, and variants written as differences. |
+| `maneuvers.ts` | Movement and direction, attack and defense limits, retreat, eligibility, procedures, and variant differences. |
 | `spells.ts`, `techniques.ts`, `styles.ts`, `languages.ts`, `sources.ts` | The remaining categories. |
 | `../ruleText.ts` | Readers and writers for skill defaults, prerequisites, trait cost and attacks. |
+
+### Maneuvers
+
+Write `Movement: Step`, `Action: No attack`, `Defenses: No Parry`, and
+`Retreat: No retreat` to record those limits. `Movement: Two Steps` permits two
+Steps, not unrestricted movement. Defenses remove named defenses
+from the otherwise-legal choices; an allowance such as `Dodge or Block` is not
+a prohibition and is refused. An omitted Retreat line does not make retreat
+legal. `Eligibility` and procedure instructions are plain table guidance.
+
+A `Procedure` line starts with timing and action, then any order, target or
+inputs, and ends with the table instruction after ` — `. A variant starts with
+its name; indented Movement, Action, Defenses, Retreat and Procedure rows
+describe only its differences. The in-app line reference gives examples.
+
+Standard maneuvers and enabled published options are read-only in the Maneuvers
+category. Campaign entries use the same editor and access actions as other
+categories. A guidance-only campaign definition can be declared; a
+**Reference only** entry cannot.
 
 ## Rules that stay YAML
 

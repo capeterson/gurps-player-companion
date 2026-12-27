@@ -1,17 +1,18 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatDamageDice } from '../../../../../shared/constants/damage.ts';
-import { characterCombatAdjustments } from '../../../../../shared/domain/combatAdjustments.ts';
+import {
+  capAttackTarget,
+  characterCombatAdjustments,
+} from '../../../../../shared/domain/combatAdjustments.ts';
 import { parseDamageSpec } from '../../../../../shared/domain/damageParse.ts';
 import { resolveWeaponSkill, skillDisplayName } from '../../../../../shared/domain/defenseCalc.ts';
 import {
-  DUAL_WEAPON_ATTACK_PENALTY,
   DUAL_WEAPON_TARGET_DEFENSE_PENALTY,
-  OFF_HAND_PENALTY,
   canPick,
   hasAmbidexterity,
-  hasOffHandWeaponTraining,
 } from '../../../../../shared/domain/dualWeaponAttack.ts';
 import { availableEquipment } from '../../../../../shared/domain/inventoryAvailability.ts';
+import { maneuverIdentity } from '../../../../../shared/domain/maneuvers.ts';
 import { formatRangedRange } from '../../../../../shared/domain/rangedRange.ts';
 import { canGainLevel } from '../../../../../shared/domain/rollSituations.ts';
 import { weaponStrengthKind } from '../../../../../shared/domain/weaponDamage.ts';
@@ -26,7 +27,13 @@ import { mechanicsUnavailableReason } from '../../mechanicsUnavailableReason.ts'
 import type { EffectAwareCharacterDetail as CharacterDetail } from '../../useCharacterDetail.ts';
 import type { RollRequest } from '../rollTypes.ts';
 import { useDualWeapon } from './DualWeaponContext.tsx';
-import { attackLine, attackNumbers, damageLinesFor, skillCandidatesOf } from './attackLine.ts';
+import {
+  attackLine,
+  attackNumbers,
+  damageLinesFor,
+  dualWeaponModifiers,
+  skillCandidatesOf,
+} from './attackLine.ts';
 import {
   type AttackSort,
   type AttackTablePreferences,
@@ -98,6 +105,10 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
   }
 
   const state = characterCombatAdjustments(character);
+  const declaration = maneuverIdentity(
+    character.combat?.maneuver,
+    character.combat?.maneuverSelection,
+  );
   const weapons = availableEquipment(character.inventory).filter((i) => i.weaponData != null);
   const effectsKnown = character.libraryEffectsKnown !== false;
   const skillCandidates = skillCandidatesOf(character);
@@ -195,6 +206,13 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
   }
 
   const dual = useDualWeapon();
+  const openPair = useRef<typeof dual.state | null>(null);
+  useLayoutEffect(() => {
+    openPair.current = dual.state;
+    return () => {
+      openPair.current = null;
+    };
+  }, [dual.state]);
   const ambidextrous = hasAmbidexterity(character.traits ?? []);
   const dualKey = (weaponId: string, modeKey: string | undefined) =>
     `${weaponId}|${modeKey ?? 'primary'}`;
@@ -212,11 +230,14 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
       const tooStrong =
         mode &&
         weaponStrengthKind(mode) === 'bow' &&
-        (mode.weaponSt ?? mode.stRequired ?? 0) > state.strength(character.derived.effectiveSt);
-      if (tooStrong) return [];
+        (mode.weaponSt ?? mode.stRequired ?? 0) > character.derived.effectiveSt;
+      if (tooStrong || state.attack({ ranged: !!mode?.ranged, bulk: mode?.ranged?.bulk }).reason)
+        return [];
       return [
         {
           key: dualKey(weapon.id, line.modeKey),
+          itemId: weapon.id,
+          lineKey: line.key,
           label: `${weapon.name}${line.modeName ? ` ${line.modeName}` : ''}`,
           skill: resolution.name,
         },
@@ -230,15 +251,13 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
   useEffect(() => {
     if (unavailablePick) dual.pick(unavailablePick);
   }, [dual.pick, unavailablePick]);
-  // All-Out Attack waives the Dual-Weapon -4 (MA83); the foe's -1 to defend remains.
-  const dualPenalty = state.maneuver === 'all_out_attack' ? 0 : DUAL_WEAPON_ATTACK_PENALTY;
   const dualLabel = (key: string) => dualLines.find((line) => line.key === key)?.label ?? '';
   const dualStatus =
     dual.state.picks.length === 0
       ? 'Choose two attacks.'
       : dual.state.picks.length === 1
         ? 'Choose one more attack.'
-        : `${dualLabel(dual.state.picks[0] ?? '')} and ${dualLabel(dual.state.picks[1] ?? '')}: ${dualPenalty ? `${dualPenalty} each` : 'no −4 under All-Out Attack'}; the foe defends at ${DUAL_WEAPON_TARGET_DEFENSE_PENALTY}. Clear one to choose another.`;
+        : `${dualLabel(dual.state.picks[0] ?? '')} and ${dualLabel(dual.state.picks[1] ?? '')}. Against the same foe, both attacks give ${DUAL_WEAPON_TARGET_DEFENSE_PENALTY} to defend.`;
   const needsOffHand = dual.state.active && dual.state.picks.length === 2 && !ambidextrous;
 
   const toolbar = (
@@ -419,6 +438,10 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                     accuracyEffects,
                     accuracy,
                     bowTooStrong,
+                    blocked,
+                    maneuverSkill,
+                    maneuverDamage,
+                    damageAtWeaponLimit,
                     target,
                     resolved,
                     divisor: effectiveDivisor,
@@ -438,17 +461,23 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                     dual.state.active &&
                     firstOfLine &&
                     dualLines.some((entry) => entry.key === rowDualKey);
-                  const offHandPenalty =
-                    dualPicked &&
-                    !ambidextrous &&
-                    dual.state.offHand === rowDualKey &&
-                    resolution.kind === 'matched' &&
-                    !hasOffHandWeaponTraining(character.traits ?? [], resolution.name);
-                  const dualAdjustment = dualPicked
-                    ? dualPenalty + (offHandPenalty ? OFF_HAND_PENALTY : 0)
-                    : 0;
-                  const shownTarget =
-                    finalTarget > 0 || dualPicked ? finalTarget + dualAdjustment : finalTarget;
+                  const offHand = dual.state.offHand === rowDualKey;
+                  const { techniquePenalty: dualPenalty, offHandPenalty } =
+                    dualPicked && resolution.kind === 'matched'
+                      ? dualWeaponModifiers(character, resolution, offHand)
+                      : { techniquePenalty: 0, offHandPenalty: 0 };
+                  const dualAdjustment = dualPenalty + offHandPenalty;
+                  const partner = dualPicked
+                    ? dualLines.find(
+                        (entry) => entry.key !== rowDualKey && dual.state.picks.includes(entry.key),
+                      )
+                    : undefined;
+                  const incompletePair =
+                    dualPicked && (!partner || (needsOffHand && !dual.state.offHand));
+                  const shownTarget = capAttackTarget(
+                    finalTarget + dualAdjustment,
+                    attack.skillCap,
+                  );
                   const finalDice = resolved?.dice ?? null;
                   const dice = finalDice ? formatDamageDice(finalDice) : null;
                   const divisor = effectiveDivisor ? ` (${effectiveDivisor})` : '';
@@ -462,14 +491,25 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                       weaponEffects: attackEffects,
                       finalValue: finalTarget,
                     };
-                    if (stPenalty > 0 || hasModifierEffects(attackBreakdown)) {
+                    if (
+                      stPenalty > 0 ||
+                      maneuverSkill !== 0 ||
+                      attack.skillCap !== undefined ||
+                      hasModifierEffects(attackBreakdown)
+                    ) {
                       modifierSections.push({
                         title: 'Attack',
-                        ...(stPenalty > 0
-                          ? {
-                              note: `${resolution.level} − ${stPenalty} ST (B270)`,
-                            }
-                          : {}),
+                        note: [
+                          stPenalty > 0 ? `${resolution.level} − ${stPenalty} ST (B270)` : null,
+                          maneuverSkill
+                            ? `${formatSigned(maneuverSkill)} ${state.declaration.label ?? 'Maneuver'}`
+                            : null,
+                          attack.skillCap === undefined
+                            ? null
+                            : `Final skill cannot exceed ${attack.skillCap}`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · '),
                         breakdown: attackBreakdown,
                       });
                     }
@@ -491,10 +531,10 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                           <li>
                             {dualPenalty
                               ? `${dualPenalty} Dual-Weapon Attack (MA83)`
-                              : 'No Dual-Weapon penalty under All-Out Attack (MA83)'}
+                              : 'Trained Dual-Weapon Attack at full skill (MA83)'}
                           </li>
-                          {offHandPenalty && <li>{OFF_HAND_PENALTY} Off hand (B14, MA83)</li>}
-                          <li>Foe defends at {DUAL_WEAPON_TARGET_DEFENSE_PENALTY} (MA83)</li>
+                          {offHandPenalty !== 0 && <li>{offHandPenalty} Off hand (B14, MA83)</li>}
+                          <li>Same foe: {DUAL_WEAPON_TARGET_DEFENSE_PENALTY} to defend (B417)</li>
                         </ul>
                       ),
                       breakdown: {
@@ -504,14 +544,28 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                       },
                     });
                   }
-                  if (resolved && finalDice && damageEffects.length > 0) {
+                  if (
+                    resolved &&
+                    finalDice &&
+                    (damageEffects.length > 0 || maneuverDamage !== 0 || damageAtWeaponLimit)
+                  ) {
                     modifierSections.push({
                       title: 'Damage',
+                      ...(maneuverDamage
+                        ? {
+                            note: `${formatSigned(maneuverDamage)} ${state.declaration.label ?? 'Maneuver'}`,
+                          }
+                        : {}),
                       breakdown: {
-                        baseLabel: 'Parsed damage',
+                        baseLabel: damageAtWeaponLimit
+                          ? 'Damage at weapon ST limit'
+                          : 'Parsed damage',
                         baseValue: formatDamageDice({
                           ...resolved.unconvertedDice,
-                          adds: resolved.unconvertedDice.adds - effectTotal(damageEffects),
+                          adds:
+                            resolved.unconvertedDice.adds -
+                            effectTotal(damageEffects) -
+                            maneuverDamage,
                         }),
                         weaponEffects: damageEffects,
                         finalValue: formatDamageDice(finalDice),
@@ -583,7 +637,9 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                         className={`${CELL} ${rule} max-sm:col-span-2 max-sm:col-start-1 max-sm:pl-3 ${lineRow}`}
                       >
                         {showSkill &&
-                          (resolution.kind === 'matched' ? (
+                          (blocked ? (
+                            <p className="px-1.5 py-1.5 text-xs text-muted">{blocked}</p>
+                          ) : resolution.kind === 'matched' ? (
                             <div className="flex items-center gap-1">
                               {dualSelectable && (
                                 <input
@@ -598,7 +654,7 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                               <button
                                 type="button"
                                 className="btn btn-ghost btn-sm h-auto min-h-7 min-w-0 flex-1 flex-nowrap justify-between gap-1.5 px-1.5 py-0 max-sm:px-1 text-left font-normal"
-                                disabled={bowTooStrong}
+                                disabled={bowTooStrong || incompletePair}
                                 onClick={() =>
                                   openRoll({
                                     label: dualPicked
@@ -606,9 +662,25 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                                       : attackLabel,
                                     baseTarget: shownTarget,
                                     attack,
+                                    maneuverIdentity: declaration,
                                     carries: `${w.id}:${line.key}`,
+                                    ...(partner
+                                      ? { isCurrent: () => openPair.current === dual.state }
+                                      : {}),
                                     from: (detail) =>
-                                      attackNumbers(detail, w.id, line.key, index, dualAdjustment),
+                                      attackNumbers(
+                                        detail,
+                                        w.id,
+                                        line.key,
+                                        index,
+                                        partner
+                                          ? {
+                                              offHand,
+                                              partner,
+                                              handDeclared: dual.state.offHand !== null,
+                                            }
+                                          : undefined,
+                                      ),
                                   })
                                 }
                               >
@@ -642,6 +714,7 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                                       label: `${skillDisplayName(skill.name, skill.specialization)}${line.modeName ? ` · ${line.modeName}` : ''}`,
                                       baseTarget: null,
                                       attack,
+                                      maneuverIdentity: declaration,
                                       carries: `${w.id}:${line.key}`,
                                       from: (detail) =>
                                         attackNumbers(detail, w.id, line.key, index),
@@ -668,7 +741,7 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                       <td
                         className={`${CELL} ${rule} text-right whitespace-nowrap max-sm:col-start-3 ${lineRow}`}
                       >
-                        {resolved && finalDice && damage ? (
+                        {resolved && finalDice && damage && !blocked && !bowTooStrong ? (
                           <button
                             type="button"
                             className="btn btn-sm num h-7 min-h-7 px-2 text-base font-bold"
@@ -680,6 +753,7 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                                   : `${w.name} damage`,
                                 baseTarget: 0,
                                 damage,
+                                maneuverIdentity: declaration,
                                 carries: `${w.id}:${line.key}`,
                                 from: (detail) => attackNumbers(detail, w.id, line.key, index),
                               })
@@ -695,7 +769,7 @@ function AttackTable({ character, openRoll, loadoutMenu }: AttacksCardProps) {
                           </button>
                         ) : (
                           <span className="inline-block py-1.5 text-xs whitespace-normal text-base-content/70">
-                            {mode?.raw ?? line.damage ?? '—'}
+                            {dice ?? mode?.raw ?? line.damage ?? '—'}
                           </span>
                         )}
                         {resolved && damageEffects.length > 0 && (

@@ -17,6 +17,13 @@ import {
   librarySourceOut,
   librarySourceUpdate,
 } from '../../shared/schemas/libraryMetadata.ts';
+import {
+  type LibraryManeuverCreate,
+  type LibraryManeuverOut,
+  libraryManeuverCreate,
+  libraryManeuverOut,
+  libraryManeuverUpdate,
+} from '../../shared/schemas/maneuver.ts';
 import { libraryRaceCreate, libraryRaceOut, libraryRaceUpdate } from '../../shared/schemas/race.ts';
 import { campaignLibraryModifiers, campaignLibrarySources } from '../db/schema.ts';
 import { campaignLibraryRaces } from '../db/schema.ts';
@@ -96,6 +103,7 @@ import {
   campaignLibraryEnchantments,
   campaignLibraryItems,
   campaignLibraryLanguages,
+  campaignLibraryManeuvers,
   campaignLibrarySkills,
   campaignLibrarySpells,
   campaignLibraryStyles,
@@ -124,19 +132,7 @@ export interface LibraryEntityConfig<
   /** Singular label used in 404 messages: `"<entityLabel> not found"`. */
   readonly entityLabel: string;
   /** Key into the YAML doc's `library` object and the import-result payload. */
-  readonly yamlKey:
-    | 'traits'
-    | 'skills'
-    | 'spells'
-    | 'items'
-    | 'languages'
-    | 'techniques'
-    | 'styles'
-    | 'enchantments'
-    | 'activeEffects'
-    | 'races'
-    | 'sources'
-    | 'modifiers';
+  readonly yamlKey: LibrarySectionKey;
   readonly table: TTable;
   /** List ordering for `GET /campaigns/{id}/library`. */
   readonly orderBy: readonly SQL[];
@@ -1010,6 +1006,58 @@ export const raceEntity: LibraryEntityConfig<
     ),
 };
 
+function maneuverValues(body: LibraryManeuverCreate) {
+  return {
+    ...body,
+    ...libraryMetadataValues(body),
+    description: body.description ?? null,
+    source: body.source ?? null,
+    eligibility: body.eligibility ?? null,
+    mechanics: body.mechanics ?? null,
+    procedures: body.procedures ?? null,
+    variants: body.variants ?? null,
+  };
+}
+
+export const maneuverEntity: LibraryEntityConfig<
+  typeof campaignLibraryManeuvers,
+  LibraryManeuverCreate,
+  z.infer<typeof libraryManeuverUpdate>,
+  LibraryManeuverOut,
+  'maneuverId'
+> = {
+  pathSegment: 'maneuvers',
+  paramName: 'maneuverId',
+  entityLabel: 'maneuver',
+  yamlKey: 'maneuvers',
+  table: campaignLibraryManeuvers,
+  orderBy: [asc(campaignLibraryManeuvers.name)],
+  createSchema: libraryManeuverCreate,
+  updateSchema: libraryManeuverUpdate,
+  outSchema: libraryManeuverOut,
+  summaries: {
+    post: 'Add a library maneuver (owner only)',
+    patch: 'Update a library maneuver (owner only)',
+    delete: 'Delete a library maneuver (owner only)',
+  },
+  toOut: (row) =>
+    libraryManeuverOut.parse({
+      ...row,
+      revision: Number(row.revision),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }),
+  keyOf: libraryEntryKey,
+  toInsertValues: (campaignId, body) => ({ ...maneuverValues(body), campaignId }),
+  toUpdateValues: maneuverValues,
+  rowToCreate: (row) =>
+    libraryManeuverCreate.parse(
+      Object.fromEntries(
+        Object.keys(libraryManeuverCreate.shape).map((key) => [key, row[key as keyof typeof row]]),
+      ),
+    ),
+};
+
 /** All entity configs, in the order routes/list/export/import must process them. */
 export const sourceEntity: LibraryEntityConfig<
   typeof campaignLibrarySources,
@@ -1114,6 +1162,7 @@ export const LIBRARY_ENTITY_CONFIGS = {
   campaign_library_enchantment: enchantmentEntity,
   campaign_library_active_effect: activeEffectEntity,
   campaign_library_race: raceEntity,
+  campaign_library_maneuver: maneuverEntity,
   campaign_library_source: sourceEntity,
   campaign_library_modifier: modifierEntity,
 } as const satisfies Record<LibraryEntityClass, unknown>;

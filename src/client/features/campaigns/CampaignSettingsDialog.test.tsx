@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { normalizeHouseRuleSettings } from '../../../shared/domain/campaignRules.ts';
 import { type CampaignOut, campaignHouseRules } from '../../../shared/schemas/campaign.ts';
-import { api } from '../../lib/api.ts';
+import { ApiError, api } from '../../lib/api.ts';
 import { CampaignSettingsDialog } from './CampaignSettingsDialog.tsx';
 
 vi.mock('../../lib/api.ts', async (original) => ({
@@ -18,6 +19,7 @@ vi.mock('./CampaignInvitePanel.tsx', () => ({ CampaignInvitePanel: () => null })
 const campaign = {
   id: 'campaign',
   name: 'Campaign',
+  revision: 1,
   ownerId: 'owner',
   members: [],
   manaLevel: 'normal',
@@ -44,10 +46,10 @@ function setup(
     typeof campaignOrAvailability === 'boolean' ? campaignOrAvailability : availability;
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   const onClose = vi.fn();
-  const component = (value: CampaignOut, available = onlineAvailable) => (
+  const component = (value: CampaignOut, available = onlineAvailable, open = true) => (
     <QueryClientProvider client={client}>
       <CampaignSettingsDialog
-        open
+        open={open}
         campaign={value}
         viewerRole={viewerRole}
         onlineAvailable={available}
@@ -155,7 +157,6 @@ it('defaults to enforcing Legality Class and preserves the choice independently 
     expect.objectContaining({
       body: expect.objectContaining({
         enforceLegalityClass: true,
-        houseRules: expect.objectContaining({ ruleSet: 'j_talisar' }),
       }),
     }),
   );
@@ -191,7 +192,6 @@ it('preserves the J Talisar bundle when moving from the named set to Custom', as
       expect.objectContaining({
         method: 'PATCH',
         body: expect.objectContaining({
-          enforceAttributeCaps: true,
           houseRules: expect.objectContaining({
             ruleSet: 'custom',
             forbidAcidMagic: false,
@@ -474,3 +474,209 @@ it('shows no group gear warning when the campaign never had it on', () => {
   });
   expect(screen.queryByText(/Existing group gear will be hidden/)).not.toBeInTheDocument();
 });
+
+function revisedOptions() {
+  fireEvent.click(screen.getByRole('button', { name: 'Rules' }));
+  const options = within(screen.getByRole('group', { name: 'Combat options' }));
+  fireEvent.click(options.getByText('Revised maneuvers', { selector: 'summary' }));
+  return options;
+}
+
+it('keeps combat options independent of the named preset and clears only the chosen option', async () => {
+  const saved = {
+    ...campaign,
+    houseRules: normalizeHouseRuleSettings(
+      campaignHouseRules.parse({
+        ruleSet: 'j_talisar',
+        combatOptions: { all_out_concentrate: 'revised', ma_aim: 'martial_arts' },
+      }),
+    ),
+  };
+  vi.mocked(api).mockResolvedValue(saved);
+  const view = setup('owner', saved);
+  const options = revisedOptions();
+  const concentrate = options.getByRole('checkbox', { name: 'All-Out Concentrate' });
+  const defense = options.getByRole('combobox', { name: 'Defensive Attack' });
+  expect(concentrate).toBeChecked();
+  expect(
+    within(defense)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['Off', 'Revised (B576)', 'Martial Arts (MA100)']);
+
+  const preset = screen.getByRole('combobox', { name: 'House rule set' });
+  fireEvent.change(preset, { target: { value: 'none' } });
+  expect(concentrate).toBeChecked();
+  fireEvent.change(preset, { target: { value: 'j_talisar' } });
+  fireEvent.click(concentrate);
+  expect(concentrate).not.toBeChecked();
+  expect(preset).toHaveValue('j_talisar');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(view.onClose).toHaveBeenCalledOnce());
+  expect(api).toHaveBeenLastCalledWith(
+    '/campaigns/campaign',
+    expect.objectContaining({
+      body: {
+        expectedRevision: 1,
+        houseRules: { ...saved.houseRules, combatOptions: { ma_aim: 'martial_arts' } },
+      },
+    }),
+  );
+});
+
+it('resumes an entire mixed draft without leaking it to another campaign', async () => {
+  const view = setup();
+  const pointTarget = () => screen.getByRole('textbox', { name: 'Point target' });
+  fireEvent.change(pointTarget(), { target: { value: '275' } });
+  const options = revisedOptions();
+  fireEvent.change(options.getByRole('combobox', { name: 'Defensive Attack' }), {
+    target: { value: 'revised' },
+  });
+  expect(screen.getByText('Unsaved changes')).toBeVisible();
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Close settings' }),
+  );
+  await waitFor(() => expect(view.onClose).toHaveBeenCalledOnce());
+  view.rerender(view.component(campaign, true, false));
+  view.rerender(view.component({ ...campaign, id: 'another' }));
+  expect(pointTarget()).toHaveValue('');
+  expect(revisedOptions().getByRole('combobox', { name: 'Defensive Attack' })).toHaveValue('');
+  view.rerender(view.component(campaign, true, false));
+  view.rerender(view.component(campaign));
+  expect(pointTarget()).toHaveValue('275');
+  expect(revisedOptions().getByRole('combobox', { name: 'Defensive Attack' })).toHaveValue(
+    'revised',
+  );
+  expect(api).not.toHaveBeenCalled();
+});
+
+it('reviews ordinary and combat conflicts together and preserves untouched remote changes on retry', async () => {
+  const refreshed = {
+    ...campaign,
+    revision: 2,
+    pointTarget: 300,
+    disadvantageCap: 50,
+    houseRules: normalizeHouseRuleSettings(
+      campaignHouseRules.parse({
+        ruleSet: 'j_talisar',
+        combatOptions: { defensive_attack: 'martial_arts', ma_aim: 'martial_arts' },
+      }),
+    ),
+  };
+  vi.mocked(api)
+    .mockRejectedValueOnce(new ApiError(409, 'Campaign settings changed.'))
+    .mockResolvedValueOnce(refreshed);
+  const view = setup();
+  const options = revisedOptions();
+  const defense = options.getByRole('combobox', { name: 'Defensive Attack' });
+  fireEvent.change(defense, { target: { value: 'revised' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Campaign' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Point target' }), {
+    target: { value: '275' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByText('Campaign settings changed.');
+  expect(defense).toHaveValue('revised');
+  expect(view.onClose).not.toHaveBeenCalled();
+
+  view.rerender(view.component(refreshed));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  const conflict = screen.getByRole('region', { name: 'Changed elsewhere' });
+  expect(within(conflict).getByText('Revised')).toBeVisible();
+  expect(within(conflict).getByText('Martial Arts')).toBeVisible();
+  expect(within(conflict).getByText('275')).toBeVisible();
+  expect(within(conflict).getByText('300')).toBeVisible();
+  const keep = within(conflict).getByRole('button', { name: 'Keep my Defensive Attack' });
+  await waitFor(() => expect(keep).toHaveFocus());
+  expect(api).toHaveBeenCalledTimes(1);
+  fireEvent.click(keep);
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(within(conflict).getByRole('button', { name: 'Keep my Point target' })).toHaveFocus(),
+  );
+  expect(api).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(conflict).getByRole('button', { name: 'Use current Point target' }));
+  expect(screen.getByRole('textbox', { name: 'Point target' })).toHaveValue('300');
+  expect(screen.getByRole('textbox', { name: 'Disadv. cap' })).toHaveValue('50');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(view.onClose).toHaveBeenCalledOnce());
+  expect(api).toHaveBeenLastCalledWith(
+    '/campaigns/campaign',
+    expect.objectContaining({
+      body: {
+        expectedRevision: 2,
+        houseRules: {
+          ...refreshed.houseRules,
+          combatOptions: { defensive_attack: 'revised', ma_aim: 'martial_arts' },
+        },
+      },
+    }),
+  );
+});
+
+it('keeps invalid raw edits until confirmed discard restores the latest campaign', async () => {
+  const initial = { ...campaign, pointTarget: 250 };
+  const view = setup('owner', initial);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Point target' }), {
+    target: { value: '25 invalid' },
+  });
+  fireEvent.change(revisedOptions().getByRole('combobox', { name: 'Defensive Attack' }), {
+    target: { value: 'revised' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+  await waitFor(() => expect(view.onClose).toHaveBeenCalledOnce());
+  view.rerender(view.component(initial, true, false));
+  view.rerender(view.component({ ...initial, pointTarget: 300, revision: 2 }));
+
+  const target = screen.getByRole('textbox', { name: 'Point target' });
+  const discard = screen.getByRole('button', { name: 'Discard changes' });
+  expect(target).toHaveValue('25 invalid');
+  fireEvent.click(discard);
+  const confirm = screen.getByRole('dialog', { name: 'Discard changes to settings for Campaign?' });
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }));
+  expect(target).toHaveValue('25 invalid');
+  fireEvent.click(discard);
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Discard changes' }));
+  await waitFor(() => expect(confirm).not.toBeVisible());
+  expect(target).toHaveValue('300');
+  expect(revisedOptions().getByRole('combobox', { name: 'Defensive Attack' })).toHaveValue('');
+  expect(api).not.toHaveBeenCalled();
+});
+
+it('does not send a patch for a semantically unchanged settings draft', async () => {
+  const initial = { ...campaign, pointTarget: 250 };
+  const view = setup('owner', initial);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Point target' }), {
+    target: { value: '0250' },
+  });
+  const defense = revisedOptions().getByRole('combobox', { name: 'Defensive Attack' });
+  fireEvent.change(defense, { target: { value: 'martial_arts' } });
+  fireEvent.change(defense, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(view.onClose).toHaveBeenCalledOnce());
+  expect(api).not.toHaveBeenCalled();
+});
+
+it.each([
+  { role: 'owner', online: false },
+  { role: 'manager', online: true },
+] as const)(
+  'shows saved combat options without allowing changes ($role, online=$online)',
+  ({ role, online }) => {
+    setup(
+      role,
+      {
+        ...campaign,
+        houseRules: campaignHouseRules.parse({ combatOptions: { defensive_attack: 'revised' } }),
+      },
+      online,
+    );
+    const options = revisedOptions();
+    const defense = options.getByRole('combobox', { name: 'Defensive Attack' });
+    expect(defense).toHaveValue('revised');
+    expect(defense).toBeDisabled();
+    expect(options.getByRole('checkbox', { name: 'All-Out Concentrate' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  },
+);

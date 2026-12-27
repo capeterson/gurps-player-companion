@@ -69,11 +69,13 @@ import {
 } from '../../shared/schemas/character.ts';
 import type { TraitEffect } from '../../shared/schemas/effects.ts';
 import type { LibraryMechanics } from '../../shared/schemas/libraryMechanics.ts';
+import type { LibraryManeuverOut, ManeuverSelection } from '../../shared/schemas/maneuver.ts';
 import {
   type EntityClass,
   type OperationCommand,
   entityClass as entityClassSchema,
 } from '../../shared/schemas/sync.ts';
+import type { LocalManeuverOperation } from '../sync/localManeuvers.ts';
 import { inferLegacyCampaignOrder, legacyReferenceFields } from './legacyCampaignDependencies.ts';
 
 /**
@@ -88,6 +90,7 @@ export interface LocalCharacter {
   id: string;
   ownerId: string;
   campaignId: string | null;
+  maneuverAssignment?: number;
   name: string;
   height: string | null;
   weight: string | null;
@@ -280,6 +283,8 @@ export interface LocalCharacterCombat {
   currentFp: number;
   conditions: string[];
   maneuver: string | null;
+  maneuverSelection?: ManeuverSelection | null;
+  maneuverWithheld?: boolean | undefined;
   posture: 'standing' | 'prone' | 'kneeling' | 'crawling' | 'sitting' | 'crouching' | 'lying';
   createdAt: string;
   updatedAt: string;
@@ -341,6 +346,7 @@ export type LocalLibraryItem = LocalLibraryRow<LibraryItemOut>;
 export type LocalLibraryRace = LocalLibraryRow<LibraryRaceOut>;
 export type LocalLibraryLanguage = LocalLibraryRow<LibraryLanguageOut>;
 export type LocalLibraryTechnique = LocalLibraryRow<LibraryTechniqueOut>;
+export type LocalLibraryManeuver = LocalLibraryRow<LibraryManeuverOut>;
 export type LocalLibraryStyle = LocalLibraryRow<LibraryStyleOut>;
 export type LocalLibraryEnchantment = LocalLibraryRow<LibraryEnchantmentOut>;
 export type LocalLibraryActiveEffect = ActiveEffectDefinitionOut;
@@ -413,6 +419,8 @@ export interface OutboxEntry {
   /** Proven campaign for a migrated create; permits replay between successive assignments. */
   localRequiredCampaignId?: string | null;
   localCampaignTransferUndo?: LocalCampaignTransferUndo[] | undefined;
+  localManeuver?: LocalManeuverOperation | undefined;
+  localManeuverAssignment?: { before: number; after: number } | undefined;
   clientOpId: string;
   entityClass: EntityClass;
   entityId: string;
@@ -563,6 +571,7 @@ export interface TombstoneRow {
   entityId: string;
   revision: number;
   deletedAt: string;
+  redacted?: true;
 }
 
 /**
@@ -726,6 +735,7 @@ class LocalDb extends Dexie {
   campaignLibraryRaces!: Table<LocalLibraryRace, string>;
   campaignLibraryLanguages!: Table<LocalLibraryLanguage, string>;
   campaignLibraryTechniques!: Table<LocalLibraryTechnique, string>;
+  campaignLibraryManeuvers!: Table<LocalLibraryManeuver, string>;
   campaignLibraryStyles!: Table<LocalLibraryStyle, string>;
   campaignLibraryEnchantments!: Table<LocalLibraryEnchantment, string>;
   campaignLibraryActiveEffects!: Table<LocalLibraryActiveEffect, string>;
@@ -741,6 +751,7 @@ class LocalDb extends Dexie {
 
   constructor() {
     super('gurps-pc-local');
+    this.version(22).stores({ campaignLibraryManeuvers: 'id, campaignId, revision' });
     // v21 backfills loadout fields added after rows were cached, in the store
     // and in queued intents, so rollback baselines are never undefined.
     this.version(21).stores({}).upgrade(normalizeLegacyLoadouts);
@@ -945,7 +956,7 @@ export async function resetLocalDb(): Promise<void> {
   dbInstance = null;
 }
 
-/** Campaign-library stores, in `LIBRARY_ENTITY_CLASSES` order. */
+/** Stores included in shared campaign-library transactions. */
 export const LIBRARY_STORE_NAMES = [
   'campaignLibrarySources',
   'campaignLibraryModifiers',
@@ -956,6 +967,7 @@ export const LIBRARY_STORE_NAMES = [
   'campaignLibraryRaces',
   'campaignLibraryLanguages',
   'campaignLibraryTechniques',
+  'campaignLibraryManeuvers',
   'campaignLibraryStyles',
   'campaignLibraryEnchantments',
   'campaignLibraryActiveEffects',
@@ -1015,6 +1027,7 @@ const STORE_BY_ENTITY_CLASS: Readonly<Record<EntityClass, keyof LocalDb | null>>
   campaign_library_race: 'campaignLibraryRaces',
   campaign_library_language: 'campaignLibraryLanguages',
   campaign_library_technique: 'campaignLibraryTechniques',
+  campaign_library_maneuver: 'campaignLibraryManeuvers',
   campaign_library_style: 'campaignLibraryStyles',
   campaign_library_enchantment: 'campaignLibraryEnchantments',
   campaign_library_active_effect: 'campaignLibraryActiveEffects',

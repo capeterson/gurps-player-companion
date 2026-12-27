@@ -15,6 +15,7 @@ import { benefitUnlocked } from '../../../shared/domain/skillProcedures.ts';
 import { adventureLogOut } from '../../../shared/schemas/adventureLog.ts';
 import { librarySkillOut, libraryTraitOut } from '../../../shared/schemas/campaignLibrary.ts';
 import { encounterOut } from '../../../shared/schemas/encounter.ts';
+import { libraryManeuverOut } from '../../../shared/schemas/maneuver.ts';
 import { parseLibraryYaml } from '../../../shared/yaml/library.ts';
 import { createApp } from '../../app.ts';
 import { signAccessToken } from '../../auth/jwt.ts';
@@ -82,12 +83,28 @@ describe('Lantern Coast standard seed', () => {
       expect(created).toBe(true);
       const [campaign] = await getDb().select().from(campaigns).where(eq(campaigns.id, campaignId));
       expect(campaign?.experimentalActiveEffects).toBe(false);
+      expect(campaign?.houseRules?.combatOptions).toEqual({
+        all_out_concentrate: 'revised',
+        ma_defensive_feint: 'martial_arts',
+      });
       const roster = await rows(campaignId);
       expect(roster).toHaveLength(6);
       expect(new Set(roster.map((row) => row.ownerId)).size).toBe(6);
       const library = await get(ownerId, `/campaigns/${campaignId}/library`);
       const librarySkills = librarySkillOut.array().parse(library.skills);
       const libraryTraits = libraryTraitOut.array().parse(library.traits);
+      const maneuvers = libraryManeuverOut.array().parse(library.maneuvers);
+      const guard = maneuvers.find(({ name }) => name === 'Lantern Guard');
+      expect(guard?.eligibility).toBe('Carrying a lit lantern; confirm this at the table.');
+      expect(guard?.mechanics).toEqual({
+        movement: { allowance: 'step' },
+        attack: { mode: 'none' },
+        defense: { unavailable: ['parry'] },
+      });
+      const signals = maneuvers.find(({ name }) => name === 'Crossing Signals');
+      expect(signals?.role).toBe('reference');
+      expect(signals?.mechanics ?? null).toBeNull();
+      expect(signals?.procedures ?? null).toBeNull();
       expect(librarySkills).toHaveLength(48);
       expect(libraryTraits).toHaveLength(30);
       expect(new Set(librarySkills.map((skill) => skill.description)).size).toBe(48);
@@ -135,6 +152,7 @@ describe('Lantern Coast standard seed', () => {
         ['items', 26],
         ['modifiers', 4],
         ['races', 3],
+        ['maneuvers', 2],
       ] as const) {
         const entries = library[section] as { name: string; description: string | null }[];
         expect(entries, section).toHaveLength(count);

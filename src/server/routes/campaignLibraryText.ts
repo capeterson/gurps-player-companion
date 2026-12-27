@@ -1,7 +1,7 @@
 /** Campaign-library entries read and written as printed lines, for agents and bulk imports. */
 import { randomUUID } from 'node:crypto';
 import { createRoute, z } from '@hono/zod-openapi';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { HTTPException } from 'hono/http-exception';
 import type { EntryContext, EntryFields } from '../../shared/domain/entryText/contract.ts';
@@ -33,11 +33,11 @@ import {
 } from '../../shared/schemas/libraryEntryText.ts';
 import { sourceImportIdentity } from '../../shared/yaml/sourceReferences.ts';
 import { requireActiveUser } from '../auth/middleware.ts';
-import { requireCampaignMember, requireCampaignOwner } from '../auth/permissions.ts';
+import { lockCampaignOwner, requireCampaignMember } from '../auth/permissions.ts';
 import { type AuditTx, withAudit } from '../db/auditContext.ts';
 import { getDb } from '../db/client.ts';
 import { isUniqueViolation } from '../db/errors.ts';
-import { campaigns } from '../db/schema.ts';
+import type { DbCampaign } from '../db/schema.ts';
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
 import {
   advanceLibraryCampaignRevision,
@@ -396,16 +396,11 @@ const SAVE_ORDER: readonly LibrarySectionKey[] = [
  */
 async function applyLibraryText(
   tx: AuditTx,
-  campaignId: string,
+  campaign: DbCampaign,
   submitted: readonly Submitted[],
 ): Promise<LibraryTextEntryResult[]> {
-  // Touching the campaign row also makes concurrent library writes wait their turn.
+  const campaignId = campaign.id;
   await advanceLibraryCampaignRevision(tx, campaignId);
-  const [campaign] = await tx
-    .select({ enforceLegalityClass: campaigns.enforceLegalityClass })
-    .from(campaigns)
-    .where(and(eq(campaigns.id, campaignId), isNull(campaigns.deletedAt)));
-  if (!campaign) throw new HTTPException(404, { message: 'Campaign not found' });
   const graph = await loadLibraryGraph(tx, campaignId);
   const { rows: allotted } = await tx.execute<{ id: string }>(
     sql`select uuidv7() as id from generate_series(1, ${submitted.length})`,
@@ -643,9 +638,9 @@ router.openapi(
     const user = c.get('user');
     const { id } = c.req.valid('param');
     const { checkOnly, entries } = c.req.valid('json');
-    await requireCampaignOwner(id, user.id);
     const outcome = await withAudit(user.id, randomUUID(), async (tx) => {
-      const results = await applyLibraryText(tx, id, entries);
+      const campaign = await lockCampaignOwner(tx, id, user.id);
+      const results = await applyLibraryText(tx, campaign, entries);
       if (
         checkOnly ||
         results.some((entry) => entry.outcome === 'refused') ||
@@ -662,7 +657,10 @@ router.openapi(
       throw error;
     });
     if (!(outcome instanceof NothingWritten)) {
-      await publishLibraryInvalidation(id);
+      await publishLibraryInvalidation(
+        id,
+        entries.some(({ section }) => section === 'maneuvers'),
+      );
       return c.json({ written: true, entries: outcome }, 200);
     }
     const refused = outcome.entries.filter((entry) => entry.outcome === 'refused').length;

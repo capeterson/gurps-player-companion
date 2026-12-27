@@ -15,6 +15,8 @@ const SEARCHED_FIELDS = [
   'tags',
   'applicability',
   'stackingPolicy',
+  'eligibility',
+  'procedures',
 ] as const;
 
 /**

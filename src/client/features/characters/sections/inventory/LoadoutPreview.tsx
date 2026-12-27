@@ -17,10 +17,15 @@ export function LoadoutThreshold({ encumbrance }: { encumbrance: EncumbranceOut 
 }
 
 function scores(
-  character: Pick<CharacterDetail, 'combat' | 'derived' | 'inventory' | 'encumbrance'>,
+  character: Pick<
+    CharacterDetail,
+    'combat' | 'derived' | 'inventory' | 'encumbrance' | 'houseRules'
+  >,
 ) {
   const { state, dodge, db } = resolveDodge(character, 'torso', 'front');
-  const move = state.movement(effectiveMove(character.derived.basicMove, character.encumbrance));
+  const move = character.combat?.maneuverWithheld
+    ? '—'
+    : state.movement(effectiveMove(character.derived.basicMove, character.encumbrance));
   return { move, dodge, db, unavailable: state.reason('dodge') };
 }
 

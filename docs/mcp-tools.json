@@ -1203,6 +1203,57 @@
     {
       "kind": "tool",
       "method": "POST",
+      "path": "/api/v1/campaigns/{id}/library/maneuvers",
+      "tool": "library_maneuver",
+      "scope": "gpc:write",
+      "destructive": false,
+      "openWorld": false,
+      "handler": "shared-openapi-handler",
+      "schemaSource": "openapi-zod-registry",
+      "resultMode": "compact-mutation-ack",
+      "parityTests": [
+        "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+        "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+      ],
+      "action": "create"
+    },
+    {
+      "kind": "tool",
+      "method": "PATCH",
+      "path": "/api/v1/campaigns/{id}/library/maneuvers/{maneuverId}",
+      "tool": "library_maneuver",
+      "scope": "gpc:write",
+      "destructive": false,
+      "openWorld": false,
+      "handler": "shared-openapi-handler",
+      "schemaSource": "openapi-zod-registry",
+      "resultMode": "compact-mutation-ack",
+      "parityTests": [
+        "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+        "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+      ],
+      "action": "update"
+    },
+    {
+      "kind": "tool",
+      "method": "DELETE",
+      "path": "/api/v1/campaigns/{id}/library/maneuvers/{maneuverId}",
+      "tool": "library_maneuver",
+      "scope": "gpc:manage",
+      "destructive": true,
+      "openWorld": false,
+      "handler": "shared-openapi-handler",
+      "schemaSource": "openapi-zod-registry",
+      "resultMode": "compact-mutation-ack",
+      "parityTests": [
+        "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+        "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+      ],
+      "action": "delete"
+    },
+    {
+      "kind": "tool",
+      "method": "POST",
       "path": "/api/v1/campaigns/{id}/library/active-effects",
       "tool": "library_active_effect",
       "scope": "gpc:write",
@@ -3440,6 +3491,9 @@
                           ],
                           "default": "custom"
                         },
+                        "combatOptions": {
+                          "$ref": "#/$defs/CampaignCombatOptions"
+                        },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
                         },
@@ -3650,6 +3704,242 @@
           }
         ],
         "$defs": {
+          "CampaignCombatOptions": {
+            "type": "object",
+            "properties": {
+              "all_out_slams": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "all_out_concentrate": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "mental_defense": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "committed_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "defensive_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "close_contact": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "restricted_firearm_dodge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ranged_feint": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "prediction_shot": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ranged_rapid_strike": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "flurry": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "feverish_defense": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "mighty_blows": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "giant_step": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "great_lunge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "heroic_charge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "rapid_recovery": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_aim": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_long_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_posture": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_evaluate": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_beat": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_ruse": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_defensive_feint": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_feint_observation": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_ready": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_move": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_move_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_stop_hit": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_cascading_waits": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_active_defenses": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_multiple_attacks": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              }
+            }
+          },
           "ErrorBody": {
             "type": "object",
             "properties": {
@@ -3717,6 +4007,9 @@
                           "custom"
                         ],
                         "default": "custom"
+                      },
+                      "combatOptions": {
+                        "$ref": "#/$defs/CampaignCombatOptions"
                       },
                       "convertDamageAddsToDice": {
                         "type": "boolean"
@@ -4043,6 +4336,9 @@
                         ],
                         "default": "custom"
                       },
+                      "combatOptions": {
+                        "$ref": "#/$defs/CampaignCombatOptions"
+                      },
                       "convertDamageAddsToDice": {
                         "type": "boolean"
                       },
@@ -4254,6 +4550,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 0
                   }
                 }
               },
@@ -4271,7 +4571,245 @@
             ],
             "additionalProperties": false
           }
-        ]
+        ],
+        "$defs": {
+          "CampaignCombatOptions": {
+            "type": "object",
+            "properties": {
+              "all_out_slams": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "all_out_concentrate": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "mental_defense": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "committed_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "defensive_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "close_contact": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "restricted_firearm_dodge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ranged_feint": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "prediction_shot": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ranged_rapid_strike": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "flurry": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "feverish_defense": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "mighty_blows": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "giant_step": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "great_lunge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "heroic_charge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "rapid_recovery": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_aim": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_long_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_posture": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_evaluate": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_beat": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_ruse": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_defensive_feint": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_feint_observation": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_ready": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_move": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_move_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_stop_hit": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_cascading_waits": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_active_defenses": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_multiple_attacks": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              }
+            }
+          }
+        }
       },
       "outputSchema": {
         "type": "object",
@@ -4795,6 +5333,9 @@
                         ],
                         "default": "custom"
                       },
+                      "combatOptions": {
+                        "$ref": "#/$defs/CampaignCombatOptions"
+                      },
                       "convertDamageAddsToDice": {
                         "type": "boolean"
                       },
@@ -5014,6 +5555,242 @@
           }
         ],
         "$defs": {
+          "CampaignCombatOptions": {
+            "type": "object",
+            "properties": {
+              "all_out_slams": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "all_out_concentrate": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "mental_defense": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "committed_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "defensive_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "close_contact": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "restricted_firearm_dodge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ranged_feint": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "prediction_shot": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ranged_rapid_strike": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "flurry": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "feverish_defense": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "mighty_blows": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "giant_step": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "great_lunge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "heroic_charge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "rapid_recovery": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_aim": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_long_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_posture": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_evaluate": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_beat": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_ruse": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_defensive_feint": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_feint_observation": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_ready": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_move": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_move_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_stop_hit": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_cascading_waits": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_active_defenses": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_multiple_attacks": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              }
+            }
+          },
           "ErrorBody": {
             "type": "object",
             "properties": {
@@ -7214,7 +7991,7 @@
     },
     {
       "name": "library_modifier",
-      "description": "create: Add one modifier to the campaign library (owner only). An enhancement or limitation that traits may buy, with its percentage or point cost and the traits it applies to. A modifier only one trait can have belongs to that trait instead. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\nupdate: Change one modifier (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.\ndelete: Delete one modifier for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.",
+      "description": "create: Add one modifier to the campaign library (owner only). An enhancement or limitation that traits may buy, with its percentage or point cost and the traits it applies to. A modifier only one trait can have belongs to that trait instead. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\nupdate: Change one modifier (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.\ndelete: Delete one modifier for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -8467,7 +9244,8 @@
                   "styles",
                   "enchantments",
                   "activeEffects",
-                  "races"
+                  "races",
+                  "maneuvers"
                 ],
                 "description": "Return only this library section; every other section is an empty array."
               },
@@ -11612,6 +12390,12 @@
                     "items": {
                       "$ref": "#/$defs/LibraryRaceOut"
                     }
+                  },
+                  "maneuvers": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/LibraryManeuverOut"
+                    }
                   }
                 },
                 "required": [
@@ -11626,7 +12410,8 @@
                   "styles",
                   "enchantments",
                   "activeEffects",
-                  "races"
+                  "races",
+                  "maneuvers"
                 ]
               }
             }
@@ -16260,6 +17045,402 @@
             ],
             "additionalProperties": false
           },
+          "LibraryManeuverOut": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "sourceId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sourceLocator": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "complete",
+                  "needs_review",
+                  "reference_only"
+                ]
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "definition",
+                  "template",
+                  "example",
+                  "reference"
+                ]
+              },
+              "preferredEdition": {
+                "type": "boolean"
+              },
+              "restricted": {
+                "type": "boolean"
+              },
+              "extraction": {
+                "$ref": "#/$defs/LibraryExtractionRecord"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "eligibility": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "mechanics": {
+                "$ref": "#/$defs/ManeuverMechanics"
+              },
+              "procedures": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/ManeuverProcedure"
+                    },
+                    "maxItems": 16
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "variants": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/ManeuverVariant"
+                    },
+                    "maxItems": 16
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "campaignId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revision": {
+                "type": "integer"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "name",
+              "id",
+              "campaignId",
+              "revision",
+              "createdAt",
+              "updatedAt"
+            ]
+          },
+          "ManeuverMechanics": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "movement": {
+                    "type": "object",
+                    "properties": {
+                      "allowance": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "step",
+                          "two_steps",
+                          "half",
+                          "full"
+                        ]
+                      },
+                      "forwardOnly": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "allowance"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "attack": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "any",
+                          "melee",
+                          "ranged",
+                          "move_and_attack",
+                          "table"
+                        ]
+                      },
+                      "skillBonus": {
+                        "type": "integer",
+                        "minimum": -20,
+                        "maximum": 20
+                      },
+                      "swingThrustBonus": {
+                        "type": "string",
+                        "enum": [
+                          "all_out_strong",
+                          "committed_strong",
+                          "defensive"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "defense": {
+                    "type": "object",
+                    "properties": {
+                      "unavailable": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "dodge",
+                            "parry",
+                            "block"
+                          ]
+                        },
+                        "maxItems": 3
+                      },
+                      "bonus": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "dodge",
+                              "parry",
+                              "block"
+                            ]
+                          },
+                          "amount": {
+                            "type": "integer",
+                            "minimum": -20,
+                            "maximum": 20
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "amount"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "penalty": {
+                        "type": "integer",
+                        "minimum": -20,
+                        "maximum": 0
+                      },
+                      "retreat": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "not_attacking_source",
+                          "parry_not_attacking_source",
+                          "committed_attack",
+                          "expanded_move_and_attack",
+                          "table"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ManeuverProcedure": {
+            "type": "object",
+            "properties": {
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "declaration",
+                  "action",
+                  "defense",
+                  "carryover",
+                  "trigger"
+                ]
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "choose",
+                  "move",
+                  "attack",
+                  "defend",
+                  "contest",
+                  "roll",
+                  "ready",
+                  "spend",
+                  "convert",
+                  "resolve"
+                ]
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "next",
+                  "simultaneous",
+                  "substitution",
+                  "on_success",
+                  "on_failure"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "enum": [
+                  "same",
+                  "first",
+                  "different",
+                  "chosen"
+                ]
+              },
+              "inputs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "limb",
+                    "weapon",
+                    "mode",
+                    "skill",
+                    "training",
+                    "target",
+                    "range",
+                    "posture",
+                    "terrain",
+                    "outcome",
+                    "history",
+                    "fatigue"
+                  ]
+                },
+                "maxItems": 12
+              },
+              "guidance": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "phase",
+              "operation",
+              "guidance"
+            ],
+            "additionalProperties": false
+          },
+          "ManeuverVariant": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "mechanics": {
+                "$ref": "#/$defs/ManeuverMechanics"
+              },
+              "procedures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ManeuverProcedure"
+                },
+                "maxItems": 16
+              }
+            },
+            "required": [
+              "key",
+              "name"
+            ],
+            "additionalProperties": false
+          },
           "ErrorBody": {
             "type": "object",
             "properties": {
@@ -16412,7 +17593,8 @@
                         "styles",
                         "enchantments",
                         "activeEffects",
-                        "races"
+                        "races",
+                        "maneuvers"
                       ]
                     },
                     "lines": {
@@ -16446,7 +17628,8 @@
                                 "styles",
                                 "enchantments",
                                 "activeEffects",
-                                "races"
+                                "races",
+                                "maneuvers"
                               ]
                             },
                             "description": "Kinds of entry this line may name. A name must exist or be quoted."
@@ -16583,7 +17766,8 @@
                   "styles",
                   "enchantments",
                   "activeEffects",
-                  "races"
+                  "races",
+                  "maneuvers"
                 ],
                 "description": "Only this kind of entry."
               },
@@ -16729,7 +17913,8 @@
                         "styles",
                         "enchantments",
                         "activeEffects",
-                        "races"
+                        "races",
+                        "maneuvers"
                       ]
                     },
                     "id": {
@@ -16867,7 +18052,8 @@
                         "styles",
                         "enchantments",
                         "activeEffects",
-                        "races"
+                        "races",
+                        "maneuvers"
                       ]
                     },
                     "text": {
@@ -17040,7 +18226,8 @@
                   "styles",
                   "enchantments",
                   "activeEffects",
-                  "races"
+                  "races",
+                  "maneuvers"
                 ]
               },
               "name": {
@@ -19641,7 +20828,7 @@
     },
     {
       "name": "library_trait",
-      "description": "create: Add one trait to the campaign library (owner only). An advantage, disadvantage, perk, quirk, language or cultural familiarity: its point cost, the bonuses it gives, and its own modifiers and variants. Anything not expressed as an effect is description only and changes no numbers. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same type, name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one trait for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one trait (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its type, key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Copies on characters pick up new rules, but keep the points already paid.",
+      "description": "create: Add one trait to the campaign library (owner only). An advantage, disadvantage, perk, quirk, language or cultural familiarity: its point cost, the bonuses it gives, and its own modifiers and variants. Anything not expressed as an effect is description only and changes no numbers. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same type, name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one trait for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one trait (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its type, key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Copies on characters pick up new rules, but keep the points already paid.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -21448,7 +22635,7 @@
     },
     {
       "name": "library_skill",
-      "description": "create: Add one skill to the campaign library (owner only). A skill: attribute and difficulty, specialties, tech level, defaults, prerequisites, bonuses and situational modifiers. defaults null means not recorded; an empty list means the skill has none. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one skill for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one skill (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Copies on characters pick up new rules, but keep the points already paid.",
+      "description": "create: Add one skill to the campaign library (owner only). A skill: attribute and difficulty, specialties, tech level, defaults, prerequisites, bonuses and situational modifiers. defaults null means not recorded; an empty list means the skill has none. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one skill for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one skill (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Copies on characters pick up new rules, but keep the points already paid.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -24560,7 +25747,7 @@
     },
     {
       "name": "library_spell",
-      "description": "create: Add one spell to the campaign library (owner only). A spell: college, class, difficulty, costs, times, prerequisites. Prerequisites are shown to players, not enforced. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one spell for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one spell (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+      "description": "create: Add one spell to the campaign library (owner only). A spell: college, class, difficulty, costs, times, prerequisites. Prerequisites are shown to players, not enforced. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one spell for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one spell (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -25243,7 +26430,7 @@
     },
     {
       "name": "library_item",
-      "description": "create: Add one item to the campaign library (owner only). Equipment: price, weight, and what makes it armor, a weapon, a shield, a container or a power item. An item is only what its data says, so a sword without attacks is just gear. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one item for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one item (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+      "description": "create: Add one item to the campaign library (owner only). Equipment: price, weight, and what makes it armor, a weapon, a shield, a container or a power item. An item is only what its data says, so a sword without attacks is just gear. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one item for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one item (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -28998,7 +30185,7 @@
     },
     {
       "name": "library_race",
-      "description": "create: Add one race to the campaign library (owner only). A racial template or a lens: point cost, attribute changes, traits, skills, variants and other forms. Its traits and skills are written out in the entry; they are not links to library entries. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same type, name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\nupdate: Change one race (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its type, key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.\ndelete: Delete one race for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.",
+      "description": "create: Add one race to the campaign library (owner only). A racial template or a lens: point cost, attribute changes, traits, skills, variants and other forms. Its traits and skills are written out in the entry; they are not links to library entries. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same type, name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\nupdate: Change one race (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its type, key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.\ndelete: Delete one race for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -30855,8 +32042,808 @@
       "schemaSource": "openapi-zod-registry"
     },
     {
+      "name": "library_maneuver",
+      "description": "create: Add one maneuver to the campaign library (owner only). A campaign maneuver with optional choices, bounded movement, attack and defense rules, and ordered procedures for decisions at the table. Citations, eligibility notes and procedure text do not activate rules or change roll numbers. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\nupdate: Change one maneuver (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Renaming alone does not change its key. Already accepted declarations keep their saved rules while the character can still access them.\ndelete: Delete one maneuver for good (owner only). The deleted definition cannot be chosen again. Already accepted declarations retain their saved rules where the viewer still has access. Delete only what the user named. To hide an entry from players, restrict it instead.",
+      "inputSchema": {
+        "type": "object",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "create"
+              },
+              "path": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              "body": {
+                "$ref": "#/$defs/LibraryManeuverCreate"
+              },
+              "idempotencyKey": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Stable mutation retry key. Reuse only with identical input."
+              }
+            },
+            "required": [
+              "action",
+              "path",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "update"
+              },
+              "path": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maneuverId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "id",
+                  "maneuverId"
+                ],
+                "additionalProperties": false
+              },
+              "body": {
+                "$ref": "#/$defs/LibraryManeuverUpdate"
+              },
+              "idempotencyKey": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Stable mutation retry key. Reuse only with identical input."
+              }
+            },
+            "required": [
+              "action",
+              "path",
+              "body"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "delete"
+              },
+              "path": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maneuverId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "id",
+                  "maneuverId"
+                ],
+                "additionalProperties": false
+              },
+              "idempotencyKey": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Stable mutation retry key. Reuse only with identical input."
+              }
+            },
+            "required": [
+              "action",
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "$defs": {
+          "LibraryManeuverCreate": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "sourceId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sourceLocator": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "complete",
+                  "needs_review",
+                  "reference_only"
+                ]
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "definition",
+                  "template",
+                  "example",
+                  "reference"
+                ]
+              },
+              "preferredEdition": {
+                "type": "boolean"
+              },
+              "restricted": {
+                "type": "boolean"
+              },
+              "extraction": {
+                "$ref": "#/$defs/LibraryExtractionRecord"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "eligibility": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "mechanics": {
+                "$ref": "#/$defs/ManeuverMechanics"
+              },
+              "procedures": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/ManeuverProcedure"
+                    },
+                    "maxItems": 16
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "variants": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/ManeuverVariant"
+                    },
+                    "maxItems": 16
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "LibraryExtractionRecord": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "rawText": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "reviewNotes": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "locator": {
+                    "type": "string",
+                    "maxLength": 240
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ManeuverMechanics": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "movement": {
+                    "type": "object",
+                    "properties": {
+                      "allowance": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "step",
+                          "two_steps",
+                          "half",
+                          "full"
+                        ]
+                      },
+                      "forwardOnly": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "allowance"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "attack": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "any",
+                          "melee",
+                          "ranged",
+                          "move_and_attack",
+                          "table"
+                        ]
+                      },
+                      "skillBonus": {
+                        "type": "integer",
+                        "minimum": -20,
+                        "maximum": 20
+                      },
+                      "swingThrustBonus": {
+                        "type": "string",
+                        "enum": [
+                          "all_out_strong",
+                          "committed_strong",
+                          "defensive"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "defense": {
+                    "type": "object",
+                    "properties": {
+                      "unavailable": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "dodge",
+                            "parry",
+                            "block"
+                          ]
+                        },
+                        "maxItems": 3
+                      },
+                      "bonus": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "dodge",
+                              "parry",
+                              "block"
+                            ]
+                          },
+                          "amount": {
+                            "type": "integer",
+                            "minimum": -20,
+                            "maximum": 20
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "amount"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "penalty": {
+                        "type": "integer",
+                        "minimum": -20,
+                        "maximum": 0
+                      },
+                      "retreat": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "not_attacking_source",
+                          "parry_not_attacking_source",
+                          "committed_attack",
+                          "expanded_move_and_attack",
+                          "table"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ManeuverProcedure": {
+            "type": "object",
+            "properties": {
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "declaration",
+                  "action",
+                  "defense",
+                  "carryover",
+                  "trigger"
+                ]
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "choose",
+                  "move",
+                  "attack",
+                  "defend",
+                  "contest",
+                  "roll",
+                  "ready",
+                  "spend",
+                  "convert",
+                  "resolve"
+                ]
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "next",
+                  "simultaneous",
+                  "substitution",
+                  "on_success",
+                  "on_failure"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "enum": [
+                  "same",
+                  "first",
+                  "different",
+                  "chosen"
+                ]
+              },
+              "inputs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "limb",
+                    "weapon",
+                    "mode",
+                    "skill",
+                    "training",
+                    "target",
+                    "range",
+                    "posture",
+                    "terrain",
+                    "outcome",
+                    "history",
+                    "fatigue"
+                  ]
+                },
+                "maxItems": 12
+              },
+              "guidance": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "phase",
+              "operation",
+              "guidance"
+            ],
+            "additionalProperties": false
+          },
+          "ManeuverVariant": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "mechanics": {
+                "$ref": "#/$defs/ManeuverMechanics"
+              },
+              "procedures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ManeuverProcedure"
+                },
+                "maxItems": 16
+              }
+            },
+            "required": [
+              "key",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "LibraryManeuverUpdate": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "sourceId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sourceLocator": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 240
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "complete",
+                  "needs_review",
+                  "reference_only"
+                ]
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "definition",
+                  "template",
+                  "example",
+                  "reference"
+                ]
+              },
+              "preferredEdition": {
+                "type": "boolean"
+              },
+              "restricted": {
+                "type": "boolean"
+              },
+              "extraction": {
+                "$ref": "#/$defs/LibraryExtractionRecord"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "eligibility": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "mechanics": {
+                "$ref": "#/$defs/ManeuverMechanics"
+              },
+              "procedures": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/ManeuverProcedure"
+                    },
+                    "maxItems": 16
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "variants": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/ManeuverVariant"
+                    },
+                    "maxItems": 16
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {}
+        },
+        "required": [
+          "status",
+          "contentType",
+          "body"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "status": {
+                "type": "integer",
+                "minimum": 200,
+                "maximum": 299
+              },
+              "contentType": {
+                "const": "application/json"
+              },
+              "body": {
+                "type": "object",
+                "properties": {
+                  "acknowledged": {
+                    "const": true,
+                    "description": "The delegated mutation committed successfully."
+                  },
+                  "resourceId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The most specific affected resource id, when one is available."
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The affected resource revision, when the REST result exposes one."
+                  }
+                },
+                "required": [
+                  "acknowledged"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "status": {
+                "type": "integer",
+                "minimum": 400,
+                "maximum": 599
+              },
+              "body": {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "actions": [
+          {
+            "action": "create",
+            "requiredScope": "gpc:write",
+            "operation": "POST /api/v1/campaigns/{id}/library/maneuvers",
+            "resultMode": "compact-mutation-ack"
+          },
+          {
+            "action": "update",
+            "requiredScope": "gpc:write",
+            "operation": "PATCH /api/v1/campaigns/{id}/library/maneuvers/{maneuverId}",
+            "resultMode": "compact-mutation-ack"
+          },
+          {
+            "action": "delete",
+            "requiredScope": "gpc:manage",
+            "operation": "DELETE /api/v1/campaigns/{id}/library/maneuvers/{maneuverId}",
+            "resultMode": "compact-mutation-ack"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "action": "create",
+          "operation": "POST /api/v1/campaigns/{id}/library/maneuvers",
+          "scope": "gpc:write",
+          "destructive": false,
+          "resultMode": "compact-mutation-ack",
+          "parityTests": [
+            "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+            "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+          ]
+        },
+        {
+          "action": "update",
+          "operation": "PATCH /api/v1/campaigns/{id}/library/maneuvers/{maneuverId}",
+          "scope": "gpc:write",
+          "destructive": false,
+          "resultMode": "compact-mutation-ack",
+          "parityTests": [
+            "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+            "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+          ]
+        },
+        {
+          "action": "delete",
+          "operation": "DELETE /api/v1/campaigns/{id}/library/maneuvers/{maneuverId}",
+          "scope": "gpc:manage",
+          "destructive": true,
+          "resultMode": "compact-mutation-ack",
+          "parityTests": [
+            "src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential",
+            "src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope"
+          ]
+        }
+      ],
+      "handler": "shared-openapi-handler",
+      "schemaSource": "openapi-zod-registry"
+    },
+    {
       "name": "library_active_effect",
-      "description": "create: Add one active effect to the campaign library (owner only). A temporary effect that can be put on a character, such as a spell or condition, with its bonuses, duration and stacking. It needs the campaign’s active effects setting to change numbers. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one active effect for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one active effect (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+      "description": "create: Add one active effect to the campaign library (owner only). A temporary effect that can be put on a character, such as a spell or condition, with its bonuses, duration and stacking. It needs the campaign’s active effects setting to change numbers. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one active effect for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one active effect (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -31993,7 +33980,7 @@
     },
     {
       "name": "library_enchantment",
-      "description": "create: Add one enchantment to the campaign library (owner only). An enchantment that items can carry, with the bonuses it gives at each level. Items attach it by id and keep a copy of its rules. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one enchantment for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one enchantment (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+      "description": "create: Add one enchantment to the campaign library (owner only). An enchantment that items can carry, with the bonuses it gives at each level. Items attach it by id and keep a copy of its rules. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one enchantment for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one enchantment (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -32809,7 +34796,7 @@
     },
     {
       "name": "library_language",
-      "description": "create: Add one language to the campaign library (owner only). A language characters can learn, spoken and written or signed. Players choose comprehension levels on the sheet. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one language for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one language (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+      "description": "create: Add one language to the campaign library (owner only). A language characters can learn, spoken and written or signed. Players choose comprehension levels on the sheet. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one language for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one language (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -33283,7 +35270,7 @@
     },
     {
       "name": "library_technique",
-      "description": "create: Add one technique to the campaign library (owner only). A technique: the skill it defaults to, its default penalty, difficulty and highest level. The skill is matched by name. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one technique for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one technique (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+      "description": "create: Add one technique to the campaign library (owner only). A technique: the skill it defaults to, its default penalty, difficulty and highest level. The skill is matched by name. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one technique for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one technique (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -33833,7 +35820,7 @@
     },
     {
       "name": "library_style",
-      "description": "create: Add one style to the campaign library (owner only). A martial or magical style: the skills, techniques and perks it teaches. It is a list for players to choose from; nothing is bought automatically. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one style for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one style (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+      "description": "create: Add one style to the campaign library (owner only). A martial or magical style: the skills, techniques and perks it teaches. It is a list for players to choose from; nothing is bought automatically. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.\ndelete: Delete one style for good (owner only). Refused while another entry’s price or applicability refers to it. Characters keep their copies, no longer linked to the library. Delete only what the user named. To hide an entry from players, restrict it instead.\nupdate: Change one style (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
       "inputSchema": {
         "type": "object",
         "anyOf": [
@@ -34659,7 +36646,8 @@
                     "styles",
                     "enchantments",
                     "activeEffects",
-                    "races"
+                    "races",
+                    "maneuvers"
                   ]
                 },
                 "maxItems": 11
@@ -34957,6 +36945,32 @@
                         "maxItems": 50000
                       },
                       "races": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "revision": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "name": {
+                              "type": "string",
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "revision"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 50000
+                      },
+                      "maneuvers": {
                         "type": "array",
                         "items": {
                           "type": "object",
@@ -49065,6 +51079,10 @@
                         "type": "string",
                         "format": "uuid"
                       },
+                      "maneuverAssignment": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
                       "name": {
                         "type": "string",
                         "minLength": 1,
@@ -49585,6 +51603,9 @@
                               "custom"
                             ],
                             "default": "custom"
+                          },
+                          "combatOptions": {
+                            "$ref": "#/$defs/CampaignCombatOptions"
                           },
                           "convertDamageAddsToDice": {
                             "type": "boolean"
@@ -53651,6 +55672,12 @@
                                   }
                                 ]
                               },
+                              "maneuverSelection": {
+                                "$ref": "#/$defs/ManeuverSelection"
+                              },
+                              "maneuverWithheld": {
+                                "type": "boolean"
+                              },
                               "posture": {
                                 "type": "string",
                                 "enum": [
@@ -55999,6 +58026,242 @@
             ],
             "default": {
               "kind": "indefinite"
+            }
+          },
+          "CampaignCombatOptions": {
+            "type": "object",
+            "properties": {
+              "all_out_slams": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "all_out_concentrate": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "mental_defense": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "committed_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "defensive_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "close_contact": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "restricted_firearm_dodge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ranged_feint": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "prediction_shot": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ranged_rapid_strike": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "flurry": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "feverish_defense": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "mighty_blows": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "giant_step": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "great_lunge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "heroic_charge": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "rapid_recovery": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_aim": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_long_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_posture": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_evaluate": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_beat": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_ruse": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_defensive_feint": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_feint_observation": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_ready": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_move": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_move_attack": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_stop_hit": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_cascading_waits": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_active_defenses": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              },
+              "ma_multiple_attacks": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              }
             }
           },
           "PricingResolution": {
@@ -58545,6 +60808,353 @@
                   "weightLbs",
                   "per"
                 ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ManeuverSelection": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "clear"
+                    ]
+                  },
+                  "declarationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "declarationId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "custom"
+                    ]
+                  },
+                  "declarationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "kind",
+                  "declarationId",
+                  "label"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "catalog"
+                    ]
+                  },
+                  "declarationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "variant": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
+                  "variantLabel": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "mechanics": {
+                    "$ref": "#/$defs/ManeuverMechanics"
+                  },
+                  "key": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
+                  "scope": {
+                    "type": "object",
+                    "properties": {
+                      "campaignId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "assignment": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "campaignId",
+                      "assignment"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "wait": {
+                    "type": "object",
+                    "properties": {
+                      "trigger": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "response": {
+                        "type": "string",
+                        "enum": [
+                          "attack",
+                          "feint",
+                          "all_out_attack",
+                          "ready"
+                        ]
+                      },
+                      "variant": {
+                        "type": "string",
+                        "maxLength": 80,
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "triggerId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "trigger",
+                      "response"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "revised",
+                      "martial_arts"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "declarationId",
+                  "label",
+                  "mechanics",
+                  "key"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "campaign"
+                    ]
+                  },
+                  "declarationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "variant": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
+                  "variantLabel": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "mechanics": {
+                    "$ref": "#/$defs/ManeuverMechanics"
+                  },
+                  "campaignId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "assignment": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "definitionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "definitionRevision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "kind",
+                  "declarationId",
+                  "label",
+                  "mechanics",
+                  "campaignId",
+                  "assignment",
+                  "definitionId",
+                  "definitionRevision"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ManeuverMechanics": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "movement": {
+                    "type": "object",
+                    "properties": {
+                      "allowance": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "step",
+                          "two_steps",
+                          "half",
+                          "full"
+                        ]
+                      },
+                      "forwardOnly": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "allowance"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "attack": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "any",
+                          "melee",
+                          "ranged",
+                          "move_and_attack",
+                          "table"
+                        ]
+                      },
+                      "skillBonus": {
+                        "type": "integer",
+                        "minimum": -20,
+                        "maximum": 20
+                      },
+                      "swingThrustBonus": {
+                        "type": "string",
+                        "enum": [
+                          "all_out_strong",
+                          "committed_strong",
+                          "defensive"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "defense": {
+                    "type": "object",
+                    "properties": {
+                      "unavailable": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "dodge",
+                            "parry",
+                            "block"
+                          ]
+                        },
+                        "maxItems": 3
+                      },
+                      "bonus": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "dodge",
+                              "parry",
+                              "block"
+                            ]
+                          },
+                          "amount": {
+                            "type": "integer",
+                            "minimum": -20,
+                            "maximum": 20
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "amount"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "penalty": {
+                        "type": "integer",
+                        "minimum": -20,
+                        "maximum": 0
+                      },
+                      "retreat": {
+                        "type": "boolean",
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "not_attacking_source",
+                          "parry_not_attacking_source",
+                          "committed_attack",
+                          "expanded_move_and_attack",
+                          "table"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
                 "additionalProperties": false
               },
               {
@@ -72874,6 +75484,9 @@
                   }
                 ]
               },
+              "maneuverSelection": {
+                "$ref": "#/$defs/ManeuverIntent"
+              },
               "posture": {
                 "type": "string",
                 "enum": [
@@ -72899,7 +75512,289 @@
           "path",
           "body"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ManeuverIntent": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "clear"
+                    ]
+                  },
+                  "declarationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "previousId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "assignment": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "kind",
+                  "declarationId",
+                  "previousId",
+                  "assignment"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "custom"
+                    ]
+                  },
+                  "declarationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "previousId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "assignment": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "kind",
+                  "declarationId",
+                  "previousId",
+                  "assignment",
+                  "label"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "catalog"
+                    ]
+                  },
+                  "declarationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "previousId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "assignment": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "key": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
+                  "variant": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
+                  "scope": {
+                    "type": "object",
+                    "properties": {
+                      "campaignId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "revised",
+                          "martial_arts"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "campaignId",
+                      "source"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "wait": {
+                    "type": "object",
+                    "properties": {
+                      "trigger": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "response": {
+                        "type": "string",
+                        "enum": [
+                          "attack",
+                          "feint",
+                          "all_out_attack",
+                          "ready"
+                        ]
+                      },
+                      "variant": {
+                        "type": "string",
+                        "maxLength": 80,
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      }
+                    },
+                    "required": [
+                      "trigger",
+                      "response"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "kind",
+                  "declarationId",
+                  "previousId",
+                  "assignment",
+                  "key"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "campaign"
+                    ]
+                  },
+                  "declarationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "previousId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "assignment": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "campaignId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "definitionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "definitionRevision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "variant": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "declarationId",
+                  "previousId",
+                  "assignment",
+                  "campaignId",
+                  "definitionId",
+                  "definitionRevision"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "trigger_wait"
+                    ]
+                  },
+                  "declarationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "previousId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "assignment": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "defended": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "declarationId",
+                  "previousId",
+                  "assignment",
+                  "defended"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
       },
       "outputSchema": {
         "type": "object",
@@ -73343,6 +76238,7 @@
                         "campaign_library_enchantment",
                         "campaign_library_active_effect",
                         "campaign_library_race",
+                        "campaign_library_maneuver",
                         "campaign_library_source",
                         "campaign_library_modifier",
                         "campaign_shared_item",
@@ -73724,6 +76620,7 @@
                         "campaign_library_enchantment",
                         "campaign_library_active_effect",
                         "campaign_library_race",
+                        "campaign_library_maneuver",
                         "campaign_library_source",
                         "campaign_library_modifier",
                         "campaign_shared_item",

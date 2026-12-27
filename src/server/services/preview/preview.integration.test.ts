@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { campaignOut } from '../../../shared/schemas/campaign.ts';
+import { libraryManeuverOut } from '../../../shared/schemas/maneuver.ts';
 import { createApp } from '../../app.ts';
 import { signAccessToken, signGuestToken } from '../../auth/jwt.ts';
 import { resetConfigCache } from '../../config.ts';
@@ -87,6 +89,25 @@ describe('guest preview session', () => {
     expect(campaignList.status).toBe(200);
     const listed = (await campaignList.json()) as { id: string; name: string }[];
     expect(listed.map((campaign) => campaign.id)).toEqual([campaignId]);
+  });
+
+  it('exposes demonstration maneuvers and fresh options to preview guests', async () => {
+    const path = `/api/v1/campaigns/${campaignId}`;
+    const campaign = await asGuest(path);
+    expect(campaign.status).toBe(200);
+    expect(campaignOut.parse(await campaign.json()).houseRules.combatOptions).toEqual({
+      all_out_concentrate: 'revised',
+      ma_defensive_feint: 'martial_arts',
+    });
+
+    const response = await asGuest(`${path}/library`);
+    expect(response.status).toBe(200);
+    const { maneuvers } = (await response.json()) as { maneuvers: unknown };
+    const entries = libraryManeuverOut.array().parse(maneuvers);
+    expect(entries.map(({ name }) => name).sort()).toEqual(['Crossing Signals', 'Lantern Guard']);
+    expect(entries.find(({ key }) => key === 'lantern_guard')?.mechanics?.defense).toEqual({
+      unavailable: ['parry'],
+    });
   });
 
   it('pulls full character sheets through the sync cursor', async () => {

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { type CombatAdjustmentInput, combatAdjustments } from './combatAdjustments.ts';
+import {
+  type CombatAdjustmentInput,
+  capAttackTarget,
+  combatAdjustments,
+} from './combatAdjustments.ts';
+import { resolveManeuverIntent } from './maneuvers.ts';
 
 const base: CombatAdjustmentInput = {
   hp: 12,
@@ -10,6 +15,20 @@ const base: CombatAdjustmentInput = {
   conditions: [],
   maneuver: null,
 };
+const declarationId = 'c05584ac-dea5-4e31-b845-275ec0acfd2a';
+const declare = (key: string, variant?: string) =>
+  resolveManeuverIntent(
+    {
+      kind: 'catalog',
+      key,
+      ...(variant ? { variant } : {}),
+      previousId: null,
+      assignment: 0,
+      declarationId,
+    },
+    { campaignId: null, assignment: 0 },
+  );
+
 describe('live combat adjustments', () => {
   it.each([
     ['hp', 5, 9],
@@ -25,10 +44,10 @@ describe('live combat adjustments', () => {
   });
   it('stacks both pool reductions, rounding up, with DB after the reduction', () => {
     const state = combatAdjustments({ ...base, hp: 3, fp: 3 });
-    expect(state.defense('dodge', 9, null, 2)).toBe(5); // ceil(9/4) + DB2
-    expect(state.defense('parry', 10, null, 2)).toBe(12);
+    expect(state.defense('dodge', 9, 2)).toBe(5); // ceil(9/4) + DB2
+    expect(state.defense('parry', 10, 2)).toBe(12);
     expect(state.movement(5)).toBe(2);
-    expect(state.strength(11)).toBe(6);
+    expect(state.contestStrength(11)).toBe(6);
   });
   it('does not double-count manually tracked Reeling or Shock', () => {
     const state = combatAdjustments({ ...base, conditions: ['Reeling', 'Shock'] });
@@ -68,27 +87,150 @@ describe('live combat adjustments', () => {
       expect(state.defense(kind, 10)).toBeNull();
     expect(state.movement(6)).toBe(3);
   });
-  it('All-Out Defense only improves the chosen defense, with option-dependent movement', () => {
-    const state = combatAdjustments({ ...base, maneuver: 'all_out_defense' });
-    expect(state.defense('dodge', 10, 'dodge')).toBe(12);
-    expect(state.defense('parry', 10, 'dodge')).toBe(10);
-    expect(state.defense('block', 10, 'block')).toBe(12);
-    expect(state.defense('parry', 10, 'double')).toBe(10);
-    expect(state.movement(6, 'dodge')).toBe(3);
-    expect(state.movement(6, 'double')).toBe(1);
-    expect(state.movement(6, 'parry')).toBe(1);
-    expect(state.movement(6, 'block')).toBe(1);
-  });
-  it.each(['all_out_attack', 'all_out_defense'])(
-    'rounds half movement up for %s (B386)',
-    (maneuver) => {
-      const state = combatAdjustments({ ...base, maneuver });
-      expect(state.movement(5, 'dodge')).toBe(3);
-      expect(state.movement(1, 'dodge')).toBe(1);
-      expect(state.movement(0, 'dodge')).toBe(0);
-      expect(combatAdjustments({ ...base, hp: 3, fp: 3, maneuver }).movement(4, 'dodge')).toBe(1);
+  it.each([
+    ['dodge', 12, 10, 10, 3],
+    ['parry', 10, 12, 10, 1],
+    ['block', 10, 10, 12, 1],
+    ['double', 10, 10, 10, 1],
+  ])(
+    'All-Out Defense %s improves only the declared defense',
+    (variant, dodge, parry, block, move) => {
+      const state = combatAdjustments({
+        ...base,
+        maneuverSelection: declare('all_out_defense', variant),
+      });
+      expect(state.defense('dodge', 10)).toBe(dodge);
+      expect(state.defense('parry', 10)).toBe(parry);
+      expect(state.defense('block', 10)).toBe(block);
+      expect(state.movement(6)).toBe(move);
     },
   );
+  it.each([
+    ['all_out_attack', 'melee_determined'],
+    ['all_out_defense', 'dodge'],
+  ])('rounds half movement up for %s (B386)', (key, variant) => {
+    const maneuverSelection = declare(key, variant);
+    const state = combatAdjustments({ ...base, maneuverSelection });
+    expect(state.movement(5)).toBe(3);
+    expect(state.movement(1)).toBe(1);
+    expect(state.movement(0)).toBe(0);
+    expect(combatAdjustments({ ...base, hp: 3, fp: 3, maneuverSelection }).movement(4)).toBe(1);
+  });
+  it('caps Move and Attack melee after modifiers but uses Bulk and no Aim for ranged attacks', () => {
+    const state = combatAdjustments({ ...base, maneuverSelection: declare('move_and_attack') });
+    const melee = state.attack({ ranged: false });
+    expect(capAttackTarget(16 + (melee.skillBonus ?? 0) + 2, melee.skillCap)).toBe(9);
+    expect(capAttackTarget(16 + (melee.skillBonus ?? 0) - 5, melee.skillCap)).toBe(7);
+    expect(state.attack({ ranged: true, bulk: -5 })).toEqual({ skillBonus: -5, preventsAim: true });
+    expect(state.attack({ ranged: true, bulk: 0 })).toEqual({ skillBonus: -2, preventsAim: true });
+    expect(state.attack({ ranged: true }).reason).toMatch(/Bulk/);
+    expect(state.canRetreat).toBeFalse();
+    expect(
+      combatAdjustments({ ...base, maneuverSelection: declare('move_and_attack', 'slam') }).attack({
+        ranged: false,
+      }).reason,
+    ).toContain('at the table');
+  });
+  it('applies an authored Move and Attack bonus before the final melee cap and after ranged Bulk', () => {
+    const state = combatAdjustments({
+      ...base,
+      maneuverSelection: {
+        kind: 'campaign',
+        campaignId: declarationId,
+        definitionId: declarationId,
+        declarationId,
+        assignment: 0,
+        definitionRevision: 1,
+        label: 'Mobile drill',
+        mechanics: { attack: { mode: 'move_and_attack', skillBonus: 2 } },
+      },
+    });
+    const melee = state.attack({ ranged: false });
+    expect(capAttackTarget(10 + (melee.skillBonus ?? 0), melee.skillCap)).toBe(8);
+    expect(capAttackTarget(14 + (melee.skillBonus ?? 0), melee.skillCap)).toBe(9);
+    expect(state.attack({ ranged: true, bulk: -5 })).toEqual({ skillBonus: -3, preventsAim: true });
+  });
+
+  it('checks each affected defense source for expanded Move and Attack (MA107)', () => {
+    const state = combatAdjustments({
+      ...base,
+      maneuverSelection: {
+        kind: 'campaign',
+        campaignId: declarationId,
+        definitionId: declarationId,
+        declarationId,
+        assignment: 0,
+        definitionRevision: 1,
+        label: 'Expanded Move and Attack',
+        mechanics: { defense: { source: 'expanded_move_and_attack', retreat: false } },
+      },
+    });
+    expect(state.defense('dodge', 10)).toBeNull();
+    expect(state.defense('dodge', 10, 0, { usedNonArm: false })).toBe(10);
+    expect(state.defense('dodge', 10, 0, { usedNonArm: true })).toBeNull();
+    for (const kind of ['parry', 'block'] as const) {
+      expect(state.defense(kind, 10)).toBeNull();
+      expect(state.defense(kind, 10, 0, { usedToAttack: false })).toBe(10);
+      expect(state.defense(kind, 10, 0, { usedToAttack: true })).toBeNull();
+    }
+    expect(state.canRetreat).toBeFalse();
+  });
+  it('does not allow a Committed Attack kick to Dodge or guess which source attacked', () => {
+    const state = combatAdjustments({
+      ...base,
+      maneuverSelection: {
+        kind: 'campaign',
+        campaignId: declarationId,
+        definitionId: declarationId,
+        declarationId,
+        assignment: 0,
+        definitionRevision: 1,
+        label: 'Committed Attack',
+        mechanics: { defense: { source: 'committed_attack', penalty: -2, retreat: false } },
+      },
+    });
+    expect(state.defense('dodge', 10)).toBeNull();
+    expect(state.defense('dodge', 10, 0, { usedKick: true })).toBeNull();
+    expect(state.defense('dodge', 10, 0, { usedKick: false })).toBe(8);
+    expect(state.defense('block', 10, 0, { usedToAttack: false })).toBe(8);
+    expect(state.defense('block', 10, 0, { usedToAttack: true })).toBeNull();
+    expect(state.canRetreat).toBeFalse();
+  });
+  it.each(Array.from({ length: 8 }, (_, value) => value))(
+    'a custom defense mask %i only subtracts',
+    (mask) => {
+      const kinds = ['dodge', 'parry', 'block'] as const;
+      const unavailable = kinds.filter((_, n) => mask & (1 << n));
+      const maneuverSelection = {
+        kind: 'campaign',
+        campaignId: declarationId,
+        definitionId: declarationId,
+        assignment: 0,
+        definitionRevision: 1,
+        declarationId,
+        label: 'All-Out Attack',
+        mechanics: { defense: { unavailable } },
+      } as const;
+      const state = combatAdjustments({ ...base, maneuverSelection });
+      for (const kind of kinds)
+        expect(state.defense(kind, 10)).toBe(unavailable.includes(kind) ? null : 10);
+      const unconscious = combatAdjustments({
+        ...base,
+        conditions: ['unconscious'],
+        maneuverSelection,
+      });
+      for (const kind of kinds) expect(unconscious.defense(kind, 10)).toBeNull();
+    },
+  );
+  it('clearing All-Out Attack does not report restored defense eligibility', () => {
+    const state = combatAdjustments({
+      ...base,
+      maneuver: 'All-Out Attack',
+      maneuverSelection: { kind: 'clear', declarationId },
+    });
+    expect(state.defense('dodge', 10)).toBeNull();
+    expect(state.reason('dodge')).toContain('No maneuver is tracked');
+  });
   it('Move and Attack blocks parry only, and immobility never gains a minimum move', () => {
     const state = combatAdjustments({ ...base, hp: 3, maneuver: 'Move and Attack' });
     expect(state.defense('parry', 10)).toBeNull();

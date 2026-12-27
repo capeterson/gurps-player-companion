@@ -504,6 +504,9 @@ router.openapi(
         .where(and(eq(campaigns.id, invitation.campaignId), isNull(campaigns.deletedAt)));
       if (!campaign) throw new HTTPException(404, { message: 'campaign not found' });
 
+      // Membership changes and maneuver declaration validation both lock the
+      // campaign before touching membership rows.
+      await advanceCampaignProjectionRevision(tx, invitation.campaignId);
       await tx
         .update(campaignInvitations)
         .set({ status: 'accepted', decidedAt: new Date(), updatedAt: new Date() })
@@ -534,7 +537,6 @@ router.openapi(
           role: invitation.role,
         });
       }
-      await advanceCampaignProjectionRevision(tx, invitation.campaignId);
       await notifyInvitationResponse(tx, invitation, user.displayName, true);
       return true;
     });

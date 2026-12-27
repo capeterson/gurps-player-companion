@@ -12,12 +12,14 @@ import {
   libraryTraitCreate,
 } from '../../schemas/campaignLibrary.ts';
 import { libraryModifierCreate, librarySourceCreate } from '../../schemas/libraryMetadata.ts';
+import { libraryManeuverCreate } from '../../schemas/maneuver.ts';
 import { libraryRaceCreate } from '../../schemas/race.ts';
 import { activeEffectLines } from './activeEffects.ts';
 import type { EntryLine } from './contract.ts';
 import { enchantmentLines } from './enchantments.ts';
 import { itemLines } from './items.ts';
 import { languageLines } from './languages.ts';
+import { maneuverLines } from './maneuvers.ts';
 import { modifierLines } from './modifiers.ts';
 import { raceLines } from './races.ts';
 import { skillLines } from './skills.ts';
@@ -38,6 +40,7 @@ export const ENTRY_LINES: Readonly<Record<LibrarySectionKey, readonly EntryLine[
   items: itemLines,
   languages: languageLines,
   techniques: techniqueLines,
+  maneuvers: maneuverLines,
   styles: styleLines,
   enchantments: enchantmentLines,
   activeEffects: activeEffectLines,
@@ -52,6 +55,7 @@ export const ENTRY_SCHEMAS: Readonly<Record<LibrarySectionKey, z.ZodTypeAny>> = 
   items: libraryItemCreate,
   languages: libraryLanguageCreate,
   techniques: libraryTechniqueCreate,
+  maneuvers: libraryManeuverCreate,
   styles: libraryStyleCreate,
   enchantments: libraryEnchantmentCreate,
   activeEffects: activeEffectDefinitionCreate,

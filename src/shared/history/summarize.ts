@@ -126,7 +126,15 @@ export function camelizeRow(
 }
 
 /** Diff two jsonb snapshots, ignoring noise columns. */
-const IGNORE_KEYS = new Set(['revision', 'updatedAt', 'createdAt', 'updated_at', 'created_at']);
+const IGNORE_KEYS = new Set([
+  'revision',
+  'updatedAt',
+  'createdAt',
+  'updated_at',
+  'created_at',
+  'maneuverAssignment',
+  'maneuver_assignment',
+]);
 
 export function diffRows(
   oldRow: Record<string, unknown> | null | undefined,
@@ -504,6 +512,19 @@ function summarizeCombat(
   if (c.field === 'currentFp') return `FP ${c.oldValue} → ${c.newValue}`;
   if (c.field === 'posture') return `Posture ${c.oldValue} → ${c.newValue}`;
   if (c.field === 'maneuver') return `Maneuver: ${c.newValue ?? 'none'}`;
+  if (c.field === 'maneuverSelection') {
+    type WaitAudit = { declarationId?: string; wait?: { triggerId?: string } };
+    const before = old?.maneuverSelection as WaitAudit | null | undefined;
+    const after = next?.maneuverSelection as WaitAudit | null | undefined;
+    if (
+      before?.declarationId &&
+      before.declarationId === after?.declarationId &&
+      !before.wait?.triggerId &&
+      after.wait?.triggerId
+    )
+      return `Triggered ${next?.maneuver ?? 'Wait'}`;
+    return next?.maneuver ? `Chose ${next.maneuver} again` : 'Maneuver: none';
+  }
   if (c.field === 'conditions') return 'Conditions updated';
   return describeFieldChanges('Combat state', changes);
 }
@@ -809,6 +830,12 @@ const EVENT_SUMMARIZERS = {
         ? `Removed active effect definition ${oldRow?.name}`
         : describeFieldChanges('Library active effect', diffRows(oldRow, newRow)),
   campaign_library_enchantment: summarizeLibraryEnchantment,
+  campaign_library_maneuver: (op, old, next) => {
+    const name = next?.name ?? old?.name ?? 'maneuver';
+    if (op === 'insert') return `Added library maneuver ${name}`;
+    if (op === 'delete') return `Removed library maneuver ${name}`;
+    return describeFieldChanges(`Library maneuver ${name}`, diffRows(old, next));
+  },
   adventure_log: summarizeAdventureLog,
 } satisfies Record<EntityClass, EventSummarizer>;
 

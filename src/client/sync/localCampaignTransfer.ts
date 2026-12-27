@@ -1,7 +1,8 @@
 import type { Table } from 'dexie';
 import { enchantmentRef } from '../../shared/schemas/inventory.ts';
 import { libraryMechanics } from '../../shared/schemas/libraryMechanics.ts';
-import { type LocalCampaignTransferUndo, getLocalDb } from '../db/dexie.ts';
+import { type LocalCampaignTransferUndo, type LocalCharacter, getLocalDb } from '../db/dexie.ts';
+import { clearManeuversForCharacter, maneuverScope } from './localManeuvers.ts';
 
 export function campaignTransferStores() {
   const db = getLocalDb();
@@ -70,6 +71,9 @@ export async function detachLocalCampaignReferences(
 ) {
   const undo: LocalCampaignTransferUndo[] = [];
   const db = getLocalDb();
+  // Unlike detached trait/skill copies, old maneuver rights do not travel
+  // with the character or survive in a rollback copy of this transfer.
+  await clearManeuversForCharacter(characterId);
   const character = await db.characters.get(characterId);
   if (character?.activeEffects?.some((e) => e.definitionId)) {
     const before = { activeEffects: character.activeEffects };
@@ -90,6 +94,17 @@ export async function detachLocalCampaignReferences(
     }
   }
   return undo;
+}
+
+/** A stale response can change the generation without changing the displayed campaign. */
+export async function rebaseLocalManeuverAssignment(
+  character: Pick<LocalCharacter, 'id' | 'campaignId' | 'maneuverAssignment'>,
+  assignment: number,
+): Promise<void> {
+  const local = maneuverScope(character);
+  if (local.assignment === assignment) return;
+  await getLocalDb().characters.update(character.id, { maneuverAssignment: assignment });
+  await clearManeuversForCharacter(character.id, { ...local, assignment });
 }
 
 /** Restore only our side effects, preserving later edits and deleted children. */

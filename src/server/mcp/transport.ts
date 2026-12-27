@@ -166,7 +166,7 @@ const resourceReadEnvelope = z.object({
 
 const INSTRUCTIONS = [
   'Tools cover the Sunbolt player API; task tools have explicit typed actions. Mutations return a compact acknowledgement; use a read action or tool for refreshed state.',
-  'To add or import campaign library content (skills, traits, spells, equipment, races, books), use write_library_entries, which takes the lines a GURPS book prints and can check a batch before writing it. Follow the skill at skill://gpc-library-authoring/SKILL.md, and call get_library_line_reference for the lines each kind of entry has. Other Sunbolt workflows have skills too; skills/list names them.',
+  'To add or import campaign library content (skills, traits, spells, equipment, races, maneuvers, books), use write_library_entries, which takes the lines a GURPS book prints and can check a batch before writing it. Follow the skill at skill://gpc-library-authoring/SKILL.md, and call get_library_line_reference for the lines each kind of entry has. Other Sunbolt workflows have skills too; skills/list names them.',
   'Image uploads combine metadata and bytes in one call: reuse clientUploadId and identical content after a lost response, then attach resourceId through a character/campaign update. Non-media mutations accept idempotencyKey; reuse it after a lost response.',
 ].join('\n\n');
 

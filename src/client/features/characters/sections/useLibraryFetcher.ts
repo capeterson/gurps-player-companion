@@ -15,6 +15,7 @@ import type {
   LibraryTechniqueOut,
   LibraryTraitOut,
 } from '../../../../shared/schemas/campaignLibrary.ts';
+import type { LibraryManeuverOut } from '../../../../shared/schemas/maneuver.ts';
 import type { LibraryRaceOut } from '../../../../shared/schemas/race.ts';
 import type { LibraryEntityClass } from '../../../../shared/schemas/sync.ts';
 import { labelLibraryOptionEdition } from '../../../components/ui/LibraryAutocomplete.tsx';
@@ -48,6 +49,7 @@ type Kind =
   | 'items'
   | 'languages'
   | 'techniques'
+  | 'maneuvers'
   | 'enchantments'
   | 'activeEffects';
 
@@ -59,6 +61,7 @@ type LibraryEntry =
   | LibraryItemOut
   | LibraryLanguageOut
   | LibraryTechniqueOut
+  | LibraryManeuverOut
   | LibraryEnchantmentOut
   | ActiveEffectDefinitionOut;
 
@@ -104,6 +107,7 @@ const ENTITY_CLASS: Record<Kind, LibraryEntityClass> = {
   items: 'campaign_library_item',
   languages: 'campaign_library_language',
   techniques: 'campaign_library_technique',
+  maneuvers: 'campaign_library_maneuver',
   enchantments: 'campaign_library_enchantment',
   activeEffects: 'campaign_library_active_effect',
   races: 'campaign_library_race',

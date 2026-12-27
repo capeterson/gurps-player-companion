@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { selectCharacterSection } from './character-navigation';
 import { captureReviewScreenshot } from './review-artifacts';
 
 const password = 'CorrectHorseBatteryStaple1';
@@ -181,6 +182,7 @@ test('Current Status choice panels and temporary modifiers remain usable in touc
         await expectOverlayContained(page, panel);
         const chip = panel.getByRole('button', { name: new RegExp(`^${choice.action}$`, 'i') });
         await expect(chip).toBeVisible();
+        await chip.scrollIntoViewIfNeeded();
         await expectTextContained(page, chip);
         await captureReviewScreenshot(page, {
           path: testInfo.outputPath(`status-${choice.name}-${size.label}-open.png`),
@@ -189,59 +191,123 @@ test('Current Status choice panels and temporary modifiers remain usable in touc
         await tapByHitTest(page, chip);
         if (choice.name === 'conditions') {
           await tapByHitTest(page, panel.getByRole('button', { name: 'Done', exact: true }));
+        } else if (choice.name === 'maneuver') {
+          await expect(panel).toBeVisible();
+          const declare = panel.getByRole('button', { name: /^Declare( again)?$/ });
+          await declare.scrollIntoViewIfNeeded();
+          await tapByHitTest(page, declare);
+          await expect(trigger).toHaveAccessibleName('Change maneuver, current Move (Standard)');
+          await expect(trigger).toBeFocused();
         }
         await expect(panel).toHaveCount(0);
       }
     }
 
-    // A selected maneuver exposes one of the longest supported rules blurbs.
-    await page
+    const trigger = page
       .locator('header')
       .first()
-      .getByRole('button', { name: /^Change maneuver,/ })
-      .tap();
+      .getByRole('button', { name: /^Change maneuver,/ });
     const maneuverPanel = page
       .locator('header')
       .first()
       .getByRole('heading', { name: 'Maneuver', exact: true })
       .locator('xpath=..');
-    await expect(maneuverPanel).toBeVisible();
-    await maneuverPanel.getByRole('button', { name: 'All-Out Attack', exact: true }).tap();
-    await page
-      .locator('header')
-      .first()
-      .getByRole('button', { name: /^Change maneuver,/ })
-      .tap();
-    await expect(maneuverPanel).toBeVisible();
-    await expect(maneuverPanel.getByText(/\+4 melee\/\+1 ranged to hit/)).toBeVisible();
-    await page.keyboard.press('Escape');
 
-    // Reach the final preset from the scrolled panel, then select it by touch.
+    // Touch reaches the last standard choice and its required fields without
+    // moving the overlay outside the short landscape viewport.
     await page.setViewportSize({ width: 568, height: 320 });
     await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
     await settle(page);
-    await page.keyboard.press('Escape');
-    await page
-      .locator('header')
-      .first()
-      .getByRole('button', { name: /^Change maneuver,/ })
-      .tap();
-    await expect(maneuverPanel).toBeVisible();
-    const finalManeuver = maneuverPanel.getByRole('button', { name: 'Wait', exact: true });
-    await finalManeuver.scrollIntoViewIfNeeded();
-    await tapByHitTest(page, finalManeuver);
+    await trigger.tap();
+    const wait = maneuverPanel.getByRole('button', { name: 'Wait', exact: true });
+    await wait.scrollIntoViewIfNeeded();
+    await tapByHitTest(page, wait);
+    const waitTrigger = maneuverPanel.getByRole('textbox', { name: 'Wait trigger' });
+    await waitTrigger.fill('When the guard crosses the doorway');
+    await maneuverPanel
+      .getByRole('combobox', { name: 'Wait response' })
+      .selectOption('all_out_attack');
+    await maneuverPanel.getByRole('radio', { name: 'Melee Determined' }).check();
+    await expectOverlayContained(page, maneuverPanel);
+    const declareWait = maneuverPanel.getByRole('button', { name: 'Declare', exact: true });
+    await declareWait.scrollIntoViewIfNeeded();
+    await tapByHitTest(page, declareWait);
+    await expect(trigger).toHaveAccessibleName('Change maneuver, current Wait (Standard)');
+    await expect(trigger).toBeFocused();
     await expect(maneuverPanel).toHaveCount(0);
 
-    // Restore the long representative blurb for geometry and readable-text checks.
-    await page
-      .locator('header')
-      .first()
-      .getByRole('button', { name: /^Change maneuver,/ })
-      .tap();
-    await expect(maneuverPanel).toBeVisible();
+    await trigger.tap();
+    const priorDefense = maneuverPanel.getByRole('group', {
+      name: 'Did you use an active defense while waiting?',
+    });
+    const triggerWait = maneuverPanel.getByRole('button', { name: 'Trigger Wait', exact: true });
+    await expect(triggerWait).toBeDisabled();
+    await priorDefense.getByRole('radio', { name: 'Yes' }).check();
+    await expect(triggerWait).toBeDisabled();
+    await expect(
+      maneuverPanel.getByText('After an active defense, Wait cannot become All-Out Attack.'),
+    ).toBeVisible();
+    await page.reload();
+    await selectCharacterSection(page, 'Combat');
+    await trigger.tap();
+    await expect(priorDefense.getByRole('radio', { name: 'Yes' })).not.toBeChecked();
+    await expect(priorDefense.getByRole('radio', { name: 'No' })).not.toBeChecked();
+    await expect(triggerWait).toBeDisabled();
+    await priorDefense.getByRole('radio', { name: 'No' }).check();
+    await expect(triggerWait).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(maneuverPanel).toHaveCount(0);
+
+    // Keep the sheet mounted: an actual Dodge between openings makes the
+    // earlier No answer obsolete even though the same Wait is still current.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const incoming = page.getByRole('region', { name: 'Incoming attack' });
+    await incoming.getByRole('button', { name: /^Dodge \d+$/ }).tap();
+    const dodge = page.getByRole('dialog', { name: 'Roll Dodge', exact: true });
+    await dodge.getByRole('button', { name: /Roll vs \d+/ }).tap();
+    await expect(dodge.getByText(/^(Success|Failure) · margin/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dodge).toHaveCount(0);
+    await page.setViewportSize({ width: 568, height: 320 });
+    await trigger.tap();
+    await expect(priorDefense.getByRole('radio', { name: 'No' })).not.toBeChecked();
+    await expect(triggerWait).toBeDisabled();
+    await priorDefense.getByRole('radio', { name: 'Yes' }).check();
+    await expect(triggerWait).toBeDisabled();
+    const redeclareWait = maneuverPanel.getByRole('button', { name: 'Declare again' });
+    await tapByHitTest(page, redeclareWait);
+    await expect(maneuverPanel).toHaveCount(0);
+
+    // The defense happened before this new Wait, so it can resolve as planned.
+    await trigger.tap();
+    await priorDefense.getByRole('radio', { name: 'No' }).check();
+    await triggerWait.scrollIntoViewIfNeeded();
+    await tapByHitTest(page, triggerWait);
+    await expect(maneuverPanel).toHaveCount(0);
+    await trigger.tap();
+    await expect(maneuverPanel.getByText('Wait triggered:')).toBeVisible();
+    const activeResponse = maneuverPanel.getByRole('region', {
+      name: 'Active response: All-Out Attack — Melee Determined',
+    });
+    await expect(activeResponse).toContainText('Half Move, forward only');
+    await expect(activeResponse).toContainText('Melee; +4 to skill');
+    const nextWait = maneuverPanel.getByRole('region', { name: /Next Wait declaration/ });
+    await expect(nextWait).toContainText('Movement: None');
+    await expect(nextWait).toContainText('Attack: None');
+    await expect(triggerWait).toHaveCount(0);
+
+    // Check an explicit long declaration at both zoom scales. Closing with
+    // Escape returns to the one live header trigger.
     const longManeuver = maneuverPanel.getByRole('button', { name: 'All-Out Attack', exact: true });
     await longManeuver.scrollIntoViewIfNeeded();
     await tapByHitTest(page, longManeuver);
+    await maneuverPanel.getByRole('radio', { name: 'Melee Determined' }).check();
+    const declare = maneuverPanel.getByRole('button', { name: 'Declare', exact: true });
+    await declare.scrollIntoViewIfNeeded();
+    await tapByHitTest(page, declare);
+    await expect(trigger).toHaveAccessibleName(
+      'Change maneuver, current All-Out Attack — Melee Determined (Standard)',
+    );
     await expect(maneuverPanel).toHaveCount(0);
 
     const pinchCases = [
@@ -268,7 +334,7 @@ test('Current Status choice panels and temporary modifiers remain usable in touc
           ),
           animations: 'disabled',
         });
-        const longestBlurb = maneuverPanel.getByText(/\+4 melee\/\+1 ranged to hit/);
+        const longestBlurb = maneuverPanel.getByText(/Give up active defenses/);
         await expect(longestBlurb).toBeVisible();
         await longestBlurb.scrollIntoViewIfNeeded();
         await settle(page);
@@ -290,7 +356,7 @@ test('Current Status choice panels and temporary modifiers remain usable in touc
     await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/characters/${character.id}`);
+    await selectCharacterSection(page, 'Overview');
     const modifierTrigger = page.getByRole('button', { name: 'Edit IQ modifiers' });
     await modifierTrigger.scrollIntoViewIfNeeded();
     await modifierTrigger.tap();

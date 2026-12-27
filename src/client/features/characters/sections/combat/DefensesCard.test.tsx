@@ -9,7 +9,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { CharacterAttrs } from '../../../../../shared/domain/characterCalc.ts';
+import { resolveManeuverIntent } from '../../../../../shared/domain/maneuvers.ts';
 import { applyEffectsToAttrs, resolveEffects } from '../../../../../shared/domain/traitEffects.ts';
+import { campaignHouseRules } from '../../../../../shared/schemas/campaign.ts';
 import type { CharacterDetail } from '../../../../../shared/schemas/character.ts';
 import type { RollRequest } from '../rollTypes.ts';
 import { AttacksCard } from './AttacksCard.tsx';
@@ -288,7 +290,7 @@ describe('DefensesCard', () => {
       render(<DefensesCard character={character} openRoll={vi.fn()} />);
       fireEvent.click(screen.getByText(/Unavailable defenses/));
       expect(screen.getByText('Parry (Valid blade)')).toBeVisible();
-      expect(screen.getByText(/no active defenses|no parry or retreat/)).toBeVisible();
+      expect(screen.getByText(/no active defenses|parry unavailable/)).toBeVisible();
       expect(screen.queryByRole('button', { name: /^Parry/ })).not.toBeInTheDocument();
       for (const [item, reason] of [
         ['No blade', 'lists Parry as “No”'],
@@ -305,10 +307,10 @@ describe('DefensesCard', () => {
   );
 
   it.each([
-    [10, 3, 9, 7],
-    [11, 3, 10, 8],
+    [10, 3, 14, 10],
+    [11, 3, 14, 10],
     [10, 4, 14, 10],
-  ])('uses the same usable ST for attacks and parries (ST%s, FP%s)', (st, fp, attack, parry) => {
+  ])('does not recalculate weapon skill for fatigue (ST%s, FP%s)', (st, fp, attack, parry) => {
     const character = makeCharacter(
       [{ id: 'sword', name: 'Sword', parry: '0', skill: 'Sword', stRequired: 10 }],
       [{ name: 'Sword', level: 14 }],
@@ -413,30 +415,272 @@ describe('DefensesCard', () => {
     expect(screen.queryByRole('button', { name: /^Parry/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Block/ })).not.toBeInTheDocument();
     expect(screen.getByText(/All-Out Attack: no active defenses/)).toBeVisible();
-    c.combat = { ...c.combat, maneuver: 'All-Out Defense' } as CharacterDetail['combat'];
+    const baseSelection = {
+      kind: 'catalog' as const,
+      key: 'all_out_defense',
+      label: 'All-Out Defense',
+      declarationId: '00000000-0000-4000-8000-000000000033',
+    };
+    c.combat = {
+      ...c.combat,
+      maneuver: 'All-Out Defense',
+      maneuverSelection: {
+        ...baseSelection,
+        variant: 'dodge',
+        mechanics: { defense: { bonus: { kind: 'dodge', amount: 2 } } },
+      },
+    } as CharacterDetail['combat'];
     view.rerender(<DefensesCard character={c} openRoll={openRoll} />);
-    fireEvent.click(screen.getByRole('button', { name: '+2 dodge' }));
     fireEvent.click(screen.getByRole('button', { name: /^Dodge/ }));
     expect(targetFor(openRoll, 0)).toBe(12);
     fireEvent.click(screen.getByRole('button', { name: /^Block/ }));
     expect(targetFor(openRoll, 1)).toBe(13);
-    fireEvent.click(screen.getByRole('button', { name: 'Double defense' }));
-    expect(screen.getByRole('button', { name: 'Double defense' })).toHaveClass('on');
-    expect(screen.getByRole('button', { name: '+2 dodge' })).not.toHaveClass('on');
+    c.combat = {
+      ...c.combat,
+      maneuverSelection: { ...baseSelection, variant: 'double', mechanics: {} },
+    } as CharacterDetail['combat'];
+    view.rerender(<DefensesCard character={c} openRoll={openRoll} />);
+    expect(screen.getByText(/After a failed defense/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /^Dodge/ }));
     expect(targetFor(openRoll, 2)).toBe(10);
-    c.combat = { ...c.combat, maneuver: 'Move and Attack' } as CharacterDetail['combat'];
+    c.combat = {
+      ...c.combat,
+      maneuver: 'Move and Attack',
+      maneuverSelection: null,
+    } as CharacterDetail['combat'];
     view.rerender(<DefensesCard character={c} openRoll={openRoll} />);
     expect(screen.queryByRole('button', { name: /^Parry/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Block/ })).toBeInTheDocument();
     c.combat = { ...c.combat, maneuver: 'All-Out Defense' } as CharacterDetail['combat'];
     view.rerender(<DefensesCard character={c} openRoll={openRoll} />);
-    expect(screen.getByRole('button', { name: 'Double defense' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
+    expect(screen.getByText('Choose an All-Out Defense variant to declare again.')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /^Dodge/ }));
     expect(targetFor(openRoll, 3)).toBe(10);
+  });
+
+  it('keeps Dodge manual until the incoming weapon and any required declaration are confirmed', () => {
+    const character = liveCharacter();
+    character.houseRules = campaignHouseRules.parse({
+      combatOptions: { restricted_firearm_dodge: 'revised' },
+    });
+    const openRoll = vi.fn<(request: RollRequest) => void>();
+    const view = render(<DefensesCard character={character} canWrite openRoll={openRoll} />);
+    const dodge = () => screen.queryByRole('button', { name: /^Dodge \d+$/ });
+    const firearm = () => screen.getByRole('combobox', { name: 'Firearm attack?' });
+    const declarationLabel = 'Firearm Dodge declared at the table?';
+
+    fireEvent.click(screen.getByText('Confirm defense facts'));
+    expect(firearm()).toBeVisible();
+    expect(firearm()).toHaveValue('');
+    expect(dodge()).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: declarationLabel })).not.toBeInTheDocument();
+
+    fireEvent.change(firearm(), { target: { value: 'no' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Dodge 10' }));
+    const ordinary = openRoll.mock.calls[0]?.[0];
+    expect(ordinary?.from?.(character).target).toBe(10);
+
+    fireEvent.change(firearm(), { target: { value: 'yes' } });
+    const declaration = screen.getByRole('combobox', { name: declarationLabel });
+    expect(declaration).toHaveValue('');
+    expect(dodge()).not.toBeInTheDocument();
+    expect(ordinary?.isCurrent?.()).toBe(false);
+    expect(ordinary?.from?.(character).target).toBeNull();
+
+    fireEvent.change(declaration, { target: { value: 'no' } });
+    expect(dodge()).not.toBeInTheDocument();
+
+    fireEvent.change(declaration, { target: { value: 'yes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Dodge 10' }));
+    const declared = openRoll.mock.calls[1]?.[0];
+    expect(declared?.from?.(character).target).toBe(10);
+
+    fireEvent.change(firearm(), { target: { value: 'no' } });
+    fireEvent.change(firearm(), { target: { value: 'yes' } });
+    expect(screen.getByRole('combobox', { name: declarationLabel })).toHaveValue('');
+    expect(dodge()).not.toBeInTheDocument();
+    expect(declared?.isCurrent?.()).toBe(false);
+
+    fireEvent.change(screen.getByRole('combobox', { name: declarationLabel }), {
+      target: { value: 'yes' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Dodge 10' }));
+    const previousLocation = openRoll.mock.calls[2]?.[0];
+    view.rerender(
+      <DefensesCard character={character} canWrite openRoll={openRoll} hitLocation="skull" />,
+    );
+    expect(previousLocation?.isCurrent?.()).toBe(false);
+    expect(dodge()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Confirm defense facts'));
+    expect(firearm()).toHaveValue('');
+
+    view.rerender(<DefensesCard character={character} openRoll={openRoll} hitLocation="skull" />);
+    expect(screen.queryByText('Confirm defense facts')).not.toBeInTheDocument();
+    expect(dodge()).not.toBeInTheDocument();
+  });
+
+  it.each(['committed_attack', 'parry_not_attacking_source'] as const)(
+    'asks only eligible defense sources and clears the answers on redeclaration (%s)',
+    (source) => {
+      const committed = source === 'committed_attack';
+      const character = liveCharacter();
+      const declaration = {
+        declarationId: '00000000-0000-4000-8000-000000000033',
+        label: committed ? 'Committed Attack' : 'Passing guard',
+        ...(committed
+          ? { kind: 'catalog', key: 'committed_attack', variant: 'determined' }
+          : {
+              kind: 'campaign',
+              campaignId: '00000000-0000-4000-8000-000000000031',
+              assignment: 1,
+              definitionId: '00000000-0000-4000-8000-000000000032',
+              definitionRevision: 1,
+            }),
+        mechanics: { defense: { source, ...(committed ? { penalty: -2 } : {}) } },
+      };
+      character.combat = {
+        ...character.combat,
+        maneuver: declaration.label,
+        maneuverSelection: declaration,
+      } as CharacterDetail['combat'];
+      const openRoll = vi.fn<(request: RollRequest) => void>();
+      const view = render(<DefensesCard character={character} canWrite openRoll={openRoll} />);
+      const dodge = () => screen.queryByRole('button', { name: /^Dodge \d+$/ });
+      const block = () => screen.queryByRole('button', { name: /^Block \(Shield\) \d+$/ });
+      const parry = () => screen.queryByRole('button', { name: /^Parry \(Sword\) \d+$/ });
+
+      fireEvent.click(screen.getByText('Confirm defense facts'));
+      const sword = screen.getByRole('combobox', { name: 'Was Sword used to attack?' });
+      const shield = screen.queryByRole('combobox', { name: 'Was Shield used to attack?' });
+      const kicked = screen.queryByRole('combobox', { name: 'Kicked during Committed Attack?' });
+      expect(sword).toHaveValue('');
+      expect(parry()).not.toBeInTheDocument();
+      if (committed) {
+        expect(shield).toHaveValue('');
+        expect(kicked).toHaveValue('');
+        expect(dodge()).not.toBeInTheDocument();
+        expect(block()).not.toBeInTheDocument();
+        if (!kicked || !shield) throw new Error('Missing Committed Attack confirmations');
+        fireEvent.change(kicked, { target: { value: 'yes' } });
+        expect(dodge()).not.toBeInTheDocument();
+        fireEvent.change(kicked, { target: { value: 'no' } });
+        expect(dodge()).toBeVisible();
+        fireEvent.change(shield, { target: { value: 'no' } });
+        expect(block()).toBeVisible();
+      } else {
+        expect(shield).not.toBeInTheDocument();
+        expect(kicked).not.toBeInTheDocument();
+        expect(dodge()).toBeVisible();
+        expect(block()).toBeVisible();
+      }
+
+      fireEvent.change(sword, { target: { value: 'yes' } });
+      expect(parry()).not.toBeInTheDocument();
+      fireEvent.change(sword, { target: { value: 'no' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Parry \(Sword\) \d+$/ }));
+      const opened = openRoll.mock.calls[0]?.[0];
+      expect(opened?.from?.(character).target).toBe(committed ? 11 : 13);
+      const unequipped = {
+        ...character,
+        inventory: character.inventory.map((item) =>
+          item.id === 'sword' ? { ...item, equipped: false } : item,
+        ),
+      };
+      expect(opened?.from?.(unequipped).target).toBeNull();
+
+      const redeclared: CharacterDetail = {
+        ...character,
+        combat: {
+          ...character.combat,
+          maneuverSelection: {
+            ...declaration,
+            declarationId: '00000000-0000-4000-8000-000000000034',
+          },
+        } as CharacterDetail['combat'],
+      };
+      view.rerender(<DefensesCard character={redeclared} canWrite openRoll={openRoll} />);
+      expect(opened?.isCurrent?.()).toBe(false);
+      expect(parry()).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText('Confirm defense facts'));
+      expect(screen.getByRole('combobox', { name: 'Was Sword used to attack?' })).toHaveValue('');
+    },
+  );
+
+  it('distinguishes the parrying arm, blocking shield and non-arm attack during expanded Move and Attack', () => {
+    const character = liveCharacter();
+    const shield = character.inventory.find((item) => item.id === 'shield');
+    if (!shield?.weaponData) throw new Error('Missing shield fixture');
+    shield.weaponData = { ...shield.weaponData, parry: '0' };
+
+    character.houseRules = campaignHouseRules.parse({
+      combatOptions: { ma_move_attack: 'martial_arts', restricted_firearm_dodge: 'revised' },
+    });
+    const campaignId = '00000000-0000-4000-8000-000000000031';
+    const maneuverSelection = resolveManeuverIntent(
+      {
+        kind: 'catalog',
+        key: 'move_and_attack',
+        variant: 'expanded',
+        previousId: null,
+        declarationId: '00000000-0000-4000-8000-000000000034',
+        assignment: 1,
+        scope: { campaignId, source: 'martial_arts' },
+      },
+      { campaignId, assignment: 1, options: character.houseRules.combatOptions },
+    );
+    character.combat = {
+      ...character.combat,
+      maneuver: 'Move and Attack',
+      maneuverSelection,
+    } as CharacterDetail['combat'];
+    const openRoll = vi.fn<(request: RollRequest) => void>();
+    render(<DefensesCard character={character} canWrite openRoll={openRoll} />);
+
+    fireEvent.click(screen.getByText('Confirm defense facts'));
+    const firearm = screen.getByRole('combobox', { name: 'Firearm attack?' });
+    const nonArm = screen.getByRole('combobox', {
+      name: 'Did you attack with a body part other than an arm?',
+    });
+    const shieldArm = screen.getByRole('combobox', {
+      name: 'Did you attack with an arm you’d use to Parry with Shield?',
+    });
+    const shieldBlock = screen.getByRole('combobox', { name: 'Was Shield used to attack?' });
+    expect(screen.queryByLabelText('Kicked during Committed Attack?')).not.toBeInTheDocument();
+    expect(screen.getByText('No retreat')).toBeVisible();
+
+    expect(nonArm).toHaveValue('');
+    expect(shieldArm).toHaveValue('');
+    expect(shieldBlock).toHaveValue('');
+    fireEvent.change(firearm, { target: { value: 'no' } });
+    expect(screen.queryByRole('button', { name: /^Dodge \d+$/ })).not.toBeInTheDocument();
+    fireEvent.change(nonArm, { target: { value: 'yes' } });
+    expect(screen.queryByRole('button', { name: /^Dodge \d+$/ })).not.toBeInTheDocument();
+    fireEvent.change(nonArm, { target: { value: 'no' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Dodge 10' }));
+    const dodge = openRoll.mock.calls[0]?.[0];
+    expect(dodge?.from?.(character).target).toBe(10);
+    fireEvent.change(nonArm, { target: { value: 'yes' } });
+    expect(dodge?.from?.(character).target).toBeNull();
+
+    fireEvent.change(shieldArm, { target: { value: 'yes' } });
+    expect(
+      screen.queryByRole('button', { name: /^Parry \(Shield\) \d+$/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Block \(Shield\) \d+$/ }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(shieldBlock, { target: { value: 'yes' } });
+    expect(
+      screen.queryByRole('button', { name: /^Block \(Shield\) \d+$/ }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(shieldBlock, { target: { value: 'no' } });
+    expect(screen.getByRole('button', { name: 'Block (Shield) 13' })).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /^Parry \(Shield\) \d+$/ }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(shieldArm, { target: { value: 'no' } });
+    expect(screen.getByRole('button', { name: 'Parry (Shield) 13' })).toBeVisible();
   });
 
   it.each([0, 2])('dispatches trait-adjusted defense targets exactly once with DB %i', (db) => {

@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { MiddlewareHandler } from 'hono';
+import { z } from 'zod';
+import { combatStateOut } from '../../shared/schemas/combat.ts';
 import { resolveAuthHeader } from '../auth/session.ts';
 import { getDb, runInDbSavepoint, runInDbTransaction } from '../db/client.ts';
 import { campaignMemberships, campaigns, characters, mutationIdempotency } from '../db/schema.ts';
 import { matchOperation } from '../mcp/operationManifest.ts';
 import type { AppEnv } from '../openapi/app.ts';
 import { trustedExecutionFor } from './executionContext.ts';
+import { projectManeuverRows } from './maneuverProjection.ts';
 
 export const IDEMPOTENCY_RETENTION_MS = 24 * 60 * 60_000;
 const EXPIRED_SWEEP_INTERVAL_MS = 60_000;
@@ -53,7 +56,11 @@ async function permissionHash(userId: string): Promise<string> {
     .from(campaigns)
     .where(and(eq(campaigns.ownerId, userId), isNull(campaigns.deletedAt)));
   const ownedCharacters = await db
-    .select({ id: characters.id, campaignId: characters.campaignId })
+    .select({
+      id: characters.id,
+      campaignId: characters.campaignId,
+      maneuverAssignment: characters.maneuverAssignment,
+    })
     .from(characters)
     .where(and(eq(characters.ownerId, userId), isNull(characters.deletedAt)));
   const accessibleCampaignIds = [
@@ -70,6 +77,7 @@ async function permissionHash(userId: string): Promise<string> {
             id: characters.id,
             ownerId: characters.ownerId,
             campaignId: characters.campaignId,
+            maneuverAssignment: characters.maneuverAssignment,
           })
           .from(characters)
           .where(
@@ -88,6 +96,25 @@ async function permissionHash(userId: string): Promise<string> {
       accessibleCharacters: accessibleCharacters.sort((a, b) => a.id.localeCompare(b.id)),
     }),
   );
+}
+
+const cachedCharacterMutation = z.looseObject({
+  combat: combatStateOut.nullish(),
+  character: z.looseObject({ combat: combatStateOut.nullish() }).optional(),
+});
+
+async function reprojectCachedManeuver(body: string, userId: string): Promise<string> {
+  if (!body.includes('"maneuverSelection":{')) return body;
+  const parsed = cachedCharacterMutation.safeParse(JSON.parse(body));
+  if (!parsed.success) return body;
+  const { data } = parsed;
+  const combat = data.combat ?? data.character?.combat;
+  if (!combat?.maneuverSelection) return body;
+  const [projected] = await projectManeuverRows(getDb(), [combat], userId);
+  if (!projected || projected.maneuverSelection) return body;
+  if (data.combat) data.combat = projected;
+  if (data.character?.combat) data.character.combat = projected;
+  return JSON.stringify(data);
 }
 
 export const durableIdempotency: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -186,7 +213,9 @@ export const durableIdempotency: MiddlewareHandler<AppEnv> = async (c, next) => 
         return {
           kind: 'replay' as const,
           status: existing.responseStatus,
-          body: existing.responseBody ?? '',
+          body: existing.responseContentType?.includes('application/json')
+            ? await reprojectCachedManeuver(existing.responseBody ?? '', user.id)
+            : (existing.responseBody ?? ''),
           contentType: existing.responseContentType,
         };
       }

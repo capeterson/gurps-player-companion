@@ -45,8 +45,9 @@ const libraryEntryKey = (entry: {
  * v13 replaces weapon Range text with structured fixed/ST-multiplier values.
  * v14 adds GM restrictions and sourcebook-scoped packages.
  * v15 adds racial templates with complete variants/forms and additive lenses.
+ * v16 adds campaign maneuver definitions.
  */
-export const LIBRARY_YAML_VERSION = 15 as const;
+export const LIBRARY_YAML_VERSION = 16 as const;
 export const LIBRARY_YAML_MAX_BYTES = 20 * 1024 * 1024; // 20 MB
 
 export class LibraryYamlError extends Error {
@@ -130,6 +131,7 @@ export function sourceScopedLibrary(
     enchantments: library.enchantments?.filter(selected),
     activeEffects: library.activeEffects?.filter(selected),
     races: library.races?.filter(selected),
+    maneuvers: library.maneuvers?.filter(selected),
   };
 }
 
@@ -137,6 +139,7 @@ function assertNoDuplicateKeys(doc: LibraryYamlDoc): void {
   for (const [section, rows] of [
     ['sources', doc.library.sources],
     ['modifiers', doc.library.modifiers],
+    ['maneuvers', doc.library.maneuvers],
   ] as const) {
     const keys = rows?.map((row) =>
       section === 'sources' ? row.key?.toLowerCase() : libraryEntryKey(row),
@@ -300,6 +303,9 @@ export function emitLibraryYaml(input: LibraryYamlExportInput): string {
     enchantments,
     activeEffects: sortedByName(input.activeEffects ?? []).map((entry) => compact(entry)),
     races: sortedByName(input.races ?? []).map((entry) => compact(entry)),
+    ...(input.maneuvers === undefined
+      ? {}
+      : { maneuvers: sortedByName(input.maneuvers).map((entry) => compact(entry)) }),
   };
 
   const doc = new Document(payload);

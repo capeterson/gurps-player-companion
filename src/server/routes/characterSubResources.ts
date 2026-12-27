@@ -34,7 +34,7 @@ import { requireActiveUser } from '../auth/middleware.ts';
 import { assertWrite, loadCharacterOr403 } from '../auth/permissions.ts';
 import { withAudit } from '../db/auditContext.ts';
 import type { getDb } from '../db/client.ts';
-import { characters, combatStates, inventoryItems } from '../db/schema.ts';
+import { characters, inventoryItems } from '../db/schema.ts';
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
 import {
   LIBRARY_LINKED_CHILDREN,
@@ -43,12 +43,12 @@ import {
   updateCharacterChild,
 } from '../services/characterChildren.ts';
 import {
-  buildCombatStateOut,
   buildLanguageOut,
   buildTraitOut,
   loadCharacterDetail,
 } from '../services/characterSummary.ts';
-import { combatUpsertValues, inventoryInsertValues } from '../services/entityWrites.ts';
+import { writeCombatState } from '../services/combatState.ts';
+import { inventoryInsertValues } from '../services/entityWrites.ts';
 import {
   lockLibraryReferenceScope,
   prepareLibraryReference,
@@ -109,7 +109,13 @@ router.openapi(
     const created = await withAudit(user.id, undefined, (tx) =>
       insertCharacterChild(tx, user.id, LIBRARY_LINKED_CHILDREN.character_trait, id, body),
     );
-    return c.json({ trait: buildTraitOut(created), character: await loadCharacterDetail(id) }, 201);
+    return c.json(
+      {
+        trait: buildTraitOut(created),
+        character: await loadCharacterDetail(id, undefined, user.id),
+      },
+      201,
+    );
   },
 );
 
@@ -155,7 +161,13 @@ router.openapi(
       ),
     );
     if (!updated) throw new HTTPException(404, { message: 'trait not found' });
-    return c.json({ trait: buildTraitOut(updated), character: await loadCharacterDetail(id) }, 200);
+    return c.json(
+      {
+        trait: buildTraitOut(updated),
+        character: await loadCharacterDetail(id, undefined, user.id),
+      },
+      200,
+    );
   },
 );
 
@@ -183,7 +195,7 @@ router.openapi(
       deleteCharacterChild(tx, LIBRARY_LINKED_CHILDREN.character_trait, id, traitId),
     );
     if (!removed) throw new HTTPException(404, { message: 'trait not found' });
-    return c.json(await loadCharacterDetail(id), 200);
+    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
   },
 );
 
@@ -222,7 +234,7 @@ router.openapi(
     const created = await withAudit(user.id, undefined, (tx) =>
       insertCharacterChild(tx, user.id, LIBRARY_LINKED_CHILDREN.character_skill, id, body),
     );
-    const character = await loadCharacterDetail(id);
+    const character = await loadCharacterDetail(id, undefined, user.id);
     const skill = character.skills.find((skill) => skill.id === created.id);
     if (!skill) throw new HTTPException(500, { message: 'created skill missing from detail' });
     return c.json({ skill, character }, 201);
@@ -271,7 +283,7 @@ router.openapi(
       ),
     );
     if (!updated) throw new HTTPException(404, { message: 'skill not found' });
-    const character = await loadCharacterDetail(id);
+    const character = await loadCharacterDetail(id, undefined, user.id);
     const skill = character.skills.find((skill) => skill.id === updated.id);
     if (!skill) throw new HTTPException(500, { message: 'updated skill missing from detail' });
     return c.json({ skill, character }, 200);
@@ -302,7 +314,7 @@ router.openapi(
       deleteCharacterChild(tx, LIBRARY_LINKED_CHILDREN.character_skill, id, skillId),
     );
     if (!removed) throw new HTTPException(404, { message: 'skill not found' });
-    return c.json(await loadCharacterDetail(id), 200);
+    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
   },
 );
 
@@ -341,7 +353,7 @@ router.openapi(
     const created = await withAudit(user.id, undefined, (tx) =>
       insertCharacterChild(tx, user.id, LIBRARY_LINKED_CHILDREN.character_spell, id, body),
     );
-    const character = await loadCharacterDetail(id);
+    const character = await loadCharacterDetail(id, undefined, user.id);
     const spell = character.spells.find((spell) => spell.id === created.id);
     if (!spell) throw new HTTPException(500, { message: 'created spell missing from detail' });
     return c.json({ spell, character }, 201);
@@ -390,7 +402,7 @@ router.openapi(
       ),
     );
     if (!updated) throw new HTTPException(404, { message: 'spell not found' });
-    const character = await loadCharacterDetail(id);
+    const character = await loadCharacterDetail(id, undefined, user.id);
     const spell = character.spells.find((spell) => spell.id === updated.id);
     if (!spell) throw new HTTPException(500, { message: 'updated spell missing from detail' });
     return c.json({ spell, character }, 200);
@@ -421,7 +433,7 @@ router.openapi(
       deleteCharacterChild(tx, LIBRARY_LINKED_CHILDREN.character_spell, id, spellId),
     );
     if (!removed) throw new HTTPException(404, { message: 'spell not found' });
-    return c.json(await loadCharacterDetail(id), 200);
+    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
   },
 );
 
@@ -461,7 +473,10 @@ router.openapi(
       insertCharacterChild(tx, user.id, LIBRARY_LINKED_CHILDREN.character_language, id, body),
     );
     return c.json(
-      { language: buildLanguageOut(created), character: await loadCharacterDetail(id) },
+      {
+        language: buildLanguageOut(created),
+        character: await loadCharacterDetail(id, undefined, user.id),
+      },
       201,
     );
   },
@@ -510,7 +525,10 @@ router.openapi(
     );
     if (!updated) throw new HTTPException(404, { message: 'language not found' });
     return c.json(
-      { language: buildLanguageOut(updated), character: await loadCharacterDetail(id) },
+      {
+        language: buildLanguageOut(updated),
+        character: await loadCharacterDetail(id, undefined, user.id),
+      },
       200,
     );
   },
@@ -540,7 +558,7 @@ router.openapi(
       deleteCharacterChild(tx, LIBRARY_LINKED_CHILDREN.character_language, id, languageId),
     );
     if (!removed) throw new HTTPException(404, { message: 'language not found' });
-    return c.json(await loadCharacterDetail(id), 200);
+    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
   },
 );
 
@@ -595,7 +613,7 @@ router.openapi(
     const created = await withAudit(user.id, undefined, (tx) =>
       insertCharacterChild(tx, user.id, LIBRARY_LINKED_CHILDREN.character_technique, id, body),
     );
-    const detail = await loadCharacterDetail(id);
+    const detail = await loadCharacterDetail(id, undefined, user.id);
     return c.json({ technique: techniqueFromDetail(detail, created.id), character: detail }, 201);
   },
 );
@@ -642,7 +660,7 @@ router.openapi(
       ),
     );
     if (!updated) throw new HTTPException(404, { message: 'technique not found' });
-    const detail = await loadCharacterDetail(id);
+    const detail = await loadCharacterDetail(id, undefined, user.id);
     return c.json({ technique: techniqueFromDetail(detail, updated.id), character: detail }, 200);
   },
 );
@@ -671,7 +689,7 @@ router.openapi(
       deleteCharacterChild(tx, LIBRARY_LINKED_CHILDREN.character_technique, id, techniqueId),
     );
     if (!removed) throw new HTTPException(404, { message: 'technique not found' });
-    return c.json(await loadCharacterDetail(id), 200);
+    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
   },
 );
 
@@ -793,7 +811,7 @@ router.openapi(
       return row;
     });
     if (!created) throw new HTTPException(500, { message: 'insert failed' });
-    const character = await loadCharacterDetail(id);
+    const character = await loadCharacterDetail(id, undefined, user.id);
     const item = character.inventory.find((candidate) => candidate.id === created.id);
     if (!item) throw new HTTPException(500, { message: 'created item missing from detail' });
     return c.json(
@@ -867,7 +885,7 @@ router.openapi(
       return row;
     });
     if (!updated) throw new HTTPException(404, { message: 'item not found' });
-    const character = await loadCharacterDetail(id);
+    const character = await loadCharacterDetail(id, undefined, user.id);
     const item = character.inventory.find((candidate) => candidate.id === updated.id);
     if (!item) throw new HTTPException(500, { message: 'updated item missing from detail' });
     return c.json(
@@ -922,7 +940,7 @@ router.openapi(
         .delete(inventoryItems)
         .where(and(eq(inventoryItems.id, itemId), eq(inventoryItems.characterId, id)));
     });
-    return c.json(await loadCharacterDetail(id), 200);
+    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
   },
 );
 
@@ -953,8 +971,11 @@ router.openapi(
           },
         },
       },
-      403: errorResponse('Forbidden'),
+      403: errorResponse('Character or maneuver is unavailable'),
       404: errorResponse('Not found'),
+      409: errorResponse('Stale campaign assignment, definition revision, or declaration'),
+      422: errorResponse('Invalid or unavailable maneuver choice'),
+      503: errorResponse('Concurrent campaign change; retry the edit'),
     },
   }),
   async (c) => {
@@ -963,27 +984,15 @@ router.openapi(
     const body = c.req.valid('json');
     await loadWritableCharacter(id, user.id);
 
-    // Atomic upsert keyed on the unique (character_id) index. Doing this
-    // as a single statement is essential: the previous select-then-insert
-    // sequence let two parallel first-time edits both observe `!existing`
-    // and then collide on the unique constraint, rolling one save back.
-    const { derived } = await loadCharacterDetail(id);
-    const setOnUpdate = buildPatchSet(body);
-    const [row] = await withAudit(user.id, undefined, async (tx) =>
-      tx
-        .insert(combatStates)
-        .values(combatUpsertValues(body, { characterId: id, derived }))
-        .onConflictDoUpdate({
-          target: combatStates.characterId,
-          set: setOnUpdate,
-        })
-        .returning(),
-    );
-    if (!row) throw new HTTPException(500, { message: 'combat upsert failed' });
-    return c.json(
-      { combat: buildCombatStateOut(row), character: await loadCharacterDetail(id) },
-      200,
-    );
+    const updated = await withAudit(user.id, undefined, async (tx) => {
+      await writeCombatState(tx, user.id, id, body);
+      const character = await loadCharacterDetail(id, tx, user.id);
+      if (!character.combat) {
+        throw new HTTPException(500, { message: 'written combat state missing from detail' });
+      }
+      return { combat: character.combat, character };
+    });
+    return c.json(updated, 200);
   },
 );
 
@@ -1043,7 +1052,10 @@ router.openapi(
         .where(eq(characters.id, id));
       return updated;
     });
-    return c.json({ activeConditionGroups: next, character: await loadCharacterDetail(id) }, 200);
+    return c.json(
+      { activeConditionGroups: next, character: await loadCharacterDetail(id, undefined, user.id) },
+      200,
+    );
   },
 );
 
@@ -1087,7 +1099,10 @@ router.openapi(
         .where(eq(characters.id, id));
       return updated;
     });
-    return c.json({ activeConditionGroups: next, character: await loadCharacterDetail(id) }, 200);
+    return c.json(
+      { activeConditionGroups: next, character: await loadCharacterDetail(id, undefined, user.id) },
+      200,
+    );
   },
 );
 

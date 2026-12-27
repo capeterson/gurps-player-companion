@@ -58,6 +58,9 @@ function dependencies(value: unknown): Dependencies {
   ]) {
     if (typeof body[field] === 'string') result.ids.add(body[field]);
   }
+  const declaration = record(body.maneuverSelection);
+  if (declaration.kind === 'campaign' && typeof declaration.definitionId === 'string')
+    result.ids.add(declaration.definitionId);
   const raceSelection = record(record(body.race).selection);
   if (typeof raceSelection.raceId === 'string') result.ids.add(raceSelection.raceId);
   for (const id of array(raceSelection.lensIds)) if (typeof id === 'string') result.ids.add(id);

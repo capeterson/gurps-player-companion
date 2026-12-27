@@ -321,6 +321,7 @@ export const characterDetail = z.object({
   earnedPoints: z.number().int().optional(),
   id: uuid,
   ownerId: uuid,
+  maneuverAssignment: z.number().int().nonnegative().optional(),
   ...characterIdentityShape,
   ...characterAttributesShape,
   dismissedWarnings: z.array(z.string()),

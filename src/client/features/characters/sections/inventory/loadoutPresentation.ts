@@ -80,6 +80,7 @@ export function projectLoadout(character: CharacterDetail, plan: PlannedSwitch) 
     inventory,
     derived: character.derived,
     combat: character.combat,
+    houseRules: character.houseRules,
     encumbrance: computeEncumbrance(playerWeightLbs, character.encumbrance.basicLift),
   };
 }

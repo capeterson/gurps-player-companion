@@ -1,5 +1,5 @@
-# Original synthetic coastal fantasy fixtures; all sourcebooks and locators are fictional.
-version: 15
+# Original synthetic coastal fantasy library; its sourcebooks and locators are fictional.
+version: 16
 campaign:
   name: The Lantern Coast
   description: |-
@@ -16,7 +16,27 @@ campaign:
   houseRules:
     ruleSet: none
     protectNaturalDr: false
+    # Published mechanics come from the standard catalog, not library rows.
+    combatOptions:
+      all_out_concentrate: revised
+      ma_defensive_feint: martial_arts
 library:
+  maneuvers:
+  - name: Lantern Guard
+    key: lantern_guard
+    description: Keep your light on the footing while your companions cross. Take a Step and make no attack. You cannot Parry until you choose your next maneuver; other defenses and retreat follow their usual rules.
+    eligibility: Carrying a lit lantern; confirm this at the table.
+    mechanics:
+      movement:
+        allowance: step
+      attack:
+        mode: none
+      defense:
+        unavailable: [parry]
+  - name: Crossing Signals
+    key: crossing_signals
+    role: reference
+    description: Before the party crosses a dark causeway, agree on a lantern signal for loose stones and another for turning back. This reminder grants no action or roll modifier.
   traits:
   - name: Breakwater Poise
     kind: advantage

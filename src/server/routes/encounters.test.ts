@@ -1,6 +1,7 @@
 /** Integration coverage for the privacy projection in encounters.ts. */
 
 import { describe, expect, it } from 'bun:test';
+import { type ManeuverIntent, libraryManeuverOut } from '../../shared/schemas/maneuver.ts';
 import { createApp } from '../app.ts';
 import { configureIntegrationTestEnvironment, integrationTestConfig } from '../testConfig.ts';
 
@@ -475,6 +476,85 @@ describe('encounter member projection', () => {
     expect(await response.json()).toMatchObject({
       combatants: [expect.objectContaining({ move: 1, dodge: 4 })],
     });
+  });
+
+  it('snapshots baseline PC Move and Dodge even when a maneuver changes or is withheld', async () => {
+    const gm = await registerUser('maneuver-pc-gm');
+    const campaign = await createCampaign(gm.accessToken);
+    const character = await createCharacter(gm.accessToken, campaign.id, 'Courier PC');
+    const headers = jsonHeaders(gm.accessToken);
+    const libraryPath = `/api/v1/campaigns/${campaign.id}/library/maneuvers`;
+    const privateLabel = 'Locked Bridge Drill';
+    const definitionResponse = await app.request(libraryPath, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: privateLabel,
+        restricted: true,
+        mechanics: { movement: { allowance: 'none' }, defense: { unavailable: ['dodge'] } },
+      }),
+    });
+    expect(definitionResponse.status).toBe(201);
+    const definition = libraryManeuverOut.parse(await definitionResponse.json());
+
+    const clearId = crypto.randomUUID();
+    const attackId = crypto.randomUUID();
+    const selections = [
+      { kind: 'clear', declarationId: clearId, previousId: null, assignment: 0 },
+      {
+        kind: 'catalog',
+        key: 'all_out_attack',
+        variant: 'melee_determined',
+        declarationId: attackId,
+        previousId: clearId,
+        assignment: 0,
+      },
+      {
+        kind: 'campaign',
+        campaignId: campaign.id,
+        definitionId: definition.id,
+        definitionRevision: definition.revision,
+        declarationId: crypto.randomUUID(),
+        previousId: attackId,
+        assignment: 0,
+      },
+    ] satisfies ManeuverIntent[];
+    const encountersPath = `/api/v1/campaigns/${campaign.id}/encounters`;
+    for (const maneuverSelection of selections) {
+      const declared = await app.request(`/api/v1/characters/${character.id}/combat`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ maneuverSelection }),
+      });
+      expect(declared.status, await declared.clone().text()).toBe(200);
+
+      const encounter = await app.request(encountersPath, { method: 'POST', headers, body: '{}' });
+      expect(encounter.status).toBe(201);
+      const { id } = (await encounter.json()) as { id: string };
+      const added = await app.request(`${encountersPath}/${id}/combatants`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ kind: 'pc', characterId: character.id }),
+      });
+      expect(added.status).toBe(201);
+      expect(await added.json()).toMatchObject({ characterId: character.id, move: 5, dodge: 8 });
+
+      const roster = await app.request(`${encountersPath}/${id}`, { headers });
+      expect(roster.status).toBe(200);
+      const snapshot = await roster.text();
+      expect(snapshot).not.toContain(privateLabel);
+      expect(snapshot).not.toContain(definition.id);
+      expect(JSON.parse(snapshot)).toMatchObject({
+        combatants: [
+          expect.objectContaining({
+            characterId: character.id,
+            move: 5,
+            dodge: 8,
+            ...(maneuverSelection.kind === 'campaign' ? { maneuver: null } : {}),
+          }),
+        ],
+      });
+    }
   });
 
   it('rejects duplicate PCs in encounter creation and combatant additions', async () => {

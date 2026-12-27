@@ -76,6 +76,87 @@ async function settleDialogViewport(
     .toBe(true);
 }
 
+test('mixed campaign settings keep their draft and save controls reachable', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await register(page);
+  const campaign = await createCampaign(page);
+  await page.goto(`/campaigns/${campaign.id}`);
+  const settings = page.getByRole('dialog', { name: 'Responsive campaign workspace' });
+  const openSettings = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const openRules = async () => {
+    await settings.getByRole('button', { name: 'Rules', exact: true }).click();
+    await settings.getByText('Revised maneuvers', { exact: true }).click();
+  };
+  const pointTarget = settings.getByRole('textbox', { name: 'Point target' });
+  await openSettings();
+  await expect(pointTarget).toHaveValue('250');
+  await pointTarget.fill('275');
+  await openRules();
+  const options = settings.getByRole('group', { name: 'Combat options' });
+  const source = options.getByRole('combobox', { name: 'Defensive Attack' });
+  await source.selectOption('martial_arts');
+  await expect(settings.getByText('Unsaved changes')).toBeVisible();
+  await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await expect(settings).toBeHidden();
+  await openSettings();
+  await expect(pointTarget).toHaveValue('275');
+  await openRules();
+  await expect(source).toHaveValue('martial_arts');
+
+  const modal = settings.locator('.modal-box');
+  const body = settings.locator('.campaign-settings-dialog__body');
+  const save = settings.getByRole('button', { name: 'Save', exact: true });
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 568, height: 320 },
+    { width: 568, height: 499 },
+    { width: 568, height: 500 },
+    { width: 568, height: 501 },
+    { width: 1280, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await settleDialogViewport(settings, modal, viewport);
+    await source.scrollIntoViewIfNeeded();
+    await source.focus();
+    await expect(source).toBeFocused();
+    const [frame, scroll, field, footer] = await Promise.all([
+      modal.boundingBox(),
+      body.boundingBox(),
+      source.boundingBox(),
+      save.boundingBox(),
+    ]);
+    if (!frame || !scroll || !field || !footer)
+      throw new Error('Combat options layout is not rendered');
+    expect(frame.x).toBeGreaterThanOrEqual(0);
+    expect(frame.y).toBeGreaterThanOrEqual(0);
+    expect(frame.x + frame.width).toBeLessThanOrEqual(viewport.width);
+    expect(frame.y + frame.height).toBeLessThanOrEqual(viewport.height);
+    expect(field.x).toBeGreaterThanOrEqual(scroll.x);
+    expect(field.x + field.width).toBeLessThanOrEqual(scroll.x + scroll.width);
+    expect(field.y).toBeGreaterThanOrEqual(scroll.y);
+    expect(field.y + field.height).toBeLessThanOrEqual(scroll.y + scroll.height);
+    expect(scroll.y + scroll.height).toBeLessThanOrEqual(footer.y);
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await captureReviewScreenshot(settings, {
+      path: testInfo.outputPath(`combat-options-${viewport.width}x${viewport.height}.png`),
+      animations: 'disabled',
+    });
+  }
+  await save.click();
+  await expect(settings).toBeHidden();
+  await expect(
+    page.getByLabel('Campaign details').getByText('275 points', { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await openSettings();
+  await expect(pointTarget).toHaveValue('275');
+  await expect(settings.getByText('Unsaved changes')).toHaveCount(0);
+  await openRules();
+  await expect(source).toHaveValue('martial_arts');
+});
+
 test('campaign workspace pages and settings stay within supported form factors', async ({
   page,
 }, testInfo) => {

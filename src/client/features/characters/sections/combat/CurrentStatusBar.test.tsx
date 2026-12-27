@@ -1,11 +1,19 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { campaignHouseRules } from '../../../../../shared/schemas/campaign.ts';
 import type { CharacterDetail } from '../../../../../shared/schemas/character.ts';
-import { getLocalDb, resetLocalDb } from '../../../../db/dexie.ts';
+import type { ManeuverProcedure } from '../../../../../shared/schemas/maneuver.ts';
+import {
+  type LocalCampaign,
+  type LocalCharacter,
+  getLocalDb,
+  resetLocalDb,
+} from '../../../../db/dexie.ts';
 import type { StatusBarPreferences } from '../../../../lib/statusBarPreferences.ts';
 import { tokenStore } from '../../../../lib/tokenStore.ts';
+import { flashBus, makeFlashKey } from '../../../../sync/flashBus.ts';
 import {
   getSyncOrchestrator,
   resetSyncOrchestratorForTests,
@@ -26,6 +34,21 @@ afterEach(async () => {
 });
 
 const LIVE_CHAR_ID = '0193b3c0-f1f0-7000-8000-00000000f001';
+const PICKER_CHAR_ID = '0193b3c0-f1f0-7000-8000-00000000f005';
+const PICKER_OWNER_ID = '0193b3c0-f1f0-7000-8000-00000000aaaa';
+
+async function seedPicker() {
+  tokenStore.write({
+    accessToken: jwtForUser(PICKER_OWNER_ID),
+    refreshToken: 'refresh',
+    accessTokenExpiresIn: 3600,
+  });
+  await getLocalDb().characters.put({
+    id: PICKER_CHAR_ID,
+    ownerId: PICKER_OWNER_ID,
+    campaignId: null,
+  } as LocalCharacter);
+}
 
 function jwtForUser(userId: string): string {
   const encode = (value: unknown) =>
@@ -69,11 +92,14 @@ function setup(
   max = 12,
   maneuver: string | null = null,
   preferences: StatusBarPreferences = { showStatusHeader: true },
+  canWrite = true,
+  overrides: Partial<CharacterDetail> = {},
 ) {
   const character = {
-    id: 'character-1',
-    derived: { effectiveHt: 10 },
+    id: PICKER_CHAR_ID,
+    derived: { effectiveHt: 10, hp: max, fp: max },
     combat: { conditions: [], posture: 'standing', maneuver },
+    ...overrides,
   } as unknown as CharacterDetail;
   const bumpHp = vi.fn();
   const bumpFp = vi.fn();
@@ -100,7 +126,7 @@ function setup(
     <CurrentStatusBar
       character={character}
       bumpers={bumpers}
-      canWrite
+      canWrite={canWrite}
       patchCombat={patchCombat}
       openRoll={openRoll}
       preferences={preferences}
@@ -497,7 +523,8 @@ describe('Current Status', () => {
     fireEvent.click(screen.getByLabelText('Change maneuver, current None'));
     expect(screen.getByRole('heading', { name: 'Maneuver' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Attack' }));
-    expect(patchCombat).toHaveBeenCalledWith('maneuver', 'Attack');
+    expect(screen.getByRole('heading', { name: 'Maneuver' })).toBeVisible();
+    expect(patchCombat).not.toHaveBeenCalledWith('maneuver', 'Attack');
 
     fireEvent.click(screen.getByLabelText('Change conditions, current None'));
     expect(screen.getByRole('heading', { name: 'Conditions' })).toBeInTheDocument();
@@ -509,37 +536,437 @@ describe('Current Status', () => {
     expect(screen.queryByRole('heading', { name: 'Conditions' })).not.toBeInTheDocument();
   });
 
-  it('preserves maneuver guidance and clears an active preset when selected again', () => {
-    const { patchCombat } = setup(12, 12, 12, 'All-Out Attack');
+  it('does not infer a variant for an unresolved legacy declaration and clears separately', async () => {
+    await seedPicker();
+    setup(12, 12, 12, 'All-Out Attack');
 
-    fireEvent.click(screen.getByLabelText('Change maneuver, current All-Out Attack'));
-    expect(screen.getByText(/NO defenses; move half forward only/)).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Change maneuver, current All-Out Attack' }),
+    );
+    expect(screen.getByText(/Choose a variant to declare again/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'All-Out Attack' }));
-    expect(patchCombat).toHaveBeenCalledWith('maneuver', null);
+    expect(screen.getByText(/Give up active defenses/)).toBeVisible();
+    const declare = screen.getByRole('button', { name: /^Declare$/ });
+    await waitFor(() => expect(declare).toBeEnabled());
+    fireEvent.click(declare);
+    expect(screen.getByText('Choose a maneuver variant.')).toBeVisible();
+    expect(await getLocalDb().characterCombat.get(PICKER_CHAR_ID)).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(async () =>
+      expect(
+        (await getLocalDb().characterCombat.get(PICKER_CHAR_ID))?.maneuverSelection,
+      ).toMatchObject({ kind: 'clear' }),
+    );
   });
 
-  it('keeps an unset custom maneuver empty without persisting literal null text', () => {
-    const { patchCombat } = setup();
+  it('preserves raw custom text on dismissal and validates before explicit declaration', async () => {
+    await seedPicker();
+    setup();
+    const trigger = screen.getByRole('button', { name: 'Change maneuver, current None' });
 
-    fireEvent.click(screen.getByLabelText('Change maneuver, current None'));
+    fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
-    const input = screen.getByRole('textbox', { name: 'Custom maneuver' });
-    expect(input).toHaveValue('');
-    fireEvent.blur(input);
-    expect(patchCombat).not.toHaveBeenCalled();
-  });
-
-  it('commits a typed custom maneuver before an outside pointer dismisses its panel', async () => {
-    const { patchCombat } = setup();
-
-    fireEvent.click(screen.getByLabelText('Change maneuver, current None'));
-    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Custom maneuver' }), {
-      target: { value: 'Ready — draw sword' },
-    });
+    const input = () => screen.getByRole('textbox', { name: 'Custom maneuver' });
+    const declare = () => screen.getByRole('button', { name: /^Declare$/ });
+    expect(input()).toHaveValue('');
+    await waitFor(() => expect(declare()).toBeEnabled());
+    fireEvent.change(input(), { target: { value: '   ' } });
+    fireEvent.click(declare());
+    expect(screen.getByText('Enter a maneuver.')).toBeVisible();
+    const boundary = 'A'.repeat(80);
+    fireEvent.change(input(), { target: { value: `${boundary}A` } });
+    expect(screen.getByText('Use 80 characters or fewer.')).toBeVisible();
     fireEvent.pointerDown(document.body);
-
-    await waitFor(() => expect(patchCombat).toHaveBeenCalledWith('maneuver', 'Ready — draw sword'));
     expect(screen.queryByRole('heading', { name: 'Maneuver' })).not.toBeInTheDocument();
+    expect(await getLocalDb().characterCombat.get(PICKER_CHAR_ID)).toBeUndefined();
+    fireEvent.click(trigger);
+    expect(input()).toHaveValue(`${boundary}A`);
+    fireEvent.change(input(), { target: { value: ` ${boundary} ` } });
+    fireEvent.compositionStart(input());
+    fireEvent.keyDown(input(), { key: 'Enter', isComposing: true });
+    fireEvent.compositionEnd(input());
+    expect(screen.getByRole('heading', { name: 'Maneuver' })).toBeVisible();
+    expect(await getLocalDb().characterCombat.get(PICKER_CHAR_ID)).toBeUndefined();
+    fireEvent.click(declare());
+
+    await waitFor(async () =>
+      expect(
+        (await getLocalDb().characterCombat.get(PICKER_CHAR_ID))?.maneuverSelection,
+      ).toMatchObject({ kind: 'custom', label: boundary }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Maneuver' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it.each([false, true])(
+    'recovers a refused custom declaration after remount (newer draft: %s)',
+    async (newer) => {
+      await seedPicker();
+      const db = getLocalDb();
+      const original = '  Keep watch over the door  ';
+      const replacement = 'Watch the western window instead';
+      const reason = 'The declaration was superseded.';
+      const view = setup();
+      const trigger = screen.getByRole('button', { name: 'Change maneuver, current None' });
+      fireEvent.click(trigger);
+      fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Custom maneuver' }), {
+        target: { value: original },
+      });
+      const declare = screen.getByRole('button', { name: /^Declare$/ });
+      await waitFor(() => expect(declare).toBeEnabled());
+      fireEvent.click(declare);
+      await waitFor(() =>
+        expect(screen.queryByRole('heading', { name: 'Maneuver' })).not.toBeInTheDocument(),
+      );
+
+      const row = await db.characterCombat.get(PICKER_CHAR_ID);
+      const operationId = row?.maneuverSelection?.declarationId;
+      if (!operationId) throw new Error('Expected the local declaration');
+      if (newer) {
+        fireEvent.click(trigger);
+        fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+        fireEvent.change(screen.getByRole('textbox', { name: 'Custom maneuver' }), {
+          target: { value: replacement },
+        });
+        act(() =>
+          flashBus.emit({
+            key: makeFlashKey('character_combat', PICKER_CHAR_ID, 'maneuverSelection'),
+            operationId,
+            reason,
+          }),
+        );
+        expect(trigger).toHaveAttribute('data-flashing', 'true');
+      }
+      view.unmount();
+
+      // Mirror the atomic storage outcome that an outbox refusal writes while
+      // this route is absent. No live flash callback can restore the old input.
+      await db.transaction('rw', [db.characterCombat, db.outbox, db.rejectionToasts], async () => {
+        await db.characterCombat.delete(PICKER_CHAR_ID);
+        await db.outbox.delete(operationId);
+        await db.rejectionToasts.put({
+          id: operationId,
+          clientOpId: operationId,
+          userId: PICKER_OWNER_ID,
+          entityClass: 'character_combat',
+          entityId: PICKER_CHAR_ID,
+          fieldPath: 'maneuverSelection',
+          reason,
+          status: 'rejected',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        });
+      });
+
+      setup();
+      fireEvent.click(screen.getByRole('button', { name: 'Change maneuver, current None' }));
+      const restored = await screen.findByRole('textbox', { name: 'Custom maneuver' });
+      expect(restored).toHaveValue(newer ? replacement : original);
+      if (!newer) expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+    },
+  );
+
+  it('requires a fresh defense answer on reopening Wait without discarding the next declaration', async () => {
+    await seedPicker();
+    const db = getLocalDb();
+    const now = '2026-01-01T00:00:00.000Z';
+    const combat = {
+      id: PICKER_CHAR_ID,
+      characterId: PICKER_CHAR_ID,
+      createdAt: now,
+      updatedAt: now,
+      currentHp: 12,
+      currentFp: 12,
+      conditions: [],
+      posture: 'standing',
+      maneuver: 'Wait',
+      maneuverSelection: {
+        kind: 'catalog',
+        key: 'wait',
+        label: 'Wait',
+        declarationId: '0193b3c0-f1f0-7000-8000-00000000f009',
+        wait: {
+          trigger: 'The guard crosses the doorway.',
+          response: 'all_out_attack',
+          variant: 'melee_determined',
+        },
+        mechanics: { movement: { allowance: 'none' }, attack: { mode: 'none' } },
+      },
+    } satisfies NonNullable<CharacterDetail['combat']>;
+    await db.characterCombat.put({ ...combat, revision: 1 });
+    const mountWait = (saved: NonNullable<CharacterDetail['combat']>) => {
+      const view = setup(12, 12, 12, 'Wait', { showStatusHeader: true }, true, { combat: saved });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Change maneuver, current Wait (Standard)' }),
+      );
+      return view;
+    };
+    const trigger = () => screen.getByRole('button', { name: 'Trigger Wait' });
+    const defense = () =>
+      within(screen.getByRole('group', { name: 'Did you use an active defense while waiting?' }));
+    const first = mountWait(combat);
+    fireEvent.click(defense().getByRole('radio', { name: 'No' }));
+    await waitFor(() => expect(trigger()).toBeEnabled());
+    fireEvent.change(screen.getByRole('textbox', { name: 'Wait trigger' }), {
+      target: { value: 'When the second guard arrives.' },
+    });
+    const picker = screen.getByRole('button', { name: 'Change maneuver, current Wait (Standard)' });
+    fireEvent.click(picker);
+    expect(screen.queryByRole('button', { name: 'Trigger Wait' })).not.toBeInTheDocument();
+    fireEvent.click(picker);
+    expect(defense().getByRole('radio', { name: 'No' })).not.toBeChecked();
+    expect(trigger()).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Wait trigger' })).toHaveValue(
+      'When the second guard arrives.',
+    );
+    fireEvent.click(defense().getByRole('radio', { name: 'Yes' }));
+    expect(trigger()).toBeDisabled();
+    expect(screen.getByText(/Wait cannot become All-Out Attack/)).toBeVisible();
+    first.unmount();
+
+    const second = mountWait(combat);
+    expect(defense().getByRole('radio', { name: 'Yes' })).not.toBeChecked();
+    expect(defense().getByRole('radio', { name: 'No' })).not.toBeChecked();
+    expect(trigger()).toBeDisabled();
+    fireEvent.click(defense().getByRole('radio', { name: 'No' }));
+    await waitFor(() => expect(trigger()).toBeEnabled());
+    fireEvent.click(trigger());
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Maneuver' })).not.toBeInTheDocument(),
+    );
+    const converted = await db.characterCombat.get(PICKER_CHAR_ID);
+    if (!converted) throw new Error('Expected the converted Wait declaration');
+    second.unmount();
+
+    mountWait(converted);
+    const active = screen.getByRole('region', {
+      name: 'Active response: All-Out Attack — Melee Determined',
+    });
+    expect(active).toHaveTextContent('Half Move, forward only');
+    expect(active).toHaveTextContent('Melee; +4 to skill');
+    expect(active).toHaveTextContent('No dodge, parry, block');
+    const nextWait = screen.getByRole('region', { name: /Next Wait declaration/ });
+    expect(nextWait).toHaveTextContent('Movement: None');
+    expect(nextWait).toHaveTextContent('Attack: None');
+    expect(screen.queryByRole('button', { name: 'Trigger Wait' })).not.toBeInTheDocument();
+  });
+
+  it('shows ordered, repeated campaign procedure steps and preserves their qualifiers and variant ownership', async () => {
+    await seedPicker();
+    const db = getLocalDb();
+    const campaignId = '0193b3c0-f1f0-7000-8000-00000000f006';
+    const now = '2026-01-01T00:00:00.000Z';
+    await db.campaigns.put({
+      id: campaignId,
+      name: 'Kestrel',
+      ownerId: PICKER_OWNER_ID,
+      houseRules: campaignHouseRules.parse({ combatOptions: { prediction_shot: 'revised' } }),
+    } as LocalCampaign);
+    const repeat: ManeuverProcedure = {
+      phase: 'action',
+      operation: 'contest',
+      relation: 'on_success',
+      target: 'same',
+      inputs: ['weapon', 'range'],
+      guidance: 'Compare the two positions.',
+    };
+    await db.campaignLibraryManeuvers.put({
+      id: '0193b3c0-f1f0-7000-8000-00000000f007',
+      campaignId,
+      revision: 1,
+      name: 'Gate Watch',
+      createdAt: now,
+      updatedAt: now,
+      procedures: [
+        repeat,
+        { phase: 'defense', operation: 'roll', guidance: 'Check the flank.' },
+        repeat,
+      ],
+      variants: [
+        {
+          key: 'stand_ready',
+          name: 'Stand Ready',
+          procedures: [
+            {
+              phase: 'trigger',
+              operation: 'ready',
+              relation: 'on_failure',
+              target: 'chosen',
+              inputs: ['limb'],
+              guidance: 'Prepare the lantern.',
+            },
+          ],
+        },
+      ],
+    });
+    setup(12, 12, 12, null, { showStatusHeader: true }, true, { campaignId });
+    fireEvent.click(screen.getByRole('button', { name: 'Change maneuver, current None' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Gate Watch' }));
+    const candidate = within(screen.getByRole('region', { name: 'Gate Watch' }));
+    const steps = candidate.getAllByRole('listitem');
+    expect(steps).toHaveLength(3);
+    expect(steps[0]).toHaveTextContent('During the action — contest');
+    expect(steps[0]).toHaveTextContent('On success · Target: same · Inputs: weapon, range');
+    expect(steps[0]).toHaveTextContent('Compare the two positions.');
+    expect(steps[1]).toHaveTextContent('When defending — roll');
+    expect(steps[1]).toHaveTextContent('Check the flank.');
+    expect(steps[2]).toHaveTextContent('Compare the two positions.');
+    expect(candidate.queryByText('Prepare the lantern.')).not.toBeInTheDocument();
+    fireEvent.click(candidate.getByRole('radio', { name: 'Stand Ready' }));
+    expect(candidate.getByRole('heading', { name: 'Stand Ready procedure' })).toBeVisible();
+    expect(candidate.getAllByRole('listitem')[3]).toHaveTextContent(
+      'On failure · Target: chosen · Inputs: limb',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /^Attack$/ }));
+    fireEvent.click(screen.getByText('Optional procedures'));
+    expect(screen.getByText('Prediction Shot (B577)')).toBeVisible();
+  });
+
+  it('requires reselecting a published variant when campaign policy changes its source', async () => {
+    await seedPicker();
+    const db = getLocalDb();
+    const campaignId = '0193b3c0-f1f0-7000-8000-00000000f006';
+    await db.characters.update(PICKER_CHAR_ID, { campaignId });
+    await db.campaigns.put({
+      id: campaignId,
+      name: 'Kestrel',
+      ownerId: PICKER_OWNER_ID,
+      houseRules: campaignHouseRules.parse({ combatOptions: { ranged_feint: 'revised' } }),
+    } as LocalCampaign);
+    setup(12, 12, 12, null, { showStatusHeader: true }, true, { campaignId });
+    fireEvent.click(screen.getByRole('button', { name: 'Change maneuver, current None' }));
+    const feint = screen.getByRole('button', { name: /^Feint$/ });
+    fireEvent.click(feint);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Ranged Feint' }));
+    const declare = screen.getByRole('button', { name: /^Declare$/ });
+    await waitFor(() => expect(declare).toBeEnabled());
+    expect(screen.getByRole('region', { name: /Feint.*B577/ })).toBeVisible();
+
+    await db.campaigns.update(campaignId, {
+      houseRules: campaignHouseRules.parse({ combatOptions: { ranged_feint: 'martial_arts' } }),
+    });
+    await screen.findByText('This combat option changed. Choose the maneuver or variant again.');
+    expect(declare).toBeDisabled();
+    expect(await db.characterCombat.get(PICKER_CHAR_ID)).toBeUndefined();
+
+    fireEvent.click(feint);
+    fireEvent.click(screen.getByRole('radio', { name: 'Ranged Feint' }));
+    expect(screen.getByRole('region', { name: /Feint.*MA121/ })).toBeVisible();
+    fireEvent.click(declare);
+    await waitFor(async () =>
+      expect((await db.characterCombat.get(PICKER_CHAR_ID))?.maneuverSelection).toMatchObject({
+        kind: 'catalog',
+        key: 'feint',
+        variant: 'ranged_feint',
+        source: 'martial_arts',
+      }),
+    );
+  });
+
+  it('lets the campaign owner read a restricted exact guide without substituting a newer revision', async () => {
+    await seedPicker();
+    const db = getLocalDb();
+    const campaignId = '0193b3c0-f1f0-7000-8000-00000000f006';
+    const definitionId = '0193b3c0-f1f0-7000-8000-00000000f007';
+    const now = '2026-01-01T00:00:00.000Z';
+    await db.campaigns.put({
+      id: campaignId,
+      name: 'Kestrel',
+      ownerId: PICKER_OWNER_ID,
+      houseRules: campaignHouseRules.parse({ combatOptions: { all_out_concentrate: 'revised' } }),
+    } as LocalCampaign);
+    await db.campaignLibraryManeuvers.put({
+      id: definitionId,
+      campaignId,
+      revision: 3,
+      name: 'Attack',
+      eligibility: 'Hold the gatehouse.',
+      restricted: true,
+      description: 'Guide for the accepted revision.',
+      createdAt: now,
+      updatedAt: now,
+    });
+    setup(12, 12, 12, 'Attack', { showStatusHeader: true }, true, {
+      campaignId,
+      maneuverAssignment: 4,
+      combat: {
+        id: PICKER_CHAR_ID,
+        characterId: PICKER_CHAR_ID,
+        createdAt: now,
+        updatedAt: now,
+        conditions: [],
+        posture: 'standing',
+        maneuver: 'Attack',
+        currentHp: 12,
+        currentFp: 12,
+        maneuverSelection: {
+          kind: 'campaign',
+          campaignId,
+          assignment: 4,
+          declarationId: '0193b3c0-f1f0-7000-8000-00000000f008',
+          label: 'Attack',
+          definitionId,
+          definitionRevision: 3,
+          mechanics: { attack: { mode: 'none' } },
+        },
+      },
+    });
+    const trigger = screen.getByRole('button', {
+      name: 'Change maneuver, current Attack (Campaign)',
+    });
+    fireEvent.click(trigger);
+    await screen.findByText('Hold the gatehouse.');
+    expect(
+      within(screen.getByRole('group', { name: 'Standard' })).getByRole('button', {
+        name: /^Attack$/,
+      }),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole('group', { name: 'Campaign' })).getByRole('button', {
+        name: 'Attack (Campaign)',
+      }),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole('group', { name: 'Published options' })).getByRole('button', {
+        name: 'All-Out Concentrate',
+      }),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Declare again' })).toBeVisible();
+
+    await db.campaignLibraryManeuvers.update(definitionId, {
+      revision: 4,
+      eligibility: 'Leave the gatehouse.',
+    });
+    await screen.findByText('Guidance for this declaration is unavailable.');
+    expect(screen.getByText('No longer available for a new declaration.')).toBeVisible();
+    expect(screen.queryByText('Leave the gatehouse.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Declare again' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Attack (Campaign)' }));
+    expect(screen.getByText('Leave the gatehouse.')).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Declare$/ })).toBeVisible();
+    expect(trigger).toHaveAccessibleName('Change maneuver, current Attack (Campaign)');
+    act(() => {
+      tokenStore.write({
+        accessToken: jwtForUser('0193b3c0-f1f0-7000-8000-00000000bbbb'),
+        refreshToken: 'member-refresh',
+        accessTokenExpiresIn: 3600,
+      });
+    });
+    await screen.findByRole('group', { name: 'Published options' });
+    expect(screen.queryByRole('button', { name: 'Attack (Campaign)' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Leave the gatehouse.')).not.toBeInTheDocument();
+  });
+
+  it('shows read-only reference without draft, declare or clear controls', () => {
+    setup(12, 12, 12, 'Attack', { showStatusHeader: true }, false);
+    fireEvent.click(screen.getByRole('button', { name: 'View maneuver, current Attack' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Attack' }));
+    expect(screen.getByText(/Attack using a ready weapon/)).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /^(Declare|Custom|Clear)/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 });

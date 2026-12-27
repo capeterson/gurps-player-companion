@@ -100,6 +100,22 @@ export async function requireCampaignOwner(
   return campaign;
 }
 
+/** Authorize an owner write under the live campaign row lock, before locking any child rows. */
+export async function lockCampaignOwner(
+  tx: AuditTx,
+  campaignId: string,
+  userId: string,
+): Promise<DbCampaign> {
+  const [campaign] = await tx
+    .select()
+    .from(campaigns)
+    .where(and(eq(campaigns.id, campaignId), isNull(campaigns.deletedAt)))
+    .for('update');
+  if (!campaign) throw new HTTPException(404, { message: 'campaign not found' });
+  if (campaign.ownerId !== userId) throw new HTTPException(403, { message: 'owner required' });
+  return campaign;
+}
+
 /**
  * Either an owner or a manager — used by the invitations API where
  * managers can invite members but only the owner can promote to manager.
