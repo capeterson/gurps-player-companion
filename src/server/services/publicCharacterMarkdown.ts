@@ -38,27 +38,12 @@ export function collectMarkdownSources(detail: CharacterDetail): Set<string> {
   return sources;
 }
 
-/**
- * The shared sanitizing pipeline escapes raw HTML and neutralizes unsafe link
- * protocols. The public page additionally cannot load remote images (its CSP
- * forbids them, and a shared sheet must not ping third-party servers when a
- * stranger opens it), so images become their alt text. Tables get a wrapper so
- * a wide one scrolls inside itself instead of widening the page.
- */
-export function publicMarkdownHtml(html: string): string {
-  return html
-    .replace(/<img\b[^>]*?\balt="([^"]*)"[^>]*>/g, '$1')
-    .replace(/<img\b[^>]*>/g, '')
-    .replace(/<table>/g, '<div class="prose-table"><table>')
-    .replace(/<\/table>/g, '</table></div>');
-}
-
 export async function renderMarkdownSources(
   sources: ReadonlySet<string>,
 ): Promise<Map<string, string>> {
   const rendered = await Promise.all(
     [...sources].map(
-      async (source) => [source, publicMarkdownHtml(await renderMarkdown(source))] as const,
+      async (source) => [source, await renderMarkdown(source, 'public-share')] as const,
     ),
   );
   return new Map(rendered);

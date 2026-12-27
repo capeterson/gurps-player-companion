@@ -18,7 +18,8 @@
  *        `<script>alert(1)</script>` serializes to
  *        `&lt;script&gt;alert(1)&lt;/script&gt;` — the user sees their
  *        literal text, the browser never parses it.
- *     4. rehype-sanitize with its default schema strips/neutralizes
+ *     4. Public shares replace images with text and wrap tables.
+ *     5. rehype-sanitize with a policy-specific schema strips/neutralizes
  *        anything that slipped through as defense-in-depth (e.g.
  *        `javascript:` link URLs, disallowed attributes). With raw
  *        nodes already converted to text this is belt-and-suspenders,
@@ -28,8 +29,7 @@
  * Nothing here executes or interprets HTML. The output is a sanitized
  * HTML string safe to inject via `dangerouslySetInnerHTML`.
  *
- * The pipeline is created once and reused; `renderMarkdown` is the
- * single entrypoint used by both the <Markdown/> component and tests.
+ * Each policy has a reusable pipeline. Only the app uses the render LRU.
  */
 
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
@@ -47,6 +47,7 @@ interface RawNode {
 
 interface Node {
   type: string;
+  tagName?: string;
   value?: string;
   properties?: Record<string, unknown>;
   children?: Node[];
@@ -101,17 +102,53 @@ function rehypeNormalizeUrlScheme() {
   }
 }
 
-const processor = unified()
+/**
+ * Shares must not request images. Keep alt text in text context (even when it
+ * looks like HTML), and let wide tables scroll within their own wrapper.
+ */
+function rehypePublicShare() {
+  return (tree: Node) => walk(tree);
+  function walk(node: Node): void {
+    if (!node.children) return;
+    for (let i = 0; i < node.children.length; i++) {
+      const child = node.children[i];
+      if (child?.type !== 'element') continue;
+      if (child.tagName === 'img') {
+        const alt = child.properties?.alt;
+        node.children[i] = { type: 'text', value: typeof alt === 'string' ? alt : '' };
+        continue;
+      }
+      walk(child);
+      if (child.tagName === 'table') {
+        node.children[i] = {
+          type: 'element',
+          tagName: 'div',
+          properties: { className: ['prose-table'] },
+          children: [child],
+        };
+      }
+    }
+  }
+}
+
+const base = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkRehype, { allowDangerousHtml: true })
   .use(rehypeEscapeRaw)
-  .use(rehypeNormalizeUrlScheme)
-  // Defense-in-depth: even though raw HTML is now inert text, keep the
-  // sanitizer in the pipeline so any element nodes the markdown itself
-  // produces stay within the safe allowlist (e.g. it rewrites dangerous
-  // link protocols to null hrefs).
-  .use(rehypeSanitize, defaultSchema)
+  .use(rehypeNormalizeUrlScheme);
+
+const processor = base().use(rehypeSanitize, defaultSchema).use(rehypeStringify);
+const publicShareProcessor = base()
+  .use(rehypePublicShare)
+  .use(rehypeSanitize, {
+    ...defaultSchema,
+    tagNames: defaultSchema.tagNames?.filter((tag) => tag !== 'img'),
+    attributes: {
+      ...defaultSchema.attributes,
+      div: [['className', 'prose-table']],
+    },
+  })
   .use(rehypeStringify);
 
 const markdownParser = unified().use(remarkParse).use(remarkGfm);
@@ -162,11 +199,16 @@ export function peekRenderedMarkdown(src: string): string | undefined {
  *
  * Never throws on malformed input; an empty/failed render yields ''.
  */
-export async function renderMarkdown(src: string): Promise<string> {
+export async function renderMarkdown(
+  src: string,
+  policy: 'app' | 'public-share' = 'app',
+): Promise<string> {
   if (!src) return '';
-  const cached = peekRenderedMarkdown(src);
-  if (cached !== undefined) return cached;
   try {
+    // Shares already deduplicate sources per sheet. Never read or populate the app LRU.
+    if (policy === 'public-share') return String(await publicShareProcessor.process(src));
+    const cached = peekRenderedMarkdown(src);
+    if (cached !== undefined) return cached;
     const html = String(await processor.process(src));
     remember(src, html);
     return html;

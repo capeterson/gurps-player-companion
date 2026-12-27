@@ -181,6 +181,44 @@ describe('renderMarkdown — markdown rendering', () => {
   });
 });
 
+describe('public share Markdown', () => {
+  it('renders markup-like alt as literal text inside linked and nested images', async () => {
+    const source = [
+      '> | Icon |',
+      '> | --- |',
+      '> | [![&lt;img src=x onerror="bad()"&gt; &amp; &lt;table&gt;](https://tracker.example/i)](https://example.com) |',
+      '',
+      'Before![](/empty.png)after ![blocked](javascript:alert(1))',
+    ].join('\n');
+    const parsed = document.createElement('div');
+    parsed.innerHTML = await renderMarkdown(source, 'public-share');
+
+    expect(parsed.querySelector('img, [onerror]')).toBeNull();
+    expect(parsed.querySelectorAll('table')).toHaveLength(1);
+    const link = parsed.querySelector('blockquote > .prose-table > table td a');
+    expect(link?.getAttribute('href')).toBe('https://example.com');
+    expect(link?.textContent).toBe('<img src=x onerror="bad()"> & <table>');
+    expect(parsed.querySelector('p')?.textContent).toBe('Beforeafter blocked');
+  });
+
+  it('isolates app and share output for identical input in either render order', async () => {
+    for (const first of ['app', 'public-share'] as const) {
+      const source = `| ${first} |\n| --- |\n| ![icon](/icon.png) |`;
+      await renderMarkdown(source, first);
+      if (first === 'public-share') expect(peekRenderedMarkdown(source)).toBeUndefined();
+
+      const app = await renderMarkdown(source);
+      const share = await renderMarkdown(source, 'public-share');
+      expect(app).toContain('<img src="/icon.png"');
+      expect(app).not.toContain('prose-table');
+      expect(share).toContain('<div class="prose-table"><table>');
+      expect(share).toContain('<td>icon</td>');
+      expect(share).not.toContain('<img');
+      expect(peekRenderedMarkdown(source)).toBe(app);
+    }
+  });
+});
+
 describe('renderMarkdown — render cache', () => {
   it('serves a rendered source synchronously and evicts the least recently used entry', async () => {
     const first = 'cache **first** entry';

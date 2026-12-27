@@ -64,8 +64,9 @@ hides any, and printing shows them again.
 
 Notes and descriptions render as Markdown through the same sanitizing pipeline
 as the app (`src/shared/markdown/`): raw HTML stays inert text and unsafe links
-are neutralized. The public page also replaces images with their alt text, since
-it never loads remote content. Layout is a dense reference document: ruled
+are neutralized. Before sanitization and HTML serialization, the public renderer
+replaces images with plain alt text and wraps tables for scrolling. It never
+loads remote content. Layout is a dense reference document: ruled
 tables for traits, skills, techniques, languages and spells (secondary columns
 move under the name below 36rem), and an Overview that places attributes next
 to combat. Recorded spell classes and plain resistance wording appear with the

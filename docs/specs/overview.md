@@ -25,7 +25,8 @@ Screenshot provenance and refresh notes live in
 Optional server OpenTelemetry export sends request, sync, database pool, WebSocket, worker, authentication, email and observed user activity signals to an OTLP collector; see [the operator guide](../observability.md). Client-side outbox visibility is not included.
 
 The production image ships only production dependencies. The HTTP app denies
-framing, caches content-hashed assets immutably, and keeps HTML and service-worker
+framing, restricts scripts to same-origin files in the PWA and admin app,
+caches content-hashed assets immutably, and keeps HTML and service-worker
 entrypoints uncached so releases remain discoverable (see
 [architecture.md](architecture.md)).
 
