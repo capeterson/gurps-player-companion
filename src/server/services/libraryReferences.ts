@@ -182,7 +182,7 @@ export async function lockLibraryReferenceScope(tx: AuditTx, characterId: string
     .from(characters) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
     .where(eq(characters.id, characterId))
     .for('update');
-  if (!parent) throw new HTTPException(404, { message: 'character not found' });
+  if (!parent || parent.deletedAt) throw new HTTPException(404, { message: 'character not found' });
   if (parent.campaignId !== observed?.campaignId)
     throw new HTTPException(503, {
       message: 'Character campaign changed; retry this edit',
@@ -457,12 +457,12 @@ export async function prepareLibraryReference<T extends Record<string, unknown>>
           const groups = modifiers.map((m) => m.group).filter(Boolean);
           if (new Set(groups).size !== groups.length)
             throw new Error('Mutually exclusive modifiers cannot be combined');
-          const variant = traitSource.variants.find(
-            (v) =>
-              v.name ===
-              (values.variantName ??
-                (existing && 'variantName' in existing ? existing.variantName : null)),
-          );
+          // Omitted keeps the purchase's variant; explicit null buys the base trait.
+          const variantName =
+            values.variantName === undefined && existing && 'variantName' in existing
+              ? existing.variantName
+              : values.variantName;
+          const variant = traitSource.variants.find((v) => v.name === variantName);
           mutable.points = computeLeveledTraitCost({
             basePoints: resolution.outputs.points ?? 0,
             ...(variant ? { variant } : {}),

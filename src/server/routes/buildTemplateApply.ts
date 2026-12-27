@@ -13,7 +13,6 @@ import { isoTimestamp, revision, uuid } from '../../shared/schemas/common.ts';
 import { requireActiveUser } from '../auth/middleware.ts';
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
 import { applyBuild, previewBuild } from '../services/buildTemplateApply/index.ts';
-import { loadCharacterDetail } from '../services/characterSummary.ts';
 
 const router = createOpenApiApp();
 router.use('/characters/*', requireActiveUser);
@@ -95,7 +94,7 @@ router.openapi(
   async (c) => {
     const { id } = c.req.valid('param');
     const applied = await applyBuild(c.get('user').id, id, c.req.valid('json'));
-    return c.json({ ...applied, character: await loadCharacterDetail(id) }, 200);
+    return c.json(applied, 200);
   },
 );
 

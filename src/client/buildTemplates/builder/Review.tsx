@@ -141,12 +141,15 @@ function ChangeRow({
         title={
           <>
             {verb}{' '}
-            <SheetName
-              change={change}
-              characterId={characterId}
-              // The price has its own column.
-              text={((change.after ?? change.before) as string).replace(/ \[-?\d+\]$/, '')}
-            />
+            {done && change.after !== null ? (
+              <SheetName
+                change={change}
+                characterId={characterId}
+                text={change.after.replace(/ \[-?\d+\]$/, '')}
+              />
+            ) : (
+              (change.after ?? change.before)?.replace(/ \[-?\d+\]$/, '')
+            )}
           </>
         }
         value={value}

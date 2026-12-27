@@ -103,17 +103,20 @@ export function projectStats(ctx: Evaluation) {
       const use = terms.some((t) => t.buy.pick.resolution === 'use_template');
       if (keep && use)
         ctx.issue('illegal', 'Choose one resolution for this score.', first.buy.origin);
-      const higher = oldScore > desired && (combine || (!use && !terms.some((t) => t.buy.exact)));
+      // Combining compares absolute pre-application scores. In a build, keeping
+      // a secondary leaves its purchase alone, so it follows the new base.
+      const kept = combine ? oldScore : finalBase + before;
+      const higher = kept > desired && (combine || (!use && !terms.some((t) => t.buy.exact)));
       // A default 10 is not evidence of a paid purchase. Zero-cost scores are
       // requirements when combining; on a new build use the printed target.
       const retain = keep || (higher && (combine || before !== 0));
-      if (!retain && !combine && !use && before !== 0 && oldScore > desired)
+      if (!retain && !combine && !use && before !== 0 && kept > desired)
         ctx.issue(
           'unanswered',
-          `Keep ${display(axis, oldScore)} or use ${display(axis, desired)}?`,
+          `Keep ${display(axis, kept)} or use ${display(axis, desired)}?`,
           first.buy.origin,
         );
-      const result = retain ? oldScore : desired;
+      const result = retain ? kept : desired;
       const next = result - finalBase;
       const delta = (next - before) * rates[axis];
       projected[field] = zero + next;
@@ -137,7 +140,9 @@ export function projectStats(ctx: Evaluation) {
         if (!t) continue;
         let levels = t.basis === 'add' ? t.value : initial;
         t.buy.funding = levels * rates[axis];
-        if (t === first && (retain || combine)) levels += next - offset;
+        // A retained primary can also change the price of an absolute
+        // secondary that we do buy. Only the pool uses the original price.
+        if (t === first) levels += next - offset;
         const price = levels * rates[axis];
         const charge =
           i === 0
@@ -152,8 +157,8 @@ export function projectStats(ctx: Evaluation) {
             ? `${t.value > 0 ? '+' : ''}${axis === 'speedQuarter' ? t.value / 4 : t.value} to ${TEMP_AXIS_LABELS[axis]} → ${display(axis, result)}`
             : display(axis, result);
         if (match || oldScore === result) t.buy.line.matchedBy = 'sheet';
-        if (retain && oldScore !== desired)
-          t.buy.line.deviation = `Keep ${display(axis, oldScore)} instead of ${desired}`;
+        if (retain && kept !== desired)
+          t.buy.line.deviation = `Keep ${display(axis, kept)} instead of ${desired}`;
         settle(t.buy, price, match);
       }
     }

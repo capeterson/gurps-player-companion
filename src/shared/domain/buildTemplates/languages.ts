@@ -1,6 +1,5 @@
 import type { BuildTarget } from '../../schemas/buildTemplate.ts';
 import {
-  LANGUAGE_MIN_IQ,
   NATIVE_ALLOWANCE_PER_HALF,
   SPOKEN_POINTS,
   WRITTEN_POINTS,
@@ -61,7 +60,7 @@ function native(ctx: Evaluation, buy: Buy, row?: CharacterDetailInputLanguage) {
     const assigned = { spoken: spokenId === saved.id, written: writtenId === saved.id };
     const assignedAny = assigned.spoken || assigned.written;
     const ambiguous =
-      discount !== 0 &&
+      discount > 0 &&
       discount !== NATIVE_ALLOWANCE_PER_HALF * 2 &&
       (discount !== NATIVE_ALLOWANCE_PER_HALF ||
         (saved.spokenFluency !== 'n/a' && saved.writtenFluency !== 'n/a'));
@@ -114,8 +113,9 @@ export function projectLanguage(
     if (WRITTEN_POINTS[row.writtenFluency] > WRITTEN_POINTS[written]) written = row.writtenFluency;
   }
   const points = computeLanguagePoints(spoken, written, allowance);
+  if (!buy.check && points > buy.funding) buy.line.deviation = `Keep ${spoken}/${written} fluency`;
   const value = languageCreate.parse({
-    name,
+    name: row && linked ? row.name : name,
     spokenFluency: spoken,
     writtenFluency: written,
     points,
@@ -135,10 +135,6 @@ export function projectLanguage(
     return;
   }
   if (buy.check) throw new Problem(`${describe(value)} is required.`);
-  if (ctx.sheet.character.iq + (ctx.race.attributeModifiers.iq ?? 0) < LANGUAGE_MIN_IQ)
-    throw new Problem(
-      `Learning ${name} or claiming a native allowance requires IQ ${LANGUAGE_MIN_IQ}.`,
-    );
   const reduction =
     !!row &&
     (!linked ||
@@ -171,11 +167,6 @@ export function projectLanguage(
 export function validateAllowances(ctx: Evaluation) {
   const { homeCulture, nativeSpoken, nativeWritten } = ctx.input.answers;
   const languageOwners = new Set<string>();
-  if (
-    (nativeSpoken || nativeWritten) &&
-    ctx.sheet.character.iq + (ctx.race.attributeModifiers.iq ?? 0) < LANGUAGE_MIN_IQ
-  )
-    ctx.issue('illegal', `Claiming a native language requires IQ ${LANGUAGE_MIN_IQ}.`);
   for (const claim of [nativeSpoken, nativeWritten, homeCulture]) {
     if (!claim) continue;
     const culture = claim === homeCulture;
@@ -194,7 +185,8 @@ export function validateAllowances(ctx: Evaluation) {
     const id =
       'ownedId' in claim
         ? claim.ownedId
-        : (buy?.line.ownedIds[0] ??
+        : (buy?.pick.ownedId ??
+          buy?.line.ownedIds[0] ??
           ctx.changes.flatMap((c) =>
             c.answerId === claim.answerId && 'id' in c.subject ? [c.subject.id] : [],
           )[0]);

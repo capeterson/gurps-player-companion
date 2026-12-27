@@ -1,18 +1,20 @@
 /**
  * Build receipts are private evidence inside a shared audit trail. The event
  * stays visible to whoever may read the history; the stored command (template
- * name, source, decisions and review) only reaches the character's editors, and
- * for a GM-only template only the campaign owner.
+ * name, source, decisions and review) requires edit access and belongs only
+ * to the actor and the original campaign's owner. GM reviews can contain
+ * restricted choices and prerequisites even when the plan itself is public.
  */
 import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { buildReceipt } from '../../../shared/schemas/buildTemplate.ts';
-import { loadCharacterOr403 } from '../../auth/permissions.ts';
+import { loadCharacterOr403, lookupCampaignRole } from '../../auth/permissions.ts';
 import { getDb } from '../../db/client.ts';
 
 interface AuditRow {
   readonly entityClass: string;
   readonly characterId: string | null;
+  readonly revision: number;
   readonly oldRow: unknown;
   readonly newRow: unknown;
 }
@@ -26,35 +28,39 @@ async function isEditor(characterId: string, viewerId: string) {
   }
 }
 
-/** Restricted now or ever, so deleting or publishing a template reveals nothing.
- * Without any record of the template, only the campaign owner may read. */
-async function isTemplateOpenTo(viewerId: string, campaignId: string, templateId: string) {
-  const result = await getDb().execute<{ open: boolean }>(sql`
-    select exists (
-        -- recycle-bin: includes binned: only identifies the owner for redaction
-        select 1 from campaigns where id = ${campaignId} and owner_id = ${viewerId}
-      ) or coalesce((
-        select not bool_or(restricted) from (
-          select restricted from campaign_library_build_templates where id = ${templateId}
-          union all
-          select coalesce((new_row->>'restricted')::boolean, false)
-              or coalesce((old_row->>'restricted')::boolean, false)
-            from entity_history
-            where entity_class = 'campaign_library_build_template' and entity_id = ${templateId}
-        ) as versions
-      ), false) as open`);
-  return result.rows[0]?.open === true;
-}
-
 async function mayRead(row: AuditRow, viewerId: string) {
   const snapshot = (row.newRow ?? row.oldRow) as { receipt?: unknown } | null;
   const receipt = buildReceipt.safeParse(snapshot?.receipt);
-  if (!receipt.success || !row.characterId) return false;
+  if (!receipt.success || !row.characterId || !(await isEditor(row.characterId, viewerId)))
+    return false;
   const { campaignId, templateId } = receipt.data.command.review;
-  return (
-    (await isEditor(row.characterId, viewerId)) &&
-    (await isTemplateOpenTo(viewerId, campaignId, templateId))
-  );
+  // A transfer can make someone an editor without granting access to the
+  // campaign library the player used. Check that original campaign separately.
+  const access = await lookupCampaignRole(campaignId, viewerId);
+  if (!access?.role) return false;
+  if (access.campaign.ownerId === viewerId) return true;
+  if (receipt.data.actorId !== viewerId) return false;
+
+  // A former GM must not retain GM decisions by becoming a player or manager.
+  // The last campaign snapshot before the application records who owned it
+  // under the same campaign lock. Fail closed if either history is missing.
+  const result = await getDb().execute<{ open: boolean }>(sql`
+    select (
+      select owner_user_id <> ${viewerId} from entity_history
+        where campaign_id = ${campaignId} and scope = 'campaign'
+          and entity_class = 'campaign' and revision < ${row.revision}
+        order by revision desc limit 1
+    ) and not bool_or(restricted) as open from (
+      select restricted from campaign_library_build_templates
+        where campaign_id = ${campaignId} and id = ${templateId}
+      union all
+      select coalesce((new_row->>'restricted')::boolean, false)
+          or coalesce((old_row->>'restricted')::boolean, false)
+        from entity_history
+        where campaign_id = ${campaignId} and scope = 'campaign'
+          and entity_class = 'campaign_library_build_template' and entity_id = ${templateId}
+    ) as versions`);
+  return result.rows[0]?.open === true;
 }
 
 function withoutReceipt(snapshot: unknown) {

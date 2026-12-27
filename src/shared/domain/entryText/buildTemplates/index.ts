@@ -46,7 +46,7 @@ export const planLine: EntryLine = exactLine<BuildPlanV1>({
       means: 'Buy one level of DX, then pick one of two skills.',
     },
     {
-      text: 'Spend −15 points:\n  −1 to ST\n  −1 to HT\n  −1 to DX',
+      text: 'Spend −20 points:\n  −1 to ST\n  −1 to HT\n  −1 to DX',
       means: 'Spend a pool on lowered attributes.',
     },
     {
@@ -54,7 +54,7 @@ export const planLine: EntryLine = exactLine<BuildPlanV1>({
       means: 'Scores to reach, and something the finished character must have.',
     },
     {
-      text: 'Choose up to 1 lens:\n  Lens Heroic, −9 points:\n    ST −1',
+      text: 'Choose up to 1 lens:\n  Lens Veteran, −10 points:\n    ST −1',
       means: 'An optional package of changes.',
     },
   ],

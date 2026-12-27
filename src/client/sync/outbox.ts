@@ -1083,7 +1083,7 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
     }
   }
   const all = unsettled.filter((op) => op.status !== 'in_flight');
-  const campaignAssignments = new Set(assignmentsByCharacter.keys());
+  const builds = unsettled.filter(isBuildApply);
   // Campaigns that a still-unsettled linked create requires its character
   // to be in, keyed by that character: a move away from one must wait.
   const requiredCampaignsByCharacter = new Map<string, Set<unknown>>();
@@ -1247,7 +1247,15 @@ export async function readDrainableOps(limit: number, nowMs = Date.now()): Promi
         op.localRequiredCampaignId === undefined &&
         op.localWaitForCampaignAssignment === true &&
         op.parentId !== undefined &&
-        campaignAssignments.has(op.parentId)) ||
+        // A destination create that a build already used belongs before
+        // moves beyond that build. Waiting for those moves would deadlock:
+        // the build waits for the create, and the move waits for the build.
+        assignmentsFor(op.parentId).some(
+          (move) =>
+            !builds.some(
+              (build) => buildPlannedOn(build, op) && build.enqueuedAt < move.enqueuedAt,
+            ),
+        )) ||
       (inventoryContainerId !== undefined && unsettledCreates.has(inventoryContainerId));
     if (!backingOff && !dependencyHeld && ready.length < limit) {
       ready.push(op);

@@ -44,6 +44,7 @@ interface Sheet {
   st: number;
   points: { total: number };
   skills: Created[];
+  traits: { id: string; variantName: string | null; points: number; pricingResolution: unknown }[];
 }
 interface Applied {
   replayed: boolean;
@@ -111,18 +112,19 @@ async function reviewed(
   token: string,
   characterId: string,
   templateId: string,
+  selections: BuildAnswersV1 = answers,
 ): Promise<BuildApplyCommandV1> {
   const applicationId = crypto.randomUUID();
   const review = await ok<BuildReviewV1>(token, 'POST', builds(characterId, 'preview'), {
     applicationId,
     templateId,
-    answers,
+    answers: selections,
   });
   if (review.state !== 'ready') throw new Error(JSON.stringify(review.issues));
   return {
     version: 1,
     applicationId,
-    answers,
+    answers: selections,
     review,
     stillBeingCreated: review.creationConfirmationRequired,
   };
@@ -144,6 +146,28 @@ async function send(token: string, characterId: string, command: BuildApplyComma
     ],
   });
   return response.outcomes[0];
+}
+
+/** Release this row lock only once the request is waiting on this transaction. */
+async function duringCharacterUpdate<T>(
+  characterId: string,
+  patch: Pick<Partial<typeof characters.$inferInsert>, 'earnedPoints' | 'deletedAt' | 'deletedBy'>,
+  request: () => Promise<T>,
+): Promise<T> {
+  const { response } = await getDb().transaction(async (tx) => {
+    await tx.update(characters).set(patch).where(eq(characters.id, characterId));
+    const pid = (await tx.execute(sql`SELECT pg_backend_pid() AS pid`)).rows[0]?.pid;
+    const response = request();
+    for (let attempt = 0; attempt < 200; attempt++) {
+      // Read a fresh activity snapshot outside the blocking transaction.
+      const result = await getDb().execute(sql`SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity WHERE ${pid} = ANY(pg_blocking_pids(pid))
+      ) AS blocked`);
+      if (result.rows[0]?.blocked) return { response };
+    }
+    throw new Error('Apply did not wait for the character lock');
+  });
+  return response;
 }
 
 async function batch(applicationId: string) {
@@ -216,6 +240,77 @@ describe('build template apply', () => {
     expect(review.state).toBe('unchanged');
   });
 
+  it('replaces a priced variant with the base trait only when explicitly cleared', async () => {
+    const { owner, library, template, character } = await setup();
+    await ok(owner.token, 'POST', `${library}/traits`, {
+      name: 'Gift',
+      kind: 'advantage',
+      basePoints: 10,
+      variants: [{ name: 'Winter', pointCostMultiplier: 2 }],
+    });
+    const { id: templateId } = await template({
+      id: 'gift',
+      kind: 'buy',
+      target: { kind: 'trait', traitKind: 'advantage', entry: { key: 'gift', sourceId: null } },
+    });
+    const characterId = await character();
+    const variant = await reviewed(owner.token, characterId, templateId, {
+      ...answers,
+      decisions: [{ id: 'winter', nodeId: 'gift', action: 'select', pick: { variant: 'Winter' } }],
+    });
+    const first = await ok<Applied>(owner.token, 'POST', builds(characterId, 'apply'), variant);
+    const [gift] = first.character.traits;
+    if (!gift) throw new Error('Missing Gift');
+    await ok(owner.token, 'PATCH', `/characters/${characterId}/traits/${gift.id}`, {
+      pricingResolution: gift.pricingResolution,
+    });
+    expect((await sheet(owner.token, characterId)).traits).toMatchObject([
+      { id: gift.id, variantName: 'Winter', points: 20 },
+    ]);
+
+    const base = await reviewed(owner.token, characterId, templateId, {
+      ...answers,
+      decisions: [
+        { id: 'base', nodeId: 'gift', action: 'select', pick: { resolution: 'use_template' } },
+      ],
+    });
+    expect(base.stillBeingCreated).toBe(true);
+    const applied = await ok<Applied>(owner.token, 'POST', builds(characterId, 'apply'), base);
+    expect(applied.character.traits).toMatchObject([
+      { id: gift.id, variantName: null, points: 10 },
+    ]);
+    expect(applied.character.points.total).toBe(10);
+  });
+
+  it('applies and replays a self-control cost rounded toward zero over JSON', async () => {
+    const { owner, library, template, character } = await setup();
+    await ok(owner.token, 'POST', `${library}/traits`, {
+      name: 'Urge',
+      kind: 'disadvantage',
+      basePoints: -1,
+    });
+    const { id: templateId } = await template({
+      id: 'urge',
+      kind: 'buy',
+      target: {
+        kind: 'trait',
+        traitKind: 'disadvantage',
+        entry: { key: 'urge', sourceId: null },
+        selfControl: [15],
+      },
+    });
+    const characterId = await character();
+    const command = await reviewed(owner.token, characterId, templateId);
+    expect(command.review.changes[0]?.delta).toBe(0);
+    const applied = await ok<Applied>(owner.token, 'POST', builds(characterId, 'apply'), command);
+    expect(applied.character.traits).toMatchObject([{ points: 0 }]);
+    expect((await send(owner.token, characterId, command)).status).toBe('applied');
+    expect(await batch(command.applicationId)).toEqual([
+      'character_build_application:insert',
+      'character_trait:insert',
+    ]);
+  });
+
   it('applies the offline command and acknowledges a lost reply', async () => {
     const { owner, template, character, swim } = await setup();
     const { id: templateId } = await template(strength(11), swim);
@@ -245,6 +340,20 @@ describe('build template apply', () => {
       'character:update',
       'character_build_application:insert',
     ]);
+  });
+
+  it('does not acknowledge a replay after the locked character enters the recycle bin', async () => {
+    const { owner, template, character } = await setup();
+    const { id: templateId } = await template(strength(11));
+    const characterId = await character();
+    const command = await reviewed(owner.token, characterId, templateId);
+    expect((await send(owner.token, characterId, command)).status).toBe('applied');
+    const response = await duringCharacterUpdate(
+      characterId,
+      { deletedAt: new Date(), deletedBy: owner.userId },
+      () => send(owner.token, characterId, command),
+    );
+    expect(response.status).toBe('unauthorized');
   });
 
   it('accepts an offline-edited template by its content, not its revision', async () => {
@@ -324,26 +433,10 @@ describe('build template apply', () => {
     const command = await reviewed(owner.token, characterId, templateId);
     expect(command.stillBeingCreated).toBe(true);
 
-    const locked = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const award = getDb().transaction(async (tx) => {
-      await tx.update(characters).set({ earnedPoints: 1 }).where(eq(characters.id, characterId));
-      locked.resolve();
-      await release.promise;
-    });
-    await locked.promise;
-    const applying = call(owner.token, 'POST', builds(characterId, 'apply'), command);
-    // Commit the award only once Apply is queued behind its row lock. Postgres
-    // gives no signal for that, so poll real time for the waiting backend.
-    while (
-      (await getDb().execute(sql`select 1 from pg_stat_activity where wait_event_type = 'Lock'`))
-        .rows.length === 0
-    )
-      await Bun.sleep(10);
-    release.resolve();
-    await award;
-
-    expect((await applying).status).toBe(409);
+    const applying = await duringCharacterUpdate(characterId, { earnedPoints: 1 }, () =>
+      call(owner.token, 'POST', builds(characterId, 'apply'), command),
+    );
+    expect(applying.status).toBe(409);
     await expectUntouched(owner.token, characterId, command.applicationId);
     const review = await ok<BuildReviewV1>(owner.token, 'POST', builds(characterId, 'preview'), {
       applicationId: crypto.randomUUID(),
@@ -398,6 +491,80 @@ describe('build template apply', () => {
     expect(later).toMatchObject(hidden);
     expect(JSON.stringify(later)).not.toContain('Harbor Runner');
     expect(await receipt(owner.token, gmCharacter)).toMatchObject(shown);
+  });
+
+  it('limits GM-only decisions on a public plan to the current GM, even after transfer', async () => {
+    const { owner, campaignId, library, skill, template, swim } = await setup();
+    const campaign = `/campaigns/${campaignId}`;
+    const player = await createTestActor('apply-keeper');
+    await ok(owner.token, 'PATCH', campaign, { allowGmCharacterEditing: true });
+    await ok(owner.token, 'POST', `${campaign}/members`, { email: player.email });
+    const { id } = await ok(player.token, 'POST', '/characters', { name: 'Ilse', campaignId });
+    await ok(player.token, 'POST', `/characters/${id}/skills`, {
+      name: 'Swimming',
+      attribute: 'HT',
+      difficulty: 'E',
+      points: 1,
+    });
+    const secret = 'Invitation from the guildmaster';
+    await ok(owner.token, 'PATCH', `${library}/skills/${skill.id}`, {
+      restricted: true,
+      prerequisites: secret,
+    });
+    const { id: templateId } = await template(strength(11), swim);
+    const command = await reviewed(owner.token, id, templateId, {
+      ...answers,
+      decisions: [
+        { id: 'keep', nodeId: 'swim', action: 'select', pick: { resolution: 'keep_mine' } },
+      ],
+    });
+    await ok(owner.token, 'POST', builds(id, 'apply'), command);
+    const history = async (token: string, path = `/characters/${id}/history?detail=1`) =>
+      JSON.stringify(await ok<unknown>(token, 'GET', path));
+    expect(await history(owner.token)).toContain(secret);
+    expect(await history(player.token)).not.toContain(secret);
+    expect((await sheet(player.token, id)).st).toBe(11);
+
+    await ok(owner.token, 'POST', `${campaign}/transfer`, { newOwnerId: player.userId });
+    await ok(player.token, 'PATCH', `${campaign}/members/${owner.userId}`, { role: 'manager' });
+    expect(await history(player.token)).toContain(secret);
+    expect(await history(owner.token)).not.toContain(secret);
+    const rollup = `${campaign}/history?scope=character&detail=1`;
+    expect(await history(owner.token, rollup)).not.toContain(secret);
+    expect(await history(player.token, rollup)).toContain(secret);
+  });
+
+  it('keeps decisions from a new campaign editor without access to the original library', async () => {
+    const { owner, character, template } = await setup();
+    const { id: templateId } = await template(strength(11));
+    const characterId = await character();
+    const command = await reviewed(owner.token, characterId, templateId);
+    await ok(owner.token, 'POST', builds(characterId, 'apply'), command);
+
+    const gm = await createTestActor('apply-next-gm');
+    const destination = await ok(gm.token, 'POST', '/campaigns', {
+      name: 'Next campaign',
+      allowGmCharacterEditing: true,
+    });
+    await ok(gm.token, 'POST', `/campaigns/${destination.id}/members`, { email: owner.email });
+    await ok(owner.token, 'PATCH', `/characters/${characterId}`, { campaignId: destination.id });
+    expect((await sheet(gm.token, characterId)).st).toBe(11);
+    for (const path of [
+      `/characters/${characterId}/history?detail=1`,
+      `/characters/${characterId}/history`,
+    ]) {
+      const history = await ok<{ entityClass: string; summary: string }[]>(gm.token, 'GET', path);
+      const event = history.find((row) => row.entityClass === 'character_build_application');
+      expect(event?.summary).toBe('Applied a build template');
+      expect(JSON.stringify(event)).not.toContain('Harbor Runner');
+      expect(JSON.stringify(event)).not.toContain('decisions');
+    }
+
+    // The original actor may still retry without applying anything in the new campaign.
+    const retry = await ok<Applied>(owner.token, 'POST', builds(characterId, 'apply'), command);
+    expect(retry.replayed).toBe(true);
+    expect(retry.character.st).toBe(11);
+    expect((await send(gm.token, characterId, command)).status).toBe('rejected');
   });
 
   it('rolls back earlier writes when a later one fails', async () => {

@@ -10,6 +10,7 @@ import type { BuildReviewV1, BuildTarget } from '../../../shared/schemas/buildTe
 import type { CharacterDetail } from '../../../shared/schemas/character.ts';
 import type { LocalLibrary } from '../../features/library/useLocalLibrary.ts';
 import type { Pick, PickPatch } from './answers.ts';
+import { type LineBuffer, type NumberKind, readNumber } from './workingAnswers.ts';
 
 export type ReviewLine = BuildReviewV1['lines'][number];
 export type ReviewIssue = BuildReviewV1['issues'][number];
@@ -88,32 +89,54 @@ function Field({
   );
 }
 
-/** Raw text is kept until it is a number, so typing a sign is never undone. */
+/** An unfinished number must never silently revert to the last valid purchase. */
 function NumberField({
   label,
   value,
+  buffer,
+  field = 'value',
+  kind = 'integer',
   onChange,
 }: {
   label: string;
   value: number | undefined;
+  buffer: LineBuffer;
+  field?: string;
+  kind?: NumberKind;
   onChange: (value: number | undefined) => void;
 }) {
-  const [text, setText] = useState<string | null>(null);
+  const errorId = useId();
+  const scale = kind === 'speed' ? 4 : 1;
+  const text = buffer.read(field);
+  const invalid = text !== undefined && readNumber(text, kind) === undefined;
   return (
     <label className="flex min-w-0 flex-col gap-0.5 text-sm">
       <span className="text-base-content/70">{label}</span>
       <input
-        className="input input-sm w-24"
-        inputMode="numeric"
-        value={text ?? value ?? ''}
+        className={`input input-sm w-24 ${invalid ? 'input-error' : ''}`}
+        inputMode={kind === 'integer' ? 'numeric' : 'decimal'}
+        value={text ?? (value === undefined ? '' : value / scale)}
+        aria-label={label}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? errorId : undefined}
+        data-build-issue={invalid ? 'number' : undefined}
         onChange={(event) => {
           const raw = event.target.value;
-          setText(raw);
-          if (raw.trim() === '') onChange(undefined);
-          else if (/^-?\d+$/.test(raw.trim())) onChange(Number(raw));
+          const next = readNumber(raw, kind);
+          const canonical = next === undefined ? '' : String(next / scale);
+          buffer.write(field, kind, raw === canonical ? undefined : raw);
+          onChange(next);
         }}
-        onBlur={() => setText(null)}
       />
+      {invalid && (
+        <span id={errorId} className="text-error">
+          {kind === 'speed'
+            ? 'Use steps of 0.25.'
+            : kind === 'integer'
+              ? 'Enter a whole number.'
+              : 'Enter a number.'}
+        </span>
+      )}
     </label>
   );
 }
@@ -122,20 +145,29 @@ function RangeField({
   label,
   range,
   value,
+  buffer,
+  field = 'value',
+  speed = false,
   format = String,
   onChange,
 }: {
   label: string;
   range: Range;
   value: number | undefined;
+  buffer: LineBuffer;
+  field?: string;
+  speed?: boolean;
   format?: (n: number) => string;
   onChange: (value: number | undefined) => void;
 }) {
-  if (typeof range === 'number') return null;
+  if (typeof range === 'number' || range.min === range.max) return null;
   if (range.max - range.min > 60)
     return (
       <NumberField
-        label={`${label} (${range.min} to ${range.max})`}
+        label={`${label} (${format(range.min)} to ${format(range.max)})`}
+        buffer={buffer}
+        field={field}
+        kind={speed ? 'speed' : 'integer'}
         value={value}
         onChange={onChange}
       />
@@ -156,9 +188,11 @@ function TraitFields({
   target,
   pick,
   row,
+  buffer,
   onPick,
 }: {
   target: Extract<BuildTarget, { kind: 'trait' }>;
+  buffer: LineBuffer;
   pick: Pick;
   row: LibraryRow | undefined;
   onPick: (patch: PickPatch) => void;
@@ -179,13 +213,19 @@ function TraitFields({
         <RangeField
           label="Level"
           range={target.levels}
+          buffer={buffer}
           value={pick.value}
           onChange={(value) => onPick({ value })}
         />
       ) : (
         leveled &&
         target.inputs?.level === undefined && (
-          <NumberField label="Level" value={pick.value} onChange={(value) => onPick({ value })} />
+          <NumberField
+            label="Level"
+            buffer={buffer}
+            value={pick.value}
+            onChange={(value) => onPick({ value })}
+          />
         )
       )}
       {(target.variants ? variants.length > 1 : variants.length > 0) && (
@@ -214,6 +254,9 @@ function TraitFields({
               <NumberField
                 key={input.key}
                 label={input.label}
+                field={`input:${input.key}`}
+                buffer={buffer}
+                kind="decimal"
                 value={typeof value === 'number' ? value : undefined}
                 onChange={(next) => setInput(input.key, next)}
               />
@@ -246,6 +289,8 @@ function TraitFields({
             key={name}
             label={`${name} level`}
             range={modifier.levels}
+            field={`modifier:${index}`}
+            buffer={buffer}
             value={typeof current === 'number' ? current : undefined}
             onChange={(levels) => {
               const next = [...(pick.modifiers ?? target.modifiers ?? [])];
@@ -381,6 +426,7 @@ export function LineControls({
   campaignTechLevel,
   check,
   changes,
+  buffer,
   onPick,
 }: {
   target: BuildTarget;
@@ -393,6 +439,7 @@ export function LineControls({
   campaignTechLevel: number | null;
   check: boolean;
   changes: BuildReviewV1['changes'];
+  buffer: LineBuffer;
   onPick: (patch: PickPatch) => void;
 }) {
   const name = useId();
@@ -432,6 +479,10 @@ export function LineControls({
                 : undefined,
               variant: undefined,
               specialty: undefined,
+              techLevel: undefined,
+              ...(target.kind === 'trait' && target.levels === undefined
+                ? { value: undefined }
+                : {}),
               inputs: undefined,
               ownedId: undefined,
               resolution: undefined,
@@ -443,6 +494,8 @@ export function LineControls({
         <RangeField
           label={target.basis === 'add' ? 'Increase' : 'Score'}
           range={target.value}
+          buffer={buffer}
+          speed={target.axis === 'speedQuarter'}
           value={pick.value}
           format={(n) => {
             const value = target.axis === 'speedQuarter' ? n / 4 : n;
@@ -452,7 +505,7 @@ export function LineControls({
         />
       )}
       {target.kind === 'trait' && (
-        <TraitFields target={target} pick={pick} row={row} onPick={onPick} />
+        <TraitFields target={target} pick={pick} row={row} buffer={buffer} onPick={onPick} />
       )}
       {target.kind === 'skill' && (
         <SkillFields
@@ -473,6 +526,7 @@ export function LineControls({
                 : 'Relative level'
           }
           range={target.value}
+          buffer={buffer}
           value={pick.value}
           format={target.unit === 'relative' ? signed : String}
           onChange={(value) => onPick({ value })}
@@ -535,18 +589,24 @@ export function LineControls({
  */
 export function LineEditor({
   initial,
+  buffer,
   context,
   label,
   onSave,
   onCancel,
 }: {
   initial: string;
+  buffer: LineBuffer;
   context: EntryContext;
   label: string;
   onSave: (target: BuildTarget) => void;
   onCancel: () => void;
 }) {
-  const [text, setText] = useState(initial);
+  const text = buffer.read('line') ?? initial;
+  function cancel() {
+    buffer.write('line', 'line', undefined);
+    onCancel();
+  }
   const [problem, setProblem] = useState<string | null>(null);
   const errorId = useId();
   function save() {
@@ -556,7 +616,12 @@ export function LineEditor({
       return;
     }
     try {
-      onSave(readTarget(row, 0, context).target);
+      const parsed = readTarget(row, 0, context);
+      if (parsed.match || parsed.repeat !== undefined) {
+        setProblem('Write one purchase without a matching or repetition rule.');
+        return;
+      }
+      onSave(parsed.target);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       setProblem(error.message);
@@ -570,7 +635,7 @@ export function LineEditor({
         save();
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') onCancel();
+        if (event.key === 'Escape') cancel();
       }}
     >
       <label className="flex flex-col gap-0.5 text-sm">
@@ -582,8 +647,10 @@ export function LineEditor({
           autoFocus
           aria-invalid={problem !== null}
           aria-describedby={problem ? errorId : undefined}
+          data-build-issue={text !== initial ? 'line' : undefined}
           onChange={(event) => {
-            setText(event.target.value);
+            const next = event.target.value;
+            buffer.write('line', 'line', next === initial ? undefined : next);
             setProblem(null);
           }}
         />
@@ -597,7 +664,7 @@ export function LineEditor({
         <button type="submit" className="btn btn-sm btn-primary btn-soft">
           Use this line
         </button>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={onCancel}>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={cancel}>
           Cancel
         </button>
       </div>

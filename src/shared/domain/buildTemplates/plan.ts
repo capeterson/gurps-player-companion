@@ -69,8 +69,8 @@ export function assemble(ctx: Evaluation) {
         ctx.issue('illegal', 'A Check cannot fund a purchase.', origin);
         continue;
       }
-      count++;
       if (node.kind === 'buy' || node.kind === 'check' || (decision && 'target' in decision)) {
+        if (node.kind !== 'check') count++;
         const target =
           decision && 'target' in decision
             ? decision.target
@@ -90,6 +90,8 @@ export function assemble(ctx: Evaluation) {
         if ('target' in addition) append(node, addition.target, addition, activeLens);
         slots++;
       }
+      // A package fills one slot only when it contains a purchase.
+      if (slots) count++;
       const end = ctx.buys.length;
       const adjustment = adjustments[0];
       if (adjustment) {
@@ -122,7 +124,10 @@ export function assemble(ctx: Evaluation) {
         allocations.push(() => {
           const group = ctx.buys.slice(start, end);
           if (group.some((b) => b.line.targetPoints === null)) return;
-          const actual = group.reduce((sum, b) => sum + (b.funding ?? b.line.targetPoints ?? 0), 0);
+          const actual = group.reduce(
+            (sum, b) => (b.check ? sum : sum + (b.funding ?? b.line.targetPoints ?? 0)),
+            0,
+          );
           if (node.kind === 'spend') {
             const requested = adjustment?.value ?? node.points;
             if (actual !== requested)

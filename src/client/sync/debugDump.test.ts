@@ -360,6 +360,41 @@ describe('buildSyncDebugDump', () => {
     expect(serialized).not.toContain('HIDDEN-BLADE-NAME');
   });
 
+  it('never exports build rollback rows or a masked review', async () => {
+    const db = getLocalDb();
+    await db.characters.put({ id: 'hero', ownerId: 'other', revision: 42 } as never);
+    await db.outbox.add({
+      clientOpId: 'apply',
+      entityClass: 'character_build_application',
+      entityId: 'build',
+      parentId: 'hero',
+      command: 'create',
+      coalesceKey: 'build|:create',
+      attemptedValue: { review: 'private review' },
+      validationVersion: 1,
+      status: 'pending',
+      enqueuedAt: new Date().toISOString(),
+      attemptCount: 0,
+      localBuildUndo: {
+        stats: { before: {}, after: {} },
+        rows: [
+          {
+            kind: 'skill',
+            id: 'skill',
+            before: { notes: 'private notes' },
+            after: { points: 4 },
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(await buildSyncDebugDump())).not.toContain('private notes');
+    await db.characters.update('hero', { minimalViewMasked: true });
+    expect(JSON.stringify(await buildSyncDebugDump())).not.toContain('private');
+    expect((await db.outbox.get('apply'))?.localBuildUndo?.rows[0]?.before?.notes).toBe(
+      'private notes',
+    );
+  });
+
   it('masks a character kept only because its op is unsettled', async () => {
     // pruneInaccessibleLocally retains it, so the row is present and
     // minimalViewMasked is false -- accessRevoked is the only signal.

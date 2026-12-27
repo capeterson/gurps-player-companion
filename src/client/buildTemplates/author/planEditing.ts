@@ -8,7 +8,7 @@ export interface PlanEdit {
 }
 
 const STEP = '  ';
-const rowStart = (text: string, at: number) => text.lastIndexOf('\n', at - 1) + 1;
+const rowStart = (text: string, at: number) => (at ? text.lastIndexOf('\n', at - 1) + 1 : 0);
 const rowEnd = (text: string, at: number) => {
   const next = text.indexOf('\n', at);
   return next < 0 ? text.length : next;
@@ -21,23 +21,24 @@ const at = (position: number): readonly [number, number] => [position, position]
  * Enter: the next row keeps this one's level, or goes one deeper under a group.
  * Enter on an empty indented row steps back out of the group.
  */
-export function newRow(text: string, caret: number): PlanEdit {
+export function newRow(text: string, caret: number, end = caret): PlanEdit {
   const from = rowStart(text, caret);
   const row = text.slice(from, rowEnd(text, caret));
-  const level = indentOf(row);
-  if (!row.trim() && level >= STEP.length) {
+  const level = Math.min(indentOf(row), caret - from);
+  if (end === caret && !row.trim() && level >= STEP.length) {
     const insert = ' '.repeat(level - STEP.length);
     return { start: from, end: from + row.length, insert, select: at(from + insert.length) };
   }
   const deeper = opensGroup(text.slice(from, caret)) ? STEP.length : 0;
   const insert = `\n${' '.repeat(level + deeper)}`;
-  return { start: caret, end: caret, insert, select: at(caret + insert.length) };
+  return { start: caret, end, insert, select: at(caret + insert.length) };
 }
 
 /** Moves every row the selection touches one level in (`by` 1) or out (`by` −1). */
 export function shiftRows(text: string, start: number, end: number, by: 1 | -1): PlanEdit {
   const from = rowStart(text, start);
-  const to = rowEnd(text, end);
+  // A selection ending at the next line's start doesn't include that line.
+  const to = rowEnd(text, end > start ? end - 1 : end);
   const rows = text.slice(from, to).split('\n');
   const shifted = rows.map((row) =>
     by > 0 ? STEP + row : row.slice(Math.min(STEP.length, indentOf(row))),

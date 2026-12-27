@@ -6,7 +6,6 @@
  * the application ID. Apply never trusts the caller's review: it recomputes the
  * whole projection under those locks and writes only what it computed.
  */
-import { isDeepStrictEqual } from 'node:util';
 import { eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { buildChildId } from '../../../shared/domain/buildTemplates/childId.ts';
@@ -15,6 +14,7 @@ import type {
   BuildWrite,
 } from '../../../shared/domain/buildTemplates/contract.ts';
 import { evaluateBuildTemplate } from '../../../shared/domain/buildTemplates/index.ts';
+import type { CalculatedCharacterDetail } from '../../../shared/domain/characterDetail.ts';
 import {
   type BuildAnswersV1,
   type BuildApplyCommandV1,
@@ -67,6 +67,7 @@ export interface AppliedBuild {
   /** True when an earlier attempt already committed this command. */
   readonly replayed: boolean;
   readonly revision: number;
+  readonly character: CalculatedCharacterDetail;
 }
 
 const stale = (detail?: string) =>
@@ -199,14 +200,6 @@ async function applyWrites(
   }
 }
 
-async function revisionOf(tx: AuditTx, characterId: string) {
-  const [row] = await tx
-    .select({ revision: characters.revision })
-    .from(characters) // recycle-bin: authorized by writableCampaignId above, which hides binned rows
-    .where(eq(characters.id, characterId));
-  return Number(row?.revision);
-}
-
 /**
  * Apply one reviewed command in a single audited transaction. The application ID
  * is the history batch and the retry key: an identical authorized retry is
@@ -238,11 +231,14 @@ export async function applyBuild(
         throw new HTTPException(409, {
           message: 'This application ID was already used for a different build',
         });
+      // Read the response while the locks that established edit access still hold.
+      const character = await loadCharacterDetail(characterId, tx);
       return {
         applicationId,
         appliedAt: stored.receipt.appliedAt,
         replayed: true,
-        revision: await revisionOf(tx, characterId),
+        revision: character.revision,
+        character,
       };
     }
     const template = library?.template;
@@ -267,7 +263,9 @@ export async function applyBuild(
       ...computed,
       templateRevision: review.templateRevision,
     });
-    if (!isDeepStrictEqual(current, buildReview.parse(review))) {
+    // Compare the JSON the player actually reviewed. Parsing both sides fixes
+    // field order, and JSON represents a rounded negative zero as zero.
+    if (JSON.stringify(current) !== JSON.stringify(buildReview.parse(review))) {
       const blocker = computed.issues.find((i) => i.kind !== 'warning' && i.kind !== 'gm_review');
       throw stale(blocker?.message);
     }
@@ -291,7 +289,8 @@ export async function applyBuild(
       applicationId,
       appliedAt,
       replayed: false,
-      revision: await revisionOf(tx, characterId),
+      revision: detail.revision,
+      character: detail,
     };
   });
 }

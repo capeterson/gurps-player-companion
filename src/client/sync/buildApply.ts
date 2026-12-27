@@ -21,7 +21,8 @@ import {
   type BuildReviewV1,
   buildApplyCommand,
 } from '../../shared/schemas/buildTemplate.ts';
-import { loadBuildInput } from '../buildTemplates/drafts/buildInput.ts';
+import type { EntityClass } from '../../shared/schemas/sync.ts';
+import { loadBuildInput, writableBuildSheet } from '../buildTemplates/drafts/buildInput.ts';
 import { buildDraftScope, buildDraftState } from '../buildTemplates/drafts/draftScope.ts';
 import {
   ALL_STORE_NAMES,
@@ -108,6 +109,8 @@ export interface EnqueueBuildApplyArgs {
   readonly applicationId: string;
   /** The creation confirmation given for this exact review. */
   readonly stillBeingCreated: boolean;
+  /** Includes local-only input and inactive choices, not just the submitted decisions. */
+  readonly draftChanges?: Record<string, unknown>;
 }
 
 /**
@@ -138,9 +141,15 @@ export async function enqueueBuildApply(args: EnqueueBuildApplyArgs): Promise<vo
   await db.transaction('rw', stores, async () => {
     const queued = await db.characterBuildReceipts.get(args.applicationId);
     if (queued) {
+      await writableBuildSheet(args.characterId);
+      const { actorId, command } = queued.receipt;
       if (
+        actorId === accountId &&
         queued.characterId === args.characterId &&
-        draftValuesEqual(queued.receipt.command.answers, args.answers)
+        command.review.templateId === args.templateId &&
+        command.stillBeingCreated === args.stillBeingCreated &&
+        draftValuesEqual(command.answers, args.answers) &&
+        draftValuesEqual(command.review, args.review)
       )
         return;
       throw new Error('This application was already used for another build');
@@ -175,6 +184,8 @@ export async function enqueueBuildApply(args: EnqueueBuildApplyArgs): Promise<vo
       }
       const table = db.table<Row, string>(KINDS[write.kind].store);
       const before = (await table.get(write.id)) ?? null;
+      if (write.operation === 'create' && before)
+        throw new Error('The reserved purchase ID is already in use.');
       let after: Row | null = null;
       if (write.operation === 'delete') await table.delete(write.id);
       else {
@@ -194,10 +205,23 @@ export async function enqueueBuildApply(args: EnqueueBuildApplyArgs): Promise<vo
       }
       undo.rows.push({ kind: write.kind, id: write.id, before, after });
     }
+    const draftId = draftScopeKey(
+      accountId,
+      buildDraftScope(review.campaignId, args.characterId, args.templateId),
+    );
+    // A different tab may have changed only the raw text, not the active answers.
+    const draft = await db.workingDrafts.get(draftId);
+    const submitted = args.draftChanges ?? { answers: args.answers };
+    const pendingDraft =
+      draft && draftValuesEqual(draft.changes, submitted)
+        ? { changes: draft.changes, base: draft.base }
+        : undefined;
+    if (pendingDraft) await db.workingDrafts.delete(draftId);
     await db.characterBuildReceipts.add({
       id: args.applicationId,
       characterId: args.characterId,
       campaignId: review.campaignId,
+      pendingDraft,
       receipt: {
         version: 1,
         actorId: accountId,
@@ -223,14 +247,6 @@ export async function enqueueBuildApply(args: EnqueueBuildApplyArgs): Promise<vo
       batchId: args.applicationId,
       localBuildUndo: undo,
     });
-    const draftId = draftScopeKey(
-      accountId,
-      buildDraftScope(review.campaignId, args.characterId, args.templateId),
-    );
-    // Another tab may have saved newer answers since this review: keep those.
-    const draft = await db.workingDrafts.get(draftId);
-    if (draft && draftValuesEqual(draft.changes.answers, args.answers))
-      await db.workingDrafts.delete(draftId);
   });
 }
 
@@ -265,11 +281,12 @@ function withMechanics(
  * the server copy must not bring it back.
  */
 export async function protectPendingBuild(
-  entityClass: string,
+  entityClass: EntityClass,
   id: string,
   merged: Record<string, unknown>,
   characterId: unknown,
 ): Promise<boolean> {
+  if (!REPULL.some((kind) => kind === entityClass)) return true;
   const owner = entityClass === 'character' ? id : characterId;
   if (typeof owner !== 'string') return true;
   const builds = await getLocalDb()
@@ -280,18 +297,49 @@ export async function protectPendingBuild(
   for (const build of builds) {
     const undo = build.localBuildUndo;
     if (!undo) continue;
-    if (entityClass === 'character') {
-      for (const key of Object.keys(undo.stats.after)) delete merged[key];
-      continue;
-    }
-    const change = undo.rows.find(
-      (row) => KINDS[row.kind].entityClass === entityClass && row.id === id,
-    );
+    const change =
+      entityClass === 'character'
+        ? undo.stats
+        : undo.rows.find((row) => KINDS[row.kind].entityClass === entityClass && row.id === id);
     if (!change) continue;
-    if (!change.after) return false;
-    for (const key of changedKeys(change.before, change.after)) delete merged[key];
+    const { before, after } = change;
+    const revision = merged.revision;
+    let skipped = !after;
+    if (after) {
+      for (const key of changedKeys(before, after)) {
+        if (key in merged && !draftValuesEqual(merged[key], after[key])) skipped = true;
+        delete merged[key];
+      }
+    }
+    // Another device can edit the committed result before a lost reply is
+    // retried. Don't advance past that value permanently while protecting ours.
+    if (skipped && typeof revision === 'number' && revision > 0) {
+      const first = undo.skipped?.[entityClass];
+      if (first === undefined || revision < first) {
+        undo.skipped ??= {};
+        undo.skipped[entityClass] = revision;
+        await getLocalDb().outbox.update(build.clientOpId, { localBuildUndo: undo });
+      }
+    }
+    if (!after) return false;
   }
   return true;
+}
+
+/** Called under the cursor lock, in the transaction that removes the operation. */
+export async function settleBuildApply(op: OutboxEntry): Promise<void> {
+  const db = getLocalDb();
+  await db.characterBuildReceipts.update(op.entityId, { pendingDraft: undefined });
+  // A page may have arrived after the operation was claimed: read its latest undo.
+  const skipped = (await db.outbox.get(op.clientOpId))?.localBuildUndo?.skipped;
+  if (!skipped) return;
+  for (const entityClass of REPULL) {
+    const first = skipped[entityClass];
+    if (first === undefined) continue;
+    const cursor = await db.syncCursors.get(entityClass);
+    if (cursor && cursor.revision >= first)
+      await db.syncCursors.update(entityClass, { revision: first - 1 });
+  }
 }
 
 /** Row metadata the server owns even for a speculative purchase. */
@@ -309,6 +357,54 @@ function changedKeys(before: Record<string, unknown> | null, after: Record<strin
     (key) =>
       !Object.hasOwn(ROW_METADATA, key) && (!before || !draftValuesEqual(before[key], after[key])),
   );
+}
+
+/**
+ * If a build was the next writer of a refused edit's field, the correction
+ * belongs in its undo, not on the sheet or on an edit made after the build.
+ */
+export async function rebasePendingBuild(
+  op: OutboxEntry,
+  restored: Record<string, unknown>,
+  patches: readonly OutboxEntry[],
+): Promise<Map<string, unknown>> {
+  const protectedFields = new Map<string, unknown>();
+  if (!REPULL.some((kind) => kind === op.entityClass)) return protectedFields;
+  const db = getLocalDb();
+  const owner = op.entityClass === 'character' ? op.entityId : op.parentId;
+  const builds = await db.outbox
+    .where('enqueuedAt')
+    .above(op.enqueuedAt)
+    .filter(
+      (entry) => isBuildApply(entry) && entry.parentId === owner && LIVE.includes(entry.status),
+    )
+    .toArray();
+  for (const build of builds) {
+    const undo = build.localBuildUndo;
+    if (!undo) continue;
+    const change =
+      op.entityClass === 'character'
+        ? undo.stats
+        : undo.rows.find(
+            (row) => KINDS[row.kind].entityClass === op.entityClass && row.id === op.entityId,
+          );
+    if (!change?.before || !change.after) continue;
+    const before: Record<string, unknown> = change.before;
+    let dirty = false;
+    for (const key of changedKeys(before, change.after)) {
+      if (
+        !Object.hasOwn(restored, key) ||
+        protectedFields.has(key) ||
+        patches.some((p) => p.enqueuedAt < build.enqueuedAt && patchKeys(p).includes(key))
+      )
+        continue;
+      protectedFields.set(key, change.after[key]);
+      before[key] = restored[key];
+      dirty = true;
+    }
+    if (dirty) await db.outbox.update(build.clientOpId, { localBuildUndo: undo });
+  }
+  return protectedFields;
 }
 
 /** Where a refused application pulses (S5). */
@@ -338,7 +434,7 @@ export async function revertBuildApply(
 ): Promise<void> {
   const db = getLocalDb();
   const characterId = op.parentId ?? '';
-  const reason = `${op.humanName ?? 'A build'} was refused, so this change made after it was undone`;
+  const reason = 'A build was refused, so this change made after it was undone';
   await db.transaction('rw', ALL_STORE_NAMES, async () => {
     const later = (
       await db.outbox
@@ -357,6 +453,7 @@ export async function revertBuildApply(
       await withdraw(build, reason);
     }
     await undoApplication(op, reason, withdraw);
+    await db.outbox.delete(op.clientOpId);
     await db.syncCursors.bulkDelete([...REPULL]);
   });
 }
@@ -369,6 +466,8 @@ async function undoApplication(
   const db = getLocalDb();
   const undo = build.localBuildUndo;
   const characterId = build.parentId ?? '';
+  const character = await db.characters.get(characterId);
+  const masked = character?.minimalViewMasked || character?.accessRevoked;
   const newerEdits = (entityId: string) =>
     db.outbox
       .where('entityId')
@@ -388,22 +487,24 @@ async function undoApplication(
     keys: readonly string[],
   ): Promise<Record<string, unknown>> {
     const newer = await newerEdits(entityId);
-    const patch: Record<string, unknown> = {};
-    for (const key of keys) {
-      const owners = newer.filter((entry) => patchKeys(entry).includes(key));
-      const first = owners.sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt))[0];
-      if (!first) {
-        patch[key] = before[key];
-        continue;
-      }
-      await db.outbox.update(first.clientOpId, {
-        prevValue:
-          first.fieldPath === undefined
-            ? { ...(first.prevValue as Record<string, unknown>), [key]: before[key] }
-            : before[key],
-      });
+    newer.sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt));
+    const remaining = new Set(keys);
+    for (const entry of newer) {
+      const owned = patchKeys(entry).filter((key) => remaining.delete(key));
+      if (!owned.length) continue;
+      // Rebase all overlapping fields in one write. Rebuilding the previous
+      // row separately for each key would restore only the last one.
+      const prevValue =
+        entry.fieldPath === undefined
+          ? {
+              ...(entry.prevValue as Record<string, unknown>),
+              ...Object.fromEntries(owned.map((key) => [key, before[key]])),
+            }
+          : before[entry.fieldPath];
+      await db.outbox.update(entry.clientOpId, { prevValue });
+      if (!remaining.size) break;
     }
-    return patch;
+    return Object.fromEntries(Array.from(remaining, (key) => [key, before[key]]));
   }
 
   for (const change of [...(undo?.rows ?? [])].reverse()) {
@@ -413,6 +514,7 @@ async function undoApplication(
       await table.delete(change.id);
       continue;
     }
+    if (masked) continue;
     const newer = await newerEdits(change.id);
     const removal = newer.find((entry) => entry.command === 'delete');
     if (removal) {
@@ -434,7 +536,7 @@ async function undoApplication(
       patch.libraryMechanics = change.before.libraryMechanics ?? null;
     await table.update(change.id, patch);
   }
-  if (undo) {
+  if (undo && !masked) {
     const patch = await restoreFields(
       characterId,
       undo.stats.before,
@@ -443,7 +545,7 @@ async function undoApplication(
     if (Object.keys(patch).length)
       await db.characters.update(characterId, patch as Partial<LocalCharacter>);
   }
-  await restoreAnswers(build);
+  if (!masked) await restoreAnswers(build);
   await db.characterBuildReceipts.delete(build.entityId);
 }
 
@@ -462,6 +564,6 @@ async function restoreAnswers(build: OutboxEntry): Promise<void> {
     writerId: newClientId(),
     scope,
     label: `Build: ${templateName}`,
-    state: buildDraftState(command.answers),
+    state: stored.pendingDraft ?? buildDraftState(command.answers),
   });
 }

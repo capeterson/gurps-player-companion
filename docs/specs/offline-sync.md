@@ -1331,10 +1331,14 @@ See [equipment-loadouts.md](equipment-loadouts.md).
 re-evaluates the review and writes every purchase (child ids derived from the application
 id), the receipt, the undo images and the operation together; it is never coalesced and
 runs after every operation it was planned on. Receipts have no cursor rows. While it is
-unsettled, cursor rows keep the fields it owns. Rejection unwinds it and later
+unsettled, cursor rows keep the fields it owns. On acknowledgement the device re-reads
+any revisions those protections hid, so a later edit on another device survives a lost
+reply. Rejection unwinds it and later
 applications of the character newest first, keeps newer edits (which inherit the restored
 baseline), withdraws edits of purchases it created, toasts, flashes and re-pulls. The
-working answers return to the player. The server replays an identical retry before it
+working answers return to the player. Local rollback rows are never exported in a
+diagnostic dump. Both device and server require an identical authorized retry before
+treating an application as already applied. The server replays that retry before it
 checks for staleness. Protocol version 7 introduced these classes. See
 [build-templates.md](build-templates.md).
 

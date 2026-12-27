@@ -199,7 +199,9 @@ retain their original recorded shape.
 | `character_build_receipts.receipt` | `BuildReceiptV1` (buildTemplate.ts), holding the applied command and review; written only by the server apply service, immutable, `$type<BuildReceiptV1>`. The device mirror is Dexie `characterBuildReceipts`. |
 
 The sync command value is `buildApplyCommand`. Client-only `OutboxEntry.localBuildUndo`
-(`LocalBuildUndo`, dexie.ts) holds rejection before images and never enters a sync envelope.
+(`LocalBuildUndo`, dexie.ts) holds rejection before images and skipped cursor revisions
+and never enters a sync envelope. The device receipt can retain a `pendingDraft`
+(`workingDraftState`) until acknowledgement for recovery of local-only input.
 
 Client-only container deletion undo uses `OutboxEntry.localInventoryPromotionUndo`,
 validated by `localInventoryPromotionUndo` (inventory.ts) at capture and recovery.

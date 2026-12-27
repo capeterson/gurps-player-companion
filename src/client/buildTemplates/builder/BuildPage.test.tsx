@@ -278,6 +278,163 @@ describe('building from a template', () => {
     expect(await button('Apply changes')).toBeDisabled();
   });
 
+  it('withdraws approval when a new edition revision has the same prices and answers', async () => {
+    await seed([stat('st', 'st', 9)]);
+    const user = open();
+    await user.click(await enabled('Review changes'));
+    const consent = await screen.findByRole('checkbox', { name: /still being created/ });
+    await user.click(consent);
+    await enabled('Apply changes');
+    await getLocalDb().campaignLibraryBuildTemplates.update(TEMPLATE, { revision: 6 });
+    await waitFor(() => expect(consent).not.toBeChecked());
+    expect(await button('Apply changes')).toBeDisabled();
+  });
+
+  it('keeps unfinished added and changed lines on return and blocks a direct review', async () => {
+    await seed([stat('dx', 'dx', 11)]);
+    const user = open();
+    await user.click(await button('Change line DX 11'));
+    const changed = screen.getByRole('textbox', { name: 'Line for DX 11' });
+    await user.clear(changed);
+    await user.type(changed, 'DX 12');
+    await user.click(await button('Add a purchase'));
+    await user.type(screen.getByRole('textbox', { name: 'Add to All of these' }), 'IQ +');
+    expect(await button('Review problems')).toBeVisible();
+    cleanup();
+
+    const resumed = open(`?template=${TEMPLATE}&step=review`);
+    expect(await screen.findByText(/Go back to choices to finish/)).toBeVisible();
+    expect(await button('Apply changes')).toBeDisabled();
+    await resumed.click(await button('Back to choices'));
+    const added = await screen.findByRole('textbox', { name: 'Add to All of these' });
+    expect(added).toHaveValue('IQ +');
+    const line = screen.getByRole('textbox', { name: 'Line for DX 11' });
+    expect(line).toHaveValue('DX 12');
+    await resumed.type(added, '1{Enter}');
+    await resumed.click(line);
+    await resumed.keyboard('{Enter}');
+    await resumed.click(await enabled('Review changes'));
+    expect(await screen.findByText('0 → 60 pts')).toBeVisible();
+    await resumed.click(await enabled('Apply changes'));
+    expect(await screen.findByText('Raised IQ')).toBeVisible();
+    expect(await dx()).toBe(12);
+    expect(await getLocalDb().workingDrafts.count()).toBe(0);
+  });
+
+  it('keeps the choices open if device storage fails and retries on leaving', async () => {
+    await seed([stat('dx', 'dx', 11)]);
+    const user = open();
+    await user.click(await button('Add a purchase'));
+    const put = vi.spyOn(getLocalDb().workingDrafts, 'put').mockRejectedValue(new Error('Full'));
+    try {
+      await user.type(screen.getByRole('textbox'), 'IQ 12');
+      await user.click(screen.getByRole('link', { name: 'Build templates' }));
+      expect(await screen.findByText('Unsaved changes — not stored on this device')).toBeVisible();
+      expect(screen.getByRole('textbox')).toHaveValue('IQ 12');
+    } finally {
+      put.mockRestore();
+    }
+    await user.click(screen.getByRole('link', { name: 'Build templates' }));
+    await user.click(await screen.findByRole('link', { name: /Harbor Runner.*Unsaved changes/ }));
+    expect(await screen.findByRole('textbox')).toHaveValue('IQ 12');
+  });
+
+  it('keeps partial Speed text through blur and reload and buys the displayed quarters', async () => {
+    await seed([
+      {
+        id: 'speed',
+        kind: 'buy',
+        target: { kind: 'stat', axis: 'speedQuarter', basis: 'score', value: { min: 4, max: 80 } },
+      },
+    ]);
+    const user = open();
+    const score = await screen.findByRole('textbox', { name: 'Score (1 to 20)' });
+    await user.type(score, '5.25e');
+    await user.tab();
+    expect(score).toHaveValue('5.25e');
+    expect(score).toHaveAccessibleDescription('Use steps of 0.25.');
+    cleanup();
+    const resumed = open();
+    const restored = await screen.findByRole('textbox', { name: 'Score (1 to 20)' });
+    expect(restored).toHaveValue('5.25e');
+    await resumed.click(await enabled('Review problems'));
+    expect(restored).toHaveFocus();
+    await resumed.clear(restored);
+    await resumed.type(restored, '5.25');
+    await resumed.click(await enabled('Review changes'));
+    expect(await screen.findByText('5 → 5.25')).toBeVisible();
+    await resumed.click(await enabled('Apply changes'));
+    expect(await screen.findByText('Raised Speed')).toBeVisible();
+    expect((await getLocalDb().characters.get(CHARACTER))?.speedQuarterMod).toBe(1);
+  });
+
+  it('resumes a deselected pick but sends only the purchases from the active package', async () => {
+    await seed(
+      [{ id: 'pick', kind: 'choose', min: 1, max: 1, children: ['pack', 'ht'] }],
+      [
+        { id: 'pack', kind: 'all', children: ['dx'] },
+        stat('dx', 'dx', 11),
+        {
+          id: 'ht',
+          kind: 'buy',
+          target: { kind: 'stat', axis: 'ht', basis: 'score', value: { min: 11, max: 13 } },
+        },
+      ],
+    );
+    const user = open();
+    await user.click(await screen.findByRole('radio', { name: 'HT 11 to 13' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Score' }), '12');
+    await user.click(screen.getByRole('radio', { name: 'All of these' }));
+    await user.click(await button('Change line DX 11'));
+    const line = screen.getByRole('textbox', { name: 'Line for DX 11' });
+    await user.clear(line);
+    await user.type(line, 'DX 13{Enter}');
+    await user.click(screen.getByRole('radio', { name: 'HT 11 to 13' }));
+    expect(screen.getByRole('combobox', { name: 'Score' })).toHaveValue('12');
+    await user.click(await enabled('Review changes'));
+    expect(await screen.findByText('Raise HT')).toBeVisible();
+    expect(screen.queryByText('Raise DX')).toBeNull();
+    await user.click(await enabled('Apply changes'));
+    expect(await screen.findByText('Raised HT')).toBeVisible();
+    const [receipt] = await getLocalDb().characterBuildReceipts.toArray();
+    expect(receipt?.receipt.command.answers.decisions).toEqual([
+      { id: 'ht', nodeId: 'ht', action: 'select', pick: { value: 12 } },
+    ]);
+    expect(await getLocalDb().workingDrafts.count()).toBe(0);
+  });
+
+  it('links a new purchase to the sheet only after it exists', async () => {
+    await seed([
+      {
+        id: 'home',
+        kind: 'buy',
+        target: { kind: 'culture', entry: { key: 'mainland', sourceId: null }, origin: 'home' },
+      },
+    ]);
+    const db = getLocalDb();
+    await db.campaignLibraryTraits.put({
+      ...libraryRow,
+      id: '0193b3c0-f1f0-7000-8000-0000000c0010',
+      key: 'mainland',
+      name: 'Mainland',
+      kind: 'cultural_familiarity',
+      basePoints: 1,
+      pointsPerLevel: null,
+      maxLevel: null,
+      variants: [],
+      availableModifiers: [],
+      effects: [],
+    } as never);
+    const user = open();
+    await user.click(await enabled('Review changes'));
+    expect(await screen.findByText('Add Mainland')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Mainland' })).toBeNull();
+    await user.click(await enabled('Apply changes'));
+    const link = await screen.findByRole('link', { name: 'Mainland' });
+    const [owned] = await db.characterTraits.toArray();
+    expect(link).toHaveAttribute('href', `/characters/${CHARACTER}#trait-${owned?.id}`);
+  });
+
   it('offers no confirmation once points have been earned', async () => {
     await seed([stat('st', 'st', 9)]);
     await getLocalDb().characters.update(CHARACTER, { earnedPoints: -1 });

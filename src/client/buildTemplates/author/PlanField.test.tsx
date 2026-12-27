@@ -88,6 +88,18 @@ describe('the Plan field', () => {
     expect(field()).not.toHaveAttribute('aria-invalid', 'true');
   });
 
+  it('replaces a selection on Enter without indenting the following unselected row', () => {
+    render(<Held initial={'Choose 1:\n  DX 11 or IQ 12\nHT 11'} />);
+    const input = field();
+    input.focus();
+    input.setSelectionRange(input.value.indexOf(' or '), input.value.indexOf('IQ'));
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).toHaveValue('Choose 1:\n  DX 11\n  IQ 12\nHT 11');
+    input.setSelectionRange(input.value.indexOf('  DX'), input.value.indexOf('HT'));
+    fireEvent.click(screen.getByRole('button', { name: 'Indent row' }));
+    expect(input).toHaveValue('Choose 1:\n    DX 11\n    IQ 12\nHT 11');
+  });
+
   it('indents the row the caret is in without a Tab key', () => {
     render(<Held initial={'Choose 1:\nDX +1'} />);
     caretAt(12);

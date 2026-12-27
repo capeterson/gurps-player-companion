@@ -4,7 +4,9 @@
  * rolled back as a whole with a toast, flashes and the answers recovered.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { traitPurchaseMechanics } from '../../shared/domain/libraryPurchaseMechanics.ts';
 import type { BuildReviewV1 } from '../../shared/schemas/buildTemplate.ts';
+import { libraryTraitOut } from '../../shared/schemas/campaignLibrary.ts';
 import type { OperationEnvelope } from '../../shared/schemas/sync.ts';
 import {
   BuildReviewStaleError,
@@ -23,7 +25,12 @@ import {
   resetSyncOrchestratorForTests,
   setRejectionNotifier,
 } from './orchestrator.ts';
-import { enqueueFieldPatch, readDrainableOps } from './outbox.ts';
+import {
+  enqueueCreate,
+  enqueueEntityPatch,
+  enqueueFieldPatch,
+  readDrainableOps,
+} from './outbox.ts';
 import { syncStateStore } from './state.ts';
 
 const requestClientUpdate = vi.hoisted(() => vi.fn(() => true));
@@ -276,6 +283,103 @@ describe('applying a build on this device', () => {
     expect((await draft())?.changes).toMatchObject({ answers: { mode: 'combine' } });
   });
 
+  it('replays only the same reviewed command, even after template deletion', async () => {
+    const db = getLocalDb();
+    const command = { ...args, review: await reviewed(), stillBeingCreated: false };
+    await applyBuild(command);
+    await db.campaignLibraryBuildTemplates.delete(TEMPLATE);
+    await applyBuild(command);
+    for (const changed of [
+      { templateId: SWIMMING },
+      { stillBeingCreated: true },
+      { review: { ...command.review, basis: 'different' } },
+    ])
+      await expect(applyBuild({ ...command, ...changed })).rejects.toThrow('already used');
+    expect(await db.outbox.count()).toBe(1);
+    expect(await dx()).toBe(11);
+    expect(await skills()).toHaveLength(1);
+  });
+
+  it('rechecks GM editing permission between preview and local application', async () => {
+    const db = getLocalDb();
+    await db.characters.update(CHARACTER, { ownerId: 'other-player' });
+    await db.campaigns.update(CAMPAIGN, { allowGmCharacterEditing: true });
+    const review = await reviewed();
+    await db.campaigns.update(CAMPAIGN, { allowGmCharacterEditing: false });
+    await expect(previewBuild(args)).rejects.toThrow('no longer edit');
+    await expect(applyBuild({ ...args, review, stillBeingCreated: false })).rejects.toThrow(
+      'no longer edit',
+    );
+    expect(await dx()).toBe(10);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it('keeps newer raw input even if the active answers did not change', async () => {
+    await saveDraft();
+    const row = await draft();
+    if (!row) throw new Error('Missing draft');
+    const changes = { ...row.changes, raw: { value: '1e' } };
+    await getLocalDb().workingDrafts.update(row.id, { changes });
+    await applyBuild({
+      ...args,
+      review: await reviewed(),
+      stillBeingCreated: false,
+      draftChanges: row.changes,
+    });
+    expect((await draft())?.changes).toEqual(changes);
+  });
+
+  it('keeps inactive input off the wire and recovers it with the refused draft', async () => {
+    await saveDraft();
+    const row = await draft();
+    if (!row) throw new Error('Missing draft');
+    const changes = { ...row.changes, raw: { inactive: 'private unfinished text' } };
+    const base = { ...row.base, raw: {} };
+    await getLocalDb().workingDrafts.update(row.id, { changes, base });
+    await applyBuild({
+      ...args,
+      review: await reviewed(),
+      stillBeingCreated: false,
+      draftChanges: changes,
+    });
+    expect(await draft()).toBeUndefined();
+    const sent = stubServer((ops) =>
+      ops.map((op) => ({ clientOpId: op.clientOpId, status: 'rejected', reason: 'Stale review' })),
+    );
+    await drain();
+    expect(JSON.stringify(sent)).not.toContain('private unfinished text');
+    expect(await draft()).toMatchObject({ changes, base });
+  });
+
+  it('drains a destination purchase before the build and the next campaign move', async () => {
+    const other = '0193b3c0-f1f0-7000-8000-0000000b0007';
+    await getLocalDb().characters.update(CHARACTER, { campaignId: other });
+    await patch('campaignId', CAMPAIGN);
+    await enqueueCreate({
+      entityClass: 'character_language',
+      characterId: CHARACTER,
+      entityId: '0193b3c0-f1f0-7000-8000-0000000b0008',
+      attemptedValue: {
+        name: 'Coastal',
+        spokenFluency: 'accented',
+        writtenFluency: 'accented',
+        points: 4,
+      },
+    });
+    await apply();
+    await patch('campaignId', other);
+    const sent = stubServer(applied);
+
+    for (let i = 0; i < 4; i++) await drain();
+
+    expect(sent.map((ops) => ops.map((op) => op.fieldPath ?? op.entityClass))).toEqual([
+      ['campaignId'],
+      ['character_language'],
+      ['character_build_application'],
+      ['campaignId'],
+    ]);
+  });
+
   it('sends a build between two queued campaign moves', async () => {
     const OTHER = '0193b3c0-f1f0-7000-8000-0000000b0007';
     await getLocalDb().characters.update(CHARACTER, { campaignId: OTHER });
@@ -293,6 +397,21 @@ describe('applying a build on this device', () => {
       ['character_build_application'],
       ['campaignId'],
     ]);
+  });
+
+  it('never overwrites another character’s row at a reserved purchase ID', async () => {
+    const db = getLocalDb();
+    const review = await reviewed();
+    const subject = review.changes.find((change) => 'id' in change.subject)?.subject;
+    if (!subject || !('id' in subject)) throw new Error('Missing skill purchase');
+    const other = { id: subject.id, characterId: 'other', name: 'Other skill', revision: 10 };
+    await db.characterSkills.put(other as never);
+    await expect(applyBuild({ ...args, review, stillBeingCreated: false })).rejects.toThrow(
+      'already in use',
+    );
+    expect(await skills()).toEqual([other]);
+    expect(await dx()).toBe(10);
+    expect(await db.outbox.count()).toBe(0);
   });
 
   it('writes nothing when the transaction fails', async () => {
@@ -383,6 +502,148 @@ describe('applying a build on this device', () => {
     expect(await skills()).toMatchObject([{ points: 2, revision: 21 }]);
   });
 
+  it('recovers a later server edit hidden during a lost-ack retry', async () => {
+    await apply();
+    let attempts = 0;
+    let since = 0;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      if (String(input).endsWith('/sync/operations'))
+        return ++attempts === 1 ? json({}, 500) : json({ outcomes: applied(body.operations) });
+      since = body.cursors.find(
+        (c: { entityClass: string }) => c.entityClass === 'character',
+      ).sinceRevision;
+      const newer = {
+        entityClass: 'character',
+        entityId: CHARACTER,
+        command: 'patch',
+        revision: 25,
+        data: { ...character, dx: 12, revision: 25 },
+      };
+      return json({
+        changes: since < 25 ? [newer] : [],
+        nextCursor: { character: 25 },
+        hasMore: {},
+      });
+    });
+    await drain();
+    await pull();
+    expect(await dx()).toBe(11);
+    await getLocalDb().outbox.toCollection().modify({ nextEarliestAttemptAt: undefined });
+    await drain();
+    expect(attempts).toBe(2);
+    expect(since).toBeLessThan(25);
+    expect(await dx()).toBe(12);
+  });
+
+  it('does not restore private stats when a masked build is refused', async () => {
+    const db = getLocalDb();
+    await db.characters.update(CHARACTER, { dx: 9, ownerId: 'other-player' });
+    await db.campaigns.update(CAMPAIGN, { allowGmCharacterEditing: true });
+    await apply();
+    await db.campaigns.update(CAMPAIGN, {
+      ownerId: 'other-gm',
+      allowGmCharacterEditing: false,
+      shareCharacterSheets: false,
+    });
+    stubServer(applied);
+    await pull();
+    expect(await dx()).toBe(10);
+    const [op] = await db.outbox.toArray();
+    if (!op) throw new Error('Missing queued build');
+    await db.outbox.update(op.clientOpId, { attemptCount: 4 });
+    await getSyncOrchestrator().revertFailedOperation(op.clientOpId);
+    expect(await dx()).toBe(10);
+    expect(await skills()).toEqual([]);
+    expect(await draft()).toBeUndefined();
+  });
+
+  it('preserves a pending build when its input edit fails, then restores the real baseline', async () => {
+    await patch('dx', 9);
+    await apply();
+    expect(await dx()).toBe(11);
+    stubServer((ops) =>
+      ops.map((op) => ({ clientOpId: op.clientOpId, status: 'rejected', reason: 'Changed' })),
+    );
+    await drain();
+    expect(await dx()).toBe(11);
+    await drain();
+    expect(await dx()).toBe(10);
+    expect(await getLocalDb().outbox.count()).toBe(0);
+  });
+
+  it('rebases every field of a later trait edit when the build and edit both fail', async () => {
+    const db = getLocalDb();
+    const id = '0193b3c0-f1f0-7000-8000-0000000b0009';
+    const source = libraryTraitOut.parse({
+      ...libraryRow,
+      id: '0193b3c0-f1f0-7000-8000-0000000b0010',
+      key: 'sight',
+      kind: 'advantage',
+      name: 'Sight',
+      basePoints: 0,
+      pointsPerLevel: 2,
+      maxLevel: 5,
+      description: null,
+      source: null,
+    });
+    await db.campaignLibraryTraits.put({ ...source, revision: libraryRow.revision });
+    await db.characterTraits.put({
+      id,
+      characterId: CHARACTER,
+      name: 'Sight',
+      kind: 'advantage',
+      points: 2,
+      level: 1,
+      notes: 'Retain',
+      variantName: null,
+      modifiers: [],
+      libraryTraitId: source.id,
+      libraryMechanics: traitPurchaseMechanics(source),
+      createdAt: AT,
+      updatedAt: AT,
+      revision: 4,
+    });
+    await db.campaignLibraryBuildTemplates.update(TEMPLATE, {
+      plan: {
+        version: 1,
+        root: 'all',
+        nodes: [
+          { id: 'all', kind: 'all', children: ['sight'] },
+          {
+            id: 'sight',
+            kind: 'buy',
+            target: {
+              kind: 'trait',
+              traitKind: 'advantage',
+              entry: { key: 'sight', sourceId: null },
+              levels: 2,
+            },
+          },
+        ],
+      },
+    });
+    await apply();
+    expect(await db.characterTraits.get(id)).toMatchObject({ level: 2, points: 4 });
+    await enqueueEntityPatch({
+      entityClass: 'character_trait',
+      characterId: CHARACTER,
+      entityId: id,
+      attemptedValue: { level: 3, points: 6 },
+    });
+    stubServer((ops) =>
+      ops.map((op) => ({ clientOpId: op.clientOpId, status: 'rejected', reason: 'Changed' })),
+    );
+    await drain();
+    expect(await db.characterTraits.get(id)).toMatchObject({ level: 3, points: 6 });
+    await drain();
+    expect(await db.characterTraits.get(id)).toMatchObject({
+      level: 1,
+      points: 2,
+      notes: 'Retain',
+    });
+  });
+
   it('rolls the whole build back, keeps newer intent and recovers the answers', async () => {
     const flashes: FlashEvent[] = [];
     const toasts: string[] = [];
@@ -420,6 +681,22 @@ describe('applying a build on this device', () => {
     expect(toasts).toHaveLength(2);
     expect(flashes).toHaveLength(2);
     expect((await draft())?.changes).toEqual({ answers: args.answers });
+  });
+
+  it('keeps the build applied if the device cannot remove its queued command on discard', async () => {
+    const db = getLocalDb();
+    await apply();
+    const [op] = await db.outbox.toArray();
+    if (!op) throw new Error('Missing application');
+    await db.outbox.update(op.clientOpId, { status: 'transient_retry', attemptCount: 4 });
+    vi.spyOn(db.outbox, 'delete').mockRejectedValueOnce(new Error('Storage failure'));
+    await expect(getSyncOrchestrator().revertFailedOperation(op.clientOpId)).rejects.toThrow(
+      'Storage failure',
+    );
+    expect(await dx()).toBe(11);
+    expect(await skills()).toMatchObject([{ name: 'Swimming' }]);
+    expect(await db.characterBuildReceipts.get(APPLICATION)).toBeDefined();
+    expect(await db.outbox.get(op.clientOpId)).toBeDefined();
   });
 
   it('keeps the queued build for a user-chosen reload when the server refuses this client', async () => {

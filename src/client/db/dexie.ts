@@ -358,6 +358,8 @@ export interface LocalBuildReceipt {
   characterId: string;
   campaignId: string;
   receipt: BuildReceiptV1;
+  /** Working fields removed on submission, retained only until acknowledgement. */
+  pendingDraft?: Pick<LocalWorkingDraft, 'changes' | 'base'> | undefined;
 }
 
 /** One sheet purchase a build application changed, as it was and became. */
@@ -372,6 +374,8 @@ export interface LocalBuildRowChange {
 export interface LocalBuildUndo {
   stats: { before: Record<string, number>; after: Record<string, number> };
   rows: LocalBuildRowChange[];
+  /** First cursor revision hidden by the optimistic build, per affected class. */
+  skipped?: Partial<Record<EntityClass, number>>;
 }
 export type LocalLibraryLanguage = LocalLibraryRow<LibraryLanguageOut>;
 export type LocalLibraryTechnique = LocalLibraryRow<LibraryTechniqueOut>;

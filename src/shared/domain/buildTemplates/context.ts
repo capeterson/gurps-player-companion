@@ -306,11 +306,15 @@ export class Evaluation {
       );
     this.allocated.add(identity);
   }
+  private claimOwned(buy: Buy, id: string) {
+    const table = buy.target.kind === 'culture' ? 'trait' : buy.target.kind;
+    this.claim(buy, 'owned', table, id);
+  }
   create(buy: Buy) {
     const id = this.input.createId(buy.origin.nodeId, buy.origin.answerId);
     if (this.ids.has(id)) throw new Problem('The reserved purchase ID is already in use.');
     this.ids.add(id);
-    this.claim(buy, 'owned', id);
+    this.claimOwned(buy, id);
     return id;
   }
   existing<T extends { id: string; name: string }>(
@@ -330,7 +334,7 @@ export class Evaluation {
           `${row.name} has a different definition. Choose Keep mine or Use template value.`,
           'unanswered',
         );
-      this.claim(buy, 'owned', row.id);
+      this.claimOwned(buy, row.id);
       line.matchedBy = 'sheet';
     } else if (pick.resolution === 'keep_mine')
       throw new Problem('There is no matching purchase to keep.');

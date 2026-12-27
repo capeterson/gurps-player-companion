@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { type BuildPlanV1, type BuildTarget, buildPlan } from '../../../schemas/buildTemplate.ts';
+import { Example, ready, select } from '../../buildTemplates/fixtures.ts';
 import { libraryOf } from '../lineTests.ts';
 import { markLine } from '../markLine.ts';
 import { buildTemplateLines, markPlan, planLine, readPlan, writePlan } from './index.ts';
@@ -437,6 +438,28 @@ describe('marks', () => {
     ]);
     expect(clauses.map((clause) => Boolean(clause.problem))).toEqual([false, false, true, false]);
     expect(clauses.every((clause) => clause.problem || clause.breakdown)).toBe(true);
+  });
+
+  it('offers a spend example with two valid allocations and a correctly priced lens', () => {
+    const f = new Example();
+    const example = (prefix: string) => {
+      const item = planLine.examples.find((e) => e.text.startsWith(prefix));
+      if (!item) throw new Error(`Missing ${prefix} example`);
+      return { name: 'Example', tags: [], plan: read(item.text) };
+    };
+    const pool = example('Spend');
+    const spend = pool.plan.nodes.find((node) => node.kind === 'spend');
+    if (!spend) throw new Error('Missing pool');
+    for (const ids of [spend.children.slice(0, 2), spend.children.slice(2)]) {
+      const decisions = ids.map((id) => select(id));
+      const { review } = ready(f.forTemplate(pool, decisions));
+      expect(review.after.total).toBe(spend.points);
+    }
+    const optional = example('Choose up to');
+    const lens = optional.plan.nodes.find((node) => node.kind === 'lens');
+    if (lens?.printedPoints === undefined) throw new Error('Missing lens price');
+    const { review } = ready(f.forTemplate(optional, [select(lens.id)]));
+    expect(review.after.total).toBe(lens.printedPoints);
   });
 
   it('agrees with the reader on every example', () => {

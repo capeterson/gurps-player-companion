@@ -316,7 +316,16 @@ router.openapi(
             AND NOT EXISTS (SELECT 1 FROM campaign_library_styles r WHERE r.id = ${table.entityId} AND r.restricted)
             AND NOT EXISTS (SELECT 1 FROM campaign_library_enchantments r WHERE r.id = ${table.entityId} AND r.restricted)
             AND NOT EXISTS (SELECT 1 FROM campaign_library_races r WHERE r.id = ${table.entityId} AND r.restricted)
-            AND NOT EXISTS (SELECT 1 FROM campaign_library_build_templates r WHERE r.id = ${table.entityId} AND r.restricted)
+            AND (${table.entityClass} <> 'campaign_library_build_template' OR (
+              NOT EXISTS (SELECT 1 FROM campaign_library_build_templates r
+                WHERE r.campaign_id = ${campaignId} AND r.id = ${table.entityId} AND r.restricted)
+              -- The live row no longer guards earlier versions after a GM-only deletion.
+              AND NOT EXISTS (SELECT 1 FROM entity_history removed
+                WHERE removed.campaign_id = ${campaignId} AND removed.scope = 'campaign'
+                  AND removed.entity_class = 'campaign_library_build_template'
+                  AND removed.entity_id = ${table.entityId} AND removed.op = 'delete'
+                  AND removed.old_row->>'restricted' = 'true')
+            ))
             AND NOT EXISTS (SELECT 1 FROM campaign_library_active_effects r WHERE r.id = ${table.entityId} AND r.restricted)
             AND NOT EXISTS (SELECT 1 FROM campaign_library_modifiers r WHERE r.id = ${table.entityId} AND r.restricted)
           )

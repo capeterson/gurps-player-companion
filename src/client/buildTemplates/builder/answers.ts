@@ -146,7 +146,7 @@ export function chooseOnly(
   const decisions = answers.decisions.filter(
     (a) => a.action === 'add' || a.action === 'adjust_group' || !others.has(a.nodeId),
   );
-  if (decisions.some((a) => a.nodeId === nodeId && a.action !== 'add')) {
+  if (lineAnswers(answers, nodeId).length) {
     return { ...answers, decisions };
   }
   const id = freeAnswerId({ ...answers, decisions }, nodeId);

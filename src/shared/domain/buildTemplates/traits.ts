@@ -124,6 +124,17 @@ function adjustment(name: string, costValue: number): TraitModifier {
     category: costValue < 0 ? 'limitation' : 'enhancement',
   };
 }
+function resolvePrice(ctx: Evaluation, source: LibraryTraitOut, values: CalculationInputs) {
+  const pricingResolution = resolveLibraryPricing(
+    ctx.input.catalog,
+    definitionReference('traits', source),
+    values,
+  );
+  bind(ctx, pricingResolution);
+  const basePoints = pricingResolution.outputs.points;
+  if (basePoints === undefined) throw new Problem(`No price for ${source.name}.`, 'unavailable');
+  return { pricingResolution, basePoints };
+}
 function price(ctx: Evaluation, buy: Buy, target: Trait | Culture, source: LibraryTraitOut) {
   if (target.kind === 'culture')
     return {
@@ -149,14 +160,7 @@ function price(ctx: Evaluation, buy: Buy, target: Trait | Culture, source: Libra
   const rule = definitionCalculation('traits', source);
   if (values.level !== undefined && !rule?.inputs.some((i) => i.key === 'level'))
     throw new Problem(`${source.name} has no levels.`);
-  const pricingResolution = resolveLibraryPricing(
-    ctx.input.catalog,
-    definitionReference('traits', source),
-    values,
-  );
-  bind(ctx, pricingResolution);
-  const basePoints = pricingResolution.outputs.points;
-  if (basePoints === undefined) throw new Problem(`No price for ${source.name}.`, 'unavailable');
+  const { pricingResolution, basePoints } = resolvePrice(ctx, source, values);
   const effective = pricingResolution.inputs.level ?? null;
   if (
     effective !== null &&
@@ -170,15 +174,36 @@ function price(ctx: Evaluation, buy: Buy, target: Trait | Culture, source: Libra
     ...(variant ? { variant } : {}),
     limitationCapPercent: ctx.sheet.campaign.houseRules?.limitationCapPercent,
   };
-  let points = computeLeveledTraitCost(cost).total;
+  const full = computeLeveledTraitCost(cost);
+  let points = full.total;
   if (
     hasMagery([{ name: source.name, level: effective }]) &&
     modifiers.some((m) => m.category === 'limitation')
   ) {
-    const protectedBase = source.basePoints;
+    // A custom calculation, not the legacy basePoints column, sets the
+    // price of Magery 0. Limitations cannot discount that part, even flat ones.
+    const protectedBase =
+      effective == null || effective === 0
+        ? basePoints
+        : resolvePrice(ctx, source, { ...values, level: 0 }).basePoints;
+    const base = computeLeveledTraitCost({
+      ...cost,
+      basePoints: protectedBase,
+      modifiers: modifiers.filter((m) => m.category !== 'limitation'),
+    });
+    const levels = full.variantAdjusted - base.variantAdjusted;
     const limited =
-      computeLeveledTraitCost({ ...cost, basePoints: basePoints - protectedBase }).total +
-      protectedBase;
+      base.total +
+      Math.max(
+        0,
+        computeLeveledTraitCost({
+          basePoints: levels,
+          modifiers: modifiers.filter(
+            (m) => m.costType === 'percent' || m.category === 'limitation',
+          ),
+          limitationCapPercent: cost.limitationCapPercent,
+        }).total,
+      );
     if (limited !== points) modifiers.push(adjustment('Magery 0 (B66)', limited - points));
     points = limited;
   }
@@ -243,11 +268,13 @@ export function projectTrait(ctx: Evaluation, buy: Buy, target: Trait | Culture)
   const inherited = racial[0];
   let raceCredit = 0;
   if (inherited) {
-    const ordinary = computeLeveledTraitCost({
-      basePoints: source.basePoints,
-      level: inherited.level,
-      pointsPerLevel: source.pointsPerLevel,
-    }).total;
+    const ordinary =
+      inherited.level == null
+        ? (purchase.pricingResolution?.outputs.points ?? source.basePoints)
+        : resolvePrice(ctx, source, {
+            ...purchase.pricingResolution?.inputs,
+            level: inherited.level,
+          }).basePoints;
     if (
       racial.length > 1 ||
       inherited.kind !== kind ||
@@ -271,12 +298,13 @@ export function projectTrait(ctx: Evaluation, buy: Buy, target: Trait | Culture)
       purchase.modifiers.push(adjustment('Racial credit', -raceCredit));
     } else {
       purchase.level = (purchase.level ?? 0) - inherited.level;
-      purchase.pricingResolution = resolveLibraryPricing(
-        ctx.input.catalog,
-        definitionReference('traits', source),
-        { ...purchase.pricingResolution?.inputs, level: purchase.level },
-      );
-      if (source.basePoints) purchase.modifiers.push(adjustment('Racial base', -source.basePoints));
+      const gap = resolvePrice(ctx, source, {
+        ...purchase.pricingResolution?.inputs,
+        level: purchase.level,
+      });
+      purchase.pricingResolution = gap.pricingResolution;
+      const difference = purchase.points - gap.basePoints;
+      if (difference) purchase.modifiers.push(adjustment('Racial base', difference));
     }
   }
   const row = ctx.existing(
@@ -293,6 +321,7 @@ export function projectTrait(ctx: Evaluation, buy: Buy, target: Trait | Culture)
     row &&
     row.libraryTraitId === source.id &&
     row.kind === kind &&
+    (row.level === null) === (level === null) &&
     (row.variantName ?? null) === variantName &&
     signature(row.modifiers) === signature(modifiers) &&
     (!row.pricingResolution ||
@@ -344,7 +373,7 @@ export function projectTrait(ctx: Evaluation, buy: Buy, target: Trait | Culture)
   const value = traitCreate.parse({
     ...purchase,
     kind,
-    name,
+    name: row && compatible ? row.name : name,
     libraryTraitId: source.id,
     notes: row ? row.notes : source.description,
     customEffects: row?.customEffects ?? [],

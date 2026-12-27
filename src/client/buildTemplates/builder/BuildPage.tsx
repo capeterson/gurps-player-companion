@@ -15,7 +15,12 @@ import {
 import type { BuildReviewV1 } from '../../../shared/schemas/buildTemplate.ts';
 import type { CharacterDetail } from '../../../shared/schemas/character.ts';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
-import { useDiscardDraftConfirmation } from '../../drafts/DraftUi.tsx';
+import {
+  DraftStatus,
+  draftAccentClass,
+  useDiscardDraftConfirmation,
+} from '../../drafts/DraftUi.tsx';
+import { draftValuesEqual } from '../../drafts/draftValues.ts';
 import { useDraftSummaries } from '../../drafts/useDraftIndicators.ts';
 import { useWorkingDraft } from '../../drafts/useWorkingDraft.ts';
 import { useCharacterAccessLocal } from '../../features/characters/useCharacterAccess.ts';
@@ -32,7 +37,6 @@ import {
   BUILD_DRAFT_KIND,
   BuildReviewStaleError,
   BuildUnavailableError,
-  EMPTY_BUILD_DRAFT,
   applyBuild,
   buildDraftScope,
   newApplicationId,
@@ -42,6 +46,7 @@ import { type ReviewLine, printedTarget } from './LineControls.tsx';
 import { ISSUE_ATTRIBUTE, PlanChoices, blocking } from './PlanChoices.tsx';
 import { ChangeList, CostStrip, ReviewDetail, reductions } from './Review.tsx';
 import { planNodes, withLiveClaims, withoutOutdated } from './answers.ts';
+import { EMPTY_BUILDER, reviewInputs } from './workingAnswers.ts';
 
 type Template = LocalLibrary['buildTemplates'][number];
 
@@ -74,7 +79,12 @@ export function BuildPage() {
   const [search] = useSearchParams();
   const templateId = search.get('template');
 
-  if (character === undefined || access.accessPending || !visible)
+  if (
+    character === undefined ||
+    (character && character.id !== id) ||
+    access.accessPending ||
+    !visible
+  )
     return <p className="text-muted">Loading…</p>;
   const sheet = `/characters/${id}`;
   if (!character || !access.canWrite || access.isMinimal || !campaignId) {
@@ -93,12 +103,14 @@ export function BuildPage() {
       </div>
     );
   }
-  const template = templateId ? visible.buildTemplates.find((t) => t.id === templateId) : undefined;
+  const template = templateId
+    ? visible.buildTemplates.find((t) => t.id === templateId && canAdoptLibraryEntry(t))
+    : undefined;
   return (
     <div className="mx-auto max-w-[860px]">
       {templateId && template ? (
         <Builder
-          key={template.id}
+          key={`${userId}:${campaignId}:${character.id}:${template.id}`}
           character={character}
           campaignId={campaignId}
           campaignTechLevel={access.campaign?.techLevel ?? null}
@@ -118,10 +130,37 @@ export function BuildPage() {
   );
 }
 
-function Heading({ back, label, name }: { back: string; label: string; name: string }) {
+function Heading({
+  back,
+  label,
+  name,
+  closeWhenStored,
+}: {
+  back: string;
+  label: string;
+  name: string;
+  closeWhenStored?: (close: () => void) => Promise<void>;
+}) {
+  const navigate = useNavigate();
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
-      <Link to={back} className="link link-primary flex items-center gap-1 text-sm no-underline">
+      <Link
+        to={back}
+        className="link link-primary flex items-center gap-1 text-sm no-underline"
+        onClick={(event) => {
+          if (
+            !closeWhenStored ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.shiftKey
+          )
+            return;
+          event.preventDefault();
+          void closeWhenStored(() => navigate(back));
+        }}
+      >
         <AppIcon name="chevronRight" size={16} className="rotate-180" />
         {label}
       </Link>
@@ -243,9 +282,10 @@ interface Preview {
   unavailable?: string;
 }
 
-interface Applied {
+interface Confirmation {
   review: BuildReviewV1;
-  applicationId: string;
+  values: typeof EMPTY_BUILDER;
+  locationKey: string;
 }
 
 function Builder({
@@ -266,27 +306,37 @@ function Builder({
   const location = useLocation();
   const { online } = useConnectionStatus();
   const [search] = useSearchParams();
-  const reviewing = search.get('step') === 'review';
   const context = useEntryContext(library);
   const draft = useWorkingDraft({
     scope: buildDraftScope(campaignId, character.id, template.id),
-    latest: EMPTY_BUILD_DRAFT,
+    latest: EMPTY_BUILDER,
     label: `Build: ${template.name}`,
   });
-  const discard = useDiscardDraftConfirmation(draft);
-  const answers = draft.values?.answers;
+  const [editorKey, setEditorKey] = useState(0);
+  const discard = useDiscardDraftConfirmation(draft, {
+    onDiscarded: () => setEditorKey((key) => key + 1),
+  });
+  const values = draft.values;
+  const answers = values?.answers;
+  const inputs = useMemo(
+    () => (values ? reviewInputs(template.plan, values) : undefined),
+    [template.plan, values],
+  );
+  const selected = inputs?.selected;
+  const unfinished = inputs?.unfinished;
+  const reviewing = search.get('step') === 'review';
   // One attempt: it fixes the ids of purchases the review proposes.
   const [applicationId, setApplicationId] = useState(newApplicationId);
-  const key = JSON.stringify([applicationId, answers]);
+  const key = JSON.stringify([applicationId, selected]);
   const preview = useLiveQuery(async (): Promise<Preview> => {
-    if (!answers) return { key };
+    if (!selected) return { key };
     try {
       return {
         key,
         evaluation: await previewBuild({
           characterId: character.id,
           templateId: template.id,
-          answers,
+          answers: selected,
           applicationId,
         }),
       };
@@ -299,12 +349,21 @@ function Builder({
   const pending = preview?.key !== key;
 
   // Consent belongs to the exact review on screen: any change, and leaving, clears it.
-  const [confirmed, setConfirmed] = useState<string | null>(null);
-  if (confirmed !== null && (!reviewing || (!pending && confirmed !== review?.basis)))
+  const [confirmed, setConfirmed] = useState<Confirmation | null>(null);
+  if (
+    confirmed &&
+    (!reviewing ||
+      unfinished ||
+      pending ||
+      confirmed.locationKey !== location.key ||
+      !draftValuesEqual(confirmed.review, review) ||
+      !draftValuesEqual(confirmed.values, values))
+  )
     setConfirmed(null);
 
   const [applying, setApplying] = useState(false);
-  const [applied, setApplied] = useState<Applied | null>(null);
+  const [applied, setApplied] = useState<BuildReviewV1 | null>(null);
+  if (applied && !reviewing) setApplied(null);
   const [stale, setStale] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const { flashProps, trigger } = useFlashState(undefined);
@@ -340,9 +399,9 @@ function Builder({
     const first = body.current?.querySelector<HTMLElement>(`[${ISSUE_ATTRIBUTE}]`);
     // A problem of the whole build has no line to fix: the review explains it.
     const onLine = problems.some((issue) => issue.nodeId && issue.nodeId !== template.plan.root);
-    if (onLine && first) {
-      first.scrollIntoView({ block: 'center' });
-      first.focus({ preventScroll: true });
+    if (unfinished || (onLine && first)) {
+      first?.scrollIntoView({ block: 'center' });
+      first?.focus({ preventScroll: true });
       return;
     }
     setStale(false);
@@ -351,21 +410,41 @@ function Builder({
   }
 
   async function apply() {
-    if (!answers || review?.state !== 'ready' || pending || applying) return;
+    if (
+      !selected ||
+      !values ||
+      review?.state !== 'ready' ||
+      unfinished ||
+      pending ||
+      applying ||
+      (review.creationConfirmationRequired && !confirmed)
+    )
+      return;
     setApplying(true);
     setStale(false);
     setRefused(null);
     try {
-      await draft.closeWhenStored(() => undefined);
+      let stored = false;
+      await draft.closeWhenStored(() => {
+        stored = true;
+      });
+      if (!stored) {
+        setConfirmed(null);
+        return;
+      }
+      const draftChanges: Record<string, unknown> = {};
+      for (const field of draft.dirtyFields)
+        draftChanges[field] = values[field as keyof typeof values];
       await applyBuild({
         characterId: character.id,
         templateId: template.id,
-        answers,
+        answers: selected,
+        draftChanges,
         review,
         applicationId,
-        stillBeingCreated: review.creationConfirmationRequired && confirmed === review.basis,
+        stillBeingCreated: review.creationConfirmationRequired && !!confirmed,
       });
-      setApplied({ review, applicationId });
+      setApplied(review);
       setApplicationId(newApplicationId());
     } catch (error) {
       setConfirmed(null);
@@ -411,7 +490,7 @@ function Builder({
                 </span>
               )}
             </output>
-            <ChangeList review={applied.review} characterId={character.id} done />
+            <ChangeList review={applied} characterId={character.id} done />
           </div>
           <footer className="flex justify-end border-t border-base-300 px-4 py-3 sm:px-5">
             <Link className="btn btn-sm btn-primary" to={`/characters/${character.id}`}>
@@ -430,10 +509,15 @@ function Builder({
       {reviewing ? (
         <Heading back={`${list}?template=${template.id}`} label="Choices" name={character.name} />
       ) : (
-        <Heading back={list} label="Build templates" name={character.name} />
+        <Heading
+          back={list}
+          label="Build templates"
+          name={character.name}
+          closeWhenStored={draft.closeWhenStored}
+        />
       )}
       <section
-        className={`card overflow-hidden rounded-box border border-base-300 bg-base-100 ${DRAFT_FIELD_CLASS}`}
+        className={`card overflow-hidden rounded-box border border-base-300 bg-base-100 ${DRAFT_FIELD_CLASS} ${draftAccentClass(draft.dirty)}`}
         {...flashProps}
       >
         {header}
@@ -457,8 +541,12 @@ function Builder({
               {unavailable}
             </p>
           )}
-          {!answers || (!review && !unavailable) ? (
+          {!values || !answers || (!review && !unavailable) ? (
             <p className="text-muted">Loading…</p>
+          ) : reviewing && unfinished ? (
+            <p role="alert" className="alert alert-soft alert-warning">
+              Go back to choices to finish or cancel the unfinished purchase.
+            </p>
           ) : reviewing && review ? (
             <>
               {review.state === 'unchanged' && (
@@ -484,9 +572,13 @@ function Builder({
                   <input
                     type="checkbox"
                     className="checkbox checkbox-primary shrink-0"
-                    checked={confirmed === review.basis}
-                    disabled={pending}
-                    onChange={(event) => setConfirmed(event.target.checked ? review.basis : null)}
+                    checked={confirmed !== null}
+                    disabled={pending || applying}
+                    onChange={(event) =>
+                      setConfirmed(
+                        event.target.checked ? { review, values, locationKey: location.key } : null,
+                      )
+                    }
                   />
                   <span className="min-w-0">
                     <span className="font-semibold">This character is still being created</span>
@@ -522,15 +614,27 @@ function Builder({
                     type="button"
                     className="btn btn-sm btn-soft self-start"
                     onClick={() =>
-                      draft.setField('answers', withoutOutdated(answers, template.plan))
+                      draft.setValues({
+                        answers: withLiveClaims(
+                          template.plan,
+                          withoutOutdated(answers, template.plan),
+                        ),
+                        edits: values.edits.filter((edit) => nodes.has(edit.nodeId)),
+                        parked: values.parked.filter((answer) => nodes.has(answer.nodeId)),
+                      })
                     }
                   >
                     Clear outdated choices
                   </button>
                 )}
                 <PlanChoices
+                  key={editorKey}
                   plan={template.plan}
                   answers={answers}
+                  edits={values.edits}
+                  setEdits={(edits) => draft.setField('edits', edits)}
+                  parked={values.parked}
+                  setParked={(parked) => draft.setField('parked', parked)}
                   lines={review?.lines ?? []}
                   changes={review?.changes ?? []}
                   issues={review?.issues ?? []}
@@ -565,9 +669,10 @@ function Builder({
                 {deviations} {deviations === 1 ? 'deviation' : 'deviations'}
               </span>
             )}
-            {draft.status === 'dirty' && (
-              <span className="block text-base-content/70">Unsaved changes</span>
+            {!reviewing && unfinished && (
+              <span className="block text-error">Finish or cancel the unfinished purchase.</span>
             )}
+            <DraftStatus draft={draft} />
           </span>
           {draft.dirty && !reviewing && (
             <button type="button" className="btn btn-sm btn-ghost" onClick={discard.requestDiscard}>
@@ -581,14 +686,14 @@ function Builder({
               disabled={!review || pending}
               onClick={toReview}
             >
-              {review?.state === 'blocked' ? 'Review problems' : 'Review changes'}
+              {unfinished || review?.state === 'blocked' ? 'Review problems' : 'Review changes'}
             </button>
           ) : (
             <>
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => to('choices')}>
                 Back to choices
               </button>
-              {review?.state === 'unchanged' ? (
+              {review?.state === 'unchanged' && !unfinished ? (
                 <Link className="btn btn-sm btn-primary" to={`/characters/${character.id}`}>
                   Close
                 </Link>
@@ -598,9 +703,10 @@ function Builder({
                   className="btn btn-sm btn-primary"
                   disabled={
                     review?.state !== 'ready' ||
+                    unfinished ||
                     pending ||
                     applying ||
-                    (review.creationConfirmationRequired && confirmed !== review.basis)
+                    (review.creationConfirmationRequired && !confirmed)
                   }
                   onClick={() => void apply()}
                 >

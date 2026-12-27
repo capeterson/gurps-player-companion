@@ -99,7 +99,7 @@ export function PlanField({
       return;
     event.preventDefault();
     event.stopPropagation();
-    apply((value, start) => newRow(value, start));
+    apply(newRow);
   }
 
   return (

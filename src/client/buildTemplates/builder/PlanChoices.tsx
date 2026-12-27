@@ -37,10 +37,13 @@ import {
   skipLine,
   toggleOption,
 } from './answers.ts';
+import { type EditBuffer, lineBuffer } from './workingAnswers.ts';
 
 export const ISSUE_ATTRIBUTE = 'data-build-issue';
 
-interface Shared {
+interface Shared extends EditBuffer {
+  parked: LineAnswer[];
+  setParked: (parked: LineAnswer[]) => void;
   nodes: ReadonlyMap<string, BuildNode>;
   root: string;
   answers: BuildAnswersV1;
@@ -108,7 +111,6 @@ function Purchase({
   remove?: () => void;
 }) {
   const { answers, library, context, change } = shared;
-  const [editing, setEditing] = useState(false);
   const check = node.kind === 'check';
   const changed = answer && answer.action !== 'select' && answer.action !== 'skip' ? answer : null;
   const target = changed ? changed.target : printed;
@@ -121,6 +123,8 @@ function Purchase({
     ? shared.issues.filter((i) => i.nodeId === node.id && i.answerId === answerId)
     : [];
   const id = answerId ?? freeAnswerId(answers, node.id);
+  const buffer = lineBuffer(shared, node.id, id);
+  const [editing, setEditing] = useState(() => buffer.read('line') !== undefined);
   const title = target ? printedTarget(target, context) : (node.label ?? node.id);
   const pick = answer && 'pick' in answer ? (answer.pick ?? {}) : {};
   // A line the evaluator merely restates ("Quay Sense [5]") adds nothing.
@@ -163,20 +167,26 @@ function Purchase({
             campaignTechLevel={shared.campaignTechLevel}
             check={check}
             changes={shared.changes}
-            onPick={(patch) => change(setPick(answers, node.id, id, patch, selectable))}
+            buffer={buffer}
+            onPick={(patch) => {
+              if ('entry' in patch) buffer.clearNumbers();
+              change(setPick(answers, node.id, id, patch, selectable));
+            }}
           />
         </div>
       )}
       <Problems issues={issues} />
       {active && !check && (
         <div className={`flex flex-wrap gap-x-4 text-sm ${control ? 'ml-9' : ''}`}>
-          {editing ? (
+          {editing || buffer.read('line') !== undefined ? (
             <LineEditor
               label={`Line for ${title}`}
               initial={title}
+              buffer={buffer}
               context={context}
               onCancel={() => setEditing(false)}
               onSave={(next) => {
+                buffer.clear();
                 change(changeLine(answers, node.id, id, next, printed));
                 setEditing(false);
               }}
@@ -206,19 +216,27 @@ function Purchase({
                   type="button"
                   className="link link-primary min-h-8"
                   aria-label={`Use the printed line ${title}`}
-                  onClick={() =>
+                  onClick={() => {
+                    buffer.clear();
                     change(
                       selectable
                         ? setPick(removeAnswer(answers, id), node.id, id, {}, true)
                         : removeAnswer(answers, id),
-                    )
-                  }
+                    );
+                  }}
                 >
                   Use the printed line
                 </button>
               )}
               {remove && (
-                <button type="button" className="link link-primary min-h-8" onClick={remove}>
+                <button
+                  type="button"
+                  className="link link-primary min-h-8"
+                  onClick={() => {
+                    buffer.clear();
+                    remove();
+                  }}
+                >
                   Remove
                 </button>
               )}
@@ -292,6 +310,29 @@ function Option({
   const repeat = node.kind === 'buy' ? (node.repeat ?? 1) : 1;
   const label =
     'target' in node ? printedTarget(node.target, shared.context) : heading(shared, node);
+  function select(checked: boolean) {
+    const next = radio
+      ? chooseOnly(answers, group.children, childId)
+      : toggleOption(answers, childId, checked);
+    // Deselecting a branch isn't an instruction to erase its open picks.
+    const parked = shared.parked.filter((a) => a.nodeId !== childId);
+    for (const id of radio ? group.children : [childId]) {
+      if (id === childId && checked) continue;
+      const previous = lineAnswers(answers, id);
+      if (
+        previous.length > 1 ||
+        previous.some((a) => a.action !== 'select' || Object.keys(a.pick ?? {}).length > 0)
+      )
+        parked.push(...previous);
+    }
+    const restored = shared.parked.filter((a) => a.nodeId === childId);
+    if (restored.length) {
+      const selected = lineAnswers(next, childId)[0];
+      if (selected) next.decisions.splice(next.decisions.indexOf(selected), 1, ...restored);
+    }
+    if (restored.length || parked.length !== shared.parked.length) shared.setParked(parked);
+    change(next);
+  }
   const input = (
     <input
       type={radio ? 'radio' : 'checkbox'}
@@ -299,13 +340,7 @@ function Option({
       name={radio ? name : undefined}
       aria-label={label}
       checked={chosen.length > 0}
-      onChange={(event) =>
-        change(
-          radio
-            ? chooseOnly(answers, group.children, childId)
-            : toggleOption(answers, childId, event.target.checked),
-        )
-      }
+      onChange={(event) => select(event.target.checked)}
     />
   );
   if ('target' in node) {
@@ -425,7 +460,8 @@ function Added({
   node: Extract<BuildNode, { children: string[] }>;
 }) {
   const { answers, context, change } = shared;
-  const [adding, setAdding] = useState(false);
+  const buffer = lineBuffer(shared, node.id, null);
+  const [adding, setAdding] = useState(() => buffer.read('line') !== undefined);
   return (
     <div className="py-2">
       {additions(answers, node.id).map((answer) => (
@@ -440,13 +476,15 @@ function Added({
           remove={() => change(removeAnswer(answers, answer.id))}
         />
       ))}
-      {adding ? (
+      {adding || buffer.read('line') !== undefined ? (
         <LineEditor
           label={`Add to ${heading(shared, node)}`}
           initial=""
+          buffer={buffer}
           context={context}
           onCancel={() => setAdding(false)}
           onSave={(target) => {
+            buffer.clear();
             change(addPurchase(answers, node.id, target));
             setAdding(false);
           }}

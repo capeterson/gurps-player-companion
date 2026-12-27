@@ -9,6 +9,7 @@ import type { BuildAnswersV1 } from '../../../shared/schemas/buildTemplate.ts';
 import { isLibraryEntityClass } from '../../../shared/schemas/sync.ts';
 import { LIBRARY_STORE_NAMES, getLocalDb } from '../../db/dexie.ts';
 import { joinCharacterMechanics } from '../../features/characters/joinCharacterMechanics.ts';
+import { canEditCharacter } from '../../features/characters/useCharacterAccess.ts';
 import { normalizeLibraryItemRow } from '../../features/library/useLocalLibrary.ts';
 import { readUserIdFromToken } from '../../lib/tokenStore.ts';
 
@@ -45,10 +46,10 @@ export function buildInputStores() {
   ];
 }
 
-export async function loadBuildInput(args: BuildInputArgs): Promise<BuildEvaluationInput> {
+export async function writableBuildSheet(characterId: string) {
   const db = getLocalDb();
   const userId = readUserIdFromToken();
-  const character = await db.characters.get(args.characterId);
+  const character = await db.characters.get(characterId);
   if (!character)
     throw new BuildUnavailableError('This character is not available on this device.');
   if (character.minimalViewMasked || character.accessRevoked)
@@ -57,6 +58,20 @@ export async function loadBuildInput(args: BuildInputArgs): Promise<BuildEvaluat
   const campaign = campaignId ? await db.campaigns.get(campaignId) : undefined;
   if (!campaignId || !campaign)
     throw new BuildUnavailableError('This character is not in a campaign available here.');
+  if (
+    !canEditCharacter(character.ownerId, userId, {
+      ownerId: campaign.ownerId,
+      allowGmCharacterEditing: campaign.allowGmCharacterEditing ?? false,
+      ...(campaign.viewerRole ? { viewerRole: campaign.viewerRole } : {}),
+    })
+  )
+    throw new BuildUnavailableError('You can no longer edit this character.');
+  return { userId, character, campaignId, campaign };
+}
+
+export async function loadBuildInput(args: BuildInputArgs): Promise<BuildEvaluationInput> {
+  const db = getLocalDb();
+  const { userId, character, campaignId, campaign } = await writableBuildSheet(args.characterId);
   const inCampaign = { campaignId };
   /** Restricted entries are the campaign owner's alone. */
   const visible = <T extends { restricted?: boolean | undefined }>(rows: T[]): T[] =>

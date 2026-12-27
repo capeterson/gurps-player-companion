@@ -1,4 +1,5 @@
 import type { BuildTarget } from '../../schemas/buildTemplate.ts';
+import { LANGUAGE_MIN_IQ } from '../../schemas/language.ts';
 import { type SkillOut, skillCreate } from '../../schemas/skill.ts';
 import { spellCreate } from '../../schemas/spell.ts';
 import { projectCampaignRulesForEvaluation } from '../campaignRules.ts';
@@ -197,10 +198,27 @@ function prepare(ctx: Evaluation, buy: Buy, target: Training): Study | undefined
     row.specialization = old.specialization;
   }
   if (!buy.check) {
-    if (old) rows[rows.indexOf(old)] = row;
-    else rows.push(row);
+    if (!old) rows.push(row);
+    else if (replacement) rows[rows.indexOf(old)] = row;
   }
   return { kind: 'skill', buy, target, value, name: display, old, row, replacement };
+}
+
+// Only project a new snapshot when a purchase will actually be written.
+// Otherwise an already-met skill could grant new bonuses or GM permissions.
+function setPoints(ctx: Evaluation, study: Study, points: number) {
+  if (study.kind === 'skill') {
+    const { row, old, replacement } = study;
+    const { skills } = ctx.sheet;
+    if (!old) {
+      if (points === 0) skills.splice(skills.indexOf(row), 1);
+      else if (row.points === 0) skills.push(row);
+    } else if (!replacement) {
+      if (points === old.points) skills[skills.indexOf(row)] = old;
+      else if (row.points === old.points) skills[skills.indexOf(old)] = row;
+    }
+  }
+  study.row.points = points;
 }
 
 function finish(ctx: Evaluation, study: Study, label: string, racial: number) {
@@ -237,7 +255,8 @@ export function projectTraining(ctx: Evaluation) {
     ctx.attempt(buy.origin, () => {
       const study = prepare(ctx, buy, t);
       if (study) {
-        study.row.points = Math.max(t.unit === 'points' ? study.value : 1, study.old?.points ?? 0);
+        const points = Math.max(t.unit === 'points' ? study.value : 1, study.old?.points ?? 0);
+        if (points !== study.row.points) setPoints(ctx, study, points);
         studies.push(study);
       }
     });
@@ -256,6 +275,13 @@ export function projectTraining(ctx: Evaluation) {
     const detail = buildCharacterDetail(sheet);
     const skills = new Map(detail.skills.map((s) => [s.id, s]));
     const spells = new Map(detail.spells.map((s) => [s.id, s]));
+    // Existing skills and spells have independent primary-key spaces.
+    const projectedSkill = (study: Study) => {
+      if (study.kind !== 'skill') return undefined;
+      return (
+        skills.get(study.row.id) ?? (study.old ? undefined : racialSkill(detail.skills, study.row))
+      );
+    };
     const credits = needsDefaults
       ? resolveSkillLevelBreakdowns(
           detail.skills.map((s) => ({
@@ -278,10 +304,8 @@ export function projectTraining(ctx: Evaluation) {
     const labels: { study: Study; label: string; racial: number }[] = [];
     for (const study of studies) {
       const { row, buy, value, target } = study;
-      const skill =
-        skills.get(row.id) ??
-        (study.kind === 'skill' && !study.old ? racialSkill(detail.skills, study.row) : undefined);
-      const level = skill?.effectiveLevel ?? spells.get(row.id)?.level;
+      const skill = projectedSkill(study);
+      const level = study.kind === 'skill' ? skill?.effectiveLevel : spells.get(row.id)?.level;
       const racial = skill?.racialTrainingPoints ?? 0;
       const difficulty = row.difficulty ?? 'H';
       const attribute = skill?.attribute ?? 'IQ';
@@ -295,7 +319,7 @@ export function projectTraining(ctx: Evaluation) {
       const bonus = skill
         ? level - (skill.level ?? level)
         : relative - skillOffset(difficulty, row.points);
-      const credit = credits?.get(row.id)?.defaultSource?.pointCredit ?? 0;
+      const credit = skill ? (credits?.get(skill.id)?.defaultSource?.pointCredit ?? 0) : 0;
       const price =
         target.unit === 'points'
           ? value
@@ -313,11 +337,7 @@ export function projectTraining(ctx: Evaluation) {
         return;
       }
       if (needed !== row.points) {
-        if (study.kind === 'skill' && !study.old) {
-          if (needed === 0) sheet.skills.splice(sheet.skills.indexOf(study.row), 1);
-          else if (row.points === 0) sheet.skills.push(study.row);
-        }
-        row.points = needed;
+        setPoints(ctx, study, needed);
         changed = true;
       }
       const label = `${study.name} (${attribute}/${difficulty}) ${attribute}${relative < 0 ? '' : '+'}${relative} [${needed + racial}]-${level}`;
@@ -329,6 +349,17 @@ export function projectTraining(ctx: Evaluation) {
       seen.add(signature);
       continue;
     }
+    // The final permanent projection includes IQ effects from traits and
+    // training, even those listed after the language in the plan.
+    const { nativeSpoken, nativeWritten } = ctx.input.answers;
+    if (
+      detail.derived.effectiveIq < LANGUAGE_MIN_IQ &&
+      (nativeSpoken || nativeWritten || ctx.writes.some((w) => w.kind === 'language'))
+    )
+      ctx.issue(
+        'illegal',
+        `Learning a language or claiming a native allowance requires IQ ${LANGUAGE_MIN_IQ}.`,
+      );
     for (const { study, label, racial } of labels)
       ctx.attempt(study.buy.origin, () => finish(ctx, study, label, racial));
     for (const skill of skills.values()) {
@@ -358,11 +389,9 @@ export function projectTraining(ctx: Evaluation) {
         const study = prepare(ctx, buy, target);
         if (!study) return;
         const row = study.row;
-        const skill =
-          skills.get(row.id) ??
-          (study.kind === 'skill' ? racialSkill(detail.skills, study.row) : undefined);
+        const skill = projectedSkill(study);
         const trained = (study.old?.points ?? 0) + (skill?.racialTrainingPoints ?? 0);
-        const level = skill?.effectiveLevel ?? spells.get(row.id)?.level;
+        const level = study.kind === 'skill' ? skill?.effectiveLevel : spells.get(row.id)?.level;
         const attr = attributeLevelFor(skill?.attribute ?? 'IQ', detail.derived);
         const actual =
           target.unit === 'points'

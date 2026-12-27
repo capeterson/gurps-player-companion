@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { BuildNode, BuildTarget } from '../../schemas/buildTemplate.ts';
 import { characterRace } from '../../schemas/race.ts';
+import { legacyTraitCalculation } from '../calculation.ts';
 import { Example, applied, buy, entry, id, ready, review, select, stat } from './fixtures.ts';
 
 const trait = (
@@ -81,6 +82,72 @@ describe('choices and consent', () => {
       input.answers.decisions.push({ id: 'other', nodeId: 'per', action: 'skip' });
       expect(ready(input).review.creationConfirmationRequired).toBe(false);
     }
+  });
+  it('keeps a purchased secondary adjustment when its base rises during a build', () => {
+    const f = new Example();
+    f.sheet.character.perMod = 1;
+    f.sheet.character.earnedPoints = 1;
+    const input = f.input([stat('iq', 11), stat('per', 11)]);
+    expect(ready(input)).toMatchObject({
+      review: { creationConfirmationRequired: false, after: { total: 25 } },
+      writes: [{ kind: 'stats', values: { iq: 11 } }],
+    });
+    input.answers.decisions = [select('per', { resolution: 'use_template' })];
+    expect(review(input).review.state).toBe('blocked');
+    input.answers.decisions = [select('per', { resolution: 'keep_mine' })];
+    const once = applied(input);
+    expect(once.sheet.character.perMod).toBe(1);
+    expect(review(once).review.state).toBe('unchanged');
+  });
+  it('reprices an absolute secondary against the retained primary without inventing credit', () => {
+    const f = new Example();
+    f.sheet.character.iq = 12;
+    const input = f.input([stat('iq', 11), stat('per', 13)]);
+    expect(ready(input).review).toMatchObject({
+      customizedPoints: 45,
+      matchedPoints: 40,
+      lines: [
+        { targetPoints: 40, matchedPoints: 40 },
+        { targetPoints: 5, matchedPoints: 0 },
+      ],
+      after: { total: 45 },
+    });
+    expect(review(applied(input)).review).toMatchObject({ state: 'unchanged', matchedPoints: 45 });
+  });
+  it('does not let a package of checks alone fill a choice slot', () => {
+    const f = new Example();
+    const input = f.input(
+      [
+        f.trait('Watch', 5),
+        { kind: 'choose', id: 'choice', min: 1, max: 1, children: ['package'] },
+        { kind: 'all', id: 'package', children: ['check'] },
+        { kind: 'check', id: 'check', target: trait('Watch') },
+      ],
+      [select('package')],
+    );
+    expect(review(input).review).toMatchObject({
+      state: 'blocked',
+      issues: [{ kind: 'unanswered', nodeId: 'choice' }],
+    });
+  });
+  it('does not count a language Check toward its enclosing point pool', () => {
+    const f = new Example();
+    const tongue = f.language('River');
+    if (tongue.kind !== 'buy') throw new Error('Expected a language purchase');
+    const input = f.input(
+      [
+        { kind: 'spend', id: 'pool', points: 4, children: ['pair'] },
+        { kind: 'all', id: 'pair', children: ['River', 'check'] },
+        tongue,
+        { kind: 'check', id: 'check', target: tongue.target },
+      ],
+      [select('pair')],
+    );
+    expect(ready(input).review.lines.map((l) => l.targetPoints)).toEqual([4, 0]);
+    const pool = input.template.plan.nodes.find((n) => n.kind === 'spend');
+    if (pool?.kind !== 'spend') throw new Error('Missing pool');
+    pool.points = 8;
+    expect(review(input).review.state).toBe('blocked');
   });
   it('ignores an inactive unavailable rule, rejects active missing or unavailable answers and preserves additions', () => {
     const f = new Example();
@@ -214,6 +281,80 @@ describe('traits and allowances', () => {
     input.answers.decisions = [select('gift', { variant: 'spring' })];
     expect(review(input).review.state).toBe('blocked');
   });
+  it('protects the calculated Magery 0 price from both percent and flat limitations', () => {
+    const f = new Example();
+    const gift = f.trait('Shore Magery', 0, {
+      calculation: legacyTraitCalculation(5, 10),
+      availableModifiers: [
+        { name: 'Mist', category: 'limitation', costType: 'percent', costValue: -40 },
+        { name: 'Tide', category: 'limitation', costType: 'flat', costValue: -10 },
+      ],
+    });
+    const input = f.input(
+      [gift],
+      [select(gift.id, { value: 2, modifiers: [{ rule: { localKey: 'Mist' } }] })],
+    );
+    expect(ready(input).review.after.total).toBe(17);
+    input.answers.decisions = [
+      select(gift.id, { value: 0, modifiers: [{ rule: { localKey: 'Tide' } }] }),
+    ];
+    expect(ready(input).review.after.total).toBe(5);
+    expect(review(applied(input)).review.state).toBe('unchanged');
+  });
+  it('prices the racial match and the remaining trait levels with the declared calculation', () => {
+    const f = new Example();
+    f.sheet.character.race = characterRace.parse({
+      snapshot: {
+        name: 'Mist',
+        description: null,
+        sources: [],
+        points: 7,
+        traits: [{ key: 'ward', name: 'Ward', level: 1, points: 7 }],
+      },
+    });
+    const gift = f.trait('Ward', 0, { calculation: legacyTraitCalculation(2, 5) });
+    const input = f.input([gift], [select('Ward', { value: 3 })]);
+    expect(ready(input)).toMatchObject({
+      review: { matchedPoints: 7, customizedPoints: 17, after: { total: 17 } },
+      writes: [{ kind: 'trait', value: { level: 2, points: 10 } }],
+    });
+    expect(review(applied(input)).review.state).toBe('unchanged');
+  });
+  it('requires consent to drop a trait level even when the replacement costs more', () => {
+    const f = new Example();
+    const gift = f.trait('Gift', 0, { pointsPerLevel: 5 });
+    const input = applied(f.input([gift], [select('Gift', { value: 2 })]));
+    const source = f.catalog.traits[0];
+    if (!source) throw new Error('Missing fixture trait');
+    source.pointsPerLevel = null;
+    source.basePoints = 15;
+    input.answers.decisions = [];
+    expect(review(input).review.state).toBe('blocked');
+    input.answers.decisions = [select('Gift', { resolution: 'use_template' })];
+    expect(ready(input).review).toMatchObject({
+      creationConfirmationRequired: true,
+      changes: [{ delta: 5, reduction: true }],
+    });
+    input.sheet.character.earnedPoints = -1;
+    expect(review(input).review.state).toBe('blocked');
+  });
+  it('preserves a personal trait name, notes and custom effects when raising its level', () => {
+    const f = new Example();
+    const input = applied(f.input([f.trait('Ward', 0, { pointsPerLevel: 5 })]));
+    const row = input.sheet.traits[0];
+    if (!row) throw new Error('Missing fixture trait');
+    row.name = 'My ward';
+    row.notes = 'Family heirloom';
+    row.customEffects = [{ target: 'dr', value: 1, scaling: 'per_level' }];
+    input.answers.decisions = [select('Ward', { value: 2 })];
+    expect(applied(input).sheet.traits[0]).toMatchObject({
+      name: row.name,
+      notes: row.notes,
+      customEffects: row.customEffects,
+      level: 2,
+      points: 10,
+    });
+  });
   it('opposites cannot cancel, and a Check can reuse an existing purchase without spending it twice', () => {
     const f = new Example();
     const plus = f.trait('Status', 10);
@@ -292,6 +433,45 @@ describe('traits and allowances', () => {
     expect(ready(input).review.lines.map((l) => l.targetPoints)).toEqual([0, 0, -20]);
     expect(review(applied(input)).review.state).toBe('unchanged');
     input.answers.decisions.push({ id: 'omit', nodeId: 'Deafness', action: 'skip' });
+    expect(review(input).review.state).toBe('blocked');
+  });
+  it('does not interpret an above-list saved language price as a native allowance', () => {
+    const f = new Example();
+    const input = applied(f.input([f.language('Reef')]));
+    const row = input.sheet.languages[0];
+    if (!row) throw new Error('Missing fixture language');
+    row.points = 7;
+    expect(review(input).review).toMatchObject({
+      state: 'unchanged',
+      matchedPoints: 7,
+      after: { total: 7 },
+    });
+  });
+  it('validates a native half against the chosen owned row, not the first candidate', () => {
+    const f = new Example();
+    const input = applied(
+      f.input([f.language('Harbor')], [select('Harbor')], {
+        nativeWritten: { answerId: 'Harbor' },
+      }),
+    );
+    const row = input.sheet.languages[0];
+    if (!row) throw new Error('Missing fixture language');
+    input.sheet.languages.push({ ...row, id: id(7), writtenFluency: 'n/a', points: 2 });
+    input.answers.decisions = [select('Harbor', { ownedId: row.id })];
+    expect(review(input).review.state).toBe('unchanged');
+  });
+  it('checks language eligibility on the finished permanent sheet, regardless of row order', () => {
+    const f = new Example();
+    f.sheet.character.iq = 5;
+    const input = f.input([
+      f.language('Harbor'),
+      f.trait('Insight', 10, { effects: [{ target: 'iq', value: 1, scaling: 'flat' }] }),
+    ]);
+    expect(ready(input).review.lines[0]?.targetPoints).toBe(4);
+    const source = f.catalog.traits[0];
+    if (!source) throw new Error('Missing fixture trait');
+    f.sheet.character.iq = 6;
+    source.effects = [{ target: 'iq', value: -1, scaling: 'flat' }];
     expect(review(input).review.state).toBe('blocked');
   });
   it('only one culture can be home; paid familiarities cost one or two points', () => {
@@ -391,6 +571,36 @@ describe('training', () => {
     ]);
     expect(review(input).review.state).toBe('blocked');
     expect(ready({ ...input, isCampaignOwner: true }).review.after.total).toBe(2);
+  });
+  it('prices an owned spell independently of a skill with the same row ID', () => {
+    const f = new Example();
+    f.sheet.character.dx = 12;
+    f.spell('Mist');
+    const spell = { kind: 'spell', entry: entry('Mist') } as const;
+    const bridge = f.skill('Bridge', 'DX', 'E', 4);
+    f.sheet = applied(f.input([bridge, buy('mist', { ...spell, unit: 'points', value: 1 })])).sheet;
+    const skill = f.sheet.skills[0];
+    const old = f.sheet.spells[0];
+    if (!skill || !old) throw new Error('Missing purchased training');
+    old.id = skill.id;
+    const input = f.input([bridge, buy('mist', { ...spell, unit: 'level', value: 10 })]);
+    expect(ready(input).writes).toMatchObject([
+      { kind: 'spell', operation: 'update', id: old.id, value: { points: 4 } },
+    ]);
+    expect(review(applied(input)).review.state).toBe('unchanged');
+  });
+  it('does not grant new library bonuses from a matched skill with no write', () => {
+    const f = new Example();
+    const guide = f.skill('Guide', 'IQ', 'A', 2);
+    f.sheet = applied(f.input([guide])).sheet;
+    const source = f.catalog.skills[0];
+    if (!source) throw new Error('Missing fixture skill');
+    source.effects = [{ target: 'skill', skillName: 'Stars', value: 2, scaling: 'flat' }];
+    const input = f.input([guide, f.skill('Stars', 'IQ', 'A', 11, 'level')]);
+    expect(ready(input).writes).toMatchObject([
+      { kind: 'skill', operation: 'create', value: { name: 'Stars', points: 4 } },
+    ]);
+    expect(review(applied(input)).review.state).toBe('unchanged');
   });
   it('does not grant effects from a skill that racial training already satisfies', () => {
     const f = new Example();

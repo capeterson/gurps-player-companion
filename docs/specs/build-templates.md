@@ -29,8 +29,9 @@ Players open Overview → Points → **Build from template** (`/characters/:id/b
 writable campaign character, pick a template and answer its choices. **Change line**,
 **Skip** and **Add a purchase** record deliberate deviations. They review the exact cost,
 then **Apply changes**. Reductions need the unchecked "still being created" confirmation,
-which any change or reopening clears. Answers are a device working draft; a refused
-application restores the sheet and the answers, with a toast and flash. Applying works
+which any change or reopening clears. Only active answers are submitted. Unfinished text
+and inactive choices stay on the device. A refused application restores the sheet and
+the submitted draft without replacing newer edits, with a toast and flash. Applying works
 offline, but not while library edits are still waiting to sync.
 
 ## Evaluation
@@ -43,6 +44,10 @@ compares it with the sheet, so an entry already owned is not charged twice.
 - Every reduction or new negative purchase is creation-only: with zero earned points it
   needs a confirmation for that exact review; with any other earned points it is refused.
   There is no override.
+  Losing a level or fluency counts even when the replacement costs more.
+- Matching keeps personal names and the mechanics of purchases that do not change. A
+  requirement (`Check`) never contributes points toward a spending choice. Secondary
+  scores are priced against the primary scores the character will actually keep.
 - The review's `basis` binds answers, resolved definitions, matches, policy and permanent
   sheet inputs. Callers never supply prices; the server recomputes everything.
 
@@ -72,3 +77,8 @@ or trait added offline can be built from only after it syncs.
 
 Public, printed and embedded sheets show the bought entries and ordinary totals, never the
 template, answers or receipt. Minimal viewers receive identity only. Guests cannot write.
+History shows a generic application event to other viewers. Full decisions require
+current sheet editing rights and access to the original campaign and template. Only the
+original campaign's current owner or the player who applied the build can see them;
+an application made as campaign owner stays owner-only, even after ownership changes.
+Deleting a restricted template does not make its earlier versions public.

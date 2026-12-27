@@ -183,6 +183,26 @@ describe('build template library', () => {
     expect(JSON.stringify(history)).not.toContain('Harbor Runner');
   });
 
+  it('does not republish earlier template versions by deleting a restricted template', async () => {
+    const { owner, member, campaignId } = await withMember();
+    const created = await ok<LibraryBuildTemplateOut>(
+      owner.token,
+      'POST',
+      path(campaignId),
+      template(null),
+    );
+    const history = async (token: string) =>
+      ok<{ entityId: string }[]>(token, 'GET', `/campaigns/${campaignId}/history?detail=1`);
+    expect((await history(member.token)).some((event) => event.entityId === created.id)).toBe(true);
+    await ok(owner.token, 'PATCH', path(campaignId, created.id), { restricted: true });
+    await ok(owner.token, 'DELETE', path(campaignId, created.id));
+    expect((await history(member.token)).some((event) => event.entityId === created.id)).toBe(
+      false,
+    );
+    const ownerHistory = await history(owner.token);
+    expect(ownerHistory.filter((event) => event.entityId === created.id)).toHaveLength(3);
+  });
+
   it('refuses a plan citing an unknown book and keeps a cited book', async () => {
     const owner = await createTestActor('bt-book');
     const { id } = await campaign(owner.token);

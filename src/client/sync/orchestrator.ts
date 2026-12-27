@@ -74,7 +74,13 @@ import { connectionStore } from '../lib/connectionState.ts';
 import { isNetworkError } from '../lib/networkErrors.ts';
 import { tokenStore } from '../lib/tokenStore.ts';
 import { clearActiveUser } from './activeUser.ts';
-import { buildFlashKeys, protectPendingBuild, revertBuildApply } from './buildApply.ts';
+import {
+  buildFlashKeys,
+  protectPendingBuild,
+  rebasePendingBuild,
+  revertBuildApply,
+  settleBuildApply,
+} from './buildApply.ts';
 import { buildPlannedOn, isBuildApply } from './buildApplyOps.ts';
 import { flashBus, makeFlashKey } from './flashBus.ts';
 import {
@@ -784,7 +790,7 @@ class SyncOrchestrator {
           await db.outbox.delete(op.clientOpId);
         });
       }
-      await db.outbox.delete(op.clientOpId);
+      if (!isBuildApply(op)) await db.outbox.delete(op.clientOpId);
       await appendSyncLog({
         direction: 'local',
         result: 'reverted',
@@ -1107,7 +1113,13 @@ class SyncOrchestrator {
         if (manual) throw err;
         return;
       }
-      await this.applyOutcomes(ops, outcomes);
+      // A build may rewind protected revisions. A pull started before the
+      // rewind must not be able to persist its old high-water mark afterwards.
+      if (ops.some(isBuildApply)) {
+        await runWithLock(CURSOR_LOCK, async () => {
+          if (this.sessionIsCurrent(generation)) await this.applyOutcomes(ops, outcomes);
+        });
+      } else await this.applyOutcomes(ops, outcomes);
       if (manual) {
         if (
           ops.some(
@@ -1434,6 +1446,7 @@ class SyncOrchestrator {
       for (const { op, outcome } of run) {
         // An application has no row of its own; its revision is the character's.
         if (isBuildApply(op)) {
+          await settleBuildApply(op);
           if (op.parentId && typeof outcome.newRevision === 'number')
             await this.stampRevision('character', op.parentId, outcome.newRevision);
           continue;
@@ -1514,7 +1527,7 @@ class SyncOrchestrator {
           op.localCampaignTransferUndo,
         );
 
-        const newer = await db.outbox
+        const [newer] = await db.outbox
           .where('entityId')
           .equals(op.entityId)
           .filter(
@@ -1526,14 +1539,15 @@ class SyncOrchestrator {
                 candidate.status === 'transient_retry' ||
                 candidate.status === 'in_flight'),
           )
-          .first();
+          .sortBy('enqueuedAt');
         const latest =
           outcome.latestEntity && typeof outcome.latestEntity === 'object'
             ? (outcome.latestEntity as Record<string, unknown>)
             : undefined;
         const restored = latest && fieldPath in latest ? latest[fieldPath] : op.prevValue;
         await db.outbox.delete(op.clientOpId);
-        if (newer) {
+        const build = await rebasePendingBuild(op, { [fieldPath]: restored }, newer ? [newer] : []);
+        if (newer && !build.has(fieldPath)) {
           await db.outbox.update(newer.clientOpId, {
             prevValue:
               newer.fieldPath === undefined
@@ -1548,14 +1562,15 @@ class SyncOrchestrator {
         }
         if (latest)
           await this.applyServerRow(op.entityClass, latest, { ignoreOutboxConflict: false });
-        else if (!newer && restored !== undefined)
+        else if (!newer && !build.has(fieldPath) && restored !== undefined)
           await this.revertField(op.entityClass, op.entityId, fieldPath, restored);
         if (transferUndo)
           await restoreLocalCampaignReferences(
             transferUndo,
             newer ? newer.attemptedValue : restored,
           );
-        return newer ? { preservedValue: newer.attemptedValue } : undefined;
+        if (newer) return { preservedValue: newer.attemptedValue };
+        return build.has(fieldPath) ? { preservedValue: build.get(fieldPath) } : undefined;
       });
     }
     if (isEntityPatch(op)) return this.revertEntityPatch(op, outcome);
@@ -2032,15 +2047,22 @@ class SyncOrchestrator {
         (candidate) => unsettledPatch(candidate) && patchesOverlap(op, candidate),
       );
       const baseline = latest ?? previous;
+      const keys = entityPatchKeys(op);
+      const build = await rebasePendingBuild(
+        op,
+        Object.fromEntries(keys.map((key) => [key, baseline[key]])),
+        pending,
+      );
       for (const candidate of pending) {
+        if (candidate.fieldPath !== undefined && build.has(candidate.fieldPath)) continue;
         const prevValue =
           candidate.fieldPath !== undefined
             ? baseline[candidate.fieldPath]
             : {
                 ...asRecord(candidate.prevValue),
                 ...Object.fromEntries(
-                  entityPatchKeys(op)
-                    .filter((key) => patchKeys(candidate).includes(key))
+                  keys
+                    .filter((key) => !build.has(key) && patchKeys(candidate).includes(key))
                     .map((key) => [key, baseline[key]]),
                 ),
               };
@@ -2054,8 +2076,8 @@ class SyncOrchestrator {
       } else {
         const protectedKeys = new Set(pending.flatMap(patchKeys));
         const restored = Object.fromEntries(
-          entityPatchKeys(op)
-            .filter((key) => !protectedKeys.has(key))
+          keys
+            .filter((key) => !build.has(key) && !protectedKeys.has(key))
             .map((key) => [key, previous[key]]),
         );
         await updateSyncEntity(op.entityClass, op.entityId, {
@@ -2189,7 +2211,7 @@ class SyncOrchestrator {
           .modify({ state: 'failed', reason: outcome.reason ?? 'Image attachment rejected' });
       const preserved = await this.revertLocal(op, outcome);
       const rec = await this.recordRejection(op, outcome);
-      await db.outbox.delete(op.clientOpId);
+      if (!isBuildApply(op)) await db.outbox.delete(op.clientOpId);
       return { preserved, rec };
     });
     notifyRejection(rec);
@@ -2249,7 +2271,7 @@ class SyncOrchestrator {
           .modify({ state: 'failed', reason: outcome.reason ?? 'Image attachment rejected' });
       const preserved = await this.revertLocal(op, outcome);
       const rec = await this.recordRejection(op, outcome);
-      await db.outbox.delete(op.clientOpId);
+      if (!isBuildApply(op)) await db.outbox.delete(op.clientOpId);
       return { preserved, rec };
     });
     notifyRejection(rec);
@@ -2499,7 +2521,7 @@ class SyncOrchestrator {
 
   private async discardSpeculativeCreate(op: OutboxEntry): Promise<void> {
     if (op.entityClass === 'campaign_shared_item') return this.revertGroupGear(op);
-    if (isBuildApply(op)) return this.revertBuild(op);
+    if (isBuildApply(op)) return runWithLock(CURSOR_LOCK, () => this.revertBuild(op));
     const db = getLocalDb();
     const relatedEntityIds = new Set([op.entityId]);
     if (op.entityClass === 'character_inventory') {
