@@ -104,6 +104,7 @@ export interface CharacterDetailInputCharacter {
   id: string;
   ownerId: string;
   campaignId: string | null;
+  maneuverAssignment?: number;
   name: string;
   height: string | null;
   weight: string | null;
@@ -266,6 +267,8 @@ export interface CharacterDetailInputCombat {
   currentFp: number;
   conditions: string[];
   maneuver: string | null;
+  maneuverSelection?: CombatStateOut['maneuverSelection'];
+  maneuverWithheld?: boolean | undefined;
   posture: 'standing' | 'prone' | 'kneeling' | 'crawling' | 'sitting' | 'crouching' | 'lying';
   createdAt: Date | string;
   updatedAt: Date | string;
@@ -437,6 +440,8 @@ export function buildCombatStateOut(state: CharacterDetailInputCombat): CombatSt
     currentFp: state.currentFp,
     conditions: state.conditions,
     maneuver: state.maneuver,
+    maneuverSelection: state.maneuverSelection ?? null,
+    ...(state.maneuverWithheld ? { maneuverWithheld: true } : {}),
     posture: state.posture,
     createdAt: toIso(state.createdAt),
     updatedAt: toIso(state.updatedAt),
@@ -1192,6 +1197,7 @@ function calculate(
     id: character.id,
     ownerId: character.ownerId,
     campaignId: character.campaignId,
+    maneuverAssignment: character.maneuverAssignment ?? 0,
     name: character.name,
     height: character.height,
     weight: character.weight,

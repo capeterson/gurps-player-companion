@@ -42,6 +42,13 @@ The definition row records `campaign_library_enchantment` history, while affecte
 item rows record the exact old/new owned snapshot; deletion preserves mechanics and
 records the live-ID detachment.
 
+Maneuver library changes are recorded as `campaign_library_maneuver`. Members'
+campaign history omits restricted definitions, including older entries for a
+definition deleted while restricted. Character history summarizes accepted
+declarations, but its summaries and expanded details never disclose a campaign
+maneuver the viewer can no longer access. A campaign transfer clears the typed
+declaration in the departing scope; legacy maneuver notes stay as written.
+
 New audited changes also queue notification fan-out transactionally; other-user
 character editing bursts become owner-targeted notices linking back to this
 history. Own edits, private log entries and bookkeeping changes do not notify.

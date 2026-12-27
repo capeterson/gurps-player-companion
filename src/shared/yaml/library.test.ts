@@ -15,6 +15,7 @@ import {
   libraryYamlDoc,
 } from '../schemas/campaignLibrary.ts';
 import { libraryModifierCreate, librarySourceCreate } from '../schemas/libraryMetadata.ts';
+import { libraryManeuverCreate } from '../schemas/maneuver.ts';
 import { libraryRaceCreate } from '../schemas/race.ts';
 import {
   LIBRARY_YAML_MAX_BYTES,
@@ -81,6 +82,7 @@ describe('library portability field manifest', () => {
       sources: librarySourceCreate.shape,
       modifiers: libraryModifierCreate.shape,
       activeEffects: activeEffectDefinitionCreate.shape,
+      maneuvers: libraryManeuverCreate.shape,
       traits: libraryTraitCreate.shape,
       skills: librarySkillCreate.shape,
       spells: librarySpellCreate.shape,
@@ -96,6 +98,13 @@ describe('library portability field manifest', () => {
       );
     }
   });
+});
+
+it('keeps absent and explicitly empty maneuver sections distinct in canonical YAML', () => {
+  const legacy = parseLibraryYaml('version: 15\nlibrary: {}');
+  expect(parseLibraryYaml(emitLibraryYaml(legacy.library)).library.maneuvers).toBeUndefined();
+  const optedIn = { ...legacy.library, maneuvers: [] };
+  expect(parseLibraryYaml(emitLibraryYaml(optedIn)).library.maneuvers).toEqual([]);
 });
 
 it('round-trips mechanical enchantment definitions and portable owned snapshots', () => {
@@ -138,7 +147,7 @@ it('round-trips mechanical enchantment definitions and portable owned snapshots'
     styles: [],
     enchantments: [definition],
   });
-  expect(yaml).toContain('version: 15');
+  expect(yaml).toContain('version: 16');
   expect(yaml).not.toContain('definitionId');
   const parsed = parseLibraryYaml(yaml).library;
   expect(parsed.enchantments).toEqual([definition]);
@@ -204,7 +213,7 @@ it('round-trips v15 racial profiles and keeps source-scoped race and lens entrie
     styles: [],
     races: [race, lens, other],
   });
-  expect(first).toContain('version: 15');
+  expect(first).toContain('version: 16');
   const parsed = parseLibraryYaml(first);
   const selected = sourceScopedLibrary(parsed.library, ['alpha']);
   expect(selected.races?.map((entry) => entry.key)).toEqual(['abyssal', 'stonekin']);
@@ -339,7 +348,7 @@ it('round-trips specialization catalogs and structured default matchers', () => 
     techniques: [],
     styles: [],
   });
-  expect(yaml).toContain('version: 15');
+  expect(yaml).toContain('version: 16');
   expect(parseLibraryYaml(yaml).library.skills[0]).toEqual(skill);
 });
 
@@ -649,7 +658,7 @@ describe('emitLibraryYaml', () => {
       techniques: doc.library.techniques ?? [],
       styles: doc.library.styles ?? [],
     });
-    expect(first).toContain('version: 15');
+    expect(first).toContain('version: 16');
     expect(first).toContain('manaLevel: high');
 
     const docB = parseLibraryYaml(first);

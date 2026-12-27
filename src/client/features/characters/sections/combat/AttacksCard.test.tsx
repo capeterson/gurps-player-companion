@@ -7,7 +7,9 @@
 
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { damageForSt, formatDamageDice } from '../../../../../shared/constants/damage.ts';
 import { computeDerived } from '../../../../../shared/domain/characterCalc.ts';
+import { resolveManeuverIntent } from '../../../../../shared/domain/maneuvers.ts';
 import { applyEffectsToAttrs, resolveEffects } from '../../../../../shared/domain/traitEffects.ts';
 import type {
   CharacterDetail,
@@ -90,6 +92,119 @@ describe('AttacksCard', () => {
     fireEvent.click(damage);
     expect(openRoll.mock.calls.at(-1)?.[0].damage.dice).toEqual({ dice: 3, adds: 0 });
     expect(screen.queryByRole('button', { name: '5d+2 cut' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['all_out_strong', 10, '1d+2 cut', 1, 2],
+    ['committed_strong', 10, '1d+1 cut', 1, 1],
+    ['committed_strong', 13, '2d cut', 2, 0],
+    ['committed_strong', 17, '3d cut', 3, 0],
+    ['committed_strong', 21, '4d+1 cut', 4, 1],
+    ['defensive', 10, '1d-2 cut', 1, -2],
+  ] as const)(
+    'uses the %s damage rule at ST %i from the declared campaign maneuver',
+    (rule, st, label, dice, adds) => {
+      const character = makeCharacter('sw cut');
+      const base = damageForSt(st);
+      character.derived = {
+        ...character.derived,
+        effectiveSt: st,
+        thrust: formatDamageDice(base.thrust),
+        swing: formatDamageDice(base.swing),
+      };
+      character.combat = {
+        id: 'combat',
+        characterId: character.id,
+        createdAt: '',
+        updatedAt: '',
+        currentHp: 10,
+        currentFp: 10,
+        conditions: [],
+        posture: 'standing',
+        maneuver: 'Training drill',
+        maneuverSelection: {
+          kind: 'campaign',
+          campaignId: 'campaign',
+          definitionId: 'definition',
+          declarationId: 'declaration',
+          assignment: 1,
+          definitionRevision: 1,
+          label: 'Training drill',
+          mechanics: { attack: { mode: 'melee', swingThrustBonus: rule } },
+        },
+      };
+      const openRoll = vi.fn();
+      render(<AttacksCard character={character} openRoll={openRoll} />);
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      expect(openRoll.mock.calls.at(-1)?.[0].damage.dice).toEqual({ dice, adds });
+    },
+  );
+
+  it.each([
+    [7, 20, '4d cut', 4, 0],
+    [7, 21, '4d cut', 4, 0],
+    [11, 28, '6d+1 cut', 6, 1],
+    [11, 33, '6d+1 cut', 6, 1],
+  ] as const)(
+    'uses the weapon ST %i damage cap for All-Out Strong at ST %i while keeping printed adds',
+    (minSt, st, label, dice, adds) => {
+      const character = makeCharacter('sw+1 cut', { stRequired: minSt });
+      const base = damageForSt(st);
+      character.derived = {
+        ...character.derived,
+        effectiveSt: st,
+        thrust: formatDamageDice(base.thrust),
+        swing: formatDamageDice(base.swing),
+      };
+      character.combat = {
+        id: 'combat',
+        characterId: character.id,
+        createdAt: '',
+        updatedAt: '',
+        currentHp: 10,
+        currentFp: 10,
+        conditions: [],
+        posture: 'standing',
+        maneuver: 'All-Out Attack',
+        maneuverSelection: resolveManeuverIntent(
+          {
+            kind: 'catalog',
+            key: 'all_out_attack',
+            variant: 'melee_strong',
+            declarationId: '00000000-0000-4000-8000-000000000023',
+            previousId: null,
+            assignment: 0,
+          },
+          { campaignId: null, assignment: 0 },
+        ),
+      };
+      const openRoll = vi.fn<(request: RollRequest) => void>();
+      render(<AttacksCard character={character} openRoll={openRoll} />);
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      expect(openRoll.mock.lastCall?.[0].damage?.dice).toEqual({ dice, adds });
+    },
+  );
+
+  it('refuses an open bow damage roll when a situational change reduces usable ST', () => {
+    const character = makeCharacter('thr imp', {
+      name: 'Short Bow',
+      skill: 'Bow',
+      weaponSt: 10,
+      strengthKind: 'bow',
+      ranged: { acc: 3 },
+    });
+    character.skills = [
+      { id: 'bow', name: 'Bow', level: 14 },
+    ] as unknown as CharacterDetail['skills'];
+    const openRoll = vi.fn<(request: RollRequest) => void>();
+    render(<AttacksCard character={character} openRoll={openRoll} />);
+    fireEvent.click(screen.getByRole('button', { name: '1d-2 imp' }));
+    expect(
+      openRoll.mock.lastCall?.[0].from?.({
+        ...character,
+        derived: { ...character.derived, effectiveSt: 9 },
+      })?.blocked,
+    ).toBe('Bow ST now exceeds usable ST (B275).');
   });
 
   it('uses purchased bow ST for displayed and rolled damage and weapon-ST range', () => {
@@ -1096,6 +1211,30 @@ describe('AttacksCard Dual-Weapon Attack', () => {
     expect(rowTarget('Shortsword', 'Shortsword')).toHaveTextContent('4');
   });
 
+  it('refuses an open paired attack if the partner is put away or the chosen pair changes', () => {
+    const character = dualCharacter([{ name: 'Ambidexterity' }]);
+    const openRoll = renderDual(character);
+    pickBoth();
+    fireEvent.click(rowTarget('Broadsword', 'Broadsword'));
+    const request = openRoll.mock.lastCall?.[0] as RollRequest;
+    expect(
+      request.from?.({
+        ...character,
+        inventory: character.inventory.map((item) =>
+          item.name === 'Shortsword' ? { ...item, equipped: false } : item,
+        ),
+      }),
+    ).toMatchObject({
+      target: null,
+      blocked: 'Both attacks must still be ready for Dual-Weapon Attack.',
+    });
+    expect(request.from?.({ ...character, traits: [] })?.blocked).toBe(
+      'Choose which attack uses your off hand.',
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Dual-Weapon Attack with Shortsword' }));
+    expect(request.isCurrent?.()).toBe(false);
+  });
+
   it('does not ask for an off hand with Ambidexterity', () => {
     renderDual(dualCharacter([{ name: 'Ambidexterity' }]));
     pickBoth();
@@ -1111,7 +1250,7 @@ describe('AttacksCard Dual-Weapon Attack', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Dual-Weapon Attack with Shortsword' }));
     expect(
       screen.getByText(
-        'Broadsword and Shortsword: -4 each; the foe defends at -1. Clear one to choose another.',
+        'Broadsword and Shortsword. Against the same foe, both attacks give -1 to defend.',
       ),
     ).toBeVisible();
   });
@@ -1141,28 +1280,31 @@ describe('AttacksCard Dual-Weapon Attack', () => {
     expect(swing).toBeEnabled();
   });
 
-  it('waives the -4 under All-Out Attack and says so', () => {
+  it('asks for a variant rather than giving legacy All-Out Attack an invented bonus', () => {
     const character = dualCharacter([{ name: 'Ambidexterity' }]);
     character.combat = { maneuver: 'all_out_attack' } as unknown as CharacterDetail['combat'];
     renderDual(character);
-    pickBoth();
-    expect(rowTarget('Broadsword', 'Broadsword')).toHaveTextContent('14');
-    expect(rowTarget('Shortsword', 'Shortsword')).toHaveTextContent('12');
     expect(
-      screen.getByText(
-        'Broadsword and Shortsword: no −4 under All-Out Attack; the foe defends at -1. Clear one to choose another.',
-      ),
-    ).toBeVisible();
+      screen.getAllByText('Choose an All-Out Attack variant to calculate the attack.'),
+    ).not.toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /^Broadsword/ })).not.toBeInTheDocument();
   });
 
-  it('still applies the off-hand -4 under All-Out Attack', () => {
+  it('does not waive the Dual-Weapon penalty for a Custom maneuver named All-Out Attack', () => {
     const character = dualCharacter();
-    character.combat = { maneuver: 'all_out_attack' } as unknown as CharacterDetail['combat'];
+    character.combat = {
+      maneuver: 'All-Out Attack',
+      maneuverSelection: {
+        kind: 'custom',
+        label: 'All-Out Attack',
+        declarationId: '00000000-0000-4000-8000-000000000023',
+      },
+    } as CharacterDetail['combat'];
     renderDual(character);
     pickBoth();
     fireEvent.click(screen.getByRole('radio', { name: 'Shortsword' }));
-    expect(rowTarget('Broadsword', 'Broadsword')).toHaveTextContent('14');
-    expect(rowTarget('Shortsword', 'Shortsword')).toHaveTextContent('8');
+    expect(rowTarget('Broadsword', 'Broadsword')).toHaveTextContent('10');
+    expect(rowTarget('Shortsword', 'Shortsword')).toHaveTextContent('4');
   });
 
   it('shows the foe defends at -1 in the modifier tooltip of a picked row', async () => {
@@ -1170,7 +1312,7 @@ describe('AttacksCard Dual-Weapon Attack', () => {
     pickBoth();
     const group = screen.getByRole('rowgroup', { name: 'Broadsword' });
     fireEvent.click(within(group).getByRole('button', { name: /^Modifiers/ }));
-    expect(await screen.findByText('Foe defends at -1 (MA83)')).toBeVisible();
+    expect(await screen.findByText('Same foe: -1 to defend (B417)')).toBeVisible();
   });
 
   it('rolls with the reduced target and a Dual-Weapon Attack label', () => {

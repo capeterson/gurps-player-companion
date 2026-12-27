@@ -855,6 +855,75 @@ describe('delegated operation behavioral parity', () => {
     });
   });
 
+  it('uses the same maneuver rules and restrictions in REST and MCP library tools', async () => {
+    const gm = await registerActor('maneuver-crud', clientId);
+    const player = await registerActor('maneuver-reader', clientId);
+    const campaign = (
+      await call<{ id: string }>(gm, 'campaign', {
+        action: 'create',
+        body: { name: 'Maneuver parity' },
+      })
+    ).body;
+    await call(gm, 'campaign_member', {
+      action: 'add',
+      ...path(campaign.id),
+      body: { email: player.email },
+    });
+    const schemas = await call<{ sections: { section: string; lines: { label: string }[] }[] }>(
+      gm,
+      'get_library_line_reference',
+      { query: { sections: 'maneuvers' } },
+    );
+    expect(schemas.body.sections).toEqual([
+      expect.objectContaining({
+        section: 'maneuvers',
+        lines: expect.arrayContaining([expect.objectContaining({ label: 'Movement' })]),
+      }),
+    ]);
+    const text = 'Name: Lamp Watch\nMovement: Step\nDefenses: No Parry';
+    const report = await call<{ written: boolean; entries: { outcome: string }[] }>(
+      gm,
+      'write_library_entries',
+      { ...path(campaign.id), body: { entries: [{ section: 'maneuvers', text }] } },
+    );
+    expect(report.body).toMatchObject({ written: true, entries: [{ outcome: 'created' }] });
+
+    const mechanics = { movement: { allowance: 'step' }, defense: { unavailable: ['parry'] } };
+    expect(
+      (
+        await call(player, 'get_campaign_library', {
+          ...path(campaign.id),
+          query: { section: 'maneuvers' },
+        })
+      ).body,
+    ).toMatchObject({ maneuvers: [{ name: 'Lamp Watch', mechanics }] });
+
+    const row = (
+      await call<{ id: string }>(gm, 'library_maneuver', {
+        action: 'create',
+        ...path(campaign.id),
+        body: { name: 'Secret Watch', mechanics },
+      })
+    ).body;
+    const target = path(campaign.id, { maneuverId: row.id });
+    await call(gm, 'library_maneuver', { action: 'update', ...target, body: { restricted: true } });
+    const memberEntries = await call<{ total: number; entries: { text: string }[] }>(
+      player,
+      'read_library_entries',
+      { ...path(campaign.id), query: { section: 'maneuvers' } },
+    );
+    expect(memberEntries.body.total).toBe(1);
+    expect(memberEntries.body.entries[0]?.text).toBe(text);
+
+    const playerPatch = { action: 'update', ...target, body: { name: 'Forged' } };
+    const refusal = await previewRest(player, 'library_maneuver', playerPatch);
+    expect(refusal.status).toBe(403);
+    expect((await callAny(player, 'library_maneuver', playerPatch)).raw?.status).toBe(
+      refusal.status,
+    );
+    await call(gm, 'library_maneuver', { action: 'delete', ...target });
+  });
+
   it('executes adventure log and encounter tools', async () => {
     await call(owner, 'list_adventure_log', path(campaignId));
     const logEntry = (
@@ -1686,7 +1755,7 @@ describe('delegated operation behavioral parity', () => {
     });
     const exported = await call<string>(owner, 'export_campaign_library', path(campaign.id));
     const yaml = parseLibraryYaml(exported.body);
-    expect(yaml.version).toBe(15);
+    expect(yaml.version).toBe(16);
     expect(exported.body).not.toContain('libraryItemId');
     expect(yaml.library.traits[0]?.effects).toEqual([
       portableEffects[1],

@@ -329,8 +329,47 @@ test('desktop character header keeps one row, the brand mark and keyboard order 
       );
       await page.keyboard.press('Escape');
       await expect(panel).toHaveCount(0);
+      await expect(trigger).toBeFocused();
     }
   }
+
+  // Move an open draft through both measured desktop layouts and the compact
+  // breakpoint without a second picker or an implicit declaration.
+  await maneuver.click();
+  const maneuverPanel = header
+    .getByRole('heading', { name: 'Maneuver', exact: true })
+    .locator('xpath=..');
+  const longCustom = 'Watch the western approach and signal when the bridge is clear of travelers';
+  await maneuverPanel.getByRole('button', { name: 'Custom', exact: true }).click();
+  await maneuverPanel.getByRole('textbox', { name: 'Custom maneuver' }).fill(longCustom);
+  for (const width of [1281, 1280, 1279, 390, 1279, 1280, 1281, 1920]) {
+    const height = width < 1280 ? 844 : 900;
+    await page.setViewportSize({ width, height });
+    await settle(page);
+    await expect(maneuver).toHaveCount(1);
+    await expect(maneuverPanel.getByRole('textbox', { name: 'Custom maneuver' })).toHaveValue(
+      longCustom,
+    );
+    const bounds = await box(maneuverPanel);
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(height);
+  }
+  await page.keyboard.press('Escape');
+  await expect(maneuver).toBeFocused();
+  await expect(maneuverPanel).toHaveCount(0);
+  await page.reload();
+  await maneuver.click();
+  await expect(maneuverPanel.getByRole('textbox', { name: 'Custom maneuver' })).toHaveValue(
+    longCustom,
+  );
+  await maneuverPanel.getByRole('button', { name: 'Declare', exact: true }).click();
+  await expect(maneuver).toHaveAccessibleName(`Change maneuver, current ${longCustom} (Custom)`);
+  await expect(maneuver).toBeFocused();
+  await maneuver.click();
+  await expect(maneuverPanel.getByRole('button', { name: 'Declare again' })).toBeVisible();
+  await maneuverPanel.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(maneuver).toHaveAccessibleName('Change maneuver, current None');
 
   // Below 1280px the compact bar is unchanged and its sun anchor is 30/26.
   await page.setViewportSize({ width: 1279, height: 700 });

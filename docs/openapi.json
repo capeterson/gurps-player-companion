@@ -81,6 +81,242 @@
         },
         "additionalProperties": false
       },
+      "CampaignCombatOptions": {
+        "type": "object",
+        "properties": {
+          "all_out_slams": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "all_out_concentrate": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "mental_defense": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "committed_attack": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "defensive_attack": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "close_contact": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "restricted_firearm_dodge": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ranged_feint": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "prediction_shot": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ranged_rapid_strike": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "flurry": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "feverish_defense": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "mighty_blows": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "giant_step": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "great_lunge": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "heroic_charge": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "rapid_recovery": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_aim": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_long_attack": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_attack": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_posture": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_evaluate": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_beat": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_ruse": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_defensive_feint": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_feint_observation": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_ready": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_move": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_move_attack": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_stop_hit": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_cascading_waits": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_active_defenses": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          },
+          "ma_multiple_attacks": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "martial_arts"
+            ]
+          }
+        }
+      },
       "LibrarySourceOut": {
         "type": "object",
         "properties": {
@@ -4462,6 +4698,354 @@
         ],
         "additionalProperties": false
       },
+      "LibraryManeuverOut": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "sourceId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "sourceLocator": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 240
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "needs_review",
+              "reference_only"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "definition",
+              "template",
+              "example",
+              "reference"
+            ]
+          },
+          "preferredEdition": {
+            "type": "boolean"
+          },
+          "restricted": {
+            "type": "boolean"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/LibraryExtractionRecord"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20000
+          },
+          "source": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 160
+          },
+          "eligibility": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "mechanics": {
+            "$ref": "#/components/schemas/ManeuverMechanics"
+          },
+          "procedures": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/ManeuverProcedure"
+            },
+            "maxItems": 16
+          },
+          "variants": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/ManeuverVariant"
+            },
+            "maxItems": 16
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "name",
+          "id",
+          "campaignId",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ManeuverMechanics": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "movement": {
+            "type": "object",
+            "properties": {
+              "allowance": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "step",
+                  "two_steps",
+                  "half",
+                  "full"
+                ]
+              },
+              "forwardOnly": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "allowance"
+            ],
+            "additionalProperties": false
+          },
+          "attack": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "any",
+                  "melee",
+                  "ranged",
+                  "move_and_attack",
+                  "table"
+                ]
+              },
+              "skillBonus": {
+                "type": "integer",
+                "minimum": -20,
+                "maximum": 20
+              },
+              "swingThrustBonus": {
+                "type": "string",
+                "enum": [
+                  "all_out_strong",
+                  "committed_strong",
+                  "defensive"
+                ]
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "additionalProperties": false
+          },
+          "defense": {
+            "type": "object",
+            "properties": {
+              "unavailable": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "dodge",
+                    "parry",
+                    "block"
+                  ]
+                },
+                "maxItems": 3
+              },
+              "bonus": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "dodge",
+                      "parry",
+                      "block"
+                    ]
+                  },
+                  "amount": {
+                    "type": "integer",
+                    "minimum": -20,
+                    "maximum": 20
+                  }
+                },
+                "required": [
+                  "kind",
+                  "amount"
+                ],
+                "additionalProperties": false
+              },
+              "penalty": {
+                "type": "integer",
+                "minimum": -20,
+                "maximum": 0
+              },
+              "retreat": {
+                "type": "boolean",
+                "enum": [
+                  false
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "not_attacking_source",
+                  "parry_not_attacking_source",
+                  "committed_attack",
+                  "expanded_move_and_attack",
+                  "table"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManeuverProcedure": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "type": "string",
+            "enum": [
+              "declaration",
+              "action",
+              "defense",
+              "carryover",
+              "trigger"
+            ]
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "choose",
+              "move",
+              "attack",
+              "defend",
+              "contest",
+              "roll",
+              "ready",
+              "spend",
+              "convert",
+              "resolve"
+            ]
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "next",
+              "simultaneous",
+              "substitution",
+              "on_success",
+              "on_failure"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "same",
+              "first",
+              "different",
+              "chosen"
+            ]
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "limb",
+                "weapon",
+                "mode",
+                "skill",
+                "training",
+                "target",
+                "range",
+                "posture",
+                "terrain",
+                "outcome",
+                "history",
+                "fatigue"
+              ]
+            },
+            "maxItems": 12
+          },
+          "guidance": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "phase",
+          "operation",
+          "guidance"
+        ],
+        "additionalProperties": false
+      },
+      "ManeuverVariant": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "mechanics": {
+            "$ref": "#/components/schemas/ManeuverMechanics"
+          },
+          "procedures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManeuverProcedure"
+            },
+            "maxItems": 16
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "additionalProperties": false
+      },
       "LibrarySkillDetail": {
         "type": "object",
         "properties": {
@@ -6669,6 +7253,183 @@
         },
         "additionalProperties": false
       },
+      "LibraryManeuverCreate": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "sourceId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "sourceLocator": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 240
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "needs_review",
+              "reference_only"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "definition",
+              "template",
+              "example",
+              "reference"
+            ]
+          },
+          "preferredEdition": {
+            "type": "boolean"
+          },
+          "restricted": {
+            "type": "boolean"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/LibraryExtractionRecord"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20000
+          },
+          "source": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 160
+          },
+          "eligibility": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "mechanics": {
+            "$ref": "#/components/schemas/ManeuverMechanics"
+          },
+          "procedures": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/ManeuverProcedure"
+            },
+            "maxItems": 16
+          },
+          "variants": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/ManeuverVariant"
+            },
+            "maxItems": 16
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "LibraryManeuverUpdate": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "sourceId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "sourceLocator": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 240
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "needs_review",
+              "reference_only"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "definition",
+              "template",
+              "example",
+              "reference"
+            ]
+          },
+          "preferredEdition": {
+            "type": "boolean"
+          },
+          "restricted": {
+            "type": "boolean"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/LibraryExtractionRecord"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 20000
+          },
+          "source": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 160
+          },
+          "eligibility": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "mechanics": {
+            "$ref": "#/components/schemas/ManeuverMechanics"
+          },
+          "procedures": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/ManeuverProcedure"
+            },
+            "maxItems": 16
+          },
+          "variants": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/ManeuverVariant"
+            },
+            "maxItems": 16
+          }
+        },
+        "additionalProperties": false
+      },
       "LibraryLineReference": {
         "type": "object",
         "properties": {
@@ -6698,7 +7459,8 @@
                     "styles",
                     "enchantments",
                     "activeEffects",
-                    "races"
+                    "races",
+                    "maneuvers"
                   ]
                 },
                 "lines": {
@@ -6732,7 +7494,8 @@
                             "styles",
                             "enchantments",
                             "activeEffects",
-                            "races"
+                            "races",
+                            "maneuvers"
                           ]
                         },
                         "description": "Kinds of entry this line may name. A name must exist or be quoted."
@@ -6825,7 +7588,8 @@
                     "styles",
                     "enchantments",
                     "activeEffects",
-                    "races"
+                    "races",
+                    "maneuvers"
                   ]
                 },
                 "id": {
@@ -6907,7 +7671,8 @@
               "styles",
               "enchantments",
               "activeEffects",
-              "races"
+              "races",
+              "maneuvers"
             ]
           },
           "name": {
@@ -7053,7 +7818,8 @@
                     "styles",
                     "enchantments",
                     "activeEffects",
-                    "races"
+                    "races",
+                    "maneuvers"
                   ]
                 },
                 "text": {
@@ -8328,6 +9094,223 @@
           "costValue"
         ],
         "additionalProperties": false
+      },
+      "ManeuverSelection": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clear"
+                ]
+              },
+              "declarationId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "kind",
+              "declarationId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "custom"
+                ]
+              },
+              "declarationId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "kind",
+              "declarationId",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "catalog"
+                ]
+              },
+              "declarationId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "variant": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "variantLabel": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "mechanics": {
+                "$ref": "#/components/schemas/ManeuverMechanics"
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "campaignId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "assignment": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "campaignId",
+                  "assignment"
+                ],
+                "additionalProperties": false
+              },
+              "wait": {
+                "type": "object",
+                "properties": {
+                  "trigger": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "response": {
+                    "type": "string",
+                    "enum": [
+                      "attack",
+                      "feint",
+                      "all_out_attack",
+                      "ready"
+                    ]
+                  },
+                  "variant": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  },
+                  "triggerId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "trigger",
+                  "response"
+                ],
+                "additionalProperties": false
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "revised",
+                  "martial_arts"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "declarationId",
+              "label",
+              "mechanics",
+              "key"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "campaign"
+                ]
+              },
+              "declarationId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "variant": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "variantLabel": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "mechanics": {
+                "$ref": "#/components/schemas/ManeuverMechanics"
+              },
+              "campaignId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "assignment": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "definitionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "definitionRevision": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "declarationId",
+              "label",
+              "mechanics",
+              "campaignId",
+              "assignment",
+              "definitionId",
+              "definitionRevision"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "nullable": true
+          }
+        ]
       },
       "InventoryItemDetail": {
         "type": "object",
@@ -11192,6 +12175,256 @@
           "characterName",
           "item",
           "contents"
+        ]
+      },
+      "ManeuverIntent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clear"
+                ]
+              },
+              "declarationId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "previousId": {
+                "type": "string",
+                "nullable": true,
+                "format": "uuid"
+              },
+              "assignment": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "declarationId",
+              "previousId",
+              "assignment"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "custom"
+                ]
+              },
+              "declarationId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "previousId": {
+                "type": "string",
+                "nullable": true,
+                "format": "uuid"
+              },
+              "assignment": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "kind",
+              "declarationId",
+              "previousId",
+              "assignment",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "catalog"
+                ]
+              },
+              "declarationId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "previousId": {
+                "type": "string",
+                "nullable": true,
+                "format": "uuid"
+              },
+              "assignment": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "variant": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "campaignId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "revised",
+                      "martial_arts"
+                    ]
+                  }
+                },
+                "required": [
+                  "campaignId",
+                  "source"
+                ],
+                "additionalProperties": false
+              },
+              "wait": {
+                "type": "object",
+                "properties": {
+                  "trigger": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "response": {
+                    "type": "string",
+                    "enum": [
+                      "attack",
+                      "feint",
+                      "all_out_attack",
+                      "ready"
+                    ]
+                  },
+                  "variant": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  }
+                },
+                "required": [
+                  "trigger",
+                  "response"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "kind",
+              "declarationId",
+              "previousId",
+              "assignment",
+              "key"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "campaign"
+                ]
+              },
+              "declarationId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "previousId": {
+                "type": "string",
+                "nullable": true,
+                "format": "uuid"
+              },
+              "assignment": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "campaignId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "definitionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "definitionRevision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "variant": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]*$"
+              }
+            },
+            "required": [
+              "kind",
+              "declarationId",
+              "previousId",
+              "assignment",
+              "campaignId",
+              "definitionId",
+              "definitionRevision"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "trigger_wait"
+                ]
+              },
+              "declarationId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "previousId": {
+                "type": "string",
+                "nullable": true,
+                "format": "uuid"
+              },
+              "assignment": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "defended": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "declarationId",
+              "previousId",
+              "assignment",
+              "defended"
+            ],
+            "additionalProperties": false
+          }
         ]
       }
     },
@@ -14824,6 +16057,9 @@
                             ],
                             "default": "custom"
                           },
+                          "combatOptions": {
+                            "$ref": "#/components/schemas/CampaignCombatOptions"
+                          },
                           "convertDamageAddsToDice": {
                             "type": "boolean"
                           },
@@ -15048,6 +16284,9 @@
                           "custom"
                         ],
                         "default": "custom"
+                      },
+                      "combatOptions": {
+                        "$ref": "#/components/schemas/CampaignCombatOptions"
                       },
                       "convertDamageAddsToDice": {
                         "type": "boolean"
@@ -15324,6 +16563,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -15645,6 +16887,9 @@
                           ],
                           "default": "custom"
                         },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
+                        },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
                         },
@@ -15890,6 +17135,9 @@
                         ],
                         "default": "custom"
                       },
+                      "combatOptions": {
+                        "$ref": "#/components/schemas/CampaignCombatOptions"
+                      },
                       "convertDamageAddsToDice": {
                         "type": "boolean"
                       },
@@ -16065,6 +17313,10 @@
                     "type": "string",
                     "nullable": true,
                     "format": "uuid"
+                  },
+                  "expectedRevision": {
+                    "type": "integer",
+                    "minimum": 0
                   }
                 }
               }
@@ -16167,6 +17419,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -16358,6 +17613,16 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Campaign settings changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -16603,6 +17868,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -16964,6 +18232,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -17379,6 +18650,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -20197,7 +21471,8 @@
                 "styles",
                 "enchantments",
                 "activeEffects",
-                "races"
+                "races",
+                "maneuvers"
               ],
               "description": "Return only this library section; every other section is an empty array."
             },
@@ -22685,6 +23960,12 @@
                       "items": {
                         "$ref": "#/components/schemas/LibraryRaceOut"
                       }
+                    },
+                    "maneuvers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LibraryManeuverOut"
+                      }
                     }
                   },
                   "required": [
@@ -22699,7 +23980,8 @@
                     "styles",
                     "enchantments",
                     "activeEffects",
-                    "races"
+                    "races",
+                    "maneuvers"
                   ]
                 }
               }
@@ -22803,7 +24085,7 @@
           }
         ],
         "summary": "Update a library skill (owner only)",
-        "description": "Change one skill (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Copies on characters pick up new rules, but keep the points already paid.",
+        "description": "Change one skill (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Copies on characters pick up new rules, but keep the points already paid.",
         "parameters": [
           {
             "schema": {
@@ -24075,6 +25357,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -24315,6 +25607,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -24339,7 +25641,7 @@
           }
         ],
         "summary": "Update a library modifier (owner only)",
-        "description": "Change one modifier (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+        "description": "Change one modifier (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
         "parameters": [
           {
             "schema": {
@@ -25283,6 +26585,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -25307,7 +26619,7 @@
           }
         ],
         "summary": "Update a library trait (owner only)",
-        "description": "Change one trait (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its type, key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Copies on characters pick up new rules, but keep the points already paid.",
+        "description": "Change one trait (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its type, key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Copies on characters pick up new rules, but keep the points already paid.",
         "parameters": [
           {
             "schema": {
@@ -27307,6 +28619,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -27634,6 +28956,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -27658,7 +28990,7 @@
           }
         ],
         "summary": "Update a library spell (owner only)",
-        "description": "Change one spell (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+        "description": "Change one spell (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
         "parameters": [
           {
             "schema": {
@@ -29877,6 +31209,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -29901,7 +31243,7 @@
           }
         ],
         "summary": "Update a library item (owner only)",
-        "description": "Change one item (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+        "description": "Change one item (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
         "parameters": [
           {
             "schema": {
@@ -31982,6 +33324,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -32006,7 +33358,7 @@
           }
         ],
         "summary": "Update a library language (owner only)",
-        "description": "Change one language (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+        "description": "Change one language (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
         "parameters": [
           {
             "schema": {
@@ -32512,6 +33864,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -32536,7 +33898,7 @@
           }
         ],
         "summary": "Update a library technique (owner only)",
-        "description": "Change one technique (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+        "description": "Change one technique (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
         "parameters": [
           {
             "schema": {
@@ -33162,6 +34524,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -33186,7 +34558,7 @@
           }
         ],
         "summary": "Update a library style (owner only)",
-        "description": "Change one style (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+        "description": "Change one style (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
         "parameters": [
           {
             "schema": {
@@ -34105,6 +35477,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -34129,7 +35511,7 @@
           }
         ],
         "summary": "Update a library enchantment (owner only)",
-        "description": "Change one enchantment (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+        "description": "Change one enchantment (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
         "parameters": [
           {
             "schema": {
@@ -34803,6 +36185,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -34827,7 +36219,7 @@
           }
         ],
         "summary": "Update a library active effect (owner only)",
-        "description": "Change one active effect (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+        "description": "Change one active effect (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
         "parameters": [
           {
             "schema": {
@@ -35043,6 +36435,16 @@
               }
             }
           },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Duplicate name",
             "content": {
@@ -35067,7 +36469,7 @@
           }
         ],
         "summary": "Update a library race (owner only)",
-        "description": "Change one race (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its type, key or book makes it a different edition; prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
+        "description": "Change one race (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its type, key or book makes it a different edition. Prices, modifiers and lenses that refer to it follow. Renaming alone does not change its key. Characters keep what they already have.",
         "parameters": [
           {
             "schema": {
@@ -35179,6 +36581,256 @@
             },
             "required": true,
             "name": "raceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "description": "Referenced definition cannot be deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{id}/library/maneuvers": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Add a library maneuver (owner only)",
+        "description": "Add one maneuver to the campaign library (owner only). A campaign maneuver with optional choices, bounded movement, attack and defense rules, and ordered procedures for decisions at the table. Citations, eligibility notes and procedure text do not activate rules or change roll numbers. For new content and imports use write_library_entries instead: it takes the lines a book prints, checks a whole batch first and reports each problem by line. Use this for a rule those lines cannot say. Refused when an entry with the same name and book exists. The same name under another sourceId is a separate edition. Not idempotent by itself: after a lost response, repeat it with the same idempotencyKey.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryManeuverCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryManeuverOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Campaign not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{id}/library/maneuvers/{maneuverId}": {
+      "patch": {
+        "tags": [
+          "campaigns"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update a library maneuver (owner only)",
+        "description": "Change one maneuver (owner only). Only the fields you send change, but a list or nested rule you send replaces the stored one whole, so read the entry first. To rewrite an entry as printed lines, use write_library_entries with its id. Changing its key or book makes it a different edition. Renaming alone does not change its key. Already accepted declarations keep their saved rules while the character can still access them.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "maneuverId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryManeuverUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryManeuverOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "campaigns"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete a library maneuver (owner only)",
+        "description": "Delete one maneuver for good (owner only). The deleted definition cannot be chosen again. Already accepted declarations retain their saved rules where the viewer still has access. Delete only what the user named. To hide an entry from players, restrict it instead.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "maneuverId",
             "in": "path"
           }
         ],
@@ -35364,7 +37016,8 @@
                         "styles",
                         "enchantments",
                         "activeEffects",
-                        "races"
+                        "races",
+                        "maneuvers"
                       ]
                     },
                     "maxItems": 11
@@ -35662,6 +37315,32 @@
                             "maxItems": 50000
                           },
                           "races": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "revision": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "maxItems": 50000
+                          },
+                          "maneuvers": {
                             "type": "array",
                             "items": {
                               "type": "object",
@@ -36051,6 +37730,28 @@
                         "deleted"
                       ]
                     },
+                    "maneuvers": {
+                      "type": "object",
+                      "properties": {
+                        "created": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "updated": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "deleted": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "created",
+                        "updated",
+                        "deleted"
+                      ]
+                    },
                     "campaignSettingsApplied": {
                       "type": "boolean"
                     }
@@ -36066,6 +37767,7 @@
                     "styles",
                     "enchantments",
                     "activeEffects",
+                    "maneuvers",
                     "campaignSettingsApplied"
                   ]
                 }
@@ -36123,7 +37825,8 @@
                                   "styles",
                                   "enchantments",
                                   "activeEffects",
-                                  "races"
+                                  "races",
+                                  "maneuvers"
                                 ]
                               },
                               {
@@ -36255,7 +37958,8 @@
                 "styles",
                 "enchantments",
                 "activeEffects",
-                "races"
+                "races",
+                "maneuvers"
               ],
               "description": "Only this kind of entry."
             },
@@ -50384,6 +52088,10 @@
                       "type": "string",
                       "format": "uuid"
                     },
+                    "maneuverAssignment": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "name": {
                       "type": "string",
                       "minLength": 1,
@@ -50868,6 +52576,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -53866,6 +55577,12 @@
                           "nullable": true,
                           "maxLength": 80
                         },
+                        "maneuverSelection": {
+                          "$ref": "#/components/schemas/ManeuverSelection"
+                        },
+                        "maneuverWithheld": {
+                          "type": "boolean"
+                        },
                         "posture": {
                           "type": "string",
                           "enum": [
@@ -54289,6 +56006,10 @@
                         "ownerId": {
                           "type": "string",
                           "format": "uuid"
+                        },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
                         },
                         "name": {
                           "type": "string",
@@ -54774,6 +56495,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -57772,6 +59496,12 @@
                               "nullable": true,
                               "maxLength": 80
                             },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
+                            },
                             "posture": {
                               "type": "string",
                               "enum": [
@@ -58451,6 +60181,10 @@
                       "type": "string",
                       "format": "uuid"
                     },
+                    "maneuverAssignment": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "name": {
                       "type": "string",
                       "minLength": 1,
@@ -58935,6 +60669,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -61932,6 +63669,12 @@
                           "type": "string",
                           "nullable": true,
                           "maxLength": 80
+                        },
+                        "maneuverSelection": {
+                          "$ref": "#/components/schemas/ManeuverSelection"
+                        },
+                        "maneuverWithheld": {
+                          "type": "boolean"
                         },
                         "posture": {
                           "type": "string",
@@ -64746,6 +66489,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -65230,6 +66977,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -68228,6 +69978,12 @@
                               "nullable": true,
                               "maxLength": 80
                             },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
+                            },
                             "posture": {
                               "type": "string",
                               "enum": [
@@ -68663,6 +70419,10 @@
                     "ownerId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "maneuverAssignment": {
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "name": {
                       "type": "string",
@@ -69148,6 +70908,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -72145,6 +73908,12 @@
                           "type": "string",
                           "nullable": true,
                           "maxLength": 80
+                        },
+                        "maneuverSelection": {
+                          "$ref": "#/components/schemas/ManeuverSelection"
+                        },
+                        "maneuverWithheld": {
+                          "type": "boolean"
                         },
                         "posture": {
                           "type": "string",
@@ -72622,6 +74391,10 @@
                       "type": "string",
                       "format": "uuid"
                     },
+                    "maneuverAssignment": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "name": {
                       "type": "string",
                       "minLength": 1,
@@ -73106,6 +74879,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -76103,6 +77879,12 @@
                           "type": "string",
                           "nullable": true,
                           "maxLength": 80
+                        },
+                        "maneuverSelection": {
+                          "$ref": "#/components/schemas/ManeuverSelection"
+                        },
+                        "maneuverWithheld": {
+                          "type": "boolean"
                         },
                         "posture": {
                           "type": "string",
@@ -77433,6 +79215,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -77917,6 +79703,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -80914,6 +82703,12 @@
                               "type": "string",
                               "nullable": true,
                               "maxLength": 80
+                            },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
                             },
                             "posture": {
                               "type": "string",
@@ -82262,6 +84057,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -82746,6 +84545,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -85744,6 +87546,12 @@
                               "nullable": true,
                               "maxLength": 80
                             },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
+                            },
                             "posture": {
                               "type": "string",
                               "enum": [
@@ -86169,6 +87977,10 @@
                     "ownerId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "maneuverAssignment": {
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "name": {
                       "type": "string",
@@ -86654,6 +88466,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -89652,6 +91467,12 @@
                           "nullable": true,
                           "maxLength": 80
                         },
+                        "maneuverSelection": {
+                          "$ref": "#/components/schemas/ManeuverSelection"
+                        },
+                        "maneuverWithheld": {
+                          "type": "boolean"
+                        },
                         "posture": {
                           "type": "string",
                           "enum": [
@@ -90615,6 +92436,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -91099,6 +92924,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -94096,6 +95924,12 @@
                               "type": "string",
                               "nullable": true,
                               "maxLength": 80
+                            },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
                             },
                             "posture": {
                               "type": "string",
@@ -95079,6 +96913,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -95563,6 +97401,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -98561,6 +100402,12 @@
                               "nullable": true,
                               "maxLength": 80
                             },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
+                            },
                             "posture": {
                               "type": "string",
                               "enum": [
@@ -98986,6 +100833,10 @@
                     "ownerId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "maneuverAssignment": {
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "name": {
                       "type": "string",
@@ -99471,6 +101322,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -102469,6 +104323,12 @@
                           "nullable": true,
                           "maxLength": 80
                         },
+                        "maneuverSelection": {
+                          "$ref": "#/components/schemas/ManeuverSelection"
+                        },
+                        "maneuverWithheld": {
+                          "type": "boolean"
+                        },
                         "posture": {
                           "type": "string",
                           "enum": [
@@ -103115,6 +104975,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -103599,6 +105463,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -106596,6 +108463,12 @@
                               "type": "string",
                               "nullable": true,
                               "maxLength": 80
+                            },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
                             },
                             "posture": {
                               "type": "string",
@@ -107262,6 +109135,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -107746,6 +109623,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -110744,6 +112624,12 @@
                               "nullable": true,
                               "maxLength": 80
                             },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
+                            },
                             "posture": {
                               "type": "string",
                               "enum": [
@@ -111169,6 +113055,10 @@
                     "ownerId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "maneuverAssignment": {
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "name": {
                       "type": "string",
@@ -111654,6 +113544,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -114652,6 +116545,12 @@
                           "nullable": true,
                           "maxLength": 80
                         },
+                        "maneuverSelection": {
+                          "$ref": "#/components/schemas/ManeuverSelection"
+                        },
+                        "maneuverWithheld": {
+                          "type": "boolean"
+                        },
                         "posture": {
                           "type": "string",
                           "enum": [
@@ -115189,6 +117088,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -115673,6 +117576,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -118670,6 +120576,12 @@
                               "type": "string",
                               "nullable": true,
                               "maxLength": 80
+                            },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
                             },
                             "posture": {
                               "type": "string",
@@ -119227,6 +121139,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -119711,6 +121627,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -122709,6 +124628,12 @@
                               "nullable": true,
                               "maxLength": 80
                             },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
+                            },
                             "posture": {
                               "type": "string",
                               "enum": [
@@ -123134,6 +125059,10 @@
                     "ownerId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "maneuverAssignment": {
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "name": {
                       "type": "string",
@@ -123619,6 +125548,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -126617,6 +128549,12 @@
                           "nullable": true,
                           "maxLength": 80
                         },
+                        "maneuverSelection": {
+                          "$ref": "#/components/schemas/ManeuverSelection"
+                        },
+                        "maneuverWithheld": {
+                          "type": "boolean"
+                        },
                         "posture": {
                           "type": "string",
                           "enum": [
@@ -127173,6 +129111,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -127657,6 +129599,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -130654,6 +132599,12 @@
                               "type": "string",
                               "nullable": true,
                               "maxLength": 80
+                            },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
                             },
                             "posture": {
                               "type": "string",
@@ -131229,6 +133180,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -131713,6 +133668,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -134711,6 +136669,12 @@
                               "nullable": true,
                               "maxLength": 80
                             },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
+                            },
                             "posture": {
                               "type": "string",
                               "enum": [
@@ -135136,6 +137100,10 @@
                     "ownerId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "maneuverAssignment": {
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "name": {
                       "type": "string",
@@ -135621,6 +137589,9 @@
                             "custom"
                           ],
                           "default": "custom"
+                        },
+                        "combatOptions": {
+                          "$ref": "#/components/schemas/CampaignCombatOptions"
                         },
                         "convertDamageAddsToDice": {
                           "type": "boolean"
@@ -138618,6 +140589,12 @@
                           "type": "string",
                           "nullable": true,
                           "maxLength": 80
+                        },
+                        "maneuverSelection": {
+                          "$ref": "#/components/schemas/ManeuverSelection"
+                        },
+                        "maneuverWithheld": {
+                          "type": "boolean"
                         },
                         "posture": {
                           "type": "string",
@@ -141305,6 +143282,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -141789,6 +143770,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -144786,6 +146770,12 @@
                               "type": "string",
                               "nullable": true,
                               "maxLength": 80
+                            },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
                             },
                             "posture": {
                               "type": "string",
@@ -145186,6 +147176,9 @@
                     "nullable": true,
                     "maxLength": 80
                   },
+                  "maneuverSelection": {
+                    "$ref": "#/components/schemas/ManeuverIntent"
+                  },
                   "posture": {
                     "type": "string",
                     "enum": [
@@ -145240,6 +147233,12 @@
                           "type": "string",
                           "nullable": true,
                           "maxLength": 80
+                        },
+                        "maneuverSelection": {
+                          "$ref": "#/components/schemas/ManeuverSelection"
+                        },
+                        "maneuverWithheld": {
+                          "type": "boolean"
                         },
                         "posture": {
                           "type": "string",
@@ -145329,6 +147328,10 @@
                         "ownerId": {
                           "type": "string",
                           "format": "uuid"
+                        },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
                         },
                         "name": {
                           "type": "string",
@@ -145814,6 +147817,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -148811,6 +150817,12 @@
                               "type": "string",
                               "nullable": true,
                               "maxLength": 80
+                            },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
                             },
                             "posture": {
                               "type": "string",
@@ -149116,7 +151128,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Character or maneuver is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -149127,6 +151139,36 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale campaign assignment, definition revision, or declaration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or unavailable maneuver choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Concurrent campaign change; retry the edit",
             "content": {
               "application/json": {
                 "schema": {
@@ -149240,6 +151282,10 @@
                         "ownerId": {
                           "type": "string",
                           "format": "uuid"
+                        },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
                         },
                         "name": {
                           "type": "string",
@@ -149725,6 +151771,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -152722,6 +154771,12 @@
                               "type": "string",
                               "nullable": true,
                               "maxLength": 80
+                            },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
                             },
                             "posture": {
                               "type": "string",
@@ -153150,6 +155205,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -153634,6 +155693,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -156631,6 +158693,12 @@
                               "type": "string",
                               "nullable": true,
                               "maxLength": 80
+                            },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
                             },
                             "posture": {
                               "type": "string",
@@ -158501,6 +160569,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -158985,6 +161057,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -161982,6 +164057,12 @@
                               "type": "string",
                               "nullable": true,
                               "maxLength": 80
+                            },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
                             },
                             "posture": {
                               "type": "string",
@@ -162675,6 +164756,10 @@
                           "type": "string",
                           "format": "uuid"
                         },
+                        "maneuverAssignment": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -163159,6 +165244,9 @@
                                 "custom"
                               ],
                               "default": "custom"
+                            },
+                            "combatOptions": {
+                              "$ref": "#/components/schemas/CampaignCombatOptions"
                             },
                             "convertDamageAddsToDice": {
                               "type": "boolean"
@@ -166157,6 +168245,12 @@
                               "nullable": true,
                               "maxLength": 80
                             },
+                            "maneuverSelection": {
+                              "$ref": "#/components/schemas/ManeuverSelection"
+                            },
+                            "maneuverWithheld": {
+                              "type": "boolean"
+                            },
                             "posture": {
                               "type": "string",
                               "enum": [
@@ -166621,6 +168715,7 @@
                           "campaign_library_enchantment",
                           "campaign_library_active_effect",
                           "campaign_library_race",
+                          "campaign_library_maneuver",
                           "campaign_library_source",
                           "campaign_library_modifier",
                           "campaign_shared_item",
@@ -166867,6 +168962,7 @@
                           "campaign_library_enchantment",
                           "campaign_library_active_effect",
                           "campaign_library_race",
+                          "campaign_library_maneuver",
                           "campaign_library_source",
                           "campaign_library_modifier",
                           "campaign_shared_item",
@@ -167470,6 +169566,7 @@
                             "campaign_library_enchantment",
                             "campaign_library_active_effect",
                             "campaign_library_race",
+                            "campaign_library_maneuver",
                             "campaign_library_source",
                             "campaign_library_modifier",
                             "campaign_shared_item",
@@ -167574,6 +169671,13 @@
                           },
                           "reason": {
                             "type": "string"
+                          },
+                          "maneuverFailure": {
+                            "type": "string",
+                            "enum": [
+                              "definition_unavailable",
+                              "intent_scope_mismatch"
+                            ]
                           },
                           "latestEntity": {
                             "nullable": true
@@ -167683,6 +169787,7 @@
                             "campaign_library_enchantment",
                             "campaign_library_active_effect",
                             "campaign_library_race",
+                            "campaign_library_maneuver",
                             "campaign_library_source",
                             "campaign_library_modifier",
                             "campaign_shared_item",
@@ -167750,6 +169855,7 @@
                               "campaign_library_enchantment",
                               "campaign_library_active_effect",
                               "campaign_library_race",
+                              "campaign_library_maneuver",
                               "campaign_library_source",
                               "campaign_library_modifier",
                               "campaign_shared_item",
@@ -167778,6 +169884,12 @@
                           "deletedAt": {
                             "type": "string",
                             "format": "date-time"
+                          },
+                          "redacted": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
                           }
                         },
                         "required": [
@@ -167852,6 +169964,9 @@
                           "type": "boolean"
                         },
                         "campaign_library_race": {
+                          "type": "boolean"
+                        },
+                        "campaign_library_maneuver": {
                           "type": "boolean"
                         },
                         "campaign_library_source": {
@@ -167952,6 +170067,10 @@
                           "minimum": 0
                         },
                         "campaign_library_race": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "campaign_library_maneuver": {
                           "type": "integer",
                           "minimum": 0
                         },

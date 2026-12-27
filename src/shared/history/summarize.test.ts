@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { HistoryEventOut } from '../schemas/history.ts';
+import { maneuverSelection } from '../schemas/maneuver.ts';
 import { diffRows, groupIntoBatches, summarizeEvent } from './summarize.ts';
 
 // ---------- diffRows ----------
@@ -225,6 +226,47 @@ describe('summarizeEvent campaign_library_race', () => {
       }).summary,
     ).toBe('Removed library race Centaur');
   });
+});
+
+it('distinguishes a repeated declaration from triggering the current Wait', () => {
+  const wait = {
+    kind: 'catalog',
+    key: 'wait',
+    label: 'Wait',
+    declarationId: '00000000-0000-4000-8000-000000000001',
+    wait: { trigger: 'The door opens.', response: 'attack' },
+    mechanics: { attack: { mode: 'none' } },
+  };
+  const event = {
+    entityClass: 'character_combat',
+    op: 'update',
+    oldRow: { maneuver: 'Wait', maneuver_selection: maneuverSelection.parse(wait) },
+  };
+  expect(
+    summarizeEvent({
+      ...event,
+      newRow: {
+        maneuver: 'Wait',
+        maneuver_selection: maneuverSelection.parse({
+          ...wait,
+          declarationId: '00000000-0000-4000-8000-000000000002',
+        }),
+      },
+    }).summary,
+  ).toBe('Chose Wait again');
+  expect(
+    summarizeEvent({
+      ...event,
+      newRow: {
+        maneuver: 'Wait',
+        maneuver_selection: maneuverSelection.parse({
+          ...wait,
+          mechanics: { attack: { mode: 'any' } },
+          wait: { ...wait.wait, triggerId: '00000000-0000-4000-8000-000000000003' },
+        }),
+      },
+    }).summary,
+  ).toBe('Triggered Wait');
 });
 
 // ---------- summarizeEvent — character.tempEffects ----------

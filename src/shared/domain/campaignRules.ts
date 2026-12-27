@@ -4,7 +4,7 @@ import {
   campaignHouseRules,
 } from '../schemas/campaign.ts';
 
-export type HouseRuleKey = Exclude<keyof CampaignHouseRules, 'ruleSet'>;
+export type HouseRuleKey = Exclude<keyof CampaignHouseRules, 'ruleSet' | 'combatOptions'>;
 type KeysOfType<T> = {
   [K in HouseRuleKey]-?: NonNullable<CampaignHouseRules[K]> extends T ? K : never;
 }[HouseRuleKey];
@@ -84,8 +84,13 @@ function withEffectiveFallbackToggles(rules: CampaignHouseRules): CampaignHouseR
  * legacy defaults without expanding a named preset; the optional preset-following
  * toggles take the same ruleset fallback as their features. Invalid data throws.
  */
-export function projectCampaignRulesForEvaluation(value: unknown): CampaignHouseRules {
-  return withEffectiveFallbackToggles(campaignHouseRules.parse(value));
+export function projectCampaignRulesForEvaluation(
+  value: unknown,
+): Omit<CampaignHouseRules, 'combatOptions'> {
+  const effective = withEffectiveFallbackToggles(campaignHouseRules.parse(value));
+  if (effective.combatOptions === undefined) return effective;
+  const { combatOptions: _combatOptions, ...scalars } = effective;
+  return scalars;
 }
 
 export const HOUSE_RULE_DEFINITIONS: readonly HouseRuleDefinition[] = [
@@ -301,7 +306,10 @@ export function applyHouseRuleSet(
   const normalized = campaignHouseRules.parse(current);
   if (nextSet === 'custom')
     return { ...withEffectiveFallbackToggles(normalized), ruleSet: 'custom' };
-  return { ...HOUSE_RULE_SET_VALUES[nextSet] };
+  return {
+    ...HOUSE_RULE_SET_VALUES[nextSet],
+    ...(normalized.combatOptions === undefined ? {} : { combatOptions: normalized.combatOptions }),
+  };
 }
 
 export function customizeHouseRule<K extends HouseRuleKey>(

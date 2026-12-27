@@ -16,13 +16,51 @@ afterEach(() => {
 });
 
 describe('RollSheet', () => {
+  it('applies the final maneuver cap after manual modifiers and invalidates a same-label redeclaration', () => {
+    const tagged = (initial: string) =>
+      ({
+        id: 'mover',
+        combat: {
+          maneuver: 'Move and Attack',
+          maneuverSelection: {
+            kind: 'catalog',
+            key: 'move_and_attack',
+            label: 'Move and Attack',
+            declarationId: initial,
+            mechanics: {},
+          },
+        },
+      }) as CharacterDetail;
+    const request: RollRequest = {
+      label: 'Sword',
+      baseTarget: 12,
+      maneuverIdentity: 'declaration:one',
+      attack: { ranged: false, range: null, accuracy: 0, canTargetVitals: false, skillCap: 9 },
+    };
+    const close = () => {};
+    const view = render(<RollSheet request={request} character={tagged('one')} onClose={close} />);
+    expect(screen.getByRole('button', { name: 'Roll vs 9' })).toBeEnabled();
+    fireEvent.click(screen.getByLabelText('Increase modifier'));
+    expect(screen.getByRole('button', { name: 'Roll vs 9' })).toBeEnabled();
+    view.rerender(<RollSheet request={request} character={tagged('two')} onClose={close} />);
+    expect(
+      screen.getByRole('button', { name: 'Maneuver changed. Choose the attack again.' }),
+    ).toBeDisabled();
+  });
   it.each([4, 6])('offers incoming damage after a failed defense (dice %s)', (face) => {
     mockDiceFace(face);
     const onClose = vi.fn();
     const onIncomingDamage = vi.fn();
+    const onDefenseSucceeded = vi.fn();
     render(
       <RollSheet
-        request={{ label: 'Dodge', baseTarget: 9, onIncomingDamage }}
+        request={{
+          label: 'Dodge',
+          baseTarget: 9,
+          defense: true,
+          onIncomingDamage,
+          onDefenseSucceeded,
+        }}
         character={character('char-1')}
         onClose={onClose}
       />,
@@ -30,6 +68,7 @@ describe('RollSheet', () => {
     expect(screen.queryByRole('button', { name: 'Incoming damage…' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Roll vs 9' }));
     expect(screen.getByText(/^Failure · margin/)).toBeVisible();
+    expect(onDefenseSucceeded).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Incoming damage…' }));
     expect(onClose).toHaveBeenCalledOnce();
     expect(onIncomingDamage).toHaveBeenCalledOnce();
@@ -40,24 +79,54 @@ describe('RollSheet', () => {
     expect(screen.queryByRole('button', { name: 'Incoming damage…' })).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['successful defense', 1, true],
-    ['failed skill check', 6, false],
-  ] as const)('does not offer incoming damage for a %s', (_label, face, defense) => {
-    mockDiceFace(face);
+  it('keeps a successful defense visible but stops rolling the resolved attack', () => {
+    mockDiceFace(2);
+    let current = true;
+    const onDefenseSucceeded = vi.fn(() => {
+      current = false;
+    });
+    const onIncomingDamage = vi.fn();
+    const onClose = vi.fn();
     render(
       <RollSheet
         request={{
-          label: defense ? 'Dodge' : 'Broadsword',
+          label: 'Dodge',
           baseTarget: 9,
-          ...(defense ? { onIncomingDamage: vi.fn() } : {}),
+          defense: true,
+          isCurrent: () => current,
+          onDefenseSucceeded,
+          onIncomingDamage,
         }}
+        character={character('char-1')}
+        onClose={onClose}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Roll vs 9' }));
+    expect(onDefenseSucceeded).toHaveBeenCalledOnce();
+    expect(screen.getByText('vs 9', { exact: true })).toBeVisible();
+    expect(screen.getByText(/^Success · margin/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Roll (vs|again)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Increase modifier' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Incoming damage…' })).not.toBeInTheDocument();
+
+    const close = screen.getByText('Close', { exact: true });
+    expect(close).toHaveFocus();
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onIncomingDamage).not.toHaveBeenCalled();
+  });
+
+  it('does not offer incoming damage for a failed skill check', () => {
+    mockDiceFace(6);
+    render(
+      <RollSheet
+        request={{ label: 'Broadsword', baseTarget: 9 }}
         character={character('char-1')}
         onClose={() => {}}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Roll vs 9' }));
-    expect(screen.getByText(defense ? /^Success · margin/ : /^Failure · margin/)).toBeVisible();
+    expect(screen.getByText(/^Failure · margin/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Incoming damage…' })).not.toBeInTheDocument();
   });
 

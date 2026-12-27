@@ -19,7 +19,6 @@ import { HTTPException } from 'hono/http-exception';
 import {
   type CharacterDetailInput,
   buildCharacterDetail as buildCharacterDetailShared,
-  buildCombatStateOut as buildCombatStateOutShared,
   buildLanguageOut as buildLanguageOutShared,
   buildTraitOut as buildTraitOutShared,
 } from '../../shared/domain/characterDetail.ts';
@@ -47,6 +46,7 @@ import {
   combatStates,
   inventoryItems,
 } from '../db/schema.ts';
+import { projectManeuverRows } from './maneuverProjection.ts';
 
 export interface SummaryInput {
   readonly character: DbCharacter;
@@ -56,7 +56,7 @@ export interface SummaryInput {
   readonly languages: readonly DbCharacterLanguage[];
   readonly techniques: readonly DbCharacterTechnique[];
   readonly inventory: readonly DbInventoryItem[];
-  readonly combat: DbCombatState | null;
+  readonly combat: (DbCombatState & { maneuverWithheld?: boolean | undefined }) | null;
   readonly campaign: DbCampaign | null;
 }
 
@@ -103,8 +103,9 @@ export function buildCharacterDetail(input: SummaryInput) {
 export async function loadCharacterDetail(
   id: string,
   db: ReturnType<typeof getDb> | AuditTx = getDb(),
+  userId?: string,
 ) {
-  return buildCharacterDetail(await loadSummaryInput(id, db));
+  return buildCharacterDetail(await loadSummaryInput(id, db, userId));
 }
 /** The same detail, for a page that also says what each situation would change. */
 export function buildCharacterSheet(input: SummaryInput): SituationSheet {
@@ -117,6 +118,7 @@ export function buildCharacterSheet(input: SummaryInput): SituationSheet {
 export async function loadSummaryInput(
   id: string,
   db: ReturnType<typeof getDb> | AuditTx,
+  userId?: string,
 ): Promise<SummaryInput> {
   const [c] = await db
     .select()
@@ -156,8 +158,13 @@ export async function loadSummaryInput(
     .from(inventoryItems)
     .where(eq(inventoryItems.characterId, id))
     .orderBy(asc(inventoryItems.name));
-  const combat =
-    (await db.select().from(combatStates).where(eq(combatStates.characterId, id)))[0] ?? null;
+  const [storedCombat] = await db
+    .select()
+    .from(combatStates)
+    .where(eq(combatStates.characterId, id));
+  const combat = storedCombat
+    ? ((await projectManeuverRows(db, [storedCombat], userId))[0] ?? null)
+    : null;
   const campaign = c.campaignId
     ? ((await db.select().from(campaigns).where(eq(campaigns.id, c.campaignId)))[0] ?? null) // recycle-bin: a live character's own campaign is never binned
     : null;
@@ -175,5 +182,4 @@ export async function loadSummaryInput(
 }
 
 export const buildTraitOut = buildTraitOutShared;
-export const buildCombatStateOut = buildCombatStateOutShared;
 export const buildLanguageOut = buildLanguageOutShared;

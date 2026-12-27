@@ -93,6 +93,7 @@ const LAYOUTS: Readonly<Record<LibrarySectionKey, Layout>> = {
     together: [{ lines: ['defaults', 'limit'], join: '. ' }],
     leads: { defaults: 'Defaults to', limit: 'Cannot exceed' },
   },
+  maneuvers: {},
   styles: { leads: { techniques: 'Technique:' } },
   enchantments: {
     leads: { fits: 'Fits', gives: 'Gives', level: 'Level', repeats: 'With other' },

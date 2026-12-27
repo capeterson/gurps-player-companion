@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { expect } from '@playwright/test';
@@ -35,6 +36,21 @@ test('owners can manage independent links to a static signed-out character sheet
     },
   });
   expect(skill.status(), await skill.text()).toBe(201);
+  const declaration = await page.request.patch(`/api/v1/characters/${id}/combat`, {
+    headers,
+    data: {
+      maneuverSelection: {
+        kind: 'catalog',
+        key: 'all_out_attack',
+        variant: 'melee_determined',
+        declarationId: randomUUID(),
+        assignment: 0,
+        previousId: null,
+      },
+    },
+  });
+  expect(declaration.status(), await declaration.text()).toBe(200);
+  const publicManeuver = 'All-Out Attack — Melee Determined';
 
   const visitor = await browser.newContext({ viewport: { width: 320, height: 600 } });
   try {
@@ -125,6 +141,8 @@ test('owners can manage independent links to a static signed-out character sheet
     await expect(publicPage.getByRole('button', { name: 'Share' })).toHaveCount(0);
     const attributes = publicPage.getByRole('heading', { name: 'Attributes', exact: true });
     const combat = publicPage.getByRole('heading', { name: 'Combat', exact: true });
+    await expect(publicPage.getByText(publicManeuver, { exact: true })).toBeVisible();
+    await expect(publicPage.getByText('No roll', { exact: true })).toBeVisible();
     const sections = publicPage.getByRole('navigation', { name: 'Character sheet sections' });
     const skills = publicPage.getByRole('heading', { name: 'Skills', exact: true });
     const skillEntry = publicPage.getByRole('rowheader', { name: /^Navigation/ });
@@ -180,6 +198,7 @@ test('owners can manage independent links to a static signed-out character sheet
     await publicPage.emulateMedia({ media: 'print' });
     await expect(attributes).toBeVisible();
     await expect(publicPage.getByRole('heading', { name: 'Equipment', exact: true })).toBeVisible();
+    await expect(publicPage.getByText(publicManeuver, { exact: true })).toBeVisible();
     await expect(skillNotes).toBeVisible();
     await expect(sections).toBeHidden();
     if (reviewArtifactsEnabled) {
@@ -217,6 +236,7 @@ test('owners can manage independent links to a static signed-out character sheet
       await noScript.setOffline(true);
       await fallback.goto(pathToFileURL(savedPath).href);
       await expect(fallback.getByRole('heading', { name })).toBeVisible();
+      await expect(fallback.getByText(publicManeuver, { exact: true })).toBeVisible();
       const savedSkill = fallback.getByRole('rowheader', { name: /^Navigation/ });
       const savedNotes = fallback.getByText('Plot a route using the winter constellations.');
       await expect(savedSkill).toBeVisible();

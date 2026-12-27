@@ -195,7 +195,7 @@ test('Dual-Weapon Attack picks, penalties and overlays stay inside the viewport'
       await expect(longCheck).toBeDisabled();
       await expect(
         page.getByText(
-          'Shortsword and Rapier Thrust: -4 each; the foe defends at -1. Clear one to choose another.',
+          'Shortsword and Rapier Thrust. Against the same foe, both attacks give -1 to defend.',
           { exact: true },
         ),
       ).toBeVisible();
@@ -262,7 +262,7 @@ test('Dual-Weapon Attack picks, penalties and overlays stay inside the viewport'
       await star.click();
       const tooltip = page.getByRole('tooltip');
       await expect(tooltip).toBeVisible();
-      await expect(tooltip).toContainText('Foe defends at -1 (MA83)');
+      await expect(tooltip).toContainText('Same foe: -1 to defend (B417)');
       await expect(tooltip).toContainText('-4 Dual-Weapon Attack (MA83)');
       await expect(tooltip).toContainText('-4 Off hand');
       await settleAnimations(page);

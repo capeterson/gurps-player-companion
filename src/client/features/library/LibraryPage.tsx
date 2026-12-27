@@ -21,6 +21,7 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import type { PartLink } from '../../../shared/domain/entryText/clauses.ts';
 import { citationLine } from '../../../shared/domain/entryText/common.ts';
+import { maneuverVariantKeyFromName } from '../../../shared/domain/entryText/maneuvers.ts';
 import type { LibraryGraph } from '../../../shared/domain/libraryGraph.ts';
 import { canonicalLibraryKey } from '../../../shared/domain/libraryIdentity.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
@@ -42,6 +43,11 @@ import { type BulkAction, BulkReview } from './BulkReview.tsx';
 import { EntryEditor, type EntryStart, type SavedEntry } from './EntryEditor.tsx';
 import { EntryView } from './EntryView.tsx';
 import { DraftMarker, LibraryList, groupRows } from './LibraryList.tsx';
+import {
+  STANDARD_MANEUVERS,
+  StandardManeuverGroup,
+  standardManeuvers,
+} from './StandardManeuvers.tsx';
 import {
   NAME,
   copyDraft,
@@ -157,9 +163,30 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
   );
   const all = library[section] as readonly LibraryRow[];
   const rows = useMemo(() => matching(section), [matching, section]);
+  const options = campaign?.houseRules?.combatOptions;
+  const catalog = useMemo(() => standardManeuvers(options), [options]);
+  const catalogEntry =
+    section === 'maneuvers' ? catalog.find(({ id }) => id === openId) : undefined;
+  const catalogRows = useMemo(() => {
+    const source = library.sources.find(({ id }) => id === sourceFilter);
+    return catalog.filter(
+      (row) =>
+        (!sourceFilter ||
+          row.source.match(/^[A-Z]+/i)?.[0]?.toLowerCase() ===
+            source?.abbreviation.toLowerCase()) &&
+        matchesLibrarySearch(row, words),
+    );
+  }, [catalog, library.sources, sourceFilter, words]);
+  const campaignManeuverNames = useMemo(
+    () => new Set(library.maneuvers.map(({ name }) => name.toLocaleLowerCase())),
+    [library.maneuvers],
+  );
   const elsewhere = words.length
     ? sections.flatMap((key) => {
-        const found = key === section ? 0 : matching(key).length;
+        const found =
+          key === section
+            ? 0
+            : matching(key).length + (key === 'maneuvers' ? catalogRows.length : 0);
         return found ? [{ key, found }] : [];
       })
     : [];
@@ -217,6 +244,9 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
   } | null>(null);
   const [bulk, setBulk] = useState<BulkAction | null>(null);
   const [selecting, setSelecting] = useState(false);
+  const standardRows = section === 'maneuvers' && !selecting ? catalogRows : [];
+  const countShown = rows.length + standardRows.length;
+  const totalShown = all.length + (section === 'maneuvers' && !selecting ? catalog.length : 0);
   const [returning, setReturning] = useState<Return | null>(null);
   const [hidden, setHidden] = useState<{ readonly id: string; readonly name: string } | null>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -314,6 +344,18 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
       setReturning(null);
       return;
     }
+    const standard = catalogRows.find(({ id }) => id === returning.id);
+    if (standard) {
+      if (!filtered) folds.open(STANDARD_MANEUVERS);
+      const target = document
+        .getElementById(`library-entry-${standard.id}`)
+        ?.querySelector<HTMLElement>('button');
+      if (!target) return;
+      target.focus({ preventScroll: true });
+      target.closest('li')?.scrollIntoView({ block: 'nearest' });
+      setReturning(null);
+      return;
+    }
     // A new entry reaches the list a moment after it is saved.
     const row = all.find((item) => item.id === returning.id);
     if (!row) return;
@@ -331,20 +373,32 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
     target.focus({ preventScroll: true });
     target.closest('li')?.scrollIntoView({ block: 'nearest' });
     setReturning(null);
-  }, [returning, listShown, search, deferredSearch, all, groups, folds, searching]);
+  }, [
+    returning,
+    listShown,
+    search,
+    deferredSearch,
+    all,
+    groups,
+    folds,
+    searching,
+    catalogRows,
+    filtered,
+  ]);
 
   // A linked entry shows in its list too, once.
   const linked = useRef(openId);
   useEffect(() => {
     const id = linked.current;
     const group = id && groups.find((item) => item.rows.some((row) => row.id === id));
-    if (!group) return;
+    const label = group ? group.label : catalogEntry?.id === id ? STANDARD_MANEUVERS : null;
+    if (label === null) return;
     linked.current = null;
-    if (group.label) folds.open(group.label);
+    if (label) folds.open(label);
     requestAnimationFrame(() =>
       document.getElementById(`library-entry-${id}`)?.scrollIntoView({ block: 'nearest' }),
     );
-  }, [groups, folds]);
+  }, [groups, folds, catalogEntry]);
 
   // ----------------------------------------------------------------- actions
 
@@ -649,7 +703,9 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
                 {sectionInfo(key).label}
                 {drafted.marked.has(key) && <DraftMarker />}
               </span>{' '}
-              <span className="num text-sm">{library[key].length}</span>
+              <span className="num text-sm">
+                {library[key].length + (key === 'maneuvers' ? catalog.length : 0)}
+              </span>
             </button>
           ))}
         </nav>
@@ -673,7 +729,7 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
           {filtered && (
             <div className="mb-2 flex flex-wrap items-center gap-x-3 text-sm">
               <output>
-                {rows.length ? `${rows.length} of ${all.length} ${info.plural}` : 'No matches'}
+                {countShown ? `${countShown} of ${totalShown} ${info.plural}` : 'No matches'}
               </output>
               <button type="button" className="link" onClick={clearFilters}>
                 Clear filters
@@ -700,13 +756,25 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
               </div>
             </details>
           )}
-          {all.length === 0 && !filtered && (
+          {totalShown === 0 && !filtered && (
             <p className="text-base-content/75">No {info.plural} in the library yet.</p>
           )}
-          {groups.length > 0 && (
+          {(groups.length > 0 || standardRows.length > 0) && (
             <LibraryList
               section={section}
               groups={groups}
+              leading={
+                standardRows.length ? (
+                  <StandardManeuverGroup
+                    rows={standardRows}
+                    openId={openId}
+                    folded={filtered ? null : !folds.isOpen(STANDARD_MANEUVERS)}
+                    onFold={() => folds.toggle(STANDARD_MANEUVERS)}
+                    onOpen={open}
+                    campaignNames={campaignManeuverNames}
+                  />
+                ) : null
+              }
               context={context}
               openId={openId}
               isOwner={isOwner}
@@ -805,6 +873,39 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
                   : {
                       label: info.label,
                       onBack: () => closeEntry({ id: row.id, saved: false }),
+                    }
+              }
+            />
+          ) : catalogEntry ? (
+            <EntryView
+              key={catalogEntry.id}
+              section="maneuvers"
+              row={{
+                name: catalogEntry.name,
+                description: catalogEntry.description,
+                source: catalogEntry.source,
+                mechanics: catalogEntry.mechanics,
+                variants: catalogEntry.variants?.map(({ name, mechanics }) => ({
+                  name,
+                  key: maneuverVariantKeyFromName(name),
+                  mechanics,
+                })),
+                procedures: catalogEntry.procedures,
+              }}
+              context={context}
+              isOwner={false}
+              hasDraft={false}
+              actions={[]}
+              linkTo={linkTo}
+              lineNotes={{
+                variant: catalogEntry.variants?.map(({ procedure }) => procedure) ?? [],
+              }}
+              back={
+                wide
+                  ? undefined
+                  : {
+                      label: info.label,
+                      onBack: () => closeEntry({ id: catalogEntry.id, saved: false }),
                     }
               }
             />

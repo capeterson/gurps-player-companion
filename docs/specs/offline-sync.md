@@ -40,8 +40,19 @@ campaign_library_trait  campaign_library_skill  campaign_library_spell
 campaign_library_item  campaign_library_language  campaign_library_technique
 campaign_library_style  campaign_library_enchantment
 campaign_library_active_effect  campaign_library_source  campaign_library_modifier
-campaign_library_race
+campaign_library_race  campaign_library_maneuver
 ```
+
+A maneuver declaration and its display label are one combat-field change. The
+local mirror resolves an authorized cached definition and protects the pair
+until its ordered outbox intent settles. The server verifies the observed
+definition revision, character campaign assignment, selected policy source,
+and prior declaration before deriving its own snapshot. An edit or deletion
+does not rewrite an accepted maneuver. A transfer or known loss of access
+invalidates old campaign choices; they are not retried as Custom text or a
+Standard option. A refusal of a particular definition removes that guide and
+its queued repeats but keeps independent later choices. Loss of character
+write access withdraws the character’s pending declarations.
 
 Everything else is either read-only in the local store or fully online:
 

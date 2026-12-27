@@ -13,6 +13,7 @@ import { canonicalLibraryKey } from '../../../shared/domain/libraryIdentity.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
 import {
   type LocalLibraryItem,
+  type LocalLibraryManeuver,
   type LocalLibrarySkill,
   type LocalLibraryTrait,
   getLocalDb,
@@ -67,6 +68,8 @@ export const skill = (id: string, fields: Record<string, unknown>) =>
   }) as unknown as LocalLibrarySkill;
 export const item = (id: string, fields: Record<string, unknown>) =>
   row('items', id, fields) as unknown as LocalLibraryItem;
+export const maneuver = (id: string, fields: Record<string, unknown>) =>
+  row('maneuvers', id, fields) as unknown as LocalLibraryManeuver;
 
 /** A campaign of two traits, two skills, an item and two books, owned by the reader. */
 export async function seed({ owner = true }: { owner?: boolean } = {}) {

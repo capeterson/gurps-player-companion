@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { stringify } from 'yaml';
 import { z } from 'zod';
 import { adventureLogOut } from '../../../shared/schemas/adventureLog.ts';
+import { campaignOut } from '../../../shared/schemas/campaign.ts';
 import {
   librarySkillCreate,
   librarySkillOut,
@@ -12,6 +13,7 @@ import {
   libraryTraitOut,
 } from '../../../shared/schemas/campaignLibrary.ts';
 import { librarySourceOut } from '../../../shared/schemas/libraryMetadata.ts';
+import { libraryManeuverOut } from '../../../shared/schemas/maneuver.ts';
 import { parseLibraryYaml } from '../../../shared/yaml/library.ts';
 import { portableLibraryEntry } from '../../../shared/yaml/sourceReferences.ts';
 import { createApp } from '../../app.ts';
@@ -81,6 +83,8 @@ async function oldDemo(ownerId: string) {
     'utf8',
   );
   const document = parseLibraryYaml(text);
+  if (document.campaign?.houseRules) document.campaign.houseRules.combatOptions = undefined;
+  document.library.maneuvers = undefined;
   document.library.traits = z.array(portableLibraryEntry(libraryTraitCreate)).parse(legacy.traits);
   document.library.skills = z.array(portableLibraryEntry(librarySkillCreate)).parse(legacy.skills);
   const campaign = identified.parse(
@@ -496,6 +500,58 @@ describe('Lantern Coast explicit content refresh', () => {
       expect(await names(mira.id)).toEqual(['Study']);
       expect((await refreshLanternCoast(ownerId)).refreshed).toBe(false);
       expect(await names(kestrel.id)).toHaveLength(3);
+    });
+  }, 30000);
+
+  it('adds missing V6 maneuvers without reenabling options or changing existing play', async () => {
+    await isolated(async (ownerId) => {
+      const { campaignId } = await seedLanternCoast(ownerId);
+      const path = `/campaigns/${campaignId}`;
+      const catalog = async () =>
+        z
+          .object({ sources: librarySourceOut.array(), maneuvers: libraryManeuverOut.array() })
+          .parse(await request(ownerId, `${path}/library`));
+      const initial = await catalog();
+      const guard = initial.maneuvers.find(({ key }) => key === 'lantern_guard');
+      const signals = initial.maneuvers.find(({ key }) => key === 'crossing_signals');
+      if (!guard || !signals) throw new Error('Missing demonstration maneuvers');
+      await request(ownerId, `${path}/library/maneuvers/${guard.id}`, 'DELETE');
+      await request(ownerId, `${path}/library/maneuvers/${signals.id}`, 'PATCH', {
+        description: 'Our crew signals a halt with three short flashes.',
+      });
+      await request(ownerId, path, 'PATCH', {
+        houseRules: { ruleSet: 'none', combatOptions: { ma_beat: 'martial_arts' } },
+      });
+      await withAudit(ownerId, undefined, async (tx) => {
+        await tx.delete(demoSeedUpdates).where(eq(demoSeedUpdates.campaignId, campaignId));
+        await tx.insert(demoSeedUpdates).values({ campaignId, seed: 'lantern-coast', version: 5 });
+      });
+      const combat = () =>
+        getDb()
+          .select({ state: combatStates })
+          .from(combatStates)
+          .innerJoin(characters, eq(characters.id, combatStates.characterId))
+          .where(eq(characters.campaignId, campaignId))
+          .orderBy(characters.id);
+      const before = await combat();
+      expect(before.map(({ state }) => state.maneuver)).toContain('All-Out Defense');
+      expect(before.map(({ state }) => state.maneuver)).toContain('Wait');
+      const customized = (await catalog()).maneuvers;
+      expect((await refreshLanternCoast(ownerId)).refreshed).toBe(true);
+      const refreshed = await catalog();
+      expect(refreshed.sources).toEqual(initial.sources);
+      expect(refreshed.maneuvers).toHaveLength(2);
+      expect(refreshed.maneuvers.find(({ id }) => id === signals.id)).toEqual(customized[0]);
+      const added = refreshed.maneuvers.find(({ key }) => key === 'lantern_guard');
+      expect(added?.mechanics).toEqual(guard.mechanics);
+      const campaign = campaignOut.parse(await request(ownerId, path));
+      expect(campaign.houseRules.combatOptions).toEqual({ ma_beat: 'martial_arts' });
+      expect(await combat()).toEqual(before);
+
+      if (!added) throw new Error('Refresh did not add Lantern Guard');
+      await request(ownerId, `${path}/library/maneuvers/${added.id}`, 'DELETE');
+      expect((await refreshLanternCoast(ownerId)).refreshed).toBe(false);
+      expect((await catalog()).maneuvers).toEqual(customized);
     });
   }, 30000);
 

@@ -11,20 +11,31 @@
  */
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MANA_LEVELS, MANA_LEVEL_LABELS, type ManaLevel } from '../../../shared/constants/magic.ts';
 import {
   HOUSE_RULE_DEFINITIONS,
+  HOUSE_RULE_SET_VALUES,
   type NumberHouseRuleDefinition,
   type NumberHouseRuleKey,
+  type RulesetFallbackToggle,
   applyHouseRuleSet,
-  customizeHouseRule,
   effectiveRulesetToggle,
   groupGearEnabled,
   isNumberHouseRule,
   isRulesetFallbackToggle,
+  normalizeHouseRuleSettings,
 } from '../../../shared/domain/campaignRules.ts';
-import { campaignHouseRules } from '../../../shared/schemas/campaign.ts';
+import {
+  COMBAT_OPTIONS,
+  type CombatOptionGroup,
+  type CombatOptionKey,
+  type CombatOptionSource,
+  type CombatOptions,
+  combatOptionCitation,
+  combatOptionKeys,
+} from '../../../shared/domain/combatOptions.ts';
+import { campaignHouseRules, campaignUpdate } from '../../../shared/schemas/campaign.ts';
 import type {
   CampaignHouseRules,
   CampaignMemberOut,
@@ -36,6 +47,15 @@ import type {
 } from '../../../shared/schemas/campaign.ts';
 import { MediaImage } from '../../components/MediaImage.tsx';
 import type { LocalCampaign } from '../../db/dexie.ts';
+import {
+  DraftConflictReview,
+  DraftStatus,
+  draftAccentClass,
+  draftValuesEqual,
+  useDiscardDraftConfirmation,
+  useWorkingDraft,
+} from '../../drafts/index.ts';
+import { useConnectionStatus } from '../../hooks/useConnectionStatus.ts';
 import { useDialogState } from '../../hooks/useDialogState.ts';
 import { ApiError, api } from '../../lib/api.ts';
 import { useToasts } from '../../lib/toast.tsx';
@@ -68,60 +88,212 @@ function nullableIntFromInput(s: string): number | null | 'invalid' {
   return n;
 }
 
+const SOURCE_LABELS = { revised: 'Revised', martial_arts: 'Martial Arts' } as const;
+const SOURCES = Object.keys(SOURCE_LABELS) as CombatOptionSource[];
+const OPTION_GROUPS: readonly CombatOptionGroup[] = [
+  'Revised maneuvers',
+  'Ranged options',
+  'Combat extra effort',
+  'Martial Arts',
+];
+const NUMBER_SETTINGS = {
+  pointTarget: 'Point target',
+  disadvantageCap: 'Disadv. cap',
+  quirkCap: 'Quirk cap',
+  techLevel: 'Tech level',
+} as const;
+const NUMBER_SETTING_KEYS = Object.keys(NUMBER_SETTINGS) as (keyof typeof NUMBER_SETTINGS)[];
+const PREFERENCE_DEFAULTS = {
+  manaLevel: 'normal',
+  enforceAttributeCaps: true,
+  enforceLegalityClass: true,
+  shareCharacterSheets: true,
+  allowGmCharacterEditing: false,
+  skillPrerequisitePolicy: 'block',
+  experimentalTurnTracker: false,
+  experimentalActiveEffects: false,
+} as const;
+const PREFERENCE_KEYS = Object.keys(PREFERENCE_DEFAULTS) as (keyof typeof PREFERENCE_DEFAULTS)[];
+const NUMBER_HOUSE_RULES = HOUSE_RULE_DEFINITIONS.filter(isNumberHouseRule);
+const RULES_PREFERENCES = {
+  enforceLegalityClass: true,
+  experimentalTurnTracker: true,
+  experimentalActiveEffects: true,
+};
+const PRESET_LABELS = { none: 'None', j_talisar: 'J Talisar', custom: 'Custom' } as const;
+const SETTINGS_LABELS = {
+  ...NUMBER_SETTINGS,
+  manaLevel: 'Mana level',
+  enforceAttributeCaps: 'Enforce attribute caps',
+  enforceLegalityClass: 'Enforce Legality Class',
+  shareCharacterSheets: 'Share character sheets',
+  allowGmCharacterEditing: 'Allow GM character editing',
+  skillPrerequisitePolicy: 'Skill prerequisites',
+  experimentalTurnTracker: 'Enable turn tracker',
+  experimentalActiveEffects: 'Enable active effects',
+  ruleSet: 'House rule set',
+  ...Object.fromEntries(HOUSE_RULE_DEFINITIONS.map(({ key, label }) => [key, label])),
+  ...Object.fromEntries(combatOptionKeys.map((key) => [key, COMBAT_OPTIONS[key].label])),
+};
+const COMBAT_CONTROLS = OPTION_GROUPS.map((group) => ({
+  group,
+  options: combatOptionKeys
+    .filter((key) => COMBAT_OPTIONS[key].group === group)
+    .map((key) => ({
+      key,
+      label: COMBAT_OPTIONS[key].label,
+      sources: SOURCES.filter((source) => combatOptionCitation(key, source)),
+    })),
+}));
+
+// Keys are flat so a refetch can merge untouched settings, including options
+// and house rules that share the same JSON column on the server.
+type HouseRulesDraft = Omit<
+  CampaignHouseRules,
+  'combatOptions' | NumberHouseRuleKey | RulesetFallbackToggle
+> &
+  Record<NumberHouseRuleKey, string> &
+  Record<RulesetFallbackToggle, boolean | null>;
+
+function houseRulesDraftValues(rules: CampaignHouseRules): HouseRulesDraft {
+  const { combatOptions: _policy, ...ordinary } = rules;
+  const numberInputs = Object.fromEntries(
+    NUMBER_HOUSE_RULES.map(({ key }) => [key, String(ordinary[key])]),
+  ) as Record<NumberHouseRuleKey, string>;
+  return {
+    ...ordinary,
+    ...numberInputs,
+    convertDamageAddsToDice: ordinary.convertDamageAddsToDice ?? null,
+    groupGear: ordinary.groupGear ?? null,
+  };
+}
+
+type CampaignSettingsDraft = HouseRulesDraft &
+  Record<CombatOptionKey, CombatOptionSource | null> &
+  Record<keyof typeof NUMBER_SETTINGS, string> & {
+    [K in keyof typeof PREFERENCE_DEFAULTS]: NonNullable<CampaignUpdate[K]>;
+  };
+
+function campaignSettingsValues(campaign: CampaignOut | LocalCampaign): CampaignSettingsDraft {
+  const rules = normalizeHouseRuleSettings(campaignHouseRules.parse(campaign.houseRules ?? {}));
+  const options = Object.fromEntries(
+    combatOptionKeys.map((key) => [key, rules.combatOptions?.[key] ?? null]),
+  ) as Record<CombatOptionKey, CombatOptionSource | null>;
+  return {
+    ...houseRulesDraftValues(rules),
+    ...options,
+    pointTarget: String(campaign.pointTarget ?? ''),
+    disadvantageCap: String(campaign.disadvantageCap ?? ''),
+    quirkCap: String(campaign.quirkCap ?? ''),
+    techLevel: String(campaign.techLevel ?? ''),
+    manaLevel: campaign.manaLevel ?? PREFERENCE_DEFAULTS.manaLevel,
+    enforceAttributeCaps: campaign.enforceAttributeCaps ?? PREFERENCE_DEFAULTS.enforceAttributeCaps,
+    enforceLegalityClass: campaign.enforceLegalityClass ?? PREFERENCE_DEFAULTS.enforceLegalityClass,
+    shareCharacterSheets: campaign.shareCharacterSheets ?? PREFERENCE_DEFAULTS.shareCharacterSheets,
+    allowGmCharacterEditing:
+      campaign.allowGmCharacterEditing ?? PREFERENCE_DEFAULTS.allowGmCharacterEditing,
+    skillPrerequisitePolicy:
+      campaign.skillPrerequisitePolicy ?? PREFERENCE_DEFAULTS.skillPrerequisitePolicy,
+    experimentalTurnTracker:
+      campaign.experimentalTurnTracker ?? PREFERENCE_DEFAULTS.experimentalTurnTracker,
+    experimentalActiveEffects:
+      campaign.experimentalActiveEffects ?? PREFERENCE_DEFAULTS.experimentalActiveEffects,
+  };
+}
+
+function projectedHouseRules(
+  values: CampaignSettingsDraft,
+  saved: CampaignSettingsDraft,
+): CampaignHouseRules {
+  const rules = campaignHouseRules.parse({
+    ruleSet: values.ruleSet,
+    ...Object.fromEntries(
+      HOUSE_RULE_DEFINITIONS.map((rule) => [
+        rule.key,
+        isNumberHouseRule(rule)
+          ? (houseRuleNumberFromInput(values[rule.key], rule) ?? Number(saved[rule.key]))
+          : (values[rule.key] ?? undefined),
+      ]),
+    ),
+  });
+  // A concurrent merge can produce a combination the selected preset cannot
+  // represent. Keep the actual selections as Custom instead of resetting them.
+  if (rules.ruleSet !== 'custom') {
+    const preset = HOUSE_RULE_SET_VALUES[rules.ruleSet];
+    if (
+      HOUSE_RULE_DEFINITIONS.some(
+        ({ key }) => !isRulesetFallbackToggle(key) && rules[key] !== preset[key],
+      )
+    ) {
+      return applyHouseRuleSet(rules, 'custom');
+    }
+  }
+  return rules;
+}
+
+function formatSettingsConflict(key: string, value: unknown) {
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (key === 'ruleSet') return PRESET_LABELS[value as HouseRuleSet];
+  if (key === 'manaLevel') return MANA_LEVEL_LABELS[value as ManaLevel];
+  if (key === 'skillPrerequisitePolicy')
+    return value === 'block' ? 'Block unmet prerequisites' : 'Warn only';
+  if (Object.hasOwn(COMBAT_OPTIONS, key))
+    return value === 'revised' || value === 'martial_arts' ? SOURCE_LABELS[value] : 'Off';
+  if (value === null) return 'Follow house rule set';
+  return value === '' ? 'Blank' : String(value);
+}
+
+function sectionForSettingsField(key: string) {
+  return Object.hasOwn(NUMBER_SETTINGS, key) ||
+    (Object.hasOwn(PREFERENCE_DEFAULTS, key) && !Object.hasOwn(RULES_PREFERENCES, key))
+    ? 'campaign'
+    : 'rules';
+}
+
 export function CampaignSettingsDialog({
   open,
   campaign,
   viewerRole,
-  onlineAvailable = true,
+  onlineAvailable: remoteAvailable = true,
   onClose,
 }: Props) {
   const [section, setSection] = useState<'campaign' | 'rules' | 'members'>(
     viewerRole === 'owner' ? 'campaign' : 'members',
   );
+  const { online } = useConnectionStatus();
+  const onlineAvailable = remoteAvailable && online;
   const canEditSettings = viewerRole === 'owner' && onlineAvailable;
   const members = 'members' in campaign ? campaign.members : [];
   const ref = useDialogState(open);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const conflictRef = useRef<HTMLDivElement>(null);
+  const [focusRequest, setFocusRequest] = useState<{ key: string; conflict?: boolean } | null>(
+    null,
+  );
   const toasts = useToasts();
   const qc = useQueryClient();
-
-  const [pointTarget, setPointTarget] = useState(
-    campaign.pointTarget == null ? '' : String(campaign.pointTarget),
-  );
-  const [disadCap, setDisadCap] = useState(
-    campaign.disadvantageCap == null ? '' : String(campaign.disadvantageCap),
-  );
-  const [quirkCap, setQuirkCap] = useState(
-    campaign.quirkCap == null ? '' : String(campaign.quirkCap),
-  );
-  const [manaLevel, setManaLevel] = useState<ManaLevel>(campaign.manaLevel ?? 'normal');
-  const [techLevel, setTechLevel] = useState(
-    campaign.techLevel == null ? '' : String(campaign.techLevel),
-  );
-  const [enforceAttributeCaps, setEnforceAttributeCaps] = useState(
-    campaign.enforceAttributeCaps ?? true,
-  );
-  const [enforceLegalityClass, setEnforceLegalityClass] = useState(
-    campaign.enforceLegalityClass !== false,
-  );
-  const [shareSheets, setShareSheets] = useState(campaign.shareCharacterSheets ?? true);
-  const [allowGmEditing, setAllowGmEditing] = useState(campaign.allowGmCharacterEditing ?? false);
-  const [skillPrerequisitePolicy, setSkillPrerequisitePolicy] = useState(
-    campaign.skillPrerequisitePolicy ?? 'block',
-  );
-  const [experimentalActiveEffects, setExperimentalActiveEffects] = useState(
-    campaign.experimentalActiveEffects ?? false,
-  );
-  const [experimentalTurnTracker, setExperimentalTurnTracker] = useState(
-    campaign.experimentalTurnTracker ?? false,
-  );
-  const [houseRules, setHouseRules] = useState<CampaignHouseRules>(() =>
-    campaignHouseRules.parse(campaign.houseRules ?? {}),
-  );
-  // Raw text of numeric house rules being typed; valid values also update houseRules.
-  const [houseRuleDrafts, setHouseRuleDrafts] = useState<
-    Partial<Record<NumberHouseRuleKey, string>>
-  >({});
+  const saved = useMemo(() => campaignSettingsValues(campaign), [campaign]);
+  const draft = useWorkingDraft({
+    scope:
+      open && viewerRole === 'owner'
+        ? {
+            kind: 'campaign.settings',
+            campaignId: campaign.id,
+            characterId: null,
+            target: { entityId: campaign.id },
+          }
+        : null,
+    latest: saved,
+    label: `settings for ${campaign.name}`,
+  });
+  const values = draft.values ?? saved;
+  const houseRules = projectedHouseRules(values, saved);
+  const settingsLocked = !canEditSettings || !draft.loaded || draft.saving;
+  const [error, setError] = useState<string | null>(null);
+  const discardDraft = useDiscardDraftConfirmation(draft, { onDiscarded: () => setError(null) });
+  const close = () => {
+    if (!draft.saving) void draft.closeWhenStored(onClose);
+  };
   // Turning group gear off hides the pool without deleting it; say so beside
   // the change, including when a preset change turns it off.
   const hidesGroupGear = groupGearEnabled(campaign.houseRules) && !groupGearEnabled(houseRules);
@@ -130,44 +302,34 @@ export function CampaignSettingsDialog({
       Existing group gear will be hidden, not deleted. Turn this back on to access it.
     </output>
   );
-  const [error, setError] = useState<string | null>(null);
   const [transferTarget, setTransferTarget] = useState<CampaignMemberOut | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const editingCampaign = useRef<{ id: string; remoteHydrated: boolean } | null>(null);
-
-  // Each time the dialog opens with a (potentially) new campaign,
-  // hydrate the local form state.  Without this, reopening for
-  // campaign B would still show campaign A's draft values.
   useEffect(() => {
-    if (!open) {
-      editingCampaign.current = null;
+    if (!focusRequest) return;
+    const conflict = focusRequest.conflict && conflictRef.current?.querySelector('button');
+    if (conflict) {
+      conflict.focus();
       return;
     }
-    const sameCampaign = editingCampaign.current?.id === campaign.id;
-    // Local settings cannot be edited until the remote campaign is loaded.
-    // Hydrate once at that transition, then preserve every subsequent draft.
-    if (sameCampaign && (editingCampaign.current?.remoteHydrated || !onlineAvailable)) return;
-    editingCampaign.current = { id: campaign.id, remoteHydrated: onlineAvailable };
-    setPointTarget(campaign.pointTarget == null ? '' : String(campaign.pointTarget));
-    setDisadCap(campaign.disadvantageCap == null ? '' : String(campaign.disadvantageCap));
-    setQuirkCap(campaign.quirkCap == null ? '' : String(campaign.quirkCap));
-    setManaLevel(campaign.manaLevel ?? 'normal');
-    setTechLevel(campaign.techLevel == null ? '' : String(campaign.techLevel));
-    setEnforceAttributeCaps(campaign.enforceAttributeCaps ?? true);
-    setEnforceLegalityClass(campaign.enforceLegalityClass !== false);
-    setShareSheets(campaign.shareCharacterSheets ?? true);
-    setAllowGmEditing(campaign.allowGmCharacterEditing ?? false);
-    setSkillPrerequisitePolicy(campaign.skillPrerequisitePolicy ?? 'block');
-    setExperimentalActiveEffects(campaign.experimentalActiveEffects ?? false);
-    setExperimentalTurnTracker(campaign.experimentalTurnTracker ?? false);
-    setHouseRules(campaignHouseRules.parse(campaign.houseRules ?? {}));
-    setHouseRuleDrafts({});
+    const control = bodyRef.current?.querySelector<HTMLElement>(
+      `[data-settings-field="${focusRequest.key}"]`,
+    );
+    const disclosure = control?.closest('details');
+    if (disclosure) disclosure.open = true;
+    control?.focus();
+  }, [focusRequest]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: changing campaigns resets focus and the active tab.
+  useEffect(() => {
+    if (!open) return;
     setError(null);
-    if (!sameCampaign) setSection(viewerRole === 'owner' ? 'campaign' : 'members');
-  }, [open, campaign, viewerRole, onlineAvailable]);
+    setFocusRequest(null);
+    setSection(viewerRole === 'owner' ? 'campaign' : 'members');
+  }, [open, campaign.id, viewerRole]);
 
   const update = useMutation({
+    networkMode: 'always',
     mutationFn: (body: CampaignUpdate) =>
       journalCampaignMutation(
         {
@@ -182,14 +344,6 @@ export function CampaignSettingsDialog({
         },
         () => api<CampaignOut>(`/campaigns/${campaign.id}`, { method: 'PATCH', body }),
       ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['campaigns'] });
-      toasts.push('Settings saved', { kind: 'success' });
-      onClose();
-    },
-    onError: (err) => {
-      setError(err instanceof ApiError ? err.message : 'Save failed');
-    },
   });
 
   const transfer = useMutation({
@@ -268,45 +422,91 @@ export function CampaignSettingsDialog({
     },
   });
 
-  const onSubmit = (e: React.FormEvent) => {
+  const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEditSettings || update.isPending) return;
+    if (settingsLocked) return;
     setError(null);
-    const pt = nullableIntFromInput(pointTarget);
-    const dc = nullableIntFromInput(disadCap);
-    const qcVal = nullableIntFromInput(quirkCap);
-    const tl = nullableIntFromInput(techLevel);
-    if (pt === 'invalid' || dc === 'invalid' || qcVal === 'invalid' || tl === 'invalid') {
-      setSection('campaign');
-      setError('Caps, point target, and tech level must be non-negative integers (or blank).');
+    const revealField = (key: string, conflict = false) => {
+      setSection(sectionForSettingsField(key));
+      setFocusRequest({ key, conflict });
+    };
+    const firstConflict = draft.conflicts[0];
+    if (firstConflict) {
+      setError('Review the conflicting campaign settings before saving.');
+      revealField(firstConflict.key, true);
       return;
     }
-    const invalidRule = HOUSE_RULE_DEFINITIONS.filter(isNumberHouseRule).find((rule) => {
-      const draft = houseRuleDrafts[rule.key];
-      return draft !== undefined && houseRuleNumberFromInput(draft, rule) === null;
-    });
+
+    const body: CampaignUpdate = {};
+    for (const key of NUMBER_SETTING_KEYS) {
+      if (values[key] === saved[key]) continue;
+      const value = nullableIntFromInput(values[key]);
+      if (value === 'invalid') {
+        setError(`${NUMBER_SETTINGS[key]} must be a non-negative integer (or blank).`);
+        revealField(key);
+        return;
+      }
+      const checked = campaignUpdate.shape[key].safeParse(value);
+      if (!checked.success) {
+        setError(
+          `${NUMBER_SETTINGS[key]}: ${checked.error.issues[0]?.message ?? 'Enter a valid number.'}`,
+        );
+        revealField(key);
+        return;
+      }
+      if (value !== (campaign[key] ?? null)) body[key] = value;
+    }
+    for (const key of PREFERENCE_KEYS) {
+      if (values[key] !== saved[key]) Object.assign(body, { [key]: values[key] });
+    }
+    const invalidRule = NUMBER_HOUSE_RULES.find(
+      (rule) => houseRuleNumberFromInput(values[rule.key], rule) === null,
+    );
     if (invalidRule) {
-      setSection('rules');
       setError(
         `${invalidRule.label} must be a whole number from ${invalidRule.min} to ${invalidRule.max}${invalidRule.unit}.`,
       );
+      revealField(invalidRule.key);
       return;
     }
-    update.mutate({
-      pointTarget: pt,
-      disadvantageCap: dc,
-      quirkCap: qcVal,
-      manaLevel,
-      techLevel: tl,
-      enforceAttributeCaps,
-      enforceLegalityClass,
-      shareCharacterSheets: shareSheets,
-      allowGmCharacterEditing: allowGmEditing,
-      skillPrerequisitePolicy,
-      experimentalTurnTracker,
-      experimentalActiveEffects,
-      houseRules,
-    });
+    try {
+      let savedSettings = false;
+      const result = await draft.commit(async (snapshot) => {
+        if (
+          !draftValuesEqual(houseRules, projectedHouseRules(saved, saved)) ||
+          combatOptionKeys.some((key) => snapshot[key] !== saved[key])
+        ) {
+          const combatOptions: CombatOptions = {};
+          for (const key of combatOptionKeys) {
+            const source = snapshot[key];
+            if (source !== null) combatOptions[key] = source;
+          }
+          body.houseRules = Object.keys(combatOptions).length
+            ? { ...houseRules, combatOptions }
+            : houseRules;
+        }
+        if (!Object.keys(body).length) return;
+        await update.mutateAsync({ ...body, expectedRevision: campaign.revision });
+        savedSettings = true;
+      });
+      if (result === 'blocked_conflicts') {
+        setError('Review the conflicting campaign settings before saving.');
+        setFocusRequest({ key: '', conflict: true });
+      } else if (result === 'saved' || result === 'saved_with_newer_edits') {
+        if (savedSettings) {
+          void qc.invalidateQueries({ queryKey: ['campaigns'] });
+          toasts.push('Settings saved', { kind: 'success' });
+        }
+        if (result === 'saved') onClose();
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Save failed');
+      const firstChanged = draft.dirtyFields.values().next().value;
+      if (firstChanged) revealField(firstChanged);
+      if (err instanceof ApiError && err.status === 409) {
+        void qc.invalidateQueries({ queryKey: ['campaigns'] });
+      }
+    }
   };
 
   if (!open) return null;
@@ -315,15 +515,17 @@ export function CampaignSettingsDialog({
     <>
       <dialog
         ref={ref}
-        onClose={(event) => {
-          if (event.target === event.currentTarget) onClose();
+        onCancel={(event) => {
+          if (event.target !== event.currentTarget) return;
+          event.preventDefault();
+          close();
         }}
         className="modal"
         aria-labelledby="campaign-settings-title"
       >
         <form
           method="dialog"
-          className="campaign-settings-dialog modal-box flex max-h-[calc(var(--dialog-viewport-height,100dvh)_-_1rem)] w-[60rem] max-w-[calc(var(--dialog-viewport-width,100dvw)_-_1rem)] flex-col overflow-hidden p-0"
+          className={`campaign-settings-dialog modal-box flex max-h-[calc(var(--dialog-viewport-height,100dvh)_-_1rem)] w-[60rem] max-w-[calc(var(--dialog-viewport-width,100dvw)_-_1rem)] flex-col overflow-hidden p-0 ${draftAccentClass(draft.dirty)}`}
           onSubmit={onSubmit}
         >
           <header className="campaign-settings-dialog__header flex shrink-0 items-start justify-between gap-3 px-4 pt-5 pb-4 sm:px-7">
@@ -339,7 +541,8 @@ export function CampaignSettingsDialog({
             <button
               type="button"
               className="campaign-settings-dialog__close btn btn-ghost btn-square shrink-0"
-              onClick={onClose}
+              onClick={close}
+              disabled={draft.saving}
               aria-label="Close"
             >
               ×
@@ -383,6 +586,15 @@ export function CampaignSettingsDialog({
                 this device.
               </p>
             )}
+            {canEditSettings && draft.conflicts.length > 0 && (
+              <div ref={conflictRef} className="mb-5">
+                <DraftConflictReview
+                  draft={draft}
+                  fieldLabels={SETTINGS_LABELS}
+                  formatValue={formatSettingsConflict}
+                />
+              </div>
+            )}
             <section
               id="settings-campaign"
               aria-label="Campaign preferences"
@@ -406,48 +618,25 @@ export function CampaignSettingsDialog({
                 </section>
               )}
               <fieldset
-                disabled={!canEditSettings || update.isPending}
+                disabled={settingsLocked}
                 className="min-w-0 space-y-4 border-t border-base-300 pt-4"
               >
                 <legend className="text-lg font-semibold">Character creation &amp; play</legend>
                 {viewerRole === 'owner' && (
                   <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                    <label className="form-control min-w-0 gap-1.5">
-                      <span className="label-text text-xs">Point target</span>
-                      <input
-                        className="input w-full min-w-0 num"
-                        value={pointTarget}
-                        onChange={(e) => setPointTarget(e.target.value)}
-                        placeholder="—"
-                      />
-                    </label>
-                    <label className="form-control min-w-0 gap-1.5">
-                      <span className="label-text text-xs">Disadv. cap</span>
-                      <input
-                        className="input w-full min-w-0 num"
-                        value={disadCap}
-                        onChange={(e) => setDisadCap(e.target.value)}
-                        placeholder="—"
-                      />
-                    </label>
-                    <label className="form-control min-w-0 gap-1.5">
-                      <span className="label-text text-xs">Quirk cap</span>
-                      <input
-                        className="input w-full min-w-0 num"
-                        value={quirkCap}
-                        onChange={(e) => setQuirkCap(e.target.value)}
-                        placeholder="—"
-                      />
-                    </label>
-                    <label className="form-control min-w-0 gap-1.5">
-                      <span className="label-text text-xs">Tech level</span>
-                      <input
-                        className="input w-full min-w-0 num"
-                        value={techLevel}
-                        onChange={(e) => setTechLevel(e.target.value)}
-                        placeholder="—"
-                      />
-                    </label>
+                    {NUMBER_SETTING_KEYS.map((key) => (
+                      <label key={key} className="form-control min-w-0 gap-1.5">
+                        <span className="label-text text-xs">{NUMBER_SETTINGS[key]}</span>
+                        <input
+                          className="input w-full min-w-0 num"
+                          inputMode="numeric"
+                          data-settings-field={key}
+                          value={values[key]}
+                          onChange={(e) => draft.setField(key, e.target.value)}
+                          placeholder="—"
+                        />
+                      </label>
+                    ))}
                   </div>
                 )}
 
@@ -456,8 +645,9 @@ export function CampaignSettingsDialog({
                     <span className="label-text text-xs">Mana level</span>
                     <select
                       className="select w-full"
-                      value={manaLevel}
-                      onChange={(e) => setManaLevel(e.target.value as ManaLevel)}
+                      data-settings-field="manaLevel"
+                      value={values.manaLevel}
+                      onChange={(e) => draft.setField('manaLevel', e.target.value as ManaLevel)}
                     >
                       {MANA_LEVELS.map((m) => (
                         <option key={m} value={m}>
@@ -479,9 +669,13 @@ export function CampaignSettingsDialog({
                     <span className="label-text text-xs">Skill prerequisites</span>
                     <select
                       className="select w-full"
-                      value={skillPrerequisitePolicy}
+                      data-settings-field="skillPrerequisitePolicy"
+                      value={values.skillPrerequisitePolicy}
                       onChange={(event) =>
-                        setSkillPrerequisitePolicy(event.target.value as 'block' | 'warn')
+                        draft.setField(
+                          'skillPrerequisitePolicy',
+                          event.target.value as 'block' | 'warn',
+                        )
                       }
                     >
                       <option value="block">Block unmet prerequisites</option>
@@ -495,8 +689,9 @@ export function CampaignSettingsDialog({
                     <input
                       type="checkbox"
                       className="checkbox checkbox-sm mt-0.5"
-                      checked={enforceAttributeCaps}
-                      onChange={(e) => setEnforceAttributeCaps(e.target.checked)}
+                      data-settings-field="enforceAttributeCaps"
+                      checked={values.enforceAttributeCaps}
+                      onChange={(e) => draft.setField('enforceAttributeCaps', e.target.checked)}
                     />
                     <span className="flex-1">
                       <span className="block text-sm font-medium">Enforce attribute caps</span>
@@ -513,8 +708,9 @@ export function CampaignSettingsDialog({
                     <input
                       type="checkbox"
                       className="checkbox checkbox-sm mt-0.5"
-                      checked={shareSheets}
-                      onChange={(e) => setShareSheets(e.target.checked)}
+                      data-settings-field="shareCharacterSheets"
+                      checked={values.shareCharacterSheets}
+                      onChange={(e) => draft.setField('shareCharacterSheets', e.target.checked)}
                     />
                     <span className="flex-1">
                       <span className="block text-sm font-medium">Share character sheets</span>
@@ -532,8 +728,9 @@ export function CampaignSettingsDialog({
                     <input
                       type="checkbox"
                       className="checkbox checkbox-sm mt-0.5"
-                      checked={allowGmEditing}
-                      onChange={(e) => setAllowGmEditing(e.target.checked)}
+                      data-settings-field="allowGmCharacterEditing"
+                      checked={values.allowGmCharacterEditing}
+                      onChange={(e) => draft.setField('allowGmCharacterEditing', e.target.checked)}
                     />
                     <span className="flex-1">
                       <span className="block text-sm font-medium">Allow GM character editing</span>
@@ -553,22 +750,18 @@ export function CampaignSettingsDialog({
               hidden={section !== 'rules'}
               className="space-y-6"
             >
-              <fieldset
-                className="min-w-0 space-y-4"
-                disabled={!canEditSettings || update.isPending}
-              >
+              <fieldset className="min-w-0 space-y-4" disabled={settingsLocked}>
                 <legend className="text-lg font-semibold">House rules</legend>
                 <label className="form-control gap-1.5">
                   <span className="label-text text-xs">House rule set</span>
                   <select
                     className="select w-full"
                     aria-label="House rule set"
+                    data-settings-field="ruleSet"
                     value={houseRules.ruleSet}
                     onChange={(e) => {
-                      setHouseRuleDrafts({});
-                      setHouseRules((current) =>
-                        applyHouseRuleSet(current, e.target.value as HouseRuleSet),
-                      );
+                      const next = e.target.value as HouseRuleSet;
+                      draft.setValues(houseRulesDraftValues(applyHouseRuleSet(houseRules, next)));
                     }}
                   >
                     <option value="none">None</option>
@@ -601,22 +794,15 @@ export function CampaignSettingsDialog({
                                     className="input join-item w-full min-w-0 num"
                                     inputMode="numeric"
                                     aria-label={rule.label}
-                                    value={
-                                      houseRuleDrafts[rule.key] ?? String(houseRules[rule.key])
-                                    }
+                                    data-settings-field={rule.key}
+                                    value={values[rule.key]}
                                     disabled={houseRules.ruleSet !== 'custom'}
-                                    onChange={(e) => {
-                                      const text = e.target.value;
-                                      setHouseRuleDrafts((current) => ({
-                                        ...current,
-                                        [rule.key]: text,
-                                      }));
-                                      const value = houseRuleNumberFromInput(text, rule);
-                                      if (value !== null)
-                                        setHouseRules((current) =>
-                                          customizeHouseRule(current, rule.key, value),
-                                        );
-                                    }}
+                                    onChange={(e) =>
+                                      draft.setValues({
+                                        ruleSet: 'custom',
+                                        [rule.key]: e.target.value,
+                                      })
+                                    }
                                   />
                                   <span className="join-item flex items-center border border-base-300 bg-base-200 px-3 text-sm">
                                     {rule.unit}
@@ -631,6 +817,7 @@ export function CampaignSettingsDialog({
                                 <input
                                   type="checkbox"
                                   className="checkbox checkbox-sm mt-0.5"
+                                  data-settings-field={rule.key}
                                   checked={
                                     isRulesetFallbackToggle(rule.key)
                                       ? effectiveRulesetToggle(houseRules, rule.key)
@@ -638,9 +825,10 @@ export function CampaignSettingsDialog({
                                   }
                                   disabled={houseRules.ruleSet !== 'custom'}
                                   onChange={(e) =>
-                                    setHouseRules((current) =>
-                                      customizeHouseRule(current, rule.key, e.target.checked),
-                                    )
+                                    draft.setValues({
+                                      ruleSet: 'custom',
+                                      [rule.key]: e.target.checked,
+                                    })
                                   }
                                 />
                                 <span>
@@ -662,16 +850,79 @@ export function CampaignSettingsDialog({
                 )}
               </fieldset>
 
-              <fieldset
-                disabled={!canEditSettings || update.isPending}
-                className="min-w-0 border-t border-base-300 pt-3"
-              >
+              <fieldset disabled={settingsLocked} className="min-w-0 space-y-3">
+                <legend className="text-lg font-semibold">Combat options</legend>
+                {COMBAT_CONTROLS.map(({ group, options }) => (
+                  <details
+                    key={group}
+                    className="collapse collapse-arrow rounded-box border border-base-300 bg-base-200/30"
+                  >
+                    <summary className="collapse-title font-semibold">{group}</summary>
+                    <div className="collapse-content space-y-2">
+                      {options.map(({ key, label, sources }) => {
+                        const value = values[key];
+                        const source = sources[0];
+                        if (!source) return null;
+                        return sources.length > 1 ? (
+                          <label key={key} className="form-control min-w-0 gap-1">
+                            <span className="text-sm font-medium">{label}</span>
+                            <select
+                              className="select w-full min-w-0"
+                              data-settings-field={key}
+                              value={value ?? ''}
+                              onChange={(event) => {
+                                const choice = sources.find(
+                                  (source) => source === event.target.value,
+                                );
+                                draft.setField(key, choice ?? null);
+                              }}
+                            >
+                              <option value="">Off</option>
+                              {sources.map((source) => (
+                                <option key={source} value={source}>
+                                  {SOURCE_LABELS[source]} ({combatOptionCitation(key, source)})
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : (
+                          <label key={key} className="flex min-h-11 items-center gap-3">
+                            <input
+                              type="checkbox"
+                              className="checkbox checkbox-sm shrink-0"
+                              data-settings-field={key}
+                              checked={value === source}
+                              aria-label={label}
+                              aria-describedby={`combat-option-cite-${key}`}
+                              onChange={(event) =>
+                                draft.setField(key, event.target.checked ? source : null)
+                              }
+                            />
+                            <span className="min-w-0 break-words">
+                              <span className="block text-sm font-medium">{label}</span>
+                              <span
+                                id={`combat-option-cite-${key}`}
+                                className="block text-xs text-base-content/60"
+                              >
+                                {combatOptionCitation(key, source)}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </details>
+                ))}
+              </fieldset>
+
+              <fieldset disabled={settingsLocked} className="min-w-0 border-t border-base-300 pt-3">
                 <label className="flex items-start gap-3">
                   <input
                     type="checkbox"
                     className="checkbox checkbox-sm mt-0.5"
-                    checked={enforceLegalityClass}
-                    onChange={(e) => setEnforceLegalityClass(e.target.checked)}
+                    data-settings-field="enforceLegalityClass"
+                    checked={values.enforceLegalityClass}
+                    onChange={(e) => draft.setField('enforceLegalityClass', e.target.checked)}
                     aria-describedby="settings-legality-class-help"
                   />
                   <span className="block text-sm font-medium">Enforce Legality Class</span>
@@ -681,17 +932,15 @@ export function CampaignSettingsDialog({
                 </p>
               </fieldset>
 
-              <fieldset
-                disabled={!canEditSettings || update.isPending}
-                className="min-w-0 border-t border-base-300 pt-3"
-              >
+              <fieldset disabled={settingsLocked} className="min-w-0 border-t border-base-300 pt-3">
                 <legend className="label-eyebrow">Experimental features</legend>
                 <label className="flex items-start gap-3 pt-2">
                   <input
                     type="checkbox"
                     className="checkbox checkbox-sm mt-0.5"
-                    checked={experimentalActiveEffects}
-                    onChange={(e) => setExperimentalActiveEffects(e.target.checked)}
+                    data-settings-field="experimentalActiveEffects"
+                    checked={values.experimentalActiveEffects}
+                    onChange={(e) => draft.setField('experimentalActiveEffects', e.target.checked)}
                   />
                   <span>
                     <span className="block text-sm font-medium">Enable active effects</span>
@@ -706,8 +955,9 @@ export function CampaignSettingsDialog({
                   <input
                     type="checkbox"
                     className="checkbox checkbox-sm mt-0.5"
-                    checked={experimentalTurnTracker}
-                    onChange={(e) => setExperimentalTurnTracker(e.target.checked)}
+                    data-settings-field="experimentalTurnTracker"
+                    checked={values.experimentalTurnTracker}
+                    onChange={(e) => draft.setField('experimentalTurnTracker', e.target.checked)}
                   />
                   <span>
                     <span className="block text-sm font-medium">Enable turn tracker</span>
@@ -787,23 +1037,37 @@ export function CampaignSettingsDialog({
                 {error}
               </p>
             )}
-            <div className="flex justify-end gap-2">
-              <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-                Cancel
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {draft.dirty && <DraftStatus draft={draft} className="mr-auto" />}
+              {viewerRole === 'owner' && draft.dirty && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={draft.saving}
+                  onClick={discardDraft.requestDiscard}
+                >
+                  Discard changes
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={close}
+                disabled={draft.saving}
+                aria-label={draft.dirty ? 'Close settings' : undefined}
+              >
+                {draft.dirty ? 'Close' : 'Cancel'}
               </button>
               {canEditSettings && (
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-sm"
-                  disabled={update.isPending}
-                >
-                  {update.isPending ? 'Saving…' : 'Save'}
+                <button type="submit" className="btn btn-primary btn-sm" disabled={settingsLocked}>
+                  {draft.saving ? 'Saving…' : 'Save'}
                 </button>
               )}
             </div>
           </footer>
         </form>
       </dialog>
+      {discardDraft.dialog}
       <TransferOwnershipDialog
         open={transferTarget !== null}
         campaignName={campaign.name}

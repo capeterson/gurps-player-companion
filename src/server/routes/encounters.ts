@@ -370,10 +370,13 @@ async function projectCombatantForActor(
 }
 
 async function pcValues(characterId: string, campaignId: string) {
+  // The roster is shared beyond its creator. Use the unscoped maneuver projection.
   const detail = await loadCharacterDetail(characterId);
   if (detail.campaignId !== campaignId) {
     throw new HTTPException(422, { message: 'PC must belong to this campaign' });
   }
+  // This is a persistent roster snapshot, not the character's current turn.
+  // Keep the encumbered baseline even when the shared maneuver is withheld.
   return {
     kind: 'pc' as const,
     characterId,

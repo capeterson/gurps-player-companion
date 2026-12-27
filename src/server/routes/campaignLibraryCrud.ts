@@ -33,7 +33,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { and, eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { uuid } from '../../shared/schemas/common.ts';
-import { requireCampaignOwner } from '../auth/permissions.ts';
+import { lockCampaignOwner } from '../auth/permissions.ts';
 import type { AuditTx } from '../db/auditContext.ts';
 import { withAudit } from '../db/auditContext.ts';
 import type { getDb } from '../db/client.ts';
@@ -161,6 +161,7 @@ export function registerLibraryCrud<
         },
         400: errorResponse('Validation failed'),
         403: errorResponse('Forbidden'),
+        404: errorResponse('Campaign not found'),
         409: errorResponse('Duplicate name'),
       },
     }),
@@ -168,9 +169,11 @@ export function registerLibraryCrud<
       const user = c.get('user');
       const { id } = c.req.valid('param');
       const body = c.req.valid('json');
-      await requireCampaignOwner(id, user.id);
       const row = await asDuplicateConflict(cfg, () =>
-        withAudit(user.id, undefined, (tx) => createLibraryEntry(tx, cfg, id, body)),
+        withAudit(user.id, undefined, async (tx) => {
+          await lockCampaignOwner(tx, id, user.id);
+          return createLibraryEntry(tx, cfg, id, body);
+        }),
       );
       await publishLibraryInvalidation(id);
       return c.json(cfg.toOut(row), 201);
@@ -209,10 +212,10 @@ export function registerLibraryCrud<
       const { id } = params;
       const itemId = params[cfg.paramName];
       const body = c.req.valid('json');
-      await requireCampaignOwner(id, user.id);
       const row = await asDuplicateConflict(cfg, () =>
         // One batch: entries that refer to this one may be saved with it.
         withAudit(user.id, randomUUID(), async (tx) => {
+          await lockCampaignOwner(tx, id, user.id);
           const result = await updateLibraryEntry(tx, cfg, id, itemId, body);
           // Throw inside the transaction so a miss rolls back the campaign touch.
           if (result.kind !== 'updated')
@@ -220,7 +223,7 @@ export function registerLibraryCrud<
           return result.row;
         }),
       );
-      await publishLibraryInvalidation(id);
+      await publishLibraryInvalidation(id, cfg.yamlKey === 'maneuvers');
       return c.json(cfg.toOut(row), 200);
     },
   );
@@ -246,12 +249,12 @@ export function registerLibraryCrud<
       const params = c.req.valid('param');
       const { id } = params;
       const itemId = params[cfg.paramName];
-      await requireCampaignOwner(id, user.id);
       await withAudit(user.id, undefined, async (tx) => {
+        await lockCampaignOwner(tx, id, user.id);
         if (!(await deleteLibraryEntry(tx, cfg, id, itemId)))
           throw new HTTPException(404, { message: `${cfg.entityLabel} not found` });
       });
-      await publishLibraryInvalidation(id);
+      await publishLibraryInvalidation(id, cfg.yamlKey === 'maneuvers');
       return c.body(null, 204);
     },
   );
@@ -420,12 +423,8 @@ export interface UpsertCounts {
  * Load-existing / key-by-natural-key / update-or-insert / prune-on-replace
  * for one library section of a YAML import.
  *
- * `incoming === undefined` means the YAML document omitted this section
- * entirely (only possible for spells, whose schema field is optional for
- * backward compatibility with pre-spell-library exports): every row is
- * skipped, including the replace-mode prune, so an old export without a
- * `spells:` key can never wipe the campaign's current spell library. An
- * explicit `[]` still prunes everything in replace mode.
+ * An omitted optional YAML section leaves the existing rows untouched, even
+ * in replace mode; an explicit `[]` prunes the section in replace mode.
  */
 export async function upsertByKey<TTable extends LibraryTable, TCreate, TUpdate, TOut>(
   tx: AuditTx,
@@ -435,6 +434,7 @@ export async function upsertByKey<TTable extends LibraryTable, TCreate, TUpdate,
   mode: 'merge' | 'replace',
   replaceScope?: (row: TTable['$inferSelect']) => boolean,
 ): Promise<UpsertCounts> {
+  if (incoming === undefined) return { created: 0, updated: 0, deleted: 0 };
   let created = 0;
   let updated = 0;
   let deleted = 0;
@@ -445,7 +445,7 @@ export async function upsertByKey<TTable extends LibraryTable, TCreate, TUpdate,
   );
   const incomingKeys = new Set<string>();
 
-  for (const imported of incoming ?? []) {
+  for (const imported of incoming) {
     const matched = existingByKey.get(cfg.keyOf(imported as { name: string; kind?: string }));
     // A legacy YAML file has no restriction flag. Preserve a GM's local
     // restriction when it updates an existing definition.
@@ -482,7 +482,7 @@ export async function upsertByKey<TTable extends LibraryTable, TCreate, TUpdate,
     }
   }
 
-  if (mode === 'replace' && incoming !== undefined) {
+  if (mode === 'replace') {
     for (const row of existing) {
       if (
         (!replaceScope || replaceScope(row)) &&

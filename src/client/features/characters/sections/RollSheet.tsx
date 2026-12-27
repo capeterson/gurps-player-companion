@@ -30,6 +30,7 @@ import {
   type HitLocation,
   locationLabel,
 } from '../../../../shared/constants/hitLocations.ts';
+import { capAttackTarget } from '../../../../shared/domain/combatAdjustments.ts';
 import { convertDamageAdds, minBasicDamageFor } from '../../../../shared/domain/damageParse.ts';
 import {
   type CritKind,
@@ -37,6 +38,7 @@ import {
   roll3d6,
   rollDamageDice,
 } from '../../../../shared/domain/diceRoll.ts';
+import { maneuverIdentity } from '../../../../shared/domain/maneuvers.ts';
 import { rangeBandForYards } from '../../../../shared/domain/rangedRange.ts';
 import {
   type RollSource,
@@ -147,7 +149,8 @@ export function RollSheet({
   }, [character, state, source, request.attack]);
   const numbers = source && totals ? source.from(totals.detail) : null;
   const baseTarget = totals ? totals.target : request.baseTarget;
-  const damage = request.damage && (numbers?.damage ?? request.damage);
+  const damage =
+    request.damage && (numbers?.damage === null ? null : (numbers?.damage ?? request.damage));
   const attack = request.attack && (numbers?.attack ?? request.attack);
   const context = amountContext(
     numbers?.skill?.procedureContext ?? {},
@@ -171,6 +174,15 @@ export function RollSheet({
     });
   }, []);
   const [result, setResult] = useState<RollResult | null>(null);
+  const defenseResolved =
+    request.defense === true &&
+    request.onDefenseSucceeded !== undefined &&
+    result?.success === true;
+  const closeResultButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (defenseResolved) closeResultButton.current?.focus({ preventScroll: true });
+  }, [defenseResolved]);
+  const [contextChanged, setContextChanged] = useState(false);
   const [damageResult, setDamageResult] = useState<DamageResult | null>(null);
   const range = attack?.range;
   const minRange = range?.minimumYards ?? 0;
@@ -209,27 +221,42 @@ export function RollSheet({
   const previous = band ? band.lower : distance > maxRange ? maxRange : 0;
   const next = band ? Math.min(band.next, maxRange) : Math.max(minRange, Math.min(2, maxRange));
   const aimMod =
-    attack?.ranged && aimSeconds > 0
-      ? Math.min(
-          Math.max(0, attack.accuracy) + Math.min(aimSeconds - 1, 2),
-          Math.max(0, attack.accuracy) * 2,
-        )
+    attack?.ranged && !attack.preventsAim && aimSeconds > 0
+      ? Math.max(0, attack.accuracy) + Math.min(aimSeconds - 1, 2)
       : 0;
   const locationMod = attack ? HIT_LOCATION_AIM_PENALTY[hitLocation] : 0;
-  const effectiveTarget = Math.floor(
-    (baseTarget ?? 0) + modifier + rangeMod + aimMod + locationMod,
+  const effectiveTarget = capAttackTarget(
+    Math.floor((baseTarget ?? 0) + modifier + rangeMod + aimMod + locationMod),
+    attack?.skillCap,
   );
+  const declarationChanged =
+    request.maneuverIdentity !== undefined &&
+    request.maneuverIdentity !==
+      maneuverIdentity(character.combat?.maneuver, character.combat?.maneuverSelection);
+  const staleRoll =
+    contextChanged || request.isCurrent?.() === false
+      ? `The attack context changed. Choose the ${request.defense ? 'defense' : 'attack'} again.`
+      : declarationChanged
+        ? `Maneuver changed. Choose the ${request.defense ? 'defense' : 'attack'} again.`
+        : null;
   // B345: check eligibility before rolling, not when classifying a natural 3 or 4.
-  const rollBlocked = badAmounts.size
-    ? 'Fix the amount'
-    : !rangeValid
-      ? 'Enter a valid distance'
-      : !damage && baseTarget === null
-        ? 'Choose a situation'
-        : attack && effectiveTarget < 3
-          ? `Skill ${effectiveTarget} — minimum 3 to attack`
-          : null;
-  const targetKnown = rangeValid && baseTarget !== null;
+  const rollBlocked =
+    staleRoll ??
+    numbers?.blocked ??
+    (badAmounts.size
+      ? 'Fix the amount'
+      : !rangeValid
+        ? 'Enter a valid distance'
+        : request.damage && !damage
+          ? 'Damage is no longer available'
+          : !damage && baseTarget === null
+            ? request.defense
+              ? 'Defense is no longer available'
+              : 'Choose a situation'
+            : attack && effectiveTarget < 3
+              ? `Skill ${effectiveTarget} — minimum 3 to attack`
+              : null);
+  const targetKnown = rangeValid && baseTarget !== null && !staleRoll && !numbers?.blocked;
   // For damage rolls the modifier is flat adds on top of the dice.
   const baseDice = (totals && rollDice(totals)) ?? damage?.unconvertedDice ?? damage?.dice;
   const modifiedDice = baseDice ? { dice: baseDice.dice, adds: baseDice.adds + modifier } : null;
@@ -279,6 +306,11 @@ export function RollSheet({
   }
 
   function doRoll() {
+    if (defenseResolved) return;
+    if (request.isCurrent?.() === false) {
+      setContextChanged(true);
+      return;
+    }
     if (rollBlocked) return;
     // Pushed to device-only roll history directly in this click handler — never
     // in an effect — so a StrictMode double-invoke can't double-log a
@@ -328,6 +360,7 @@ export function RollSheet({
       crit,
       manaDisaster,
     });
+    if (request.defense && outcome.success) request.onDefenseSucceeded?.();
   }
 
   const situations = (
@@ -370,7 +403,7 @@ export function RollSheet({
           background: 'var(--color-base-100)',
         }}
       >
-        <div className="min-h-0 overflow-y-auto p-5 pb-3">
+        <div hidden={defenseResolved} className="min-h-0 overflow-y-auto p-5 pb-3">
           <div className="mb-3 flex items-center justify-between gap-2">
             {attack ? (
               heading
@@ -520,7 +553,7 @@ export function RollSheet({
                 </section>
               )}
 
-              {attack?.ranged && (
+              {attack?.ranged && !attack.preventsAim && (
                 <section className="mb-4 space-y-2" aria-label="Aim">
                   <p className="label-eyebrow">Aim</p>
                   <div className="flex flex-wrap gap-2">
@@ -540,7 +573,8 @@ export function RollSheet({
                     ))}
                   </div>
                   <p className="text-xs text-base-content/60">
-                    Acc {attack.accuracy} · Aim {formatSigned(aimMod)} (capped at twice Acc).
+                    Acc {attack.accuracy} · Aim {formatSigned(aimMod)}. Count only uninterrupted Aim
+                    with this weapon against this target.
                   </p>
                 </section>
               )}
@@ -623,6 +657,7 @@ export function RollSheet({
           )}
         </div>
         <div
+          hidden={defenseResolved}
           className="shrink-0 border-t border-base-300/60 p-4"
           style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
         >
@@ -631,12 +666,15 @@ export function RollSheet({
               Base {footer?.base ?? baseTarget ?? '—'}
               {footer?.parts.map(({ label, value }) => ` · ${label} ${signed(value)}`)}
               {attack.ranged &&
-                ` · ${band ? `${distance} yd ${formatSigned(rangeMod)}` : 'Check distance'} · Aim ${formatSigned(aimMod)}`}
+                ` · ${band ? `${distance} yd ${formatSigned(rangeMod)}` : 'Check distance'}`}
+              {attack.ranged && !attack.preventsAim && ` · Aim ${formatSigned(aimMod)}`}
+              {attack.skillCap !== undefined && ` · Maximum ${attack.skillCap}`}
               {' · '}
               {locationLabel(hitLocation)} {formatSigned(locationMod)} · Other{' '}
               {formatSigned(modifier)}
             </p>
           )}
+          {staleRoll && <output className="sr-only">{staleRoll}</output>}
           <button
             ref={rollButton}
             type="button"
@@ -656,6 +694,7 @@ export function RollSheet({
         <div
           className={`min-h-0 overflow-y-auto px-5 pb-4 empty:hidden ${attack ? 'max-h-[40dvh] shrink-0' : ''}`}
         >
+          {defenseResolved && <div className="pt-4">{heading}</div>}
           {damageResult && (
             <div className="mt-3 space-y-1.5 rounded-2xl border border-base-300/60 p-4 text-center">
               <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -715,11 +754,15 @@ export function RollSheet({
                     : 'Very high mana turns this failure into a critical failure. Resolve the spell critical-failure consequences.'}
                 </p>
               )}
-              {!result.success && request.onIncomingDamage && (
+              {!result.success && request.onIncomingDamage && !rollBlocked && (
                 <button
                   type="button"
                   className="btn w-full"
                   onClick={() => {
+                    if (request.isCurrent?.() === false) {
+                      setContextChanged(true);
+                      return;
+                    }
                     onClose();
                     request.onIncomingDamage?.();
                   }}
@@ -728,6 +771,16 @@ export function RollSheet({
                 </button>
               )}
             </div>
+          )}
+          {defenseResolved && (
+            <button
+              ref={closeResultButton}
+              type="button"
+              className="btn btn-primary mt-3 w-full"
+              onClick={onClose}
+            >
+              Close
+            </button>
           )}
         </div>
       </div>

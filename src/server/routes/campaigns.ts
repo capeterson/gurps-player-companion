@@ -33,7 +33,10 @@ import {
 import { escapeLikePattern } from '../db/search.ts';
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
 import { DEFAULT_CAMPAIGN_SOURCES } from '../services/defaultCampaignSources.ts';
-import { advanceCampaignProjectionRevision } from '../services/libraryInvalidation.ts';
+import {
+  advanceCampaignProjectionRevision,
+  publishLibraryInvalidation,
+} from '../services/libraryInvalidation.ts';
 import { prepareMediaAttachment } from '../services/media/service.ts';
 import { detachLibraryReferencesForTransfer } from '../services/ownedLibraryMechanics.ts';
 import { buildPatchSet } from '../services/patchSet.ts';
@@ -287,19 +290,27 @@ router.openapi(
       },
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
+      409: errorResponse('Campaign settings changed'),
     },
   }),
   async (c) => {
     const user = c.get('user');
     const { id } = c.req.valid('param');
-    const body = c.req.valid('json');
+    const { expectedRevision, ...body } = c.req.valid('json');
     await requireCampaignOwner(id, user.id);
     const row = await withAudit(user.id, undefined, async (tx) => {
-      await tx
-        .select({ id: campaigns.id })
-        .from(campaigns) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
-        .where(eq(campaigns.id, id))
+      const [current] = await tx
+        .select({ revision: campaigns.revision, ownerId: campaigns.ownerId })
+        .from(campaigns)
+        .where(and(eq(campaigns.id, id), isNull(campaigns.deletedAt)))
         .for('update');
+      if (!current) throw new HTTPException(404, { message: 'Campaign not found' });
+      if (current.ownerId !== user.id) throw new HTTPException(403, { message: 'Owner required' });
+      if (expectedRevision !== undefined && Number(current.revision) !== expectedRevision) {
+        throw new HTTPException(409, {
+          message: 'Campaign settings changed. Review the current rules and save again.',
+        });
+      }
       await prepareMediaAttachment(tx, 'campaign', id, body);
       const [updated] = await tx
         .update(campaigns)
@@ -414,12 +425,13 @@ router.openapi(
     if (existing[0]) throw new HTTPException(409, { message: 'already a member' });
     try {
       await withAudit(user.id, undefined, async (tx) => {
+        // Combat locks the campaign before reading or writing membership-dependent state.
+        await advanceCampaignProjectionRevision(tx, id);
         await tx.insert(campaignMemberships).values({
           campaignId: campaign.id,
           userId: target.id,
           role: 'member',
         });
-        await advanceCampaignProjectionRevision(tx, id);
       });
     } catch (err) {
       if (isUniqueViolation(err)) {
@@ -464,16 +476,15 @@ router.openapi(
         message: "cannot change the owner's role; use transfer-ownership instead",
       });
     }
-    const updated = await withAudit(user.id, undefined, async (tx) => {
+    await withAudit(user.id, undefined, async (tx) => {
+      await advanceCampaignProjectionRevision(tx, id);
       const rows = await tx
         .update(campaignMemberships)
         .set({ role: body.role, updatedAt: new Date() })
         .where(and(eq(campaignMemberships.campaignId, id), eq(campaignMemberships.userId, userId)))
         .returning({ id: campaignMemberships.id });
-      if (rows.length > 0) await advanceCampaignProjectionRevision(tx, id);
-      return rows;
+      if (rows.length === 0) throw new HTTPException(404, { message: 'membership not found' });
     });
-    if (updated.length === 0) throw new HTTPException(404, { message: 'membership not found' });
     const members = await loadMembers(campaign.id);
     return c.json(campaignToOut(campaign, members), 200);
   },
@@ -603,6 +614,7 @@ router.openapi(
     const refreshed = await db.select().from(campaigns).where(eq(campaigns.id, id)); // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
     const updated = refreshed[0];
     if (!updated) throw new HTTPException(500, { message: 'campaign vanished' });
+    await publishLibraryInvalidation(id, true);
     const members = await loadMembers(id);
     return c.json(campaignToOut(updated, members), 200);
   },

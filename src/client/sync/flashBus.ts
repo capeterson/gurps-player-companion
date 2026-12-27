@@ -17,6 +17,8 @@
 export interface FlashEvent {
   key: string;
   reason: string;
+  /** Correlates explicit-save rollback with the submitted draft, not a later edit. */
+  operationId?: string | undefined;
   /** Animate a local gesture failure without reverting another input’s draft. */
   visualOnly?: boolean;
 }

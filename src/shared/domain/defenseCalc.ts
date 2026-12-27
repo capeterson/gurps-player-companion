@@ -12,7 +12,7 @@
 import type { CharacterDetail } from '../schemas/character.ts';
 import type { WeaponData } from '../schemas/inventory.ts';
 import { type ArmorFacing, resolveArmorDb } from './armorDr.ts';
-import { type AllOutDefenseOption, characterCombatAdjustments } from './combatAdjustments.ts';
+import { type DefenseUse, characterCombatAdjustments } from './combatAdjustments.ts';
 import { type AvailabilityItem, availableEquipment } from './inventoryAvailability.ts';
 import { magicalDefenseBonus } from './inventoryDefenseBonus.ts';
 
@@ -23,10 +23,11 @@ export function effectiveDodge(dodge: number, encumbrancePenalty: number): numbe
 
 /** The same defense score and DB sources for live rolls and equipment previews. */
 export function resolveDodge(
-  character: Pick<CharacterDetail, 'derived' | 'combat' | 'inventory' | 'encumbrance'>,
+  character: Pick<CharacterDetail, 'derived' | 'combat' | 'inventory' | 'encumbrance'> &
+    Partial<Pick<CharacterDetail, 'houseRules'>>,
   hitLocation: string,
   facing?: ArmorFacing,
-  option: AllOutDefenseOption = null,
+  use?: DefenseUse,
 ) {
   const state = characterCombatAdjustments(character);
   const shield = pickShield(character.inventory, facing);
@@ -35,7 +36,7 @@ export function resolveDodge(
   const magicalDb = magicalDefenseBonus(character.inventory);
   const db = shieldDb + (armorDbSource?.db ?? 0) + magicalDb;
   const dodgeBeforeDb = effectiveDodge(character.derived.dodge, character.encumbrance.dodgePenalty);
-  const dodge = state.defense('dodge', dodgeBeforeDb, option, db);
+  const dodge = state.defense('dodge', dodgeBeforeDb, db, use);
   return { state, shield, shieldDb, armorDbSource, magicalDb, db, dodgeBeforeDb, dodge };
 }
 

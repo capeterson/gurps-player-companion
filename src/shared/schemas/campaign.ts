@@ -1,10 +1,26 @@
-import { z } from 'zod';
+import { z } from '@hono/zod-openapi';
 import { MANA_LEVELS } from '../constants/magic.ts';
+import { combatOptionCitation, combatOptionKeys } from '../domain/combatOptions.ts';
 import { email } from './auth.ts';
 import { isoTimestamp, patchOf, revision, timestamps, uuid } from './common.ts';
 
 export const houseRuleSet = z.enum(['none', 'j_talisar', 'custom']);
 export type HouseRuleSet = z.infer<typeof houseRuleSet>;
+
+export const campaignCombatOptions = z
+  .partialRecord(z.enum(combatOptionKeys), z.enum(['revised', 'martial_arts']))
+  .superRefine((options, ctx) => {
+    for (const key of combatOptionKeys) {
+      const source = options[key];
+      if (source !== undefined && !combatOptionCitation(key, source))
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: 'This source does not offer that combat option.',
+        });
+    }
+  })
+  .openapi('CampaignCombatOptions');
 
 /**
  * Campaign house rules. Omitted legacy settings use the campaign defaults.
@@ -14,6 +30,8 @@ export type HouseRuleSet = z.infer<typeof houseRuleSet>;
 export const campaignHouseRules = z
   .object({
     ruleSet: houseRuleSet.default('custom'),
+    /** Published options are independent of any house-rule preset. Omitted options are off. */
+    combatOptions: campaignCombatOptions.optional(),
     /** B269: omission follows the selected ruleset; explicit false is retained. */
     convertDamageAddsToDice: z.boolean().optional(),
     /** Shared campaign inventory: omission follows the selected ruleset (on for J Talisar). */
@@ -122,6 +140,7 @@ export const campaignCreate = z.object({
 
 export const campaignUpdate = patchOf(campaignCreate).extend({
   coverAssetId: uuid.nullable().optional(),
+  expectedRevision: revision.optional(),
 });
 
 export const addMemberRequest = z.object({

@@ -29,7 +29,7 @@ export function useDualWeapon(): DualWeaponContextValue {
 
 /**
  * Turn-local Dual-Weapon Attack choice shared by the Attacks and Defenses
- * cards. Like the All-Out Defense option it is not persisted, and a new
+ * cards. These selected attack rows are not persisted, and a new
  * character or maneuver ends it.
  */
 export function DualWeaponProvider({

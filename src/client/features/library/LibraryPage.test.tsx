@@ -1,10 +1,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { campaignHouseRules } from '../../../shared/schemas/campaign.ts';
 import { getLocalDb } from '../../db/dexie.ts';
 import { api } from '../../lib/api.ts';
 import { flashBus } from '../../sync/flashBus.ts';
 import {
   BASIC,
+  CAMPAIGN,
   FEAR,
   LOCKS,
   MARTIAL,
@@ -14,6 +16,7 @@ import {
   choose,
   item,
   line,
+  maneuver,
   openLibrary,
   seed,
   skill,
@@ -115,6 +118,51 @@ it('counts the entries of each sourcebook and follows local changes', async () =
   expect(await row('Basic Set')).toHaveTextContent('Basic SetB1 entry');
   await getLocalDb().campaignLibrarySkills.update(LOCKS, { sourceId: BASIC });
   await waitFor(async () => expect(await row('Basic Set')).toHaveTextContent('2 entries'));
+});
+
+it('finds a source-linked maneuver and distinguishes rules from guidance in its printed entry', async () => {
+  await seed();
+  const id = '0193b3c0-f1f0-7000-8000-00000000f020';
+  await getLocalDb().campaignLibraryManeuvers.put(
+    maneuver(id, {
+      name: 'Lantern Guard',
+      sourceId: BASIC,
+      sourceLocator: '71',
+      status: 'reference_only',
+      mechanics: { movement: { allowance: 'step' }, defense: { unavailable: ['parry'] } },
+      eligibility: 'Carry a lit lantern.',
+    }),
+  );
+  openLibrary('/?section=sources');
+  expect(await row('Basic Set')).toHaveTextContent('2 entries');
+  fireEvent.click(screen.getByRole('button', { name: /^Maneuvers/ }));
+  const entryRow = await row('Lantern Guard');
+  expect(entryRow).toHaveTextContent('Lantern GuardStep');
+  fireEvent.click(within(entryRow).getByRole('button', { name: 'Lantern Guard' }));
+  const entry = await screen.findByRole('article', { name: 'Lantern Guard' });
+  expect(within(entry).getByRole('button', { name: 'No Parry' })).toBeVisible();
+  expect(within(entry).getByText('Carry a lit lantern.')).toBeVisible();
+  expect(within(entry).getByText('Reference only')).toBeVisible();
+  expect(within(entry).queryByRole('button', { name: 'Carry a lit lantern.' })).toBeNull();
+});
+
+it('opens the read-only Standard catalog by link and only lists enabled optional maneuvers', async () => {
+  await seed();
+  openLibrary('/?section=maneuvers&open=standard:all_out_defense');
+  const standard = await screen.findByRole('article', { name: 'All-Out Defense' });
+  expect(within(standard).queryByRole('button', { name: /^Edit/ })).toBeNull();
+  expect(within(standard).queryByRole('button', { name: /^More for/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Maneuvers' }));
+  const group = await screen.findByRole('region', { name: 'Standard' });
+  expect(within(group).getByRole('button', { name: 'All-Out Defense' })).toBeVisible();
+  expect(within(group).queryByRole('button', { name: 'Committed Attack' })).toBeNull();
+  await getLocalDb().campaigns.update(CAMPAIGN, {
+    houseRules: campaignHouseRules.parse({ combatOptions: { committed_attack: 'martial_arts' } }),
+  });
+  const committed = await within(group).findByRole('button', { name: 'Committed Attack' });
+  fireEvent.click(committed);
+  const optional = await screen.findByRole('article', { name: 'Committed Attack' });
+  expect(within(optional).getByText(/MA99–100/)).toBeVisible();
 });
 
 it('opens a name as printed lines and rendered prose, and leads to the rules it names', async () => {

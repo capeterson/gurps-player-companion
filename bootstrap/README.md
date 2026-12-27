@@ -52,7 +52,7 @@ awarded in the existing sessions), leaving only the recent award unspent, within
 | Sable | Tideglass attunement 2, six spells, Reedmarsh Cant, fire-treated quilt under a mantle with two competing Warden's Stitches, head/hand armor, TL3 marsh distilling and care, four original spells, enchanted nested distiller roll, an active ward, and a partly charged focus |
 | Orin | Fogward Shoalborn race variant with a race-only Current Riding projection, Low Haft Sweep, quilt under a front-only apron with corrosion-specific DR, head/hand armor, signal skill bonuses from trait and equipped beads, TL3 winchcraft, tools and externally stashed spare parts |
 | Inventory | Quantities, equipped/worn distinctions, external storage, and three-level nesting: trail pack → oilskin pouch → compass/chart; satchel → medical kit → bandages |
-| Campaign library | 30 traits, 48 skills, 26 items, 16 spells with prerequisite chains, seven techniques, three styles, five languages, three races (Shoalborn with a Fogward variant, Selkie-blooded with a Seal form, the Tide-touched lens), four standalone modifiers, mechanical enchantments, active effects and sourcebooks; portable YAML v15 with saved library links and owned mechanics on the sheets |
+| Campaign library | 30 traits, 48 skills, 26 items, 16 spells with prerequisite chains, seven techniques, three styles, five languages, three races (Shoalborn with a Fogward variant, Selkie-blooded with a Seal form, the Tide-touched lens), four standalone modifiers, two original maneuver entries, mechanical enchantments, active effects and sourcebooks; portable YAML v16 with saved library links and owned mechanics on the sheets |
 | Adventure log | Five shared entries for sessions 0–4 and three private entries per character for sessions 0, 3 and 4; distinct personal clues, locations, Markdown paragraphs/lists/table/quote examples, and the original six-point XP award total |
 | Encounter | Six PCs, a wounded raider, a hidden captive, turn order, and a three-round effect with maintenance cost; the encounter effect is a tracker reminder, not a linked sheet bonus |
 | History and sync | Real API writes from seven actors, audited changes, positive revisions, and owned mechanics for offline character use |
@@ -79,6 +79,14 @@ the finished campaign leaves **Enable active effects** off. Its construction
 briefly opts in to use the normal guarded write APIs, then disables the experiment
 before publishing the completed fixture. Reruns preserve an owner’s later choice.
 The owner can enable the experiment to exercise the sheet’s management tools.
+
+The standard maneuvers come from Sunbolt’s published catalog, not copied
+campaign entries. Fresh demos and guest previews opt into All-Out Concentrate
+(B575) and Feint’s Defensive Feint variant (MA101), leaving other published
+options off. **Lantern Guard** is an original maneuver: take a Step, make no
+attack, and give up Parry until your next maneuver. Dodge, Block and retreat
+follow their usual rules. Confirm that you’re carrying a lit lantern at the
+table. **Crossing Signals** is a library reference, not a selectable maneuver.
 
 ## Incoming attack examples
 
@@ -217,8 +225,11 @@ journal entries and layered combat gear. Equipment revision 3 compares armor,
 weapon modes and descriptions against the public V2 baseline before updating
 each unchanged facet. Quantities, containment, edited readiness, HP/FP, existing
 awards and campaign settings survive. Deleted older definitions/purchases stay
-deleted. A campaign already at revision 2 receives only the equipment enrichment,
-so skills or journals deleted after that refresh stay deleted.
+deleted. A campaign already at revision 2 skips the earlier library and journal
+refresh, so skills or journals deleted since then stay deleted. A revision 5
+campaign receives only missing maneuver entries in revision 6. This refresh
+does not enable the two published options for an existing campaign, change its
+current maneuvers, or replace a campaign entry with the same name or key.
 Missing or ambiguous character matches are skipped and reported rather than
 reconstructed. An edited old private session-4 entry is kept alongside all three
 new authored journals, yielding four private entries for that character; an

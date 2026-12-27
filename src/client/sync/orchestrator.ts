@@ -5,6 +5,7 @@ import {
 } from '../../shared/schemas/activeEffects.ts';
 import { localInventoryPromotionUndo } from '../../shared/schemas/inventory.ts';
 import { type InventorySwitchState, equipmentSwitch } from '../../shared/schemas/loadout.ts';
+import type { ManeuverIntent } from '../../shared/schemas/maneuver.ts';
 import { characterRace } from '../../shared/schemas/race.ts';
 import { HUMAN_RACE } from '../../shared/schemas/race.ts';
 import { drainOneImage, mediaLookupFailures, warmMediaManifests } from './mediaUploads.ts';
@@ -85,8 +86,30 @@ import {
   campaignTransferStores,
   localCampaignReferenceUndo,
   mergeCampaignTransferUndo,
+  rebaseLocalManeuverAssignment,
   restoreLocalCampaignReferences,
 } from './localCampaignTransfer.ts';
+import {
+  MANEUVER_ACCESS_LOST,
+  MANEUVER_DEFINITION_CHANGED,
+  MANEUVER_FIELD,
+  MANEUVER_PREDECESSOR_CHANGED,
+  MANEUVER_SCOPE_CHANGED,
+  type ManeuverProjection,
+  acknowledgeManeuverDefinition,
+  activeManeuverPatches,
+  clearManeuversForCharacter,
+  emptyManeuver,
+  isManeuverPatch,
+  maneuverDefinitionId,
+  maneuverProjection,
+  maneuverScope,
+  redactManeuverDefinitions,
+  sameManeuverScope,
+  sameManeuverValue,
+  selectionScope,
+  withheldManeuver,
+} from './localManeuvers.ts';
 import { characterIdsToMinimize } from './minimalViewSweep.ts';
 import {
   backoffMs,
@@ -169,6 +192,7 @@ const PULL_LOG_METADATA_FIELDS = new Set([
   'createdAt',
   'updatedAt',
   'revision',
+  'maneuverAssignment',
 ]);
 
 /**
@@ -243,10 +267,12 @@ export function fieldValuesEqual(serverVal: unknown, storedVal: unknown): boolea
  */
 function pullLogEntry(
   change: SyncCursorChange,
-  before: Record<string, unknown> | undefined,
-  after: Record<string, unknown> | undefined,
+  previousRow: Record<string, unknown> | undefined,
+  currentRow: Record<string, unknown> | undefined,
 ): NewSyncLogEntry {
-  const characterRow = after ?? before;
+  const characterRow = currentRow ?? previousRow;
+  const before = maneuverDiagnosticRow(change.entityClass, previousRow);
+  const after = maneuverDiagnosticRow(change.entityClass, currentRow);
   // Character children are parented by their character, library rows and
   // group gear by their campaign (so a campaign's journal rows can be
   // redacted together).
@@ -271,7 +297,8 @@ function pullLogEntry(
     entityId: change.entityId,
     parentId,
     command: change.command,
-    entityName: syncEntityName(characterRow),
+    entityName:
+      change.entityClass === 'campaign_library_maneuver' ? undefined : syncEntityName(characterRow),
     details: { revision: change.revision, appliedFields: changedFields },
   };
 
@@ -531,6 +558,18 @@ class SyncOrchestrator {
     let appliedAnything = false;
     let lastAccessible: SyncCursorResponse['accessible'];
     try {
+      const db = getLocalDb();
+      const awaiting = await db.outbox
+        .filter((op) => op.localManeuver?.awaitingBaseline === true)
+        .sortBy('enqueuedAt');
+      const absentCombatRows = new Map<string, string>();
+      for (const op of awaiting) {
+        if (!absentCombatRows.has(op.entityId)) absentCombatRows.set(op.entityId, op.clientOpId);
+      }
+      // A retry starts the complete combat read again if an interrupted
+      // backfill never proved a row absent for a held declaration.
+      let followingCombatBackfill = absentCombatRows.size > 0;
+      if (followingCombatBackfill) await db.syncCursors.delete('character_combat');
       let hasMore = true;
       while (hasMore) {
         const cursors = await this.readCursors();
@@ -558,6 +597,12 @@ class SyncOrchestrator {
         // older rows are fetched with the new permission.
         const promotedToOwner = await this.hasNewlyOwnedCampaign(res.changes);
         await this.applyCursorResponse(res);
+        if (followingCombatBackfill) {
+          for (const change of res.changes ?? []) {
+            if (change.entityClass === 'character_combat') absentCombatRows.delete(change.entityId);
+          }
+          followingCombatBackfill = res.hasMore?.character_combat === true;
+        }
         if (promotedToOwner) {
           await getLocalDb().syncCursors.bulkDelete([...LIBRARY_ENTITY_CLASSES]);
           return await this.pullInner(force, generation);
@@ -594,6 +639,7 @@ class SyncOrchestrator {
       // page is the only signal. Absent on old servers -> no-op.
       await this.pruneInaccessibleLocally(lastAccessible);
       if (!this.sessionIsCurrent(generation)) return false;
+      await this.releaseAbsentManeuverBaselines(absentCombatRows, lastAccessible);
       await rememberSuccessfulSync(() => this.sessionIsCurrent(generation));
       if (!this.sessionIsCurrent(generation)) return false;
       this.fireCycleDone();
@@ -807,12 +853,14 @@ class SyncOrchestrator {
         // on the superseding-edit path it keeps the user's newer value
         // instead -- claiming it went back to the old server value would
         // contradict what the field visibly shows.
-        previousValue: preservedNewerEdit
-          ? snapshotValue(restoredValue)
-          : op.command === 'delete'
-            ? undefined
-            : snapshotValue(op.attemptedValue),
-        newValue: snapshotValue(restoredValue),
+        previousValue: privateManeuverValues(op)
+          ? undefined
+          : preservedNewerEdit
+            ? snapshotValue(restoredValue)
+            : op.command === 'delete'
+              ? undefined
+              : snapshotValue(op.attemptedValue),
+        newValue: privateManeuverValues(op) ? undefined : snapshotValue(restoredValue),
       });
       if (isGroupGearTransfer(op)) {
         for (const key of rollbackFlashKeys(op))
@@ -821,6 +869,7 @@ class SyncOrchestrator {
         flashBus.emit({
           key: op.flashKey ?? makeFlashKey(op.entityClass, op.entityId, op.fieldPath),
           reason: 'Local change reverted by user',
+          ...(isManeuverPatch(op) ? { operationId: op.clientOpId } : {}),
         });
       } else if (
         (isCampaignContentClass(op.entityClass) ||
@@ -1024,6 +1073,7 @@ class SyncOrchestrator {
       // a deadline crossing between those reads could look neither drainable
       // nor future and fall through to the five-second safety poll.
       const schedulingNow = Date.now() + (manual ? MANUAL_RETRY_WINDOW_MS : 0);
+      await this.rejectBrokenManeuverDependencies();
       const ops = await claimDrainableOps(DRAIN_BATCH_SIZE, schedulingNow);
       if (ops.length === 0) {
         const delayedBy = await nextOutboxAttemptDelay(schedulingNow);
@@ -1071,7 +1121,7 @@ class SyncOrchestrator {
             nextEarliestAttemptAt: new Date(Date.now() + backoffMs(next)).toISOString(),
             deliveryUncertain: true,
             serverReason: err instanceof Error ? err.message : 'network error',
-            lastError: errorDetails(err),
+            lastError: privateManeuverValues(op) ? undefined : errorDetails(err),
           });
         }
         if (!this.sessionIsCurrent(generation)) return;
@@ -1093,7 +1143,7 @@ class SyncOrchestrator {
               request: operationRequest(op),
               reason: failureReason(err, 'Upload will retry'),
               details: snapshotValue({
-                error: errorDetails(err),
+                error: privateManeuverValues(op) ? undefined : errorDetails(err),
                 attemptCount: op.attemptCount + 1,
               }),
             })),
@@ -1140,6 +1190,58 @@ class SyncOrchestrator {
     });
   }
 
+  private async rejectBrokenManeuverDependencies(): Promise<void> {
+    const db = getLocalDb();
+    const unsettled = await db.outbox
+      .where('status')
+      .anyOf(['pending', 'transient_retry', 'in_flight'])
+      .filter(
+        (op) =>
+          isManeuverPatch(op) ||
+          op.entityClass === 'campaign_library_maneuver' ||
+          (op.entityClass === 'character' && op.fieldPath === 'campaignId'),
+      )
+      .sortBy('enqueuedAt');
+    const ids = new Set(unsettled.map((op) => op.clientOpId));
+    const transfers = new Set(
+      unsettled.filter((op) => op.entityClass === 'character').map((op) => op.entityId),
+    );
+    for (const op of unsettled) {
+      const local = op.localManeuver;
+      if (!local) {
+        // A pre-upgrade bare-text patch has no assignment witness. It
+        // cannot be delivered on the far side of a still-unsettled move.
+        if (isManeuverPatch(op) && transfers.has(op.entityId)) {
+          await db.transaction('rw', [db.outbox, db.characterCombat], async () => {
+            await db.outbox.delete(op.clientOpId);
+            const next = (await activeManeuverPatches(op.entityId)).find(
+              (candidate) => candidate.localManeuver,
+            );
+            if (next) await this.setManeuverBaseline(next, emptyManeuver, undefined);
+            else await db.characterCombat.update(op.entityId, emptyManeuver);
+          });
+        }
+        continue;
+      }
+      const character = await db.characters.get(op.entityId);
+      const reason =
+        !character || character.accessRevoked || character.minimalViewMasked
+          ? MANEUVER_ACCESS_LOST
+          : !sameManeuverScope(local.scope, maneuverScope(character))
+            ? MANEUVER_SCOPE_CHANGED
+            : (local.failure ??
+              (local.definition?.remaining.some((id) => !ids.has(id))
+                ? MANEUVER_DEFINITION_CHANGED
+                : undefined));
+      if (reason)
+        await this.rollbackLocally(op, {
+          clientOpId: op.clientOpId,
+          status: reason === MANEUVER_ACCESS_LOST ? 'unauthorized' : 'rejected',
+          reason,
+        });
+    }
+  }
+
   private async applyOutcomes(ops: OutboxEntry[], outcomes: OperationOutcome[]): Promise<void> {
     const db = getLocalDb();
     const byOpId = new Map(outcomes.map((o) => [o.clientOpId, o]));
@@ -1147,7 +1249,12 @@ class SyncOrchestrator {
     // other outcome is handled so per-op ordering is unchanged.
     let appliedRun: { op: OutboxEntry; outcome: OperationOutcome }[] = [];
     for (const op of ops) {
-      const outcome = byOpId.get(op.clientOpId);
+      if (isManeuverPatch(op) && !(await db.outbox.get(op.clientOpId))) continue;
+      const rawOutcome = byOpId.get(op.clientOpId);
+      const outcome =
+        rawOutcome?.status === 'unauthorized' && isManeuverPatch(op)
+          ? { ...rawOutcome, reason: MANEUVER_ACCESS_LOST }
+          : rawOutcome;
       if (!outcome || outcome.status !== 'applied') {
         await this.settleApplied(appliedRun);
         appliedRun = [];
@@ -1171,7 +1278,7 @@ class SyncOrchestrator {
             details: snapshotValue({
               serverReason: 'no outcome returned',
               attemptCount: next,
-              response: outcomes,
+              response: outcomes.map(({ clientOpId, status }) => ({ clientOpId, status })),
             }),
           });
         }
@@ -1180,7 +1287,7 @@ class SyncOrchestrator {
           nextEarliestAttemptAt: new Date(Date.now() + backoffMs(next)).toISOString(),
           deliveryUncertain: true,
           serverReason: 'no outcome returned',
-          lastError: { reason: 'no outcome returned', response: outcomes },
+          lastError: { reason: 'no outcome returned' },
         });
         continue;
       }
@@ -1196,6 +1303,11 @@ class SyncOrchestrator {
           await this.rollbackLocally(op, outcome);
           break;
         case 'stale_base': {
+          if (op.localManeuver) {
+            if (!(await this.requeueStaleManeuver(op, outcome)))
+              await this.rollbackLocally(op, outcome);
+            break;
+          }
           // For patch ops: if the server returned the current entity, re-enqueue
           // with the updated revision rather than rolling back. This avoids error
           // toasts when patchMany enqueues multiple fields with the same snapshot
@@ -1235,10 +1347,20 @@ class SyncOrchestrator {
             if (newRevision !== undefined && fieldUnchanged) {
               const fieldPath = op.fieldPath;
               await db.transaction('rw', ALL_STORE_NAMES, async () => {
+                const stored = await db.outbox.get(op.clientOpId);
                 const transferUndo = mergeCampaignTransferUndo(
-                  (await db.outbox.get(op.clientOpId))?.localCampaignTransferUndo,
+                  stored?.localCampaignTransferUndo,
                   op.localCampaignTransferUndo,
                 );
+                const assignment = stored?.localManeuverAssignment ?? op.localManeuverAssignment;
+                const campaignAssignmentBase =
+                  op.entityClass === 'character' && fieldPath === 'campaignId'
+                    ? typeof entity.maneuverAssignment === 'number'
+                      ? entity.maneuverAssignment
+                      : ((entity[fieldPath] === op.attemptedValue
+                          ? assignment?.after
+                          : assignment?.before) ?? 0)
+                    : undefined;
 
                 await this.stampRevision(op.entityClass, op.entityId, newRevision);
                 const laterRace =
@@ -1257,6 +1379,7 @@ class SyncOrchestrator {
                 if (
                   (op.entityClass === 'character' && (fieldPath === 'race' || laterRace)) ||
                   compositionPatch(op) ||
+                  op.entityClass === 'campaign_library_maneuver' ||
                   (await this.plannedOnBySwitch(op))
                 ) {
                   // These fields form a causal sequence: adoption resolves against the
@@ -1271,6 +1394,12 @@ class SyncOrchestrator {
                     nextEarliestAttemptAt: undefined,
                     localCampaignTransferUndo: transferUndo,
                   });
+                  if (campaignAssignmentBase !== undefined)
+                    await this.rebaseQueuedCampaignAssignments(
+                      op.entityId,
+                      entity[fieldPath],
+                      campaignAssignmentBase,
+                    );
                   await appendSyncLog({
                     direction: 'push',
                     result: 'requeued',
@@ -1326,6 +1455,7 @@ class SyncOrchestrator {
                     batchId: op.batchId,
                     localCampaignTransferUndo: transferUndo,
                     preserveCampaignCreateDependencies: true,
+                    campaignAssignmentBase,
                   });
                 } else {
                   // Refresh the superseding op so Guard 1 passes on its next
@@ -1343,6 +1473,12 @@ class SyncOrchestrator {
                     mergeCampaignTransferUndo(transferUndo, newerPending.localCampaignTransferUndo),
                     newerPending.attemptedValue,
                   );
+                  if (campaignAssignmentBase !== undefined)
+                    await this.rebaseQueuedCampaignAssignments(
+                      op.entityId,
+                      entity[fieldPath],
+                      campaignAssignmentBase,
+                    );
                 }
               });
               break;
@@ -1385,7 +1521,7 @@ class SyncOrchestrator {
             nextEarliestAttemptAt: new Date(Date.now() + backoffMs(next)).toISOString(),
             deliveryUncertain: false,
             serverReason: outcome.reason,
-            lastError: outcome,
+            lastError: maneuverDiagnosticOutcome(op, outcome),
           });
           break;
         }
@@ -1416,12 +1552,14 @@ class SyncOrchestrator {
           async ({ op }) =>
             [
               op.clientOpId,
-              (op.fieldPath === 'name' && typeof op.attemptedValue === 'string'
-                ? op.attemptedValue.slice(0, 200)
-                : undefined) ??
-                syncEntityName(asRow(op.attemptedValue)) ??
-                syncEntityName(await this.readLocalEntity(op.entityClass, op.entityId)) ??
-                syncEntityName(asRow(op.prevValue)),
+              privateManeuverValues(op)
+                ? undefined
+                : ((op.fieldPath === 'name' && typeof op.attemptedValue === 'string'
+                    ? op.attemptedValue.slice(0, 200)
+                    : undefined) ??
+                  syncEntityName(asRow(op.attemptedValue)) ??
+                  syncEntityName(await this.readLocalEntity(op.entityClass, op.entityId)) ??
+                  syncEntityName(asRow(op.prevValue))),
             ] as const,
         ),
       ),
@@ -1430,6 +1568,34 @@ class SyncOrchestrator {
     await db.transaction('rw', ALL_STORE_NAMES, async () => {
       if (!this.sessionIsCurrent(generation)) return;
       for (const { op, outcome } of run) {
+        if (isManeuverPatch(op) && !(await db.outbox.get(op.clientOpId))) continue;
+        if (op.entityClass === 'campaign_library_maneuver' && op.command !== 'delete') {
+          await acknowledgeManeuverDefinition(op, outcome.latestEntity, outcome.newRevision);
+        }
+        if (isManeuverPatch(op)) {
+          const latest = asRecord(outcome.latestEntity);
+          const projection = latest
+            ? await this.incomingManeuverProjection(latest, await db.characters.get(op.entityId))
+            : (op.localManeuver?.projection ?? {
+                ...emptyManeuver,
+                maneuver: typeof op.attemptedValue === 'string' ? op.attemptedValue : null,
+              });
+          const successor = (await activeManeuverPatches(op.entityId)).find(
+            (next) => next.enqueuedAt > op.enqueuedAt,
+          );
+          if (successor) {
+            await this.setManeuverBaseline(successor, projection, outcome.newRevision);
+          } else if (latest) {
+            await db.outbox.delete(op.clientOpId);
+            await this.applyServerRow(op.entityClass, latest, { ignoreOutboxConflict: false });
+          }
+        }
+        if (
+          op.localManeuverAssignment &&
+          op.localManeuverAssignment.before === op.localManeuverAssignment.after
+        ) {
+          await db.syncCursors.delete('character_combat');
+        }
         if (op.localMediaUploadId) await db.mediaUploads.delete(op.localMediaUploadId);
         if (op.fieldPath === 'portraitAssetId' || op.fieldPath === 'coverAssetId')
           await db.mediaUploads
@@ -1462,7 +1628,7 @@ class SyncOrchestrator {
         entityName: names.get(op.clientOpId),
         previousValue: snapshotValue(focusedOperation(op).previousValue),
         newValue: snapshotValue(focusedOperation(op).newValue),
-        details: snapshotValue(outcome),
+        details: snapshotValue(maneuverDiagnosticOutcome(op, outcome)),
       })),
     );
   }
@@ -1479,6 +1645,7 @@ class SyncOrchestrator {
     // Earlier outcomes in a batch can repair this operation's baseline
     // while retaining its intent (for example nested container deletions).
     const op = (await getLocalDb().outbox.get(originalOp.clientOpId)) ?? originalOp;
+    if (isManeuverPatch(op)) return this.revertManeuver(op, outcome);
     if (isEquipmentSwitchOp(op)) {
       await this.revertEquipmentSwitch(op);
       return undefined;
@@ -1543,6 +1710,14 @@ class SyncOrchestrator {
             transferUndo,
             newer ? newer.attemptedValue : restored,
           );
+        if (op.localManeuverAssignment) {
+          const assignment =
+            typeof latest?.maneuverAssignment === 'number'
+              ? latest.maneuverAssignment
+              : op.localManeuverAssignment.before;
+          await this.rebaseQueuedCampaignAssignments(op.entityId, restored, assignment);
+          await db.syncCursors.delete('character_combat');
+        }
         return newer ? { preservedValue: newer.attemptedValue } : undefined;
       });
     }
@@ -1560,6 +1735,192 @@ class SyncOrchestrator {
       await this.reinsertLocal(op.entityClass, op.prevValue);
     }
     return undefined;
+  }
+
+  /** Reproject queued moves over the server's actual campaign and generation. */
+  private async rebaseQueuedCampaignAssignments(
+    characterId: string,
+    confirmedCampaign: unknown,
+    confirmedAssignment: number,
+  ): Promise<void> {
+    const db = getLocalDb();
+    const moves = await db.outbox
+      .where('entityId')
+      .equals(characterId)
+      .filter(
+        (op) =>
+          op.entityClass === 'character' && op.fieldPath === 'campaignId' && unsettledPatch(op),
+      )
+      .sortBy('enqueuedAt');
+    let campaign = confirmedCampaign;
+    let assignment = confirmedAssignment;
+    for (const move of moves) {
+      const after = assignment + Number(move.attemptedValue !== campaign);
+      await db.outbox.update(move.clientOpId, {
+        localManeuverAssignment: { before: assignment, after },
+      });
+      campaign = move.attemptedValue;
+      assignment = after;
+    }
+    const character = await db.characters.get(characterId);
+    if (character) await rebaseLocalManeuverAssignment(character, assignment);
+  }
+
+  /** A causal field patch retries in place without replacing later declarations. */
+  private async requeueStaleManeuver(op: OutboxEntry, outcome: OperationOutcome): Promise<boolean> {
+    const db = getLocalDb();
+    const latest = asRecord(outcome.latestEntity);
+    if (!latest || typeof latest.revision !== 'number') return false;
+    const revision = latest.revision;
+    return db.transaction('rw', ALL_STORE_NAMES, async () => {
+      const current = await db.outbox.get(op.clientOpId);
+      const character = await db.characters.get(op.entityId);
+      if (
+        !current?.localManeuver ||
+        !character ||
+        !sameManeuverScope(current.localManeuver.scope, maneuverScope(character))
+      )
+        return false;
+      const baseline = await this.incomingManeuverProjection(latest, character);
+      if (!sameManeuverValue(baseline, current.prevValue)) return false;
+      await db.outbox.update(op.clientOpId, {
+        baseRevision: revision,
+        status: 'pending',
+        deliveryUncertain: false,
+        nextEarliestAttemptAt: undefined,
+      });
+      await this.applyServerRow(op.entityClass, latest, { ignoreOutboxConflict: false });
+      return true;
+    });
+  }
+
+  private async setManeuverBaseline(
+    successor: OutboxEntry,
+    previous: ManeuverProjection,
+    revision: number | null | undefined,
+  ): Promise<void> {
+    const db = getLocalDb();
+    const local = successor.localManeuver;
+    if (!local) {
+      await db.outbox.update(successor.clientOpId, {
+        prevValue: previous.maneuver,
+        baseRevision: revision ?? undefined,
+      });
+      return;
+    }
+    const intent = successor.attemptedValue as ManeuverIntent;
+    const previousId = previous.maneuverSelection?.declarationId ?? null;
+    const invalidWait = intent.kind === 'trigger_wait' && intent.previousId !== previousId;
+    await db.outbox.update(successor.clientOpId, {
+      prevValue: previous,
+      ...(revision === undefined ? {} : { baseRevision: revision ?? undefined }),
+      localManeuver: {
+        ...local,
+        observed: undefined,
+        awaitingBaseline: undefined,
+        ...(invalidWait ? { failure: MANEUVER_PREDECESSOR_CHANGED } : {}),
+      },
+      ...(!invalidWait ? { attemptedValue: { ...intent, previousId } } : {}),
+    });
+  }
+
+  private async releaseAbsentManeuverBaselines(
+    candidates: ReadonlyMap<string, string>,
+    accessible: SyncCursorResponse['accessible'],
+  ): Promise<void> {
+    if (!candidates.size || !accessible) return;
+    const db = getLocalDb();
+    const readable = new Set(accessible.characterIds);
+    await db.transaction('rw', [db.outbox, db.characters], async () => {
+      for (const [characterId, opId] of candidates) {
+        if (!readable.has(characterId)) continue;
+        const character = await db.characters.get(characterId);
+        if (!character || character.accessRevoked || character.minimalViewMasked) continue;
+        const first = (await activeManeuverPatches(characterId))[0];
+        const local = first?.localManeuver;
+        if (
+          first?.clientOpId === opId &&
+          local?.awaitingBaseline &&
+          sameManeuverScope(local.scope, maneuverScope(character))
+        ) {
+          // A complete from-zero class read omitted this readable character:
+          // the row is absent, rather than a hidden projection or an unknown base.
+          await this.setManeuverBaseline(first, emptyManeuver, null);
+        }
+      }
+    });
+  }
+
+  private async revertManeuver(
+    op: OutboxEntry,
+    outcome: OperationOutcome,
+  ): Promise<{ preservedValue: unknown } | undefined> {
+    const db = getLocalDb();
+    return db.transaction('rw', ALL_STORE_NAMES, async () => {
+      if (!(await db.outbox.get(op.clientOpId))) return undefined;
+      if (outcome.status === 'unauthorized') {
+        await clearManeuversForCharacter(op.entityId, undefined, withheldManeuver);
+        await db.syncCursors.delete('character_combat');
+        return undefined;
+      }
+      const character = await db.characters.get(op.entityId);
+      const sameScope =
+        !!character &&
+        !character.accessRevoked &&
+        !character.minimalViewMasked &&
+        (!op.localManeuver || sameManeuverScope(op.localManeuver.scope, maneuverScope(character)));
+      await db.outbox.delete(op.clientOpId);
+      if (!sameScope) return undefined;
+      const newer = (await activeManeuverPatches(op.entityId)).find(
+        (candidate) => candidate.enqueuedAt > op.enqueuedAt,
+      );
+      const latest = asRecord(outcome.latestEntity);
+      const observed = op.localManeuver?.observed;
+      const latestRevision = typeof latest?.revision === 'number' ? latest.revision : undefined;
+      const unavailableDefinition = outcome.maneuverFailure === 'definition_unavailable';
+      const useObserved =
+        !unavailableDefinition &&
+        observed &&
+        (latestRevision === undefined || observed.revision > latestRevision);
+      let projection = emptyManeuver;
+      if (useObserved) projection = observed.projection;
+      else if (latest) projection = await this.incomingManeuverProjection(latest, character);
+      else if (!unavailableDefinition) {
+        projection = op.localManeuver
+          ? maneuverProjection(asRecord(op.prevValue))
+          : {
+              ...emptyManeuver,
+              maneuver: typeof op.prevValue === 'string' ? op.prevValue : null,
+            };
+      }
+      if (newer) {
+        if (
+          op.localManeuver?.awaitingBaseline &&
+          newer.localManeuver &&
+          !latest &&
+          !useObserved &&
+          !unavailableDefinition
+        ) {
+          await db.outbox.update(newer.clientOpId, {
+            prevValue: withheldManeuver,
+            localManeuver: { ...newer.localManeuver, awaitingBaseline: true },
+          });
+        } else {
+          await this.setManeuverBaseline(
+            newer,
+            projection,
+            useObserved ? observed.revision : latestRevision,
+          );
+        }
+      }
+      if (latest && !useObserved)
+        await this.applyServerRow(op.entityClass, latest, { ignoreOutboxConflict: false });
+      else if (!newer) await db.characterCombat.update(op.entityId, projection);
+      // A predecessor rejection without a row may mean the server independently
+      // changed the declaration. Even an already-consumed cursor then backfills it.
+      if (!latest) await db.syncCursors.delete('character_combat');
+      return newer ? { preservedValue: undefined } : undefined;
+    });
   }
 
   /**
@@ -2078,8 +2439,8 @@ class SyncOrchestrator {
     const db = getLocalDb();
     await db.transaction('rw', ALL_STORE_NAMES, async () => {
       await this.stampRevision(entityClass, op.entityId, newRevision);
-      if (await this.plannedOnBySwitch(op)) {
-        // A loadout switch was planned on this edit: retry it in its place.
+      if (op.entityClass === 'campaign_library_maneuver' || (await this.plannedOnBySwitch(op))) {
+        // Dependents may be pinned to this edit: retry it in its place.
         await db.outbox.update(op.clientOpId, {
           baseRevision: newRevision,
           prevValue: latest,
@@ -2154,7 +2515,8 @@ class SyncOrchestrator {
     const db = getLocalDb();
     // Reconciliation and the durable notice commit together. A storage failure
     // leaves the optimistic row and operation intact for recovery/replay.
-    const { preserved, rec } = await db.transaction('rw', ALL_STORE_NAMES, async () => {
+    const result = await db.transaction('rw', ALL_STORE_NAMES, async () => {
+      if (isManeuverPatch(op) && !(await db.outbox.get(op.clientOpId))) return undefined;
       if (op.fieldPath === 'portraitAssetId' || op.fieldPath === 'coverAssetId')
         await db.mediaUploads
           .filter(
@@ -2163,17 +2525,37 @@ class SyncOrchestrator {
               (u.assetId === op.attemptedValue && u.targetId === op.entityId),
           )
           .modify({ state: 'failed', reason: outcome.reason ?? 'Image attachment rejected' });
+      const unavailableDefinition =
+        outcome.maneuverFailure === 'definition_unavailable' ? maneuverDefinitionId(op) : undefined;
+      let purged: RejectionRecord[] = [];
+      if (unavailableDefinition) {
+        const campaignId = op.localManeuver?.scope.campaignId ?? null;
+        purged = await this.recordManeuverPurges(
+          await redactManeuverDefinitions(new Set([unavailableDefinition]), undefined, op),
+          MANEUVER_DEFINITION_CHANGED,
+        );
+        await db.campaignLibraryManeuvers.delete(unavailableDefinition);
+        await applyLibraryDraftAccess(new Map([[unavailableDefinition, campaignId]]), new Set());
+        await db.syncCursors.bulkDelete(['character_combat', 'campaign_library_maneuver']);
+      }
       const preserved = await this.revertLocal(op, outcome);
       const rec = await this.recordRejection(op, outcome);
       await db.outbox.delete(op.clientOpId);
-      return { preserved, rec };
+      return { preserved, rec, purged };
     });
+    if (!result) return;
+    const { preserved, rec, purged } = result;
     notifyRejection(rec);
+    notifyManeuverPurges(purged);
     syncStateStore.setError(
       `Couldn't sync ${op.humanName ?? op.entityClass} — ${outcome.reason ?? 'sync rejected'}`,
     );
     for (const key of rollbackFlashKeys(op))
-      flashBus.emit({ key, reason: outcome.reason ?? 'sync rejected' });
+      flashBus.emit({
+        key,
+        reason: outcome.reason ?? 'sync rejected',
+        ...(isManeuverPatch(op) ? { operationId: op.clientOpId } : {}),
+      });
     await appendSyncLog({
       direction: 'push',
       result: 'rolled_back',
@@ -2197,7 +2579,7 @@ class SyncOrchestrator {
             newValue: snapshotValue(preserved.preservedValue),
           }
         : rollbackSnapshot(op, outcome)),
-      details: snapshotValue(outcome),
+      details: snapshotValue(maneuverDiagnosticOutcome(op, outcome)),
     });
     await db.outbox.delete(op.clientOpId);
   }
@@ -2214,7 +2596,8 @@ class SyncOrchestrator {
    */
   private async failPermanently(op: OutboxEntry, outcome: OperationOutcome): Promise<void> {
     const db = getLocalDb();
-    const { preserved, rec } = await db.transaction('rw', ALL_STORE_NAMES, async () => {
+    const result = await db.transaction('rw', ALL_STORE_NAMES, async () => {
+      if (isManeuverPatch(op) && !(await db.outbox.get(op.clientOpId))) return undefined;
       if (op.fieldPath === 'portraitAssetId' || op.fieldPath === 'coverAssetId')
         await db.mediaUploads
           .filter(
@@ -2228,10 +2611,16 @@ class SyncOrchestrator {
       await db.outbox.delete(op.clientOpId);
       return { preserved, rec };
     });
+    if (!result) return;
+    const { preserved, rec } = result;
     notifyRejection(rec);
     syncStateStore.setError(`Couldn't sync ${rec.humanName ?? op.entityClass} — ${rec.reason}`);
     for (const key of rollbackFlashKeys(op))
-      flashBus.emit({ key, reason: outcome.reason ?? 'sync failed' });
+      flashBus.emit({
+        key,
+        reason: outcome.reason ?? 'sync failed',
+        ...(isManeuverPatch(op) ? { operationId: op.clientOpId } : {}),
+      });
     await appendSyncLog({
       direction: 'push',
       result: 'rolled_back',
@@ -2250,7 +2639,7 @@ class SyncOrchestrator {
             newValue: snapshotValue(preserved.preservedValue),
           }
         : rollbackSnapshot(op, outcome)),
-      details: snapshotValue(outcome),
+      details: snapshotValue(maneuverDiagnosticOutcome(op, outcome)),
     });
     await db.outbox.delete(op.clientOpId);
   }
@@ -2293,8 +2682,32 @@ class SyncOrchestrator {
   private async applyCursorResponse(res: SyncCursorResponse): Promise<void> {
     const db = getLocalDb();
     if (!res.changes || res.changes.length === 0) {
-      // Still advance per-class cursors if the server reported any.
-      await this.persistCursors(res.nextCursor);
+      if (!res.accessible) {
+        await this.persistCursors(res.nextCursor);
+        return;
+      }
+      // A revision-only page can still prove that access was revoked.
+      const rejections = await db.transaction(
+        'rw',
+        [
+          db.characters,
+          db.campaigns,
+          db.characterCombat,
+          db.campaignLibraryManeuvers,
+          db.outbox,
+          db.tombstones,
+          db.syncCursors,
+          db.rejectionToasts,
+          db.workingDrafts,
+          db.syncMeta,
+        ],
+        async () => {
+          const rejected = await this.purgeObservedManeuverAccess(res.accessible);
+          await this.persistCursors(res.nextCursor);
+          return rejected;
+        },
+      );
+      notifyManeuverPurges(rejections);
       return;
     }
     // Apply in a single transaction so observers see one atomic update.
@@ -2316,9 +2729,13 @@ class SyncOrchestrator {
       db.outbox,
       db.workingDrafts,
       db.syncMeta,
+      db.rejectionToasts,
     ];
     const pullLogEntries: NewSyncLogEntry[] = [];
+    const rejections: RejectionRecord[] = [];
     await db.transaction('rw', stores, async () => {
+      const revokedManeuvers = new Set<string>();
+      let restoredManeuverVisibility = false;
       // Library entries this page hides (deleted, or Restricted from this
       // account) or delivers again; the last change for an id wins.
       const hiddenLibrary = new Map<string, string | null>();
@@ -2329,11 +2746,20 @@ class SyncOrchestrator {
         const localRevision = before?.revision;
         const staleChange =
           (typeof localRevision === 'number' && localRevision > change.revision) ||
-          (priorTombstone !== undefined && priorTombstone.revision >= change.revision);
+          (priorTombstone !== undefined &&
+            priorTombstone.revision >= change.revision &&
+            !(
+              priorTombstone.redacted &&
+              change.command !== 'delete' &&
+              priorTombstone.revision === change.revision
+            ));
         const library = isLibraryEntityClass(change.entityClass) && !staleChange;
         if (library) {
           hiddenLibrary.delete(change.entityId);
           deliveredLibrary.delete(change.entityId);
+          revokedManeuvers.delete(change.entityId);
+          if (change.entityClass === 'campaign_library_maneuver' && change.redacted)
+            revokedManeuvers.add(change.entityId);
         }
         if (change.command === 'delete') {
           if (library) {
@@ -2347,10 +2773,13 @@ class SyncOrchestrator {
               entityId: change.entityId,
               revision: change.revision,
               deletedAt: change.deletedAt ?? new Date().toISOString(),
+              ...(change.redacted ? { redacted: change.redacted } : {}),
             });
           }
         } else if (!staleChange && change.data && typeof change.data === 'object') {
           if (library) deliveredLibrary.add(change.entityId);
+          if (change.entityClass === 'campaign_library_maneuver' && priorTombstone?.redacted)
+            restoredManeuverVisibility = true;
           await this.applyServerRow(change.entityClass, change.data as Record<string, unknown>, {
             known: { entityId: change.entityId, row: before, tombstone: priorTombstone },
           });
@@ -2360,9 +2789,98 @@ class SyncOrchestrator {
       }
       // Same transaction: a failure leaves the cursor unadvanced for a retry.
       await applyLibraryDraftAccess(hiddenLibrary, deliveredLibrary);
+      rejections.push(
+        ...(await this.recordManeuverPurges(
+          await redactManeuverDefinitions(revokedManeuvers),
+          MANEUVER_DEFINITION_CHANGED,
+        )),
+      );
+      rejections.push(...(await this.purgeObservedManeuverAccess(res.accessible)));
       await this.persistCursors(res.nextCursor);
+      // The combat row may have been delivered before renewed library
+      // visibility cleared the tombstone. Re-read it with the new witness.
+      if (restoredManeuverVisibility) await db.syncCursors.delete('character_combat');
     });
+    notifyManeuverPurges(rejections);
     await appendSyncLogEntries(pullLogEntries);
+  }
+
+  private async recordManeuverPurges(
+    ops: readonly OutboxEntry[],
+    reason: string,
+  ): Promise<RejectionRecord[]> {
+    const rejections: RejectionRecord[] = [];
+    for (const op of ops)
+      rejections.push(
+        await this.recordRejection(op, {
+          clientOpId: op.clientOpId,
+          status: 'unauthorized',
+          reason,
+        }),
+      );
+    return rejections;
+  }
+
+  /** Privacy changes are effective on the page which proves them, even if a later page fails. */
+  private async purgeObservedManeuverAccess(
+    accessible: SyncCursorResponse['accessible'],
+  ): Promise<RejectionRecord[]> {
+    if (!accessible || !this.currentUserId) return [];
+    const db = getLocalDb();
+    const [combatIds, campaigns] = await Promise.all([
+      db.characterCombat
+        .filter((row) => row.maneuver !== null || row.maneuverSelection != null)
+        .primaryKeys(),
+      db.campaigns.toArray(),
+    ]);
+    const characters = (await db.characters.bulkGet(combatIds)).filter((row) => row !== undefined);
+    const characterIds = new Set(accessible.characterIds);
+    const campaignIds = new Set(accessible.campaignIds);
+    const minimal = characterIdsToMinimize({ viewerId: this.currentUserId, characters, campaigns });
+    const lostCampaigns = new Set(
+      campaigns
+        .filter((campaign) => campaign.revision >= 0 && !campaignIds.has(campaign.id))
+        .map((campaign) => campaign.id),
+    );
+    const owners = new Map(campaigns.map((campaign) => [campaign.id, campaign.ownerId]));
+    const unavailable = await db.campaignLibraryManeuvers
+      .filter(
+        (row) =>
+          lostCampaigns.has(row.campaignId) ||
+          (row.restricted === true &&
+            owners.has(row.campaignId) &&
+            owners.get(row.campaignId) !== this.currentUserId),
+      )
+      .toArray();
+    const removed = new Set(unavailable.map((row) => row.id));
+    const purged = await redactManeuverDefinitions(removed, lostCampaigns);
+    if (removed.size) {
+      await applyLibraryDraftAccess(
+        new Map(unavailable.map((row) => [row.id, row.campaignId])),
+        new Set(),
+      );
+      await db.campaignLibraryManeuvers.bulkDelete([...removed]);
+      await db.tombstones.bulkPut(
+        unavailable.map<TombstoneRow>((row) => ({
+          entityClass: 'campaign_library_maneuver',
+          entityId: row.id,
+          revision: row.revision,
+          deletedAt: new Date().toISOString(),
+          redacted: true,
+        })),
+      );
+    }
+    for (const character of characters) {
+      if (
+        minimal.has(character.id) ||
+        (character.revision >= 0 && !characterIds.has(character.id))
+      ) {
+        purged.push(
+          ...(await clearManeuversForCharacter(character.id, undefined, withheldManeuver)),
+        );
+      }
+    }
+    return this.recordManeuverPurges(purged, MANEUVER_ACCESS_LOST);
   }
 
   private async persistCursors(
@@ -2649,6 +3167,24 @@ class SyncOrchestrator {
     );
   }
 
+  private async incomingManeuverProjection(
+    row: Record<string, unknown>,
+    character: LocalCharacter | undefined,
+  ) {
+    const candidate = maneuverProjection(row);
+    const bound = selectionScope(candidate.maneuverSelection);
+    if (bound && character && !sameManeuverScope(bound, maneuverScope(character)))
+      return withheldManeuver;
+    if (candidate.maneuverSelection?.kind === 'campaign') {
+      const tombstone = await getLocalDb().tombstones.get([
+        'campaign_library_maneuver',
+        candidate.maneuverSelection.definitionId,
+      ]);
+      if (tombstone?.redacted) return withheldManeuver;
+    }
+    return candidate;
+  }
+
   private async mergeServerRow(
     entityClass: EntityClass,
     row: Record<string, unknown>,
@@ -2669,18 +3205,22 @@ class SyncOrchestrator {
     if (
       typeof incomingRevision === 'number' &&
       ((typeof existingRow?.revision === 'number' && incomingRevision < existingRow.revision) ||
-        (tombstone !== undefined && incomingRevision <= tombstone.revision))
+        (tombstone !== undefined &&
+          (incomingRevision < tombstone.revision ||
+            (incomingRevision === tombstone.revision && !tombstone.redacted))))
     ) {
       return;
     }
     if (
       tombstone !== undefined &&
       typeof incomingRevision === 'number' &&
-      incomingRevision > tombstone.revision
+      (incomingRevision > tombstone.revision ||
+        (incomingRevision === tombstone.revision && tombstone.redacted))
     ) {
       await db.tombstones.delete([entityClass, id]);
     }
-    const merged: Record<string, unknown> = { ...row };
+    let merged: Record<string, unknown> = { ...row };
+    let maneuverProtected = false;
     if (!opts.ignoreOutboxConflict) {
       // `entityId` is indexed on the outbox (Dexie v3).  Do NOT wrap
       // this in a swallowing catch: if the query ever breaks again the
@@ -2702,6 +3242,11 @@ class SyncOrchestrator {
       // the delete is acknowledged or rejected. Field-level protection
       // below is insufficient because delete operations have no fieldPath.
       if (dirty.some((op) => op.command === 'delete' && !op.fieldPath)) return;
+      if (entityClass === 'character_combat') maneuverProtected = dirty.some(isManeuverPatch);
+      if (entityClass === 'character' && dirty.some((op) => op.fieldPath === 'campaignId')) {
+        const { maneuverAssignment: _optimisticAssignment, ...other } = merged;
+        merged = other;
+      }
       for (const op of dirty) {
         if (op.fieldPath && op.fieldPath in merged) {
           // Caller had a pending edit on this field; keep the local
@@ -2866,12 +3411,56 @@ class SyncOrchestrator {
                 ? { ...entry, definitionId: null }
                 : entry,
             );
-        await db.characters.put({ ...(existing ?? {}), ...merged } as LocalCharacter);
+        const updated = { ...(existing ?? {}), ...merged } as LocalCharacter;
+        if (existing && !sameManeuverScope(maneuverScope(existing), maneuverScope(updated))) {
+          await clearManeuversForCharacter(id, maneuverScope(updated));
+        }
+        await db.characters.put(updated);
         return;
       }
       case 'character_combat': {
         const characterId = (row.characterId as string) ?? id;
         const existing = existingRow;
+        const character = await db.characters.get(characterId);
+        if (character?.accessRevoked || character?.minimalViewMasked) return;
+        const moving =
+          !opts.ignoreOutboxConflict &&
+          (await db.outbox
+            .where('entityId')
+            .equals(characterId)
+            .filter(
+              (op) =>
+                op.entityClass === 'character' &&
+                op.fieldPath === 'campaignId' &&
+                unsettledPatch(op),
+            )
+            .first());
+        const hasProjection =
+          'maneuver' in row || 'maneuverSelection' in row || 'maneuverWithheld' in row;
+        let projection: ManeuverProjection | undefined;
+        if (!moving && hasProjection) {
+          projection = await this.incomingManeuverProjection(row, character);
+          if (!opts.ignoreOutboxConflict && typeof incomingRevision === 'number') {
+            const first = (await activeManeuverPatches(characterId))[0];
+            const local = first?.localManeuver;
+            if (first && local) {
+              if (
+                opts.known &&
+                local.awaitingBaseline &&
+                character &&
+                sameManeuverScope(local.scope, maneuverScope(character))
+              ) {
+                await this.setManeuverBaseline(first, projection, incomingRevision);
+              } else {
+                await db.outbox.update(first.clientOpId, {
+                  localManeuver: { ...local, observed: { projection, revision: incomingRevision } },
+                });
+              }
+            }
+          }
+        }
+        if (moving || maneuverProtected) merged = withoutManeuverProjection(merged);
+        else if (projection) Object.assign(merged, projection);
         await db.characterCombat.put({
           ...(existing ?? {}),
           ...merged,
@@ -2992,8 +3581,10 @@ class SyncOrchestrator {
         db.characterInventory,
         db.characterCombat,
         db.characterLoadouts,
+        db.outbox,
       ],
       async () => {
+        for (const id of idArray) await clearManeuversForCharacter(id);
         await db.characterTraits.where('characterId').anyOf(idArray).delete();
         await db.characterSkills.where('characterId').anyOf(idArray).delete();
         await db.characterSpells.where('characterId').anyOf(idArray).delete();
@@ -3038,6 +3629,7 @@ class SyncOrchestrator {
             dismissedWarnings: [],
             activeConditionGroups: [],
             lastEquipmentSwitch: null,
+            maneuverAssignment: 0,
             updatedAt: now,
             minimalViewMasked: true,
           });
@@ -3237,44 +3829,58 @@ class SyncOrchestrator {
   ): Promise<void> {
     const db = getLocalDb();
     const stores = [...LIBRARY_STORE_NAMES.map((name) => db[name]), db.campaignSharedItems];
-    await db.transaction('rw', [db.outbox, db.workingDrafts, db.syncMeta, ...stores], async () => {
-      // Every unreadable library entry, including ones kept below for queued
-      // intent. Group gear has no drafts beyond its campaign's scope.
-      const lost: LostLibraryEntry[] = [];
-      const deletions: Array<{ entityClass: EntityClass; ids: string[] }> = [];
-      for (const entityClass of [...LIBRARY_ENTITY_CLASSES, 'campaign_shared_item'] as const) {
-        const stale = await writableSyncEntityTable(entityClass)
-          .filter(
-            (row) =>
-              row.revision >= 0 &&
-              typeof row.campaignId === 'string' &&
-              (!accessibleCampaignIds.has(row.campaignId) ||
-                ((row as { restricted?: boolean }).restricted === true &&
-                  !ownedCampaignIds.has(row.campaignId))),
-          )
-          .toArray();
-        if (stale.length === 0) continue;
-        const ids = stale.map((row) => row.id);
-        for (const { id, campaignId } of stale) {
-          if (isLibraryEntityClass(entityClass) && typeof campaignId === 'string')
-            lost.push({ entityId: id, campaignId });
+    await db.transaction(
+      'rw',
+      [db.outbox, db.workingDrafts, db.syncMeta, db.characterCombat, ...stores],
+      async () => {
+        for (const id of drafts.lostCharacterIds ?? []) await clearManeuversForCharacter(id);
+        const lostManeuvers = new Set<string>();
+        // Every unreadable library entry, including ones kept below for queued
+        // intent. Group gear has no drafts beyond its campaign's scope.
+        const lost: LostLibraryEntry[] = [];
+        const deletions: Array<{ entityClass: EntityClass; ids: string[] }> = [];
+        for (const entityClass of [...LIBRARY_ENTITY_CLASSES, 'campaign_shared_item'] as const) {
+          const stale = await writableSyncEntityTable(entityClass)
+            .filter(
+              (row) =>
+                (row.revision >= 0 || entityClass === 'campaign_library_maneuver') &&
+                typeof row.campaignId === 'string' &&
+                (!accessibleCampaignIds.has(row.campaignId) ||
+                  ((row as { restricted?: boolean }).restricted === true &&
+                    !ownedCampaignIds.has(row.campaignId))),
+            )
+            .toArray();
+          if (stale.length === 0) continue;
+          const ids = stale.map((row) => row.id);
+          for (const { id, campaignId } of stale) {
+            if (entityClass === 'campaign_library_maneuver') lostManeuvers.add(id);
+            if (isLibraryEntityClass(entityClass) && typeof campaignId === 'string')
+              lost.push({ entityId: id, campaignId });
+          }
+          const dirty = new Set(
+            (
+              await db.outbox
+                .where('entityId')
+                .anyOf(ids)
+                .filter((o) => ['pending', 'in_flight', 'transient_retry'].includes(o.status))
+                .toArray()
+            ).map((o) => o.entityId),
+          );
+          deletions.push({
+            entityClass,
+            ids:
+              entityClass === 'campaign_library_maneuver'
+                ? ids
+                : ids.filter((id) => !dirty.has(id)),
+          });
         }
-        const dirty = new Set(
-          (
-            await db.outbox
-              .where('entityId')
-              .anyOf(ids)
-              .filter((o) => ['pending', 'in_flight', 'transient_retry'].includes(o.status))
-              .toArray()
-          ).map((o) => o.entityId),
-        );
-        deletions.push({ entityClass, ids: ids.filter((id) => !dirty.has(id)) });
-      }
-      await sweepDraftAccess({ ...drafts, lostLibraryEntries: lost });
-      for (const { entityClass, ids } of deletions) {
-        await writableSyncEntityTable(entityClass).bulkDelete(ids);
-      }
-    });
+        await redactManeuverDefinitions(lostManeuvers, new Set(drafts.lostCampaignIds));
+        await sweepDraftAccess({ ...drafts, lostLibraryEntries: lost });
+        for (const { entityClass, ids } of deletions) {
+          await writableSyncEntityTable(entityClass).bulkDelete(ids);
+        }
+      },
+    );
   }
 
   private fireCycleDone(): void {
@@ -3329,7 +3935,40 @@ function asRow(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+function privateManeuverValues(op: OutboxEntry): boolean {
+  return isManeuverPatch(op) || op.entityClass === 'campaign_library_maneuver';
+}
+
+function withoutManeuverProjection(row: Record<string, unknown>): Record<string, unknown> {
+  const {
+    maneuver: _display,
+    maneuverSelection: _selection,
+    maneuverWithheld: _withheld,
+    ...other
+  } = row;
+  return other;
+}
+
+/** Journals never retain revocable maneuver snapshots or guide text. */
+function maneuverDiagnosticRow(entityClass: EntityClass, row: Record<string, unknown> | undefined) {
+  if (!row || entityClass === 'campaign_library_maneuver') return undefined;
+  if (entityClass === 'character' && 'maneuverAssignment' in row) {
+    const { maneuverAssignment: _scope, ...other } = row;
+    return other;
+  }
+  return entityClass === 'character_combat' ? withoutManeuverProjection(row) : row;
+}
+
+function maneuverDiagnosticOutcome(op: OutboxEntry, outcome: OperationOutcome): OperationOutcome {
+  const confidential = privateManeuverValues(op);
+  if (!confidential && op.entityClass !== 'character_combat') return outcome;
+  const { latestEntity, ...summary } = outcome;
+  const row = confidential ? undefined : asRecord(latestEntity);
+  return row ? { ...summary, latestEntity: withoutManeuverProjection(row) } : summary;
+}
+
 function focusedOperation(op: OutboxEntry) {
+  if (privateManeuverValues(op)) return { previousValue: undefined, newValue: undefined };
   return focusedSyncLogValues({
     entityClass: op.entityClass,
     command: op.command,
@@ -3341,10 +3980,15 @@ function focusedOperation(op: OutboxEntry) {
 
 /** One submitted operation from its batch, without copying unrelated entity data. */
 function operationRequest(op: OutboxEntry): unknown {
+  let operation = toEnvelope(op);
+  if (privateManeuverValues(op)) {
+    const { attemptedValue: _intent, prevValue: _baseline, ...summary } = operation;
+    operation = summary;
+  }
   return {
     method: 'POST',
     path: '/api/v1/sync/operations',
-    operation: snapshotValue(toEnvelope(op), 12_000),
+    operation: snapshotValue(operation, 12_000),
   };
 }
 
@@ -3356,7 +4000,7 @@ function toEnvelope(op: OutboxEntry): OperationEnvelope {
     command: op.command,
     fieldPath: op.fieldPath,
     attemptedValue: op.attemptedValue,
-    prevValue: op.prevValue,
+    prevValue: op.localManeuver ? undefined : op.prevValue,
     baseRevision: op.baseRevision,
     parentId: op.parentId,
     validationVersion: op.validationVersion,
@@ -3383,6 +4027,7 @@ function rollbackFlashKeys(op: OutboxEntry): string[] {
         makeFlashKey('character_inventory', before.id, 'entry'),
       ),
     ];
+  if (isManeuverPatch(op)) return [makeFlashKey(op.entityClass, op.entityId, MANEUVER_FIELD)];
   if (op.fieldPath) return [makeFlashKey(op.entityClass, op.entityId, op.fieldPath)];
   if (op.command === 'create' && op.parentId)
     return [makeFlashKey(op.entityClass, op.parentId, 'create')];
@@ -3407,6 +4052,7 @@ function rollbackSnapshot(
   op: OutboxEntry,
   outcome: OperationOutcome,
 ): { previousValue: unknown; newValue: unknown } {
+  if (privateManeuverValues(op)) return { previousValue: undefined, newValue: undefined };
   let restored = op.prevValue;
   if (outcome.latestEntity && typeof outcome.latestEntity === 'object') {
     restored = op.fieldPath
@@ -3547,6 +4193,17 @@ function hasRejectionNotifier(): boolean {
 
 function notifyRejection(rec: RejectionRecord): void {
   activeNotifier?.(rec);
+}
+
+function notifyManeuverPurges(rejections: readonly RejectionRecord[]): void {
+  for (const rejection of rejections) {
+    notifyRejection(rejection);
+    flashBus.emit({
+      key: makeFlashKey('character_combat', rejection.entityId, MANEUVER_FIELD),
+      reason: rejection.reason,
+      operationId: rejection.clientOpId,
+    });
+  }
 }
 
 // ---------- singleton + accessor ----------

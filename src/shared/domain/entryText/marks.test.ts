@@ -83,6 +83,8 @@ const PLAIN = new Set([
     (id) => `items.${id}`,
   ),
   'techniques.prerequisites',
+  'maneuvers.eligibility',
+  'maneuvers.procedure',
   ...['skills', 'techniques', 'perks'].map((id) => `styles.${id}`),
   'enchantments.tags',
   'activeEffects.tags',

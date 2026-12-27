@@ -33,6 +33,7 @@ import type { EquipmentSwitch } from '../../../shared/schemas/loadout.ts';
 import { getLocalDb } from '../../db/dexie.ts';
 import { useExperimentalActiveEffects } from '../../hooks/useExperimentalActiveEffects.ts';
 import { readUserIdFromToken } from '../../lib/tokenStore.ts';
+import { visibleLocalCombat } from '../../sync/localManeuvers.ts';
 import { characterIdsToMinimize } from '../../sync/minimalViewSweep.ts';
 import {
   type LibraryEffectOverrides,
@@ -77,7 +78,7 @@ export function useCharacterDetail(
     if (!id) return null;
     const db = getLocalDb();
     const character = await db.characters.get(id);
-    if (!character) return null;
+    if (!character || character.accessRevoked) return null;
     const [traits, skills, spells, languages, techniques, inventory, combat, campaign] =
       await Promise.all([
         db.characterTraits.where({ characterId: id }).sortBy('name'),
@@ -110,7 +111,7 @@ export function useCharacterDetail(
       languages,
       techniques,
       inventory,
-      combat: combat ?? null,
+      combat: visibleLocalCombat(combat, character, campaign),
       campaign: campaign
         ? {
             experimentalActiveEffects: campaign.experimentalActiveEffects ?? false,
@@ -125,7 +126,8 @@ export function useCharacterDetail(
         : null,
     };
     const detail = buildCharacterDetail(input);
-    // The same function keeps the sheets it has calculated, so a hit does not repeat them.
+    // Situation views overlay the live combat row in sheetFor. Neither a hit
+    // nor a new declaration invalidates their cached attribute calculations.
     if (!calculation.current || !sameCalculation(calculation.current.input, input))
       calculation.current = { input, rebuild: (state) => buildCharacterDetail(input, state) };
     const hasBenefits = detail.skills.some((skill) => skill.procedures?.benefits.length);

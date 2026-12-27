@@ -32,6 +32,7 @@ import {
   libraryModifierUpdate,
   librarySourceUpdate,
 } from '../../../shared/schemas/libraryMetadata.ts';
+import { libraryManeuverUpdate } from '../../../shared/schemas/maneuver.ts';
 import { libraryRaceCreate, libraryRaceUpdate } from '../../../shared/schemas/race.ts';
 import type { LibraryEntityClass } from '../../../shared/schemas/sync.ts';
 import type { LocalLibraryRace } from '../../db/dexie.ts';
@@ -42,6 +43,7 @@ import {
   type LocalLibraryEnchantment,
   type LocalLibraryItem,
   type LocalLibraryLanguage,
+  type LocalLibraryManeuver,
   type LocalLibrarySkill,
   type LocalLibrarySpell,
   type LocalLibraryStyle,
@@ -71,6 +73,7 @@ export type LocalLibrary = {
   items: LocalLibraryItem[];
   languages: LocalLibraryLanguage[];
   techniques: LocalLibraryTechnique[];
+  maneuvers: LocalLibraryManeuver[];
   styles: LocalLibraryStyle[];
   enchantments: LocalLibraryEnchantment[];
   activeEffects: LocalLibraryActiveEffect[];
@@ -141,6 +144,7 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
       items,
       languages,
       techniques,
+      maneuvers,
       styles,
       enchantments,
       effects,
@@ -155,6 +159,7 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
       db.campaignLibraryItems.where('campaignId').equals(campaignId).toArray(),
       db.campaignLibraryLanguages.where('campaignId').equals(campaignId).toArray(),
       db.campaignLibraryTechniques.where('campaignId').equals(campaignId).toArray(),
+      db.campaignLibraryManeuvers.where('campaignId').equals(campaignId).toArray(),
       db.campaignLibraryStyles.where('campaignId').equals(campaignId).toArray(),
       db.campaignLibraryEnchantments.where('campaignId').equals(campaignId).toArray(),
       db.campaignLibraryActiveEffects.where('campaignId').equals(campaignId).toArray(),
@@ -176,6 +181,7 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
         items: items.map(normalizeLibraryItemRow),
         languages,
         techniques,
+        maneuvers,
         styles,
         enchantments,
         activeEffects: effects,
@@ -198,6 +204,7 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
       items: keep(pricingRows(followed.items)).sort(byName),
       languages: keep(followed.languages).sort(byName),
       techniques: keep(followed.techniques).sort(byName),
+      maneuvers: keep(followed.maneuvers).sort(byName),
       styles: keep(followed.styles).sort(byName),
       enchantments: keep(followed.enchantments).sort(byName),
       activeEffects: keep(followed.activeEffects).sort(byName),
@@ -220,6 +227,7 @@ export function emptyLibrary(): LocalLibrary {
     items: [],
     languages: [],
     techniques: [],
+    maneuvers: [],
     styles: [],
     enchantments: [],
     activeEffects: [],
@@ -237,6 +245,7 @@ export const LIBRARY_CLASSES = {
   items: { entityClass: 'campaign_library_item', update: libraryItemUpdate },
   languages: { entityClass: 'campaign_library_language', update: libraryLanguageUpdate },
   techniques: { entityClass: 'campaign_library_technique', update: libraryTechniqueUpdate },
+  maneuvers: { entityClass: 'campaign_library_maneuver', update: libraryManeuverUpdate },
   styles: { entityClass: 'campaign_library_style', update: libraryStyleUpdate },
   enchantments: { entityClass: 'campaign_library_enchantment', update: libraryEnchantmentUpdate },
   activeEffects: {

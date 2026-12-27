@@ -1,4 +1,6 @@
+import { characterCombatAdjustments } from '../../../shared/domain/combatAdjustments.ts';
 import { effectiveDodge } from '../../../shared/domain/defenseCalc.ts';
+import { effectiveMove } from '../../../shared/domain/encumbrance.ts';
 import { CharacterCard } from '../characters/CharacterCard.tsx';
 import { MechanicsUnavailable } from '../characters/MechanicsUnavailable.tsx';
 import type { EffectAwareCharacterDetail as CharacterDetail } from '../characters/useCharacterDetail.ts';
@@ -18,6 +20,9 @@ export function GmCharacterCard({ character, lookup }: Props) {
       </CharacterCard>
     );
   const { derived, combat, encumbrance } = character;
+  const state = combat?.maneuverWithheld ? null : characterCombatAdjustments(character);
+  const title = state?.declaration.label;
+  const variant = combat?.maneuverSelection;
   const currentHp = combat?.currentHp ?? derived.hp;
   const currentFp = combat?.currentFp ?? derived.fp;
   const hpPercent = Math.max(0, Math.min(100, (currentHp / Math.max(1, derived.hp)) * 100));
@@ -67,8 +72,16 @@ export function GmCharacterCard({ character, lookup }: Props) {
       </div>
 
       <dl className="grid grid-cols-4 gap-2 text-center text-xs">
-        <Stat label="Move" value={derived.basicMove} />
-        <Stat label="Dodge" value={effectiveDodge(derived.dodge, encumbrance.dodgePenalty)} />
+        <Stat
+          label="Move"
+          value={state?.movement(effectiveMove(derived.basicMove, encumbrance)) ?? '—'}
+        />
+        <Stat
+          label="Dodge"
+          value={
+            state?.defense('dodge', effectiveDodge(derived.dodge, encumbrance.dodgePenalty)) ?? '—'
+          }
+        />
         <Stat label="Will" value={derived.will} />
         <Stat label="Per" value={derived.per} />
       </dl>
@@ -77,7 +90,16 @@ export function GmCharacterCard({ character, lookup }: Props) {
         {combat?.posture && combat.posture !== 'standing' && (
           <span className="chip text-xs">{combat.posture}</span>
         )}
-        {combat?.maneuver && <span className="chip text-xs on">{combat.maneuver}</span>}
+        {title && (
+          <span className="chip text-xs on">
+            {title}
+            {variant &&
+            (variant.kind === 'catalog' || variant.kind === 'campaign') &&
+            variant.variantLabel
+              ? ` — ${variant.variantLabel}`
+              : ''}
+          </span>
+        )}
         {combat?.conditions.map((condition) => (
           <span key={condition} className="chip text-xs">
             {condition.replaceAll('_', ' ')}
@@ -116,7 +138,7 @@ function Pool({
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({ label, value }: { label: string; value: number | '—' }) {
   return (
     <div>
       <dt className="text-muted">{label}</dt>

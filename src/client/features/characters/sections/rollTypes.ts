@@ -32,17 +32,27 @@ export interface AttackRollSpec {
   readonly accuracy: number;
   readonly canTargetVitals: boolean;
   readonly defaultLocation?: HitLocation;
+  /** Final cap after every roll, situation, aim and range adjustment. */
+  readonly skillCap?: number;
+  readonly preventsAim?: boolean;
 }
 
 /** What a roll is made with, worked out from one state of the sheet. */
 export interface SheetNumbers extends RollNumbers {
   readonly attack?: AttackRollSpec;
   readonly damage?: DamageRollSpec | null;
+  readonly blocked?: string | undefined;
 }
 
 export interface RollRequest {
+  /** Snapshot of the declaration when this attack, damage or defense was opened. */
+  readonly maneuverIdentity?: string | null;
+  /** A source outside the live sheet, e.g. incoming attack location, still matches. */
+  readonly isCurrent?: () => boolean;
   /** Defense rolls may continue a failed check into the incoming-damage dialog. */
   readonly onIncomingDamage?: () => void;
+  /** A successful defense resolves the incoming attack. Keep its result, but do not roll it again. */
+  readonly onDefenseSucceeded?: () => void;
   /** The same roll on another state of the sheet, so situations can be offered. */
   readonly from?: (detail: CharacterDetail) => SheetNumbers;
   /** An active defense uses half a skill; it is not a roll of that skill. */

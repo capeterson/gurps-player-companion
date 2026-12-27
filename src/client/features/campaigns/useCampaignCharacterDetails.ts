@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { buildCharacterDetail } from '../../../shared/domain/characterDetail.ts';
 import { getLocalDb } from '../../db/dexie.ts';
+import { visibleLocalCombat } from '../../sync/localManeuvers.ts';
 import { joinCharacterMechanics } from '../characters/joinCharacterMechanics.ts';
 import type { EffectAwareCharacterDetail } from '../characters/useCharacterDetail.ts';
 
@@ -52,7 +53,7 @@ export function useCampaignCharacterDetails(
           languages: languagesBy.get(character.id) ?? [],
           techniques: techniquesBy.get(character.id) ?? [],
           inventory: inventoryBy.get(character.id) ?? [],
-          combat: combat[index] ?? null,
+          combat: visibleLocalCombat(combat[index], character, campaign),
           campaign: campaign
             ? {
                 experimentalActiveEffects: campaign.experimentalActiveEffects ?? false,
