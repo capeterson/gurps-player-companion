@@ -653,9 +653,10 @@ REST endpoints: `GET /api/v1/characters/:id/history`, `GET /api/v1/campaigns/:id
 - **Use the cheapest capable subagent for CI runs and other babysitting work.**
   Always delegate test execution, the pre-push CI parity sequence, watching
   GitHub checks, long builds and image rebuilds, log scraping, and the
-  triage of straightforward test failures to the lowest-cost agent tier: the
-  latest Luna under Codex, or the latest Claude Haiku subagent under Claude
-  Code. Do not use Sonnet or Opus for this verbose, low-judgement work, and do
+  triage of straightforward test failures to the lowest-cost agent tier. For
+  pre-PR checks, slightly prefer the latest Codex Luna when both tiers are
+  equally available; either Luna or Claude Haiku is fine based on availability
+  and remaining usage. Do not use Sonnet or Opus for this routine work, and do
   not pin an iteration: use the latest available version. Escalate a single
   failure to a Sonnet-class (or Sol/Terra/Opus-class) subagent only when
   diagnosing it needs real debugging, and say why. The primary agent still
