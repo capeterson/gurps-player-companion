@@ -40,6 +40,7 @@ const CHARACTER_CATEGORIES: Record<string, string> = {
   character_language: 'languages',
   character_technique: 'techniques',
   character_loadout: 'equipment loadouts',
+  character_build_application: 'build template',
 };
 /** Recycle-bin transitions are updates of `deleted_at`, reported as delete/restore. */
 const wasBinned = (before: Row, after: Row) =>

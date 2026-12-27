@@ -68,6 +68,7 @@ export const SYNCABLE_TABLES: Record<string, { table: string; family: 'character
     character_inventory: { table: 'inventory_items', family: 'character' },
     character_combat: { table: 'combat_states', family: 'character' },
     character_loadout: { table: 'character_loadouts', family: 'character' },
+    character_build_application: { table: 'character_build_receipts', family: 'character' },
     campaign: { table: 'campaigns', family: 'campaign' },
     campaign_membership: { table: 'campaign_memberships', family: 'campaign' },
     campaign_library_source: { table: 'campaign_library_sources', family: 'campaign' },
@@ -81,6 +82,10 @@ export const SYNCABLE_TABLES: Record<string, { table: string; family: 'character
     campaign_library_style: { table: 'campaign_library_styles', family: 'campaign' },
     campaign_library_race: { table: 'campaign_library_races', family: 'campaign' },
     campaign_library_maneuver: { table: 'campaign_library_maneuvers', family: 'campaign' },
+    campaign_library_build_template: {
+      table: 'campaign_library_build_templates',
+      family: 'campaign',
+    },
     campaign_library_active_effect: {
       table: 'campaign_library_active_effects',
       family: 'campaign',

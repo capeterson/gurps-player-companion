@@ -619,6 +619,72 @@ describe('delegated operation behavioral parity', () => {
     await call(member, 'character_loadout', { action: 'delete', ...loadoutPath });
   });
 
+  it('executes build template tools', async () => {
+    const campaign = (
+      await call<{ id: string }>(member, 'campaign', {
+        action: 'create',
+        body: { name: `Builds ${suffix}` },
+      })
+    ).body;
+    const plan = {
+      version: 1,
+      root: 'all',
+      nodes: [
+        { id: 'all', kind: 'all', children: ['st'] },
+        {
+          id: 'st',
+          kind: 'buy',
+          target: { kind: 'stat', axis: 'st', basis: 'score', value: 11 },
+        },
+      ],
+    };
+    const template = (
+      await call<{ id: string }>(member, 'library_build_template', {
+        action: 'create',
+        ...path(campaign.id),
+        body: { name: `Porter ${suffix}`, plan },
+      })
+    ).body;
+    const templatePath = path(campaign.id, { buildTemplateId: template.id });
+    await call(member, 'library_build_template', {
+      action: 'update',
+      ...templatePath,
+      body: { name: `Porter ${suffix} updated` },
+    });
+    const character = (
+      await call<{ id: string }>(member, 'character', {
+        action: 'create',
+        body: { name: `Porter ${suffix}`, campaignId: campaign.id },
+      })
+    ).body;
+    const request = {
+      applicationId: randomUUID(),
+      templateId: template.id,
+      answers: { version: 1, mode: 'build', decisions: [] },
+    };
+    const review = (
+      await call<{ state: string; creationConfirmationRequired: boolean }>(
+        member,
+        'preview_character_build',
+        { ...path(character.id), body: request },
+      )
+    ).body;
+    expect(review.state).toBe('ready');
+    await call(member, 'apply_character_build', {
+      ...path(character.id),
+      body: {
+        version: 1,
+        applicationId: request.applicationId,
+        answers: request.answers,
+        review,
+        stillBeingCreated: review.creationConfirmationRequired,
+      },
+    });
+    const sheet = await call<{ st: number }>(member, 'get_character', path(character.id));
+    expect(sheet.body.st).toBe(11);
+    await call(member, 'library_build_template', { action: 'delete', ...templatePath });
+  });
+
   it('executes group gear tools', async () => {
     // The member's own J Talisar campaign has group gear on; its budget keeps
     // the owner's matrix inside the per-client rate limit.
@@ -1755,7 +1821,7 @@ describe('delegated operation behavioral parity', () => {
     });
     const exported = await call<string>(owner, 'export_campaign_library', path(campaign.id));
     const yaml = parseLibraryYaml(exported.body);
-    expect(yaml.version).toBe(16);
+    expect(yaml.version).toBe(17);
     expect(exported.body).not.toContain('libraryItemId');
     expect(yaml.library.traits[0]?.effects).toEqual([
       portableEffects[1],

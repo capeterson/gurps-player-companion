@@ -126,6 +126,10 @@ const router = createBrowserRouter([
                 ),
               },
               {
+                path: '/characters/:id/build',
+                element: page(() => import('./buildTemplates/builder/BuildPage.tsx'), 'BuildPage'),
+              },
+              {
                 path: '/campaigns',
                 element: page(
                   () => import('./features/campaigns/CampaignsPage.tsx'),

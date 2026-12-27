@@ -63,14 +63,20 @@ const HIDDEN = '[hidden — no access to this character]';
  * the user hands to someone else.
  */
 function maskRestrictedOps(outbox: OutboxEntry[], access: LocalCharacterAccess): OutboxEntry[] {
-  return outbox.map((op) =>
-    isOutboxAccessRestricted(op, access)
-      ? // `humanName` is private content too on a child op -- it reads
-        // `skill "Stealth"` / `item "Hidden Blade"`. Hiding the values
-        // while exporting the label defeats the point.
-        { ...op, attemptedValue: HIDDEN, prevValue: HIDDEN, humanName: undefined }
-      : op,
-  );
+  return outbox.map((op) => {
+    // A build's undo contains full sheet rows, including unrelated private
+    // notes. It isn't a diagnostic request value, even for an authorized viewer.
+    if (op.localBuildUndo) Reflect.deleteProperty(op, 'localBuildUndo');
+    if (!isOutboxAccessRestricted(op, access)) return op;
+    return {
+      ...op,
+      attemptedValue: HIDDEN,
+      prevValue: HIDDEN,
+      humanName: undefined,
+      serverReason: undefined,
+      lastError: undefined,
+    };
+  });
 }
 
 /**

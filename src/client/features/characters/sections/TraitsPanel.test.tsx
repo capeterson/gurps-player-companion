@@ -739,3 +739,67 @@ it('omits its own heading only when hosted under a fold heading', () => {
   ).not.toBeInTheDocument();
   expect(screen.getByText('0 traits')).toBeInTheDocument();
 });
+
+it('prices a familiarity by culture: home free, others by species (B23)', async () => {
+  const character = {
+    id: 'char-culture',
+    campaignId: null,
+    traits: [],
+  } as unknown as CharacterDetail;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <TraitsPanel character={character} canWrite />
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: '+ Add trait' }));
+  fireEvent.change(screen.getByLabelText('Trait name'), { target: { value: 'Marsh folk' } });
+  fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'cultural_familiarity' } });
+  expect(screen.getByLabelText('Culture')).toHaveValue('home');
+  fireEvent.change(screen.getByLabelText('Culture'), { target: { value: 'other_species' } });
+  expect(screen.getByLabelText('Pts')).toHaveValue('2');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(enqueueCreate).toHaveBeenCalledOnce());
+  expect(enqueueCreate.mock.calls[0]?.[0].attemptedValue).toMatchObject({
+    kind: 'cultural_familiarity',
+    points: 2,
+  });
+});
+
+async function openExemption() {
+  await seedOwnedTrait();
+  renderCharacterTraits([{ ...ownedTrait, kind: 'disadvantage', points: -10 }]);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Weapon Mastery' }));
+  return screen.getByRole('checkbox', {
+    name: "Weapon Mastery doesn't count toward disadvantage limit",
+  });
+}
+
+it('saves a disadvantage limit exemption', async () => {
+  enqueueFieldPatch.mockReset();
+  enqueueFieldPatch.mockResolvedValue(undefined);
+  const box = await openExemption();
+  fireEvent.click(box);
+  expect(box).toBeChecked();
+  await waitFor(() =>
+    expect(enqueueFieldPatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityId: ownedTrait.id,
+        fieldPath: 'disadvantageLimitExempt',
+        attemptedValue: true,
+      }),
+    ),
+  );
+});
+
+it('rolls back a refused exemption with a toast and flash', async () => {
+  enqueueFieldPatch.mockReset();
+  enqueueFieldPatch.mockRejectedValue(new Error('refused'));
+  const box = await openExemption();
+  fireEvent.click(box);
+  await waitFor(() => expect(box).not.toBeChecked());
+  expect(screen.getByText(/disadvantage limit exemption — refused/)).toBeVisible();
+  expect(box.closest('label')).toHaveAttribute('data-flashing', 'true');
+});

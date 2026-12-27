@@ -20,6 +20,7 @@ import { loadCampaignOr403 } from '../auth/permissions.ts';
 import { getDb } from '../db/client.ts';
 import { characters, entityHistory, oauthClients, users } from '../db/schema.ts';
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
+import { redactBuildReceipts } from '../services/buildTemplateApply/historyRedaction.ts';
 import { resolveCharacterView } from '../services/characterAccess.ts';
 import { projectManeuverRows } from '../services/maneuverProjection.ts';
 import { decideCharacterAccess } from './sync.ts';
@@ -145,7 +146,7 @@ async function projectHistoryEvents(rows: HistoryEventRow[], userId: string, det
       maneuver_selection: candidate.maneuverSelection,
     };
   }
-  return rows.map((row) => toHistoryEvent(row, detail));
+  return (await redactBuildReceipts(rows, userId)).map((row) => toHistoryEvent(row, detail));
 }
 
 /**
@@ -382,6 +383,16 @@ router.openapi(
                 AND removed.entity_id = ${table.entityId} AND removed.revision > ${table.revision}
                 AND removed.entity_class = 'campaign_library_maneuver' AND removed.op = 'delete'
                 AND removed.old_row->>'restricted' = 'true'
+            ))
+            AND (${table.entityClass} <> 'campaign_library_build_template' OR (
+              NOT EXISTS (SELECT 1 FROM campaign_library_build_templates r
+                WHERE r.campaign_id = ${campaignId} AND r.id = ${table.entityId} AND r.restricted)
+              -- The live row no longer guards earlier versions after a GM-only deletion.
+              AND NOT EXISTS (SELECT 1 FROM entity_history removed
+                WHERE removed.campaign_id = ${campaignId} AND removed.scope = 'campaign'
+                  AND removed.entity_class = 'campaign_library_build_template'
+                  AND removed.entity_id = ${table.entityId} AND removed.op = 'delete'
+                  AND removed.old_row->>'restricted' = 'true')
             ))
             AND NOT EXISTS (SELECT 1 FROM campaign_library_active_effects r WHERE r.id = ${table.entityId} AND r.restricted)
             AND NOT EXISTS (SELECT 1 FROM campaign_library_modifiers r WHERE r.id = ${table.entityId} AND r.restricted)

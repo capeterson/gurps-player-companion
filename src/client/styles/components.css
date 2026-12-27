@@ -948,6 +948,9 @@ dialog.modal:not([open]) {
   min-width: 0;
   max-width: 100%;
 }
+.library-line.library-block {
+  white-space: pre-wrap;
+}
 .library-inset {
   padding-inline-start: 1rem;
   border-inline-start: 2px solid var(--color-base-300);

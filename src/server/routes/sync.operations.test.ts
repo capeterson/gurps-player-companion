@@ -602,6 +602,42 @@ describe('POST /api/v1/sync/operations -- batch-local revision fast-forward', ()
     expect(body.outcomes[0]?.status).toBe('applied');
     expect(body.outcomes[1]?.status).toBe('applied');
   });
+
+  it('stores a disadvantage limit exemption sent as a field patch', async () => {
+    const { accessToken } = await registerUser('trait-exemption');
+    const character = await createCharacter(accessToken);
+    const op = {
+      entityClass: 'character_trait' as const,
+      entityId: crypto.randomUUID(),
+      parentId: character.id,
+      validationVersion: 1,
+      createdAt: new Date().toISOString(),
+    };
+
+    const body = await postOperations(accessToken, [
+      {
+        ...op,
+        clientOpId: crypto.randomUUID(),
+        command: 'create' as const,
+        attemptedValue: { kind: 'disadvantage', name: 'Duty', points: -10 },
+      },
+      {
+        ...op,
+        clientOpId: crypto.randomUUID(),
+        command: 'patch' as const,
+        fieldPath: 'disadvantageLimitExempt',
+        attemptedValue: true,
+      },
+    ]);
+
+    expect(body.outcomes.map((o) => o.status)).toEqual(['applied', 'applied']);
+    const detail = await app.request(`/api/v1/characters/${character.id}`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(await detail.json()).toMatchObject({
+      traits: [{ disadvantageLimitExempt: true }],
+    });
+  });
 });
 
 // ===================== character_language =====================

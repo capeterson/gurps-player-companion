@@ -88,6 +88,8 @@ const PLAIN = new Set([
   ...['skills', 'techniques', 'perks'].map((id) => `styles.${id}`),
   'enchantments.tags',
   'activeEffects.tags',
+  'buildTemplates.points',
+  'buildTemplates.tags',
 ]);
 
 describe('every kind of line', () => {

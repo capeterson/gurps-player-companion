@@ -748,6 +748,7 @@ async function fetchClassUpserts(
     case 'campaign_library_enchantment':
     case 'campaign_library_race':
     case 'campaign_library_maneuver':
+    case 'campaign_library_build_template':
     case 'campaign_library_active_effect':
     case 'campaign_library_source':
     case 'campaign_library_modifier':

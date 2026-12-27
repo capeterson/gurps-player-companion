@@ -2,6 +2,10 @@ import type {
   ActiveEffectDefinitionOut,
   ActiveEffectInstance,
 } from '../../shared/schemas/activeEffects.ts';
+import type {
+  BuildReceiptV1,
+  LibraryBuildTemplateOut,
+} from '../../shared/schemas/buildTemplate.ts';
 import type { PricingResolution } from '../../shared/schemas/calculation.ts';
 import type { ItemTechLevel } from '../../shared/schemas/equipmentRatings.ts';
 import type { LocalInventoryPromotionUndo } from '../../shared/schemas/inventory.ts';
@@ -39,6 +43,8 @@ import { normalizeLegacyLoadouts } from './normalizeLegacyLoadouts.ts';
  *   campaigns          pk=id
  *   campaignLibrary*   pk=id, index campaignId  (v11, one per library class)
  *   campaignSharedItems pk=id, index campaignId  (v20, group gear)
+ *   campaignLibraryManeuvers  (v22)
+ *   campaignLibraryBuildTemplates / characterBuildReceipts  (v23)
  *   outbox             pk=clientOpId
  *   syncCursors        pk=entityClass
  *   syncMeta           pk=key
@@ -151,6 +157,8 @@ export interface LocalCharacterTrait {
   libraryMechanics?: LibraryMechanics | null;
   /** Character-owned effect declarations; absent on pre-migration local rows. */
   customEffects?: TraitEffect[];
+  /** Absent on pre-migration local rows. */
+  disadvantageLimitExempt?: boolean | undefined;
   createdAt: string;
   updatedAt: string;
   revision: number;
@@ -344,6 +352,37 @@ export type LocalLibrarySkill = LocalLibraryRow<LibrarySkillOut>;
 export type LocalLibrarySpell = LocalLibraryRow<LibrarySpellOut>;
 export type LocalLibraryItem = LocalLibraryRow<LibraryItemOut>;
 export type LocalLibraryRace = LocalLibraryRow<LibraryRaceOut>;
+export type LocalLibraryBuildTemplate = LocalLibraryRow<LibraryBuildTemplateOut>;
+
+/**
+ * Device copy of the immutable receipt of one applied build, keyed by its
+ * applicationId. Written with the optimistic rows and removed if the server
+ * refuses the application. Receipts have no cursor rows.
+ */
+export interface LocalBuildReceipt {
+  id: string;
+  characterId: string;
+  campaignId: string;
+  receipt: BuildReceiptV1;
+  /** Working fields removed on submission, retained only until acknowledgement. */
+  pendingDraft?: Pick<LocalWorkingDraft, 'changes' | 'base'> | undefined;
+}
+
+/** One sheet purchase a build application changed, as it was and became. */
+export interface LocalBuildRowChange {
+  kind: 'trait' | 'skill' | 'spell' | 'language';
+  id: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+
+/** Local-only before images of one build application; never sent. */
+export interface LocalBuildUndo {
+  stats: { before: Record<string, number>; after: Record<string, number> };
+  rows: LocalBuildRowChange[];
+  /** First cursor revision hidden by the optimistic build, per affected class. */
+  skipped?: Partial<Record<EntityClass, number>>;
+}
 export type LocalLibraryLanguage = LocalLibraryRow<LibraryLanguageOut>;
 export type LocalLibraryTechnique = LocalLibraryRow<LibraryTechniqueOut>;
 export type LocalLibraryManeuver = LocalLibraryRow<LibraryManeuverOut>;
@@ -406,6 +445,7 @@ export interface LocalCampaignTransferUndo {
 export interface OutboxEntry {
   localInventoryPromotionUndo?: LocalInventoryPromotionUndo[];
   localGroupGearUndo?: LocalGroupGearUndo;
+  localBuildUndo?: LocalBuildUndo;
 
   /** Unresolved legacy source reference; preserved locally and never sent. */
   localSourceMigrationUnknown?: boolean;
@@ -733,6 +773,8 @@ class LocalDb extends Dexie {
   campaignLibrarySpells!: Table<LocalLibrarySpell, string>;
   campaignLibraryItems!: Table<LocalLibraryItem, string>;
   campaignLibraryRaces!: Table<LocalLibraryRace, string>;
+  campaignLibraryBuildTemplates!: Table<LocalLibraryBuildTemplate, string>;
+  characterBuildReceipts!: Table<LocalBuildReceipt, string>;
   campaignLibraryLanguages!: Table<LocalLibraryLanguage, string>;
   campaignLibraryTechniques!: Table<LocalLibraryTechnique, string>;
   campaignLibraryManeuvers!: Table<LocalLibraryManeuver, string>;
@@ -751,6 +793,11 @@ class LocalDb extends Dexie {
 
   constructor() {
     super('gurps-pc-local');
+    // The template cursor is absent, so the next pull backfills from 0.
+    this.version(23).stores({
+      campaignLibraryBuildTemplates: 'id, campaignId, revision',
+      characterBuildReceipts: 'id, characterId',
+    });
     this.version(22).stores({ campaignLibraryManeuvers: 'id, campaignId, revision' });
     // v21 backfills loadout fields added after rows were cached, in the store
     // and in queued intents, so rollback baselines are never undefined.
@@ -965,6 +1012,7 @@ export const LIBRARY_STORE_NAMES = [
   'campaignLibrarySpells',
   'campaignLibraryItems',
   'campaignLibraryRaces',
+  'campaignLibraryBuildTemplates',
   'campaignLibraryLanguages',
   'campaignLibraryTechniques',
   'campaignLibraryManeuvers',
@@ -989,6 +1037,7 @@ export const ALL_STORE_NAMES = [
   'campaigns',
   ...LIBRARY_STORE_NAMES,
   'campaignSharedItems',
+  'characterBuildReceipts',
   'soloEncounters',
   'outbox',
   'syncCursors',
@@ -1025,6 +1074,9 @@ const STORE_BY_ENTITY_CLASS: Readonly<Record<EntityClass, keyof LocalDb | null>>
   campaign_library_spell: 'campaignLibrarySpells',
   campaign_library_item: 'campaignLibraryItems',
   campaign_library_race: 'campaignLibraryRaces',
+  campaign_library_build_template: 'campaignLibraryBuildTemplates',
+  // Receipts are local evidence with no cursor rows; `buildApply.ts` owns them.
+  character_build_application: null,
   campaign_library_language: 'campaignLibraryLanguages',
   campaign_library_technique: 'campaignLibraryTechniques',
   campaign_library_maneuver: 'campaignLibraryManeuvers',

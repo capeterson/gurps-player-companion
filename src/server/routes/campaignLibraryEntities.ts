@@ -28,6 +28,7 @@ import { libraryRaceCreate, libraryRaceOut, libraryRaceUpdate } from '../../shar
 import { campaignLibraryModifiers, campaignLibrarySources } from '../db/schema.ts';
 import { campaignLibraryRaces } from '../db/schema.ts';
 import { campaignLibraryActiveEffects } from '../db/schema.ts';
+import { buildTemplateEntity } from '../services/buildTemplateLibrary/entity.ts';
 /**
  * Per-entity configuration for every campaign-library category.  `campaignLibraryCrud.ts` consumes these configs
  * to register the POST/PATCH/DELETE routes and drive the YAML
@@ -1163,6 +1164,7 @@ export const LIBRARY_ENTITY_CONFIGS = {
   campaign_library_active_effect: activeEffectEntity,
   campaign_library_race: raceEntity,
   campaign_library_maneuver: maneuverEntity,
+  campaign_library_build_template: buildTemplateEntity,
   campaign_library_source: sourceEntity,
   campaign_library_modifier: modifierEntity,
 } as const satisfies Record<LibraryEntityClass, unknown>;

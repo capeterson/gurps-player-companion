@@ -15,6 +15,8 @@ export const entityClass = z.enum([
   'character_inventory',
   'character_combat',
   'character_loadout',
+  /** One build-template apply; the envelope carries the command (create only). */
+  'character_build_application',
   'campaign',
   'campaign_membership',
   'campaign_library_trait',
@@ -28,6 +30,7 @@ export const entityClass = z.enum([
   'campaign_library_active_effect',
   'campaign_library_race',
   'campaign_library_maneuver',
+  'campaign_library_build_template',
   'campaign_library_source',
   'campaign_library_modifier',
   'campaign_shared_item',
@@ -52,6 +55,7 @@ export const LIBRARY_ENTITY_CLASSES = [
   'campaign_library_active_effect',
   'campaign_library_race',
   'campaign_library_maneuver',
+  'campaign_library_build_template',
   'campaign_library_source',
   'campaign_library_modifier',
 ] as const satisfies readonly EntityClass[];

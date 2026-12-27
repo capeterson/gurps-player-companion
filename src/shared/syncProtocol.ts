@@ -19,7 +19,7 @@
 export const SYNC_PROTOCOL_HEADER = 'x-gpc-sync-protocol';
 
 /** The protocol this build speaks. */
-export const SYNC_PROTOCOL_VERSION = 7;
+export const SYNC_PROTOCOL_VERSION = 8;
 
 /** A v6 client could treat a campaign or Custom label as a standard maneuver,
  * ignoring the accepted declaration. Its queued legacy text writes are still

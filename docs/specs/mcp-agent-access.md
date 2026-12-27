@@ -393,7 +393,7 @@ clear result for partial/bulk failures consistent with the underlying operation.
 ## Operation execution and parity evidence
 
 `src/server/mcp/operationManifest.ts` is the exact mapping for every OpenAPI
-method/path. It exposes 60 player-domain tools covering 126 exact operations and gives each excluded
+method/path. It exposes 64 player-domain tools covering 134 exact operations and gives each excluded
 operation its own reason. Agents can list the recycle bin (`list_recycle_bin`) and
 restore characters and campaigns; permanent deletion from the bin
 (`DELETE /api/v1/recycle-bin/characters/{id}` and `/campaigns/{id}`) is excluded and
@@ -475,9 +475,9 @@ The same generated tools expose library `techLevelPolicy`, nested
 and `campaign.skillPrerequisitePolicy`. Because MCP executes the raw OpenAPI
 handler, required-TL and block/warn enforcement is identical to REST and sync.
 
-Library export returns YAML v16 as typed text, retaining effect order, scaling,
+Library export returns YAML v17 as typed text, retaining effect order, scaling,
 conditions and mode names. Library-item selectors export their portable name
-without the campaign-local library UUID. Import accepts the existing v1–v15
+without the campaign-local library UUID. Import accepts older v1–v16
 formats and preserves shared merge/replace and campaign-settings options. No
 extra tools or scopes are required for effects authoring. The manifest links
 these operations to the focused `effects-authoring-parity` fixture, which checks
@@ -624,7 +624,7 @@ as REST and sync. A source citation does not enable a published rule.
 ## Structured weapon Range parity
 
 Inventory and campaign-library item `weaponData` use the shared `rangedRange`
-schema at REST, sync, MCP and YAML v16 boundaries. Each attack mode may carry
+schema at REST, sync, MCP and YAML boundaries. Each attack mode may carry
 a fixed-yard Max and optional 1/2D/minimum, or an ST multiplier with an explicit
 wielder/weapon strength source. Legacy notation is retained for repair after
 migration; the roll path does not parse it. MCP tool schemas and the checked-in catalog are generated from the
@@ -700,6 +700,16 @@ handlers enforce campaign ownership of each UUID, backed by database foreign key
 ## Racial templates
 
 The `library_race` tool covers owner-only race create/update/delete with REST-shared schemas and handlers. Existing library list, YAML import/export and character operations include races. The owned-snapshot server trust boundary, campaign restrictions, audit/history, cursor invalidation and minimal-view masking apply equally to MCP. See [races.md](races.md).
+
+## Build templates
+
+The `library_build_template` tool covers owner-only template create/update/delete with the
+REST schemas and handlers; templates also round-trip through library reads (including
+printed lines) and YAML. `preview_character_build` and `apply_character_build`, both
+`gpc:write`, call `POST /characters/{id}/build-templates/preview` and `…/apply`. Preview
+saves nothing, so it is neither replayed by idempotency nor broadcast. Apply takes the
+exact reviewed command and an `applicationId` that makes retries safe; the server
+recomputes prices and refuses a stale review. See [build-templates.md](build-templates.md).
 
 ## Equipment loadouts
 

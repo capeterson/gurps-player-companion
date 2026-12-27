@@ -35,6 +35,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { and, eq, exists, isNull, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
+import { buildApplyCommand } from '../../shared/schemas/buildTemplate.ts';
 import { characterCreate, characterSyncPatch } from '../../shared/schemas/character.ts';
 import { combatStateUpdate } from '../../shared/schemas/combat.ts';
 import { inventoryItemCreate, inventoryItemUpdate } from '../../shared/schemas/inventory.ts';
@@ -94,6 +95,7 @@ import {
   assertAttributeCaps,
   touchesAttributeCaps,
 } from './attributeCapValidation.ts';
+import { applyBuild } from './buildTemplateApply/index.ts';
 import {
   type AnyLibraryLinkedChild,
   CHARACTER_CHILD_TABLES,
@@ -161,6 +163,8 @@ const WRITABLE_FOR_PATCH: Record<EntityClass, readonly string[] | null> = {
   character_inventory: Object.keys(inventoryItemUpdate.shape) as readonly string[],
   character_combat: Object.keys(combatStateUpdate.shape) as readonly string[],
   character_loadout: Object.keys(loadoutUpdate.shape) as readonly string[],
+  // A command, not a row: create only, dispatched by dispatchBuildApplication.
+  character_build_application: null,
   // Only the campaign cover is outbox-backed; other settings remain REST-only.
   campaign: ['coverAssetId'],
   campaign_membership: null,
@@ -176,6 +180,7 @@ const WRITABLE_FOR_PATCH: Record<EntityClass, readonly string[] | null> = {
   campaign_library_enchantment: null,
   campaign_library_race: null,
   campaign_library_maneuver: null,
+  campaign_library_build_template: null,
   campaign_library_active_effect: null,
   campaign_library_source: null,
   campaign_library_modifier: null,
@@ -243,6 +248,7 @@ const DISPATCHABLE_CLASSES = new Set<EntityClass>([
   'character_inventory',
   'character_combat',
   'character_loadout',
+  'character_build_application',
   'campaign_library_trait',
   'campaign_library_skill',
   'campaign_library_spell',
@@ -253,6 +259,7 @@ const DISPATCHABLE_CLASSES = new Set<EntityClass>([
   'campaign_library_enchantment',
   'campaign_library_race',
   'campaign_library_maneuver',
+  'campaign_library_build_template',
   'campaign_library_active_effect',
   'campaign_library_source',
   'campaign_library_modifier',
@@ -279,6 +286,13 @@ function dbFreeRejection(op: OperationEnvelope): OperationOutcome | null {
       clientOpId: op.clientOpId,
       status: 'rejected',
       reason: 'combat state is not deletable',
+    };
+  }
+  if (op.entityClass === 'character_build_application' && op.command !== 'create') {
+    return {
+      clientOpId: op.clientOpId,
+      status: 'rejected',
+      reason: 'a build is applied once and cannot be edited',
     };
   }
   if (isLibraryEntityClass(op.entityClass)) {
@@ -325,7 +339,9 @@ export async function dispatchOperation(
   // Use the op's batchId if present, fall back to clientOpId so even
   // singleton edits have a stable non-null batch_id in entity_history.
   const batchId = op.batchId ?? op.clientOpId;
-  if (op.entityClass === 'character') ctx.batch?.access.clear();
+  // Both rewrite the character row that cached access decisions were read from.
+  if (op.entityClass === 'character' || op.entityClass === 'character_build_application')
+    ctx.batch?.access.clear();
   try {
     // The audit fallback identifies one operation, not an explicit user gesture.
     // Only an explicit batch controls notification grouping; singleton ops use bursts.
@@ -450,6 +466,14 @@ function groupGearCharacterId(op: OperationEnvelope): string | undefined {
 }
 
 function invalidatedClasses(op: OperationEnvelope): EntityClass[] {
+  if (op.entityClass === 'character_build_application')
+    return [
+      'character',
+      'character_trait',
+      'character_skill',
+      'character_spell',
+      'character_language',
+    ];
   if (groupGearCharacterId(op)) return [op.entityClass, 'character_inventory'];
   if (
     op.entityClass === 'character' &&
@@ -746,6 +770,8 @@ async function dispatchOperationInner(
       return dispatchCombat(ctx, op, tx);
     case 'character_loadout':
       return dispatchLoadout(ctx, op, tx);
+    case 'character_build_application':
+      return dispatchBuildApplication(ctx, op);
     case 'campaign_shared_item':
       return dispatchSharedGear(ctx, op, tx);
     case 'campaign_library_trait':
@@ -758,6 +784,7 @@ async function dispatchOperationInner(
     case 'campaign_library_enchantment':
     case 'campaign_library_race':
     case 'campaign_library_maneuver':
+    case 'campaign_library_build_template':
     case 'campaign_library_active_effect':
     case 'campaign_library_source':
     case 'campaign_library_modifier':
@@ -889,6 +916,25 @@ async function assertCharacterPatchCaps(
   const campaignId = patch.campaignId === undefined ? current.campaignId : patch.campaignId;
   const campaign = campaignId ? (await loadCampaignOr403(campaignId, userId)).campaign : null;
   assertAttributeCaps(campaign?.enforceAttributeCaps ?? false, current, patch);
+}
+
+/**
+ * The offline form of Apply: one command, one transaction, the same service as
+ * REST. The service recognizes an identical retry, so lost replies are safe.
+ */
+async function dispatchBuildApplication(
+  ctx: DispatchContext,
+  op: OperationEnvelope,
+): Promise<OperationOutcome> {
+  const command = buildApplyCommand.parse(op.attemptedValue);
+  if (command.applicationId !== op.entityId)
+    return {
+      clientOpId: op.clientOpId,
+      status: 'rejected',
+      reason: 'application id does not match the operation',
+    };
+  const applied = await applyBuild(ctx.userId, requireParentId(op), command);
+  return appliedOutcome(op, applied.revision);
 }
 
 /** Keep child sync writes on the same authorization and lock path. */

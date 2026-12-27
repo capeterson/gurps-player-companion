@@ -62,6 +62,7 @@ import {
   type CharacterSpellInput,
   type CharacterTechniqueInput,
   type CharacterTraitInput,
+  computeCapUsage,
   computeDerived,
   computePointBreakdown,
 } from './characterCalc.ts';
@@ -150,6 +151,7 @@ export interface CharacterDetailInputTrait {
   libraryTraitId: string | null;
   libraryMechanics?: LibraryMechanics | null;
   customEffects?: TraitEffect[];
+  disadvantageLimitExempt?: boolean | undefined;
   /**
    * Effect declarations from the matching library_trait row, joined by
    * libraryTraitId at fetch time.  Empty array if the trait has no
@@ -378,6 +380,7 @@ export function buildTraitOut(trait: CharacterDetailInputTrait): TraitOut {
     libraryTraitId: trait.libraryTraitId,
     libraryMechanics: trait.libraryMechanics ?? null,
     customEffects: trait.customEffects ?? [],
+    disadvantageLimitExempt: trait.disadvantageLimitExempt ?? false,
     createdAt: toIso(trait.createdAt),
     updatedAt: toIso(trait.updatedAt),
   };
@@ -782,6 +785,7 @@ function calculate(
   const traitInputs: CharacterTraitInput[] = traits.map((t) => ({
     kind: t.kind,
     points: t.points,
+    disadvantageLimitExempt: t.disadvantageLimitExempt,
   }));
   const skillInputs: CharacterSkillInput[] = skills.map((s) => ({ points: s.points }));
   // Spells are mechanically IQ/H skills, but a printed sheet totals them
@@ -1162,6 +1166,9 @@ function calculate(
         fpMod: character.fpMod,
       },
       points,
+      capUsage: computeCapUsage(baseAttrs, traitInputs, languageInputs),
+      permanentIq: racialAttrs.iq,
+      languageCount: languages.length,
       encumbrance,
       campaign: caps,
     },

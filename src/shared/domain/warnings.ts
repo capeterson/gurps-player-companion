@@ -8,7 +8,8 @@
  */
 
 import { formatSigned } from '../format/number.ts';
-import type { PointBreakdown } from './characterCalc.ts';
+import { LANGUAGE_MIN_IQ } from '../schemas/language.ts';
+import type { CapUsage, PointBreakdown } from './characterCalc.ts';
 import type { EncumbranceResult } from './encumbrance.ts';
 
 export type WarningSeverity = 'warn' | 'note';
@@ -35,6 +36,10 @@ export interface WarningInput {
     fpMod: number;
   };
   readonly points: PointBreakdown;
+  readonly capUsage: CapUsage;
+  /** IQ including permanent racial adjustments. */
+  readonly permanentIq: number;
+  readonly languageCount: number;
   readonly encumbrance: EncumbranceResult;
   readonly campaign: CampaignCaps;
 }
@@ -141,36 +146,37 @@ rule('fp.mod_out_of_range', 'FP modifier out of range', ({ attrs }) => {
     : null;
 });
 
-rule('disadvantages.over_cap', 'Disadvantage cap exceeded', ({ points, campaign }) => {
+rule('disadvantages.over_cap', 'Disadvantage cap exceeded', ({ capUsage, campaign }) => {
   const cap = campaign.disadvantageCap;
-  if (cap === null) return null;
-  // Disadvantage points are stored negative; -150 < cap=-50 means we are over.
-  if (points.disadvantages < -cap) {
-    return {
-      code: 'disadvantages.over_cap',
-      severity: 'warn',
-      message: `Disadvantages total ${-points.disadvantages} pts, exceeding cap of ${cap}.`,
-    };
-  }
-  return null;
+  if (cap === null || capUsage.disadvantages <= cap) return null;
+  return {
+    code: 'disadvantages.over_cap',
+    severity: 'warn',
+    message: `${capUsage.disadvantages} points count as disadvantages (low attributes and every negative purchase), exceeding the cap of ${cap} (B11). Campaign-required disadvantages can be marked on the trait as not counting.`,
+  };
 });
 
-rule('quirks.over_cap', 'Quirk cap exceeded', ({ points, campaign }) => {
+// RAW quirks are -1 apiece (B162), so comparing points stays correct even if
+// someone records a non-standard quirk value.
+rule('quirks.over_cap', 'Quirk cap exceeded', ({ capUsage, campaign }) => {
   const cap = campaign.quirkCap ?? 5;
-  // Quirks are stored as negative points.  RAW quirks are -1 apiece
-  // (B162), so a cap of 5 quirks is a cap of -5 points — comparing
-  // points (not row count) stays correct even if someone records a
-  // non-standard quirk value.
-  const quirkPoints = -points.quirks;
-  if (quirkPoints > cap) {
-    return {
-      code: 'quirks.over_cap',
-      severity: 'warn',
-      message: `${quirkPoints} points of quirks exceed the campaign cap of ${cap}.`,
-    };
-  }
-  return null;
+  if (capUsage.quirks <= cap) return null;
+  return {
+    code: 'quirks.over_cap',
+    severity: 'warn',
+    message: `${capUsage.quirks} points of quirks exceed the campaign cap of ${cap}.`,
+  };
 });
+
+rule('languages.iq_too_low', 'Language needs IQ 6', ({ permanentIq, languageCount }) =>
+  permanentIq < LANGUAGE_MIN_IQ && languageCount > 0
+    ? {
+        code: 'languages.iq_too_low',
+        severity: 'warn',
+        message: `IQ ${permanentIq} gives no native language and cannot learn one; that takes IQ ${LANGUAGE_MIN_IQ} (B23).`,
+      }
+    : null,
+);
 
 rule('points.over_target', 'Point target exceeded', ({ points, campaign }) => {
   if (campaign.pointTarget === null) return null;

@@ -14,6 +14,7 @@ import {
 import type { AuditTx } from '../db/auditContext.ts';
 import {
   campaignLibraryActiveEffects,
+  campaignLibraryBuildTemplates,
   campaignLibraryEnchantments,
   campaignLibraryLanguages,
   campaignLibraryManeuvers,
@@ -140,6 +141,7 @@ export async function loadLibraryGraph(tx: AuditTx, campaignId: string): Promise
     activeEffects: campaignLibraryActiveEffects,
     races: campaignLibraryRaces,
     maneuvers: campaignLibraryManeuvers,
+    buildTemplates: campaignLibraryBuildTemplates,
   };
   // One transaction is one connection: issue the reads in turn. Overlapping
   // queries on a pg client are deprecated and become an error in pg 9.

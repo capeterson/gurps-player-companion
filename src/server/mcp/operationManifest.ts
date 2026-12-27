@@ -18,6 +18,8 @@ export interface IncludedOperation {
   resultMode: 'canonical-read' | 'compact-mutation-ack' | 'canonical-result';
   /** Body flag that makes a request save nothing, so its answer must never be replayed. */
   dryRunFlag?: string;
+  /** A POST that never saves: no replay record and no sync nudge. */
+  savesNothing?: true;
   parityTests: readonly [
     'src/server/mcp/parity.integration.test.ts#executes-success-and-rest-differential',
     'src/server/mcp/parity.integration.test.ts#enforces-declared-oauth-scope',
@@ -343,6 +345,27 @@ export const OPERATION_POLICY: readonly OperationPolicy[] = [
     'library_item',
     'update',
     'gpc:write',
+  ),
+  task(
+    'POST',
+    '/api/v1/campaigns/{id}/library/build-templates',
+    'library_build_template',
+    'create',
+    'gpc:write',
+  ),
+  task(
+    'PATCH',
+    '/api/v1/campaigns/{id}/library/build-templates/{buildTemplateId}',
+    'library_build_template',
+    'update',
+    'gpc:write',
+  ),
+  task(
+    'DELETE',
+    '/api/v1/campaigns/{id}/library/build-templates/{buildTemplateId}',
+    'library_build_template',
+    'delete',
+    'gpc:manage',
   ),
   task('POST', '/api/v1/campaigns/{id}/library/races', 'library_race', 'create', 'gpc:write'),
   task(
@@ -722,6 +745,23 @@ export const OPERATION_POLICY: readonly OperationPolicy[] = [
     '/api/v1/characters/{id}/loadouts/restore-last-equipped',
     'character_loadout',
     'restore_last_equipped',
+    'gpc:write',
+  ),
+  {
+    // Needs edit access like apply, so it shares the write scope.
+    ...tool(
+      'POST',
+      '/api/v1/characters/{id}/build-templates/preview',
+      'preview_character_build',
+      'gpc:write',
+    ),
+    resultMode: 'canonical-result',
+    savesNothing: true,
+  },
+  tool(
+    'POST',
+    '/api/v1/characters/{id}/build-templates/apply',
+    'apply_character_build',
     'gpc:write',
   ),
   tool('PATCH', '/api/v1/characters/{id}/combat', 'update_character_combat', 'gpc:write'),

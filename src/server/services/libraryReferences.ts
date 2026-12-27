@@ -8,6 +8,7 @@ import {
   resolveLibraryPricing,
   resolveLocalModifier,
 } from '../../shared/domain/libraryPricing.ts';
+import { purchasePermissions } from '../../shared/domain/libraryPurchaseMechanics.ts';
 import {
   librarySkillCopyNotes,
   resolveLibrarySkillSpecialization,
@@ -23,7 +24,6 @@ import { campaignHouseRules } from '../../shared/schemas/campaign.ts';
 import { inventoryItemUpdate } from '../../shared/schemas/inventory.ts';
 import { enchantmentRef } from '../../shared/schemas/inventory.ts';
 import { libraryMechanics } from '../../shared/schemas/libraryMechanics.ts';
-import type { SkillPrerequisite } from '../../shared/schemas/skill.ts';
 import { traitUpdate } from '../../shared/schemas/trait.ts';
 import { assertWrite, canWriteCharacter } from '../auth/permissions.ts';
 import type { AuditTx } from '../db/auditContext.ts';
@@ -168,12 +168,6 @@ export async function hydrateItemEnchantmentDefinitions<T extends Record<string,
   return { ...values, enchantments: hydrated };
 }
 
-function gmPermissionLabels(rule: SkillPrerequisite): string[] {
-  if (rule.kind === 'gm_permission') return [rule.label];
-  if (rule.kind === 'all' || rule.kind === 'any') return rule.children.flatMap(gmPermissionLabels);
-  return [];
-}
-
 /** Lock campaign before character, matching library writes and member removal. */
 export async function lockLibraryReferenceScope(tx: AuditTx, characterId: string, userId: string) {
   const [observed] = await tx
@@ -188,7 +182,7 @@ export async function lockLibraryReferenceScope(tx: AuditTx, characterId: string
     .from(characters) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
     .where(eq(characters.id, characterId))
     .for('update');
-  if (!parent) throw new HTTPException(404, { message: 'character not found' });
+  if (!parent || parent.deletedAt) throw new HTTPException(404, { message: 'character not found' });
   if (parent.campaignId !== observed?.campaignId)
     throw new HTTPException(503, {
       message: 'Character campaign changed; retry this edit',
@@ -463,12 +457,12 @@ export async function prepareLibraryReference<T extends Record<string, unknown>>
           const groups = modifiers.map((m) => m.group).filter(Boolean);
           if (new Set(groups).size !== groups.length)
             throw new Error('Mutually exclusive modifiers cannot be combined');
-          const variant = traitSource.variants.find(
-            (v) =>
-              v.name ===
-              (values.variantName ??
-                (existing && 'variantName' in existing ? existing.variantName : null)),
-          );
+          // Omitted keeps the purchase's variant; explicit null buys the base trait.
+          const variantName =
+            values.variantName === undefined && existing && 'variantName' in existing
+              ? existing.variantName
+              : values.variantName;
+          const variant = traitSource.variants.find((v) => v.name === variantName);
           mutable.points = computeLeveledTraitCost({
             basePoints: resolution.outputs.points ?? 0,
             ...(variant ? { variant } : {}),
@@ -516,20 +510,13 @@ export async function prepareLibraryReference<T extends Record<string, unknown>>
           ? (existing as unknown as Record<string, unknown>)[cfg.field]
           : undefined;
       const referenceChanged = !existing || existingReference !== canonicalSourceId;
-      const existingMechanics = libraryMechanics.safeParse(
+      const granted = purchasePermissions(
+        canonicalSourceId,
+        campaign.id,
+        resolved,
         existing && 'libraryMechanics' in existing ? existing.libraryMechanics : null,
+        campaign.ownerId === userId,
       );
-      const granted = new Set(
-        existingMechanics.success &&
-          existingMechanics.data.sourceId === canonicalSourceId &&
-          existingMechanics.data.campaignId === campaign.id &&
-          existingMechanics.data.skillRules?.gmPermissionSpecialization === resolved.specialization
-          ? existingMechanics.data.skillRules?.gmPermissions
-          : [],
-      );
-      if (campaign.ownerId === userId && resolved.prerequisiteRules) {
-        for (const label of gmPermissionLabels(resolved.prerequisiteRules)) granted.add(label);
-      }
       skillGmPermissions = [...granted];
       const requestedTechLevel =
         values.techLevel === undefined

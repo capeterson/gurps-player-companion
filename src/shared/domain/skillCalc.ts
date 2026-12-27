@@ -178,8 +178,13 @@ const sourcesFor = (
   return sources.filter((source) => matches(source));
 };
 
-/** Point value of a default on the target skill's own learning ladder. */
-function defaultPointCredit(level: number, attribute: number, difficulty: SkillDifficulty): number {
+/** Minimum points on the target skill's learning ladder, before default credit.
+ * Below the ladder a default is worth zero, but actual training still needs one. */
+export function pointsForSkillLevel(
+  level: number,
+  attribute: number,
+  difficulty: SkillDifficulty,
+): number {
   const steps = level - attribute - DIFFICULTY_BASE_OFFSET[difficulty];
   if (steps < 0) return 0;
   if (steps === 0) return 1;
@@ -223,6 +228,7 @@ export function computeSkillLevelBreakdown(
   targetSpecialization?: string | null,
   conditionContext?: DefaultConditionContext,
   targetTechLevel?: number | null,
+  preferCredit = false,
 ): SkillLevelBreakdown {
   const attr = attributeLevelFor(attribute, derived);
   let best = points > 0 ? attr + skillOffset(difficulty, points) : null;
@@ -273,12 +279,18 @@ export function computeSkillLevelBreakdown(
             });
     for (const source of levels) {
       const level = source.level + candidate.modifier + source.techLevelPenalty;
-      const pointCredit = points > 0 ? defaultPointCredit(level, attr, difficulty) : 0;
+      const pointCredit = points > 0 ? pointsForSkillLevel(level, attr, difficulty) : 0;
       let improved = level;
       if (points > 0) {
         improved = Math.max(level, attr + skillOffset(difficulty, points + pointCredit));
       }
-      if (best === null || improved > best) {
+      if (
+        best === null ||
+        improved > best ||
+        (preferCredit &&
+          improved === best &&
+          pointCredit > (result.defaultSource?.pointCredit ?? 0))
+      ) {
         best = improved;
         result.defaultSource = {
           ...source,
@@ -322,6 +334,9 @@ export function resolveSkillLevelBreakdowns(
   skills: readonly DefaultableSkill[],
   derived: DerivedStats,
   conditionContext?: DefaultConditionContext,
+  // Pricing a target level needs the best buy-up credit even on a tie.
+  // Normal sheet display keeps its strict-improvement policy.
+  preferCredit = false,
 ): Map<string, SkillLevelBreakdown> {
   const ordered = [...skills].sort((a, b) => a.id.localeCompare(b.id));
   const learned = ordered
@@ -370,6 +385,7 @@ export function resolveSkillLevelBreakdowns(
       skill.specialization,
       conditionContext,
       skill.techLevel,
+      preferCredit,
     );
     levels.set(skill.id, breakdown.level);
     breakdowns.set(skill.id, breakdown);
@@ -388,13 +404,14 @@ export function resolveSkillLevelBreakdowns(
     changed = false;
     for (const skill of ordered) {
       let best = levelFor(skill);
+      let credit = preferCredit ? (breakdowns.get(skill.id)?.defaultSource?.pointCredit ?? 0) : 0;
       let choice = selected.get(skill.id);
       for (const { declaration, sources } of routes.get(skill) ?? []) {
         for (const source of sources) {
           if (wouldCycle(skill.id, source.id)) continue;
           const sourceLevel = levelFor(source);
           if (sourceLevel === null) continue;
-          const candidate = computeSkillLevel(
+          const candidate = computeSkillLevelBreakdown(
             skill.attribute,
             skill.difficulty,
             skill.points,
@@ -414,9 +431,17 @@ export function resolveSkillLevelBreakdowns(
             skill.specialization,
             conditionContext,
             skill.techLevel,
+            preferCredit,
           );
-          if (candidate !== null && (best === null || candidate > best)) {
-            best = candidate;
+          const pointCredit = candidate.defaultSource?.pointCredit ?? 0;
+          if (
+            candidate.level !== null &&
+            (best === null ||
+              candidate.level > best ||
+              (preferCredit && candidate.level === best && pointCredit > credit))
+          ) {
+            best = candidate.level;
+            credit = pointCredit;
             choice = { source, declaration };
           }
         }

@@ -499,6 +499,18 @@ function summarizeLoadout(
   return describeFieldChanges(`Loadout ${name}`, changes);
 }
 
+function summarizeBuildApplication(
+  op: string,
+  old: Record<string, unknown> | null,
+  next: Record<string, unknown> | null,
+): string {
+  const receipt = (next ?? old)?.receipt as { templateName?: unknown } | undefined;
+  // Absent when redacted for this viewer.
+  const name = receipt?.templateName;
+  if (op === 'delete') return 'Removed a build record';
+  return name ? `Applied build template ${name}` : 'Applied a build template';
+}
+
 function summarizeCombat(
   op: string,
   old: Record<string, unknown> | null,
@@ -795,6 +807,7 @@ const EVENT_SUMMARIZERS = {
   character_inventory: summarizeInventory,
   character_combat: summarizeCombat,
   character_loadout: summarizeLoadout,
+  character_build_application: summarizeBuildApplication,
   campaign: summarizeCampaign,
   campaign_membership: summarizeMembership,
   campaign_shared_item: summarizeSharedGear,
@@ -823,6 +836,12 @@ const EVENT_SUMMARIZERS = {
       : op === 'delete'
         ? `Removed library race ${oldRow?.name}`
         : describeFieldChanges('Library race', diffRows(oldRow, newRow)),
+  campaign_library_build_template: (op, oldRow, newRow) =>
+    op === 'insert'
+      ? `Added build template ${newRow?.name}`
+      : op === 'delete'
+        ? `Removed build template ${oldRow?.name}`
+        : describeFieldChanges(`Build template ${newRow?.name}`, diffRows(oldRow, newRow)),
   campaign_library_active_effect: (op, oldRow, newRow) =>
     op === 'insert'
       ? `Added active effect definition ${newRow?.name}`

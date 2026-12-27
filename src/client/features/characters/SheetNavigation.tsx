@@ -22,7 +22,7 @@ export const SHEET_ICONS: Record<SheetTab, AppIconName> = {
   History: 'history',
 };
 
-/** Creation-form draft kinds on the sheet, and the destination each belongs to. */
+/** Creation-form and builder draft kinds on the sheet, and the destination each belongs to. */
 const DRAFT_KIND_TAB: Record<string, SheetTab> = {
   'sheet.create.trait': 'Traits',
   'sheet.create.skill': 'Skills',
@@ -30,6 +30,7 @@ const DRAFT_KIND_TAB: Record<string, SheetTab> = {
   'sheet.create.language': 'Skills',
   'sheet.create.spell': 'Magic',
   'sheet.create.item': 'Inventory',
+  'build.template': 'Overview',
 };
 export const SHEET_CREATE_DRAFT_KINDS = Object.keys(DRAFT_KIND_TAB);
 

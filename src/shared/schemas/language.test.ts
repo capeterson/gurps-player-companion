@@ -6,6 +6,7 @@ import {
   languageCreate,
   languageOut,
   languageUpdate,
+  usedNativeAllowance,
 } from './language.ts';
 
 const UUID = '0193b3c0-f1f0-7000-8000-0000000000a1';
@@ -44,8 +45,9 @@ describe('languageCreate', () => {
     expect(parsed.writtenFluency).toBe('n/a');
   });
 
-  it('rejects negative points', () => {
-    expect(languageCreate.safeParse({ name: 'Latin', points: -1 }).success).toBe(false);
+  it('allows native deficits down to -6', () => {
+    expect(languageCreate.safeParse({ name: 'Latin', points: -6 }).success).toBe(true);
+    expect(languageCreate.safeParse({ name: 'Latin', points: -7 }).success).toBe(false);
   });
 
   it('rejects points above the 100 cap', () => {
@@ -98,12 +100,44 @@ describe('computeLanguagePoints', () => {
     );
   });
 
-  it('costs 0 for a mother tongue written at native fluency', () => {
-    // Spoken native is free (B23); the written half is the 3-point part
-    // the auto-computation would suggest, but the mother tongue is free
-    // overall, so players override `points` to 0 for it.
-    expect(SPOKEN_POINTS.native).toBe(0);
-    expect(computeLanguagePoints('native', 'none')).toBe(0);
+  it('prices a native tongue at 0 and an additional native language at 6 (B23-24)', () => {
+    const both = { spoken: true, written: true };
+    expect(computeLanguagePoints('native', 'native', both)).toBe(0);
+    expect(computeLanguagePoints('native', 'native')).toBe(6);
+    expect(computeLanguagePoints('accented', 'accented')).toBe(4);
+  });
+
+  it('charges native illiteracy, semi-literacy and a broken tongue as disadvantages', () => {
+    const both = { spoken: true, written: true };
+    expect(computeLanguagePoints('native', 'none', both)).toBe(-3);
+    expect(computeLanguagePoints('native', 'broken', both)).toBe(-2);
+    expect(computeLanguagePoints('broken', 'broken', both)).toBe(-4);
+    expect(computeLanguagePoints('none', 'none', both)).toBe(-6);
+  });
+
+  it('splits the allowance between a sign language and a written language (B25)', () => {
+    const both = { spoken: true, written: true };
+    expect(computeLanguagePoints('native', 'n/a', both)).toBe(0);
+    expect(computeLanguagePoints('native', 'n/a')).toBe(3);
+    const sign = { spokenFluency: 'native', writtenFluency: 'n/a', points: 0 } as const;
+    expect(usedNativeAllowance([sign])).toEqual({ spoken: true, written: false });
+    expect(computeLanguagePoints('none', 'native', { written: true })).toBe(0);
+    const written = { spokenFluency: 'none', writtenFluency: 'native', points: 0 } as const;
+    expect(usedNativeAllowance([sign, written])).toEqual({ spoken: true, written: true });
+  });
+
+  it('reads used allowance from saved prices without changing them', () => {
+    const entry = { spokenFluency: 'native', writtenFluency: 'native' } as const;
+    expect(usedNativeAllowance([{ ...entry, points: 6 }])).toEqual({
+      spoken: false,
+      written: false,
+    });
+    // Priced under the old table: only one half was discounted.
+    expect(usedNativeAllowance([{ ...entry, points: 3 }])).toEqual({
+      spoken: true,
+      written: false,
+    });
+    expect(languageCreate.parse({ name: 'Old', points: 3, ...entry }).points).toBe(3);
   });
 
   it('costs 1 for broken spoken only', () => {
@@ -117,13 +151,5 @@ describe('computeLanguagePoints', () => {
   it("treats 'n/a' as free on both axes (sign languages have no written form)", () => {
     expect(computeLanguagePoints('n/a', 'n/a')).toBe(0);
     expect(computeLanguagePoints('accented', 'n/a')).toBe(2);
-  });
-
-  it('never returns a negative cost for any fluency pair', () => {
-    for (const spoken of Object.keys(SPOKEN_POINTS) as (keyof typeof SPOKEN_POINTS)[]) {
-      for (const written of Object.keys(WRITTEN_POINTS) as (keyof typeof WRITTEN_POINTS)[]) {
-        expect(computeLanguagePoints(spoken, written)).toBeGreaterThanOrEqual(0);
-      }
-    }
   });
 });

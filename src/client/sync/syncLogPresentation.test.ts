@@ -70,6 +70,11 @@ const destinations: Record<EntityClass, [string, string]> = {
     '/campaigns/parent/library?section=sources&open=entity',
   ],
   campaign_library_race: ['Library race', '/campaigns/parent/library?section=races&open=entity'],
+  campaign_library_build_template: [
+    'Library build template',
+    '/campaigns/parent/library?section=buildTemplates&open=entity',
+  ],
+  character_build_application: ['Build from template', '/characters/parent'],
   campaign_library_modifier: [
     'Library modifier',
     '/campaigns/parent/library?section=modifiers&open=entity',

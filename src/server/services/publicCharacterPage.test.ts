@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, setSystemTime } from 'bun:test';
+import { buildCharacterDetail } from '../../shared/domain/characterDetail.ts';
 import type { SituationSheet } from '../../shared/domain/rollSituations.ts';
 import { effect, rules, sheet, sheetInput, skill } from '../../shared/domain/situationFixture.ts';
 import type { SummaryInput } from './characterSummary.ts';
@@ -298,5 +299,37 @@ describe('the page kept for one saved state', () => {
     expect(await read('Mara')).toBe(first);
     setSystemTime(new Date('2026-01-01T10:05:00Z'));
     expect(await read('Mara')).toContain('<h1>Mara</h1>');
+  });
+});
+
+describe('public point summary with ordinary purchases', () => {
+  it('prints a language deficit and keeps Available as target less total', async () => {
+    const input = sheetInput({});
+    const orin = buildCharacterDetail({
+      ...input,
+      character: { ...input.character, iq: 8 },
+      languages: [
+        {
+          id: 'l',
+          characterId: 'c',
+          name: 'Trade Cant',
+          spokenFluency: 'native',
+          writtenFluency: 'none',
+          points: -3,
+          notes: null,
+          libraryLanguageId: null,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      campaign: { pointTarget: 100, disadvantageCap: 40, quirkCap: null },
+    });
+    expect(orin.points).toMatchObject({ total: -43, unspent: 143 });
+    for (const plain of [false, true]) {
+      const page = await renderPublicCharacter(orin, null, plain);
+      expect(page).toContain('Trade Cant');
+      expect(page).toContain('-3');
+      expect(page).toContain('143');
+    }
   });
 });

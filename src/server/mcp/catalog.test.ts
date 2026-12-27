@@ -591,7 +591,10 @@ describe('MCP canonical schema conversion', () => {
     const snapshot = JSON.parse(readFileSync('docs/openapi.json', 'utf8'));
     const tools = buildToolCatalog(snapshot);
     const mutations = tools.filter(
-      (tool) => tool.policy.method !== 'GET' && tool.policy.tool !== 'write_library_entries',
+      // These two answer with what the caller has to read before going on.
+      (tool) =>
+        tool.policy.method !== 'GET' &&
+        !['write_library_entries', 'preview_character_build'].includes(tool.policy.tool),
     );
     for (const tool of mutations) {
       const output = JSON.stringify(tool.outputSchema);
@@ -609,10 +612,10 @@ describe('MCP canonical schema conversion', () => {
         total + JSON.stringify(tool.inputSchema).length + JSON.stringify(tool.outputSchema).length,
       0,
     );
-    // Each tool advertises its reachable definitions. Typed maneuver choices
-    // and campaign options add model-facing data without changing compact acks.
-    expect(outputBytes).toBeLessThan(380_000);
-    expect(completeSchemaBytes).toBeLessThan(720_000);
+    // Each tool advertises its reachable definitions. Maneuver choices, build
+    // plans and the itemized build review add data without expanding compact acks.
+    expect(outputBytes).toBeLessThan(410_000);
+    expect(completeSchemaBytes).toBeLessThan(800_000);
   });
 
   test('uses original Zod refinements that cannot be represented in OpenAPI', async () => {

@@ -365,7 +365,9 @@ function CharacterSheet({
     ...traits.map((trait) => ({
       key: trait.id,
       name: trait.name,
-      sub: trait.variantName,
+      sub: [trait.variantName, trait.disadvantageLimitExempt && 'Outside the disadvantage limit']
+        .filter(Boolean)
+        .join(' · '),
       compact: [conditionLabel(trait.kind)],
       cells: [conditionLabel(trait.kind), trait.level ?? dash, pts(trait.points)],
       detail:

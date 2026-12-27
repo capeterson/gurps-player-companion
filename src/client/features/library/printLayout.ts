@@ -101,6 +101,7 @@ const LAYOUTS: Readonly<Record<LibrarySectionKey, Layout>> = {
   activeEffects: {
     leads: { lasts: 'Lasts', gives: 'Gives', grants: 'Grants', repeats: 'With other' },
   },
+  buildTemplates: {},
 };
 
 /** Several clauses on one row stand close together; a single value has room around its mark. */

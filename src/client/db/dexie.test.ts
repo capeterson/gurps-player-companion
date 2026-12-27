@@ -432,6 +432,26 @@ it('v17 migrates cached and queued source references while holding unknown inten
   expect((await readDrainableOps(50)).map((op) => op.clientOpId)).not.toContain('unknown-source');
 });
 
+it('v23 preserves cached maneuvers and their cursor when adding build storage', async () => {
+  await resetLocalDb();
+  const legacy = new Dexie(DB_NAME);
+  legacy.version(22).stores({
+    campaignLibraryManeuvers: 'id, campaignId, revision',
+    syncCursors: 'entityClass',
+  });
+  const maneuver = { id: 'brace', campaignId: 'campaign', name: 'Brace', revision: 42 };
+  await legacy.table('campaignLibraryManeuvers').put(maneuver);
+  const cursor = { entityClass: 'campaign_library_maneuver', revision: 42 };
+  await legacy.table('syncCursors').put(cursor);
+  legacy.close();
+
+  const db = getLocalDb();
+  expect(await db.campaignLibraryManeuvers.where({ campaignId: 'campaign' }).toArray()).toEqual([
+    maneuver,
+  ]);
+  expect(await db.syncCursors.get('campaign_library_maneuver')).toEqual(cursor);
+});
+
 it('v21 gives cached and queued loadouts their mode and include defaults', async () => {
   await resetLocalDb();
   const legacy = new Dexie(DB_NAME);
