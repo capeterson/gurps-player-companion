@@ -102,7 +102,17 @@ describe('static HTTP response security and cache headers', () => {
   afterAll(() => rmSync(clientRoot, { recursive: true, force: true }));
 
   function expectFramingBlocked(response: Response) {
-    expect(response.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+    const directives = response.headers.get('content-security-policy')?.split('; ');
+    expect(directives).toContain("frame-ancestors 'none'");
+    expect(directives).toContain("default-src 'none'");
+    expect(directives).toContain("script-src 'self'");
+    expect(directives).toContain("base-uri 'none'");
+    expect(directives).toContain("form-action 'self'");
+    expect(directives).toContain("worker-src 'self'");
+    expect(directives).toContain("manifest-src 'self'");
+    expect(directives).toContain(
+      `connect-src 'self' ws://${integrationTestConfig.appHostname}:${integrationTestConfig.port}`,
+    );
     expect(response.headers.get('x-frame-options')).toBe('DENY');
   }
 

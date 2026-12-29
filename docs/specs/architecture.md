@@ -85,9 +85,14 @@ secure responses include HSTS. Forwarded protocol headers are honored only when
 `TRUST_PROXY` is enabled. Health probes remain available over HTTP: `/api/v1/healthz`
 checks process liveness, while `/api/v1/readyz` verifies PostgreSQL 18 and the image's
 latest migration. Both expose the optional `APP_RELEASE` image identifier.
-The Bun HTTP app sets `Content-Security-Policy: frame-ancestors 'none'` and
-`X-Frame-Options: DENY`, including HTML entrypoints, SPA fallbacks and errors,
-so the production app cannot be embedded in a frame.
+The Bun HTTP app and Vite development pages deny framing with CSP
+`frame-ancestors 'none'` and `X-Frame-Options: DENY`. Built player and admin
+pages default to denying resources, permit same-origin scripts, fonts, workers,
+manifests, forms and API requests, and allow the configured sync WebSocket.
+Styles may be inline. Images may also come from HTTPS, data and blob URLs.
+Base URLs, embedded frames, plugins and inline scripts are blocked. Development
+HTML allows Vite's inline refresh code. Public shares have a separate policy
+allowing only their hashed script and no remote images or forms.
 
 **Graceful shutdown.** On `SIGTERM`/`SIGINT`, `src/server/index.ts` calls
 `shutdownServer`: it flips the draining flag in `src/server/lifecycle.ts` (so
@@ -302,7 +307,9 @@ continues working; sync stays paused until the user loads a compatible build.
    routes and `docs/openapi.json`, so the emitted contract can't silently rot.
 2. **Auth middleware.** `requireActiveUser` (`auth/middleware.ts`) resolves a
    bearer token — either a JWT access token or a `gpc_`-prefixed API key — into
-   `c.get('user')`, and rejects suspended users. The WS channel authenticates
+   `c.get('user')`, and rejects suspended users. The same middleware has two
+   other policies: `requireUser` allows suspended users, while `requireActiveJwt`
+   requires an active JWT and refuses trusted internal execution. The WS channel authenticates
    via `?token=` query string because the browser WebSocket API can't set
    headers. If Bun declines an authenticated upgrade (including a disconnect
    during authentication), `/sync/ws` completes with HTTP 400 rather than

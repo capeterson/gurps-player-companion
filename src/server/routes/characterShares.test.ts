@@ -241,7 +241,7 @@ describe('public character links', () => {
     const created = await api(token, 'POST', '/characters', {
       name: 'Marked Up',
       appearance:
-        '**Weathered** and tall.\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1)) ![portrait](https://tracker.example/p.png)',
+        '**Weathered** and tall.\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1)) ![portrait &lt;mark&gt;literal&lt;/mark&gt;](https://tracker.example/p.png)',
     });
     expect(created.status).toBe(201);
     const { id } = (await created.json()) as { id: string };
@@ -298,7 +298,9 @@ describe('public character links', () => {
       expect(page).not.toMatch(/href="javascript:/i);
       expect(page).not.toContain('tracker.example');
       expect(page).not.toMatch(/<img[^>]*tracker/i);
-      expect(page).toContain('<a>bad</a>');
+      expect(page).toContain('<a>bad</a> portrait ');
+      expect(page).toContain('literal');
+      expect(page).not.toContain('<mark>literal</mark>');
       expect(page).not.toMatch(/<details\b|<summary\b/i);
 
       expect(page).toContain('<caption>On person');

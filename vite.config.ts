@@ -91,6 +91,11 @@ export default defineConfig(async () => {
       port: Number(process.env.PORT ?? 3000),
       host: true,
       strictPort: true,
+      // Vite serves the development HTML itself, including inline React refresh.
+      headers: {
+        'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+        'X-Frame-Options': 'DENY',
+      },
       hmr: {
         // Vite runs inside Docker; the HMR client must connect back
         // through the host-mapped port, not the container's internal

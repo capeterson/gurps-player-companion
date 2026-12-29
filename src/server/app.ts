@@ -9,7 +9,7 @@ import { HTTPException } from 'hono/http-exception';
 import { matchedRoutes } from 'hono/route';
 import { oauthAuthorizationQuery } from '../shared/schemas/oauth.ts';
 import { requireActiveUser } from './auth/middleware.ts';
-import type { AppConfig } from './config.ts';
+import { type AppConfig, appUrl } from './config.ts';
 import { isPreviewReadOnlyViolation } from './db/errors.ts';
 import { productionHttps } from './https.ts';
 import { isDraining } from './lifecycle.ts';
@@ -89,6 +89,23 @@ export function createApp(
   if (mediaConfig().backend === 'local' && config.environment === 'production')
     throw new Error('Local media storage is forbidden in production');
   const app = createOpenApiApp();
+  // Some browsers need an explicit WebSocket origin in addition to 'self'.
+  const socket = new URL(appUrl(config));
+  socket.protocol = socket.protocol === 'https:' ? 'wss:' : 'ws:';
+  const appCsp = [
+    "default-src 'none'",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
+    // Markdown supports HTTPS images; local upload previews use blob URLs.
+    "img-src 'self' data: blob: https:",
+    `connect-src 'self' ${socket.origin}`,
+    "worker-src 'self'",
+    "manifest-src 'self'",
+  ].join('; ');
 
   app.use('*', async (c, next) => {
     const start = performance.now();
@@ -198,10 +215,7 @@ export function createApp(
     await next();
     // Apply to final responses too, including static HTML and SPA fallbacks.
     const isPublicShare = c.req.path === '/share' || c.req.path.startsWith('/share/');
-    c.res.headers.set(
-      'Content-Security-Policy',
-      isPublicShare ? publicShareCsp : "frame-ancestors 'none'",
-    );
+    c.res.headers.set('Content-Security-Policy', isPublicShare ? publicShareCsp : appCsp);
     if (isPublicShare) {
       c.res.headers.set('Cache-Control', 'no-store');
       c.res.headers.set('Referrer-Policy', 'no-referrer');
