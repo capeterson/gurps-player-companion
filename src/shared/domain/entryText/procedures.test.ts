@@ -24,14 +24,7 @@ const doc = parseLibraryYaml(
   readFileSync(new URL('../../../../bootstrap/lantern_coast.yaml', import.meta.url), 'utf8'),
 );
 const bundled = doc.library.skills ?? [];
-const skills = [
-  ...bundled.map(({ name }) => name),
-  'First Aid',
-  'Stealth',
-  'Observation',
-  'Survival',
-  'Naturalist',
-];
+const skills = bundled.map(({ name }) => name);
 const context = {
   names: { skills, traits: ['Magery', 'Night Vision'], items: [], spells: [] },
   sources: [],
@@ -74,7 +67,7 @@ describe('bundled skills', () => {
     expect(count).toBeGreaterThan(90);
   });
   it('print as a book would', () => {
-    const rules = bundled.find(({ name }) => name === 'Beacon Resonance')?.procedures;
+    const rules = bundled.find(({ name }) => name === 'Thaumatology')?.procedures;
     expect(rules?.modifiers.map((rule) => writeModifier(rule, context))).toEqual([
       'The beacon lens is cracked: −2 to the roll',
     ]);

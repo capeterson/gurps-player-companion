@@ -21,6 +21,7 @@ import {
   LANTERN_ITEM_POWER,
   type SeedCharacter,
   type SeedItem,
+  type SeedSharedLogDefinition,
   lanternCharacters,
   lanternSharedLogs,
 } from './lanternCoastData.ts';
@@ -66,6 +67,8 @@ export const lanternArtworkSlug = (name: string) =>
  */
 export async function populateLanternCoast({
   yaml,
+  lanternCharacters: characters = lanternCharacters,
+  lanternSharedLogs: sharedLogs = lanternSharedLogs,
   request,
   ownerActor,
   playerFor,
@@ -73,6 +76,8 @@ export async function populateLanternCoast({
   uploadArtwork,
 }: {
   yaml: string;
+  lanternCharacters?: SeedCharacter[];
+  lanternSharedLogs?: SeedSharedLogDefinition[];
   request: LanternRequest;
   ownerActor: string;
   playerFor: (fixture: SeedCharacter, campaignPath: string) => Promise<string>;
@@ -136,7 +141,7 @@ export async function populateLanternCoast({
     };
   };
   const characterIds: string[] = [];
-  for (const fixture of lanternCharacters) {
+  for (const fixture of characters) {
     const token = await playerFor(fixture, campaignPath);
     const character = identified.parse(
       await request(token, '/characters', 'POST', {
@@ -238,7 +243,7 @@ export async function populateLanternCoast({
       });
     }
   }
-  for (const { key: _key, awardPerCharacter, ...entry } of lanternSharedLogs) {
+  for (const { key: _key, awardPerCharacter, ...entry } of sharedLogs) {
     await request(ownerActor, `${campaignPath}/log`, 'POST', {
       ...entry,
       visibility: 'campaign',

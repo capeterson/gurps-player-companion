@@ -20,6 +20,7 @@ import {
 } from '../../../shared/domain/librarySkillSpecializations.ts';
 import { campaignOut } from '../../../shared/schemas/campaign.ts';
 import {
+  type LibraryYamlDoc,
   libraryItemOut,
   librarySkillOut,
   libraryTraitOut,
@@ -33,7 +34,7 @@ import { skillProcedures } from '../../../shared/schemas/skillProcedures.ts';
 import { spellCreate } from '../../../shared/schemas/spell.ts';
 import { techniqueCreate } from '../../../shared/schemas/technique.ts';
 import { traitCreate } from '../../../shared/schemas/trait.ts';
-import { emitLibraryYaml, parseLibraryYaml } from '../../../shared/yaml/library.ts';
+import { emitLibraryYaml } from '../../../shared/yaml/library.ts';
 import {
   exportSourceReferences,
   importSourceReferences,
@@ -95,22 +96,15 @@ export async function refreshLanternCoastV4({
   ownerActor,
   request,
   players,
-  yaml,
+  document,
 }: {
   campaignId: string;
   ownerActor: string;
   request: LanternRequest;
   players: Player[];
-  yaml?: string;
+  document: LibraryYamlDoc;
 }) {
   const path = `/campaigns/${campaignId}`;
-  const document = parseLibraryYaml(
-    yaml ??
-      (await readFile(
-        new URL('../../../../bootstrap/lantern_coast.yaml', import.meta.url),
-        'utf8',
-      )),
-  );
   const baseline = JSON.parse(
     await readFile(new URL('./lanternCoastV3Text.json', import.meta.url), 'utf8'),
   ) as Baseline;

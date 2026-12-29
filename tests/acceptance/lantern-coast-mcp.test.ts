@@ -154,6 +154,7 @@ function normalize(value: unknown) {
     'enchantments',
     'activeEffects',
     'maneuvers',
+    'buildTemplates',
     'combatants',
     'warnings',
     'capabilities',
@@ -220,6 +221,7 @@ describe('Lantern Coast MCP seed acceptance', () => {
       'enchantments',
       'activeEffects',
       'modifiers',
+      'buildTemplates',
     ] as const) {
       const entries = document.library[section];
       expect(
@@ -398,6 +400,7 @@ describe('Lantern Coast MCP seed acceptance', () => {
         });
       }
       const library = actual.library as Record<string, unknown>;
+      expect(library.buildTemplates).toMatchObject([{ name: 'Trail Scout', printedPoints: 10 }]);
       const maneuvers = libraryManeuverOut.array().parse(library.maneuvers);
       expect(maneuvers.map(({ name }) => name).sort()).toEqual([
         'Crossing Signals',

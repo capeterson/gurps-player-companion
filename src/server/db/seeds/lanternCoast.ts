@@ -7,7 +7,8 @@ import { campaigns, users } from '../schema.ts';
 import { ensureDemoUser } from './accounts.ts';
 import { readLanternCoastYaml } from './bootstrapFiles.ts';
 import { LANTERN_CAMPAIGN_NAME, populateLanternCoast } from './lanternCoastContent.ts';
-import { recordLanternSeedVersion } from './lanternCoastRevision.ts';
+import { LANTERN_SEED_VERSION, recordLanternSeedVersion } from './lanternCoastRevision.ts';
+import type { LanternCoastV6 } from './lanternCoastV6.ts';
 import { inProcessSeedRequest, lanternArtworkUploader } from './seedTransport.ts';
 export { LANTERN_CAMPAIGN_NAME } from './lanternCoastContent.ts';
 export { inProcessSeedRequest, lanternArtworkUploader } from './seedTransport.ts';
@@ -30,9 +31,10 @@ export function seedApp(config: ReturnType<typeof loadConfig>) {
  * A single atomic, insert-once fixture. Normal routes validate all campaign and
  * character writes, capture owned library mechanics, and record audit/revisions.
  * The owner/name key deliberately does not adopt another account's demo campaign.
- * libraryText lets integration tests exercise a late fixture failure and rollback.
+ * A historical recipe pairs its YAML with its own purchases and revision marker.
+ * A string overrides the current YAML for rollback testing.
  */
-export async function seedLanternCoast(ownerId: string, libraryText?: string) {
+export async function seedLanternCoast(ownerId: string, input?: string | LanternCoastV6) {
   return runInDbSavepoint(async () => {
     const db = getDb();
     await db.execute(
@@ -44,14 +46,17 @@ export async function seedLanternCoast(ownerId: string, libraryText?: string) {
       .where(and(eq(campaigns.ownerId, ownerId), eq(campaigns.name, LANTERN_CAMPAIGN_NAME)));
     if (existing) return { campaignId: existing.id, created: false };
 
-    const yaml = libraryText ?? (await readLanternCoastYaml());
+    const recipe =
+      typeof input === 'object'
+        ? input
+        : { yaml: input ?? (await readLanternCoastYaml()), version: LANTERN_SEED_VERSION };
     const app = seedApp(loadConfig());
     const [owner] = await db.select().from(users).where(eq(users.id, ownerId));
     if (!owner) throw new Error('Seed owner does not exist');
     const ownerToken = (await signAccessToken(owner.id, owner.authVersion)).token;
     const request = inProcessSeedRequest(app);
     const result = await populateLanternCoast({
-      yaml,
+      ...recipe,
       request,
       uploadArtwork: lanternArtworkUploader(request),
       ownerActor: ownerToken,
@@ -71,7 +76,7 @@ export async function seedLanternCoast(ownerId: string, libraryText?: string) {
         return id;
       },
     });
-    await recordLanternSeedVersion(result.campaignId, ownerId);
+    await recordLanternSeedVersion(result.campaignId, ownerId, recipe.version);
     return { campaignId: result.campaignId, created: true };
   });
 }

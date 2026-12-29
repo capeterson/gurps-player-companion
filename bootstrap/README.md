@@ -36,8 +36,11 @@ Sign in as a player to edit that player's sheet. The GM sees every sheet;
 The Lantern Coast uses TL3, normal mana, a 250-point budget, a 50-point
 disadvantage cap, a five-quirk cap, attribute-cap enforcement, and the **None**
 house-rule set. Character sheets are shared initially; turn tracking is enabled.
-The party is deliberately in the middle of an adventure, with partially depleted
-resources and manual conditions to inspect. Fresh sheets have 12–15 skills and 6–8
+Greyhaven’s lighthouse has gone dark. Fen, its keeper, is missing, and lights
+are moving in the sea caves. The party is already on the trail, with depleted
+resources and conditions to inspect. Try **Stealth** against **Observation**
+to slip past a lookout, **First Aid** to help a casualty, or **Thaumatology**
+to investigate a strange pulse of light. Fresh sheets have 12–15 skills and 6–8
 traits apiece, including career training, professional privileges, obligations and
 personal habits. Each spends 250 of its 256 points (the starting budget plus six
 awarded in the existing sessions), leaving only the recent award unspent, within the
@@ -45,26 +48,24 @@ awarded in the existing sessions), leaving only the recent award unspent, within
 
 | Fixture | Useful cases |
 | --- | --- |
-| Kestrel | Human (the default race), Running Shot and Breakwater Bind techniques, three sword modes, an ST11 bow with ordinary/bodkin shots, shield defenses, mail under brigandine, coif/cap, a front visor and limb armor, an enchanted sword, two Coastal Foraging specializations, a zero-point defaulted skill, a skill action with contextual modifiers and an unlocked benefit, a bought-up False Lantern Step, sign language, an active six-round ward |
-| Mira | The Tide-touched race lens on Human, eight spells including Fogbank Lantern and Keeper's Lamp, fire-treated quilt under a mantle and layered head armor, Tideglass attunement (the app’s Magery gate), structured Beacon Resonance prerequisites, learned TL, six spells including maintenance and Very Hard difficulty, discounted casting costs, a partly charged and an empty powerstone, a Tideglass wand, FP below one-third, kneeling, an inactive sense effect |
-| Bram | Three techniques (Hook the Haft, Low Haft Sweep, Breakwater Bind), innate DR, enchanted inner mail and separate front/back plates, head and limb armor, a carried spare mantle, axe hook/spike/close-haft modes, a bought-up Hook the Haft technique, worn containers and heavy stashed salvage, HP below one-third, Reeling, an expired potion effect linked to an inventory item |
-| Iona | Selkie-blooded race with a Seal form alternate form, Tidesong language, Tether Snare technique, IQ-based tide piloting, quilt under a front apron and backplate, head/leg armor, a weighted rescue line with fixed Range/minimum and a melee lash, left-hand buckler with a blocking enchantment, tide-flat foraging |
-| Sable | Tideglass attunement 2, six spells, Reedmarsh Cant, fire-treated quilt under a mantle with two competing Warden's Stitches, head/hand armor, TL3 marsh distilling and care, four original spells, enchanted nested distiller roll, an active ward, and a partly charged focus |
-| Orin | Fogward Shoalborn race variant with a race-only Current Riding projection, Low Haft Sweep, quilt under a front-only apron with corrosion-specific DR, head/hand armor, signal skill bonuses from trait and equipped beads, TL3 winchcraft, tools and externally stashed spare parts |
+| Kestrel | Human scout with Combat Reflexes, Acute Vision, two Survival specializations, Merchant at default and an unlocked Stealth benefit. Running Shot, Breakwater Bind and a bought-up False Lantern Step; three enchanted sword modes, ST 11 bow with ordinary/bodkin shots, shield defenses, mail under brigandine, coif/cap, a front visor and limb armor, sign language and a six-round ward. |
+| Mira | Human with the Tide-touched lens, Magery 2, Symbol Drawing learned through Thaumatology and eight spells including Fogbank Lantern and Keeper's Lamp. Very Hard spells, maintenance, discounted casting costs, a partly charged and an empty powerstone, a Tideglass wand, fire-treated quilt under a mantle, layered head armor, FP below one-third, kneeling and an inactive sense effect. |
+| Bram | Damage Resistance, enchanted mail and separate front/back plates, head and limb armor, a spare mantle, axe hook/spike/close-haft modes, bought-up Hook the Haft, Low Haft Sweep and Breakwater Bind. Worn containers, heavy stashed salvage, HP below one-third, Reeling and an expired potion effect linked to an inventory item. |
+| Iona | Selkie-blooded with a Seal form, Tidesong, Navigation (Sea), Survival (Tide Flats) and Tether Snare. Quilt under a front apron and backplate, head/leg armor, a weighted rescue line with fixed Range/minimum and a melee lash, and a left-hand buckler with a blocking enchantment. |
+| Sable | First Aid, Diagnosis, Pharmacy (Herbal), Magery 2, six spells and Reedmarsh Cant. Fire-treated quilt under a mantle with two competing Warden's Stitches, head/hand armor, an enchanted nested distiller roll, an active ward and a partly charged focus. |
+| Orin | Fogward Shoalborn variant with racial Swimming, Cryptography bonuses from Eidetic Memory and equipped beads, Engineer (Machines) at TL3 and Low Haft Sweep. Quilt under a front-only apron with corrosion-specific DR, head/hand armor, tools and externally stashed spare parts. |
 | Inventory | Quantities, equipped/worn distinctions, external storage, and three-level nesting: trail pack → oilskin pouch → compass/chart; satchel → medical kit → bandages |
-| Campaign library | 30 traits, 48 skills, 26 items, 16 spells with prerequisite chains, seven techniques, three styles, five languages, three races (Shoalborn with a Fogward variant, Selkie-blooded with a Seal form, the Tide-touched lens), four standalone modifiers, two original maneuver entries, mechanical enchantments, active effects and sourcebooks; portable YAML v16 with saved library links and owned mechanics on the sheets |
+| Campaign library | 30 traits, 48 skills, 26 items, 16 spells with prerequisite chains, seven techniques, three styles, five languages, three races (Shoalborn with a Fogward variant, Selkie-blooded with a Seal form, the Tide-touched lens), four standalone modifiers, two original maneuver entries, mechanical enchantments, active effects, the Trail Scout build template and sourcebooks; portable YAML v17 with saved library links and owned mechanics on the sheets |
 | Adventure log | Five shared entries for sessions 0–4 and three private entries per character for sessions 0, 3 and 4; distinct personal clues, locations, Markdown paragraphs/lists/table/quote examples, and the original six-point XP award total |
 | Encounter | Six PCs, a wounded raider, a hidden captive, turn order, and a three-round effect with maintenance cost; the encounter effect is a tracker reminder, not a linked sheet bonus |
 | History and sync | Real API writes from seven actors, audited changes, positive revisions, and owned mechanics for offline character use |
 
-All adventure prose, rules descriptions, costs and equipment profiles are original
-to this campaign. Player-facing copy is written in-world: each library entry opens
-with a short description, then lists what the sheet calculates, how long a task
-takes, and its penalties. They draw on broad sourcebook patterns, not published entries
-or stat blocks. This is not an authoritative GURPS rules catalog. The mage trait
-retains the `Magery` keyword so the existing spell-level/mana gate works, with
-original pricing and an original campaign training bonus. Skill descriptions explain
-task scope, time, obstacles and limits. Conditional task modifiers, timed action
+The campaign uses streamlined GURPS Fourth Edition–style rules, with original
+descriptions and examples rather than a published rules catalog. Ordinary skills
+work across the adventure: both of Kestrel’s arrow types use Bow, and the same
+Knot-Tying skill serves a climbing party or a rescue crew. Magery affects spell
+levels and casting in normal mana. Each skill explains its scope, time, obstacles
+and limits. Conditional task modifiers, timed action
 previews, structured defaults/prerequisites and selected level benefits use supported
 mechanics. Action consequences, professional access, social obligations, inventory
 consumption and recovery remain explicitly subject to manual adjudication; narrative
@@ -79,6 +80,11 @@ the finished campaign leaves **Enable active effects** off. Its construction
 briefly opts in to use the normal guarded write APIs, then disables the experiment
 before publishing the completed fixture. Reruns preserve an owner’s later choice.
 The owner can enable the experiment to exercise the sheet’s management tools.
+
+On a new writable character in this campaign, choose **Overview → Points →
+Build from template → Trail Scout**. Spend 4 points on Stealth, 2 each on
+Observation and Climbing, and 2 on either Bow or Broadsword. Both choices
+cost 10 points in total. Guests can read the template but cannot apply it.
 
 The standard maneuvers come from Sunbolt’s published catalog, not copied
 campaign entries. Fresh demos and guest previews opt into All-Out Concentrate
@@ -132,7 +138,7 @@ is created; none of this synthetic content cites those rows.
 | Fictional title | Key | Abbreviation | Content |
 | --- | --- | --- | --- |
 | Greyhaven Lives and Vows | `lantern_lives` | `LCGV` | Traits, languages, modifiers |
-| The Shoalwatch Training Almanac | `lantern_training` | `LCST` | Skills, techniques, styles |
+| The Shoalwatch Training Almanac | `lantern_training` | `LCST` | Skills, techniques, styles, Trail Scout build template |
 | Tideglass Rites and Resonances | `lantern_rites` | `LCTR` | Spells, enchantments, active effects |
 | The Quaywright’s Outfit Ledger | `lantern_outfits` | `LCQO` | Items |
 
@@ -218,12 +224,20 @@ After applying migrations, run:
 ./scripts/dev-worktree.sh run --rm migrate bun run db:seed:lantern:refresh
 ```
 
-This targets the standard demo GM's exact **The Lantern Coast** campaign. It
-compares recognized older defaults with the saved content, updates only unchanged
-legacy fields, and adds the new catalog definitions, background purchases,
-journal entries and layered combat gear. Equipment revision 3 compares armor,
-weapon modes and descriptions against the public V2 baseline before updating
-each unchanged facet. Quantities, containment, edited readiness, HP/FP, existing
+This targets the standard demo GM's exact **The Lantern Coast** campaign.
+**Revision 7 is a new ruleset, not an in-place upgrade.** Fresh campaigns and
+the separately provisioned read-only guest preview use it. Older campaigns keep
+their original skill and trait names, prices and weapon links. The command
+finishes any outstanding upgrades through revision 6, then leaves the campaign
+alone. To try the new rules without losing your party, rename the old campaign
+and run the standard seed again.
+
+For older campaigns the command compares recognized defaults with the saved
+content, updates only unchanged legacy fields, and adds catalog definitions,
+background purchases, journal entries and layered combat gear. Equipment
+revision 3 compares armor, weapon modes and descriptions against the public V2
+baseline before updating each unchanged facet. Quantities, containment,
+edited readiness, HP/FP, existing
 awards and campaign settings survive. Deleted older definitions/purchases stay
 deleted. A campaign already at revision 2 skips the earlier library and journal
 refresh, so skills or journals deleted since then stay deleted. A revision 5
@@ -244,8 +258,8 @@ continues to skip an existing Lantern campaign and does not perform this refresh
 ## Files and verification
 
 - [sample_library.yaml](sample_library.yaml): existing small Sample catalog.
-- [lantern_coast.yaml](lantern_coast.yaml): enriched campaign settings and all
-  eleven library categories; also importable through the in-app YAML workflow.
+- [lantern_coast.yaml](lantern_coast.yaml): campaign settings and thirteen
+  populated library categories; also importable through the in-app YAML workflow.
 - [lanternCoastData.ts](../src/server/db/seeds/lanternCoastData.ts): character
   identities, purchases, nested inventory, pool state, and effect selections.
 - [lanternCoast.ts](../src/server/db/seeds/lanternCoast.ts): atomic creation through
@@ -262,6 +276,9 @@ continues to skip an existing Lantern campaign and does not perform this refresh
   completion marker that prevents later runs from restoring deleted additions.
 - [lanternCoastV1.json](../src/server/db/seeds/lanternCoastV1.json): public synthetic
   older defaults used for conservative field comparisons; no user data.
+- [lanternCoastV6.yaml](../src/server/db/seeds/lanternCoastV6.yaml) and
+  [lanternCoastV6.json](../src/server/db/seeds/lanternCoastV6.json): the last
+  compatible catalog and party for upgrading original campaigns.
 - [lanternCoastMcp.ts](../src/server/db/seeds/lanternCoastMcp.ts): exact tool mapping
   and acknowledgement adapter.
 - [lantern-coast-mcp.test.ts](../tests/acceptance/lantern-coast-mcp.test.ts):

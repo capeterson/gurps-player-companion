@@ -339,9 +339,11 @@ Item cost and weight use unconstrained PostgreSQL `numeric` storage (API bounds 
 The Lantern Coast bootstrap uses only original fixture definitions. Its four
 fictional sourcebooks have distinct non-default abbreviations (`LCGV`, `LCST`,
 `LCTR`, `LCQO`), and every imported entry links to a sourcebook UUID, section locator,
-completeness status and definition role. Its 30 traits and 48 skills describe
-practical coastal tasks, training and personal obligations in original prose:
-an in-world opening plus a Markdown list of sheet effects, task time and penalties.
+completeness status and definition role. Its 30 traits and 48 skills use familiar
+adventuring rules with original descriptions. A scout rolls Stealth against
+Observation, Knot-Tying at attribute +2 grants +1 to Sewing, and Diagnosis
+requires training in First Aid. The lighthouse mystery supplies the situations
+rather than a separate set of skills.
 Spells state effects and prerequisites, techniques state their default and cap, and
 three races demonstrate a complete variant, an alternate form and a lens.
 Structured defaults, prerequisites, conditional task modifiers, timed actions and
@@ -351,13 +353,13 @@ do not automatically change inventory, injury or recovery. Fixed and leveled tra
 cost/weight calculations produce character-owned purchase resolutions through
 the shared recipe. Equipment uses current independent weapon modes, structured
 Range, directional/typed armor facets, enchantment mechanics and snapshots.
-The mage trait retains `Magery` in its original campaign-specific name to use
-the existing spell/mana semantics; its price and training benefit are synthetic.
+Magery costs 5 points plus 10 per level and uses the usual spell and mana rules.
 No fictional source is represented as a published rules reference.
 Fresh fixtures have six characters with 12–15 skills and 6–8 traits each, five shared
 logs and three private journals apiece. The explicit `db:seed:lantern:refresh` command
-conservatively updates recognized unchanged older defaults once; edited fields,
-deleted older entries and play state are preserved. A completion marker preserves
+conservatively updates recognized unchanged older defaults once without converting
+older characters to the new skill names or prices. Edited fields, deleted older
+entries and play state are preserved. A completion marker preserves
 later deletions on subsequent runs. See the [seed guide](../../bootstrap/README.md).
 
 ## Racial templates

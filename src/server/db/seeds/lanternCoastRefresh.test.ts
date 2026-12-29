@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
 import { stringify } from 'yaml';
 import { z } from 'zod';
@@ -35,16 +34,19 @@ import {
 } from '../schema.ts';
 import { ensureDemoUser } from './accounts.ts';
 import { LANTERN_CAMPAIGN_NAME, seedLanternCoast } from './lanternCoast.ts';
-import { lanternCharacters } from './lanternCoastData.ts';
 import equipmentV2 from './lanternCoastEquipmentV2.json';
 import { refreshLanternCoast } from './lanternCoastRefresh.ts';
+import { LANTERN_SEED_VERSION, lanternSeedVersion } from './lanternCoastRevision.ts';
 import legacy from './lanternCoastV1.json';
 import contentV3 from './lanternCoastV3Text.json';
+import { readLanternCoastV6 } from './lanternCoastV6.ts';
 
 configureIntegrationTestEnvironment();
 beforeAll(() => setMediaStorageForTests(undefined));
 afterAll(closeDb);
 const app = createApp(integrationTestConfig);
+const recipeV6 = await readLanternCoastV6();
+const { lanternCharacters } = recipeV6;
 const identified = z.object({ id: z.guid() });
 const catalogSchema = z.object({
   traits: libraryTraitOut.array(),
@@ -78,10 +80,7 @@ async function isolated(fn: (ownerId: string) => Promise<void>) {
 
 /** Minimal old demo created through public routes, with genuine v1 defaults. */
 async function oldDemo(ownerId: string) {
-  const text = await readFile(
-    new URL('../../../../bootstrap/lantern_coast.yaml', import.meta.url),
-    'utf8',
-  );
+  const text = recipeV6.yaml;
   const document = parseLibraryYaml(text);
   if (document.campaign?.houseRules) document.campaign.houseRules.combatOptions = undefined;
   document.library.maneuvers = undefined;
@@ -191,9 +190,23 @@ async function oldDemo(ownerId: string) {
 }
 
 describe('Lantern Coast explicit content refresh', () => {
+  it('uses the new rules only when creating a missing campaign', async () => {
+    await isolated(async (ownerId) => {
+      const { campaignId, created } = await refreshLanternCoast(ownerId);
+      expect(created).toBe(true);
+      expect(await lanternSeedVersion(campaignId)).toBe(LANTERN_SEED_VERSION);
+      const catalog = catalogSchema.parse(
+        await request(ownerId, `/campaigns/${campaignId}/library`),
+      );
+      expect(catalog.skills.some(({ name }) => name === 'Broadsword')).toBe(true);
+      expect(catalog.skills.some(({ name }) => name === 'Quayblade')).toBe(false);
+      expect((await refreshLanternCoast(ownerId)).refreshed).toBe(false);
+    });
+  }, 30000);
+
   it('upgrades V2 equipment once without restoring deleted content or overwriting customized armor', async () => {
     await isolated(async (ownerId) => {
-      const { campaignId } = await seedLanternCoast(ownerId);
+      const { campaignId } = await seedLanternCoast(ownerId, recipeV6);
       const roster = await getDb()
         .select()
         .from(characters)
@@ -334,7 +347,7 @@ describe('Lantern Coast explicit content refresh', () => {
   }, 30000);
   it('upgrades V3 copy, races and builds once while preserving customized values', async () => {
     await isolated(async (ownerId) => {
-      const { campaignId } = await seedLanternCoast(ownerId);
+      const { campaignId } = await seedLanternCoast(ownerId, recipeV6);
       const path = `/campaigns/${campaignId}`;
       const library = (await request(ownerId, `${path}/library`)) as Record<
         string,
@@ -468,7 +481,7 @@ describe('Lantern Coast explicit content refresh', () => {
   }, 60000);
   it('adds sample loadouts to a revision 4 campaign once, keeping a player’s own', async () => {
     await isolated(async (ownerId) => {
-      const { campaignId } = await seedLanternCoast(ownerId);
+      const { campaignId } = await seedLanternCoast(ownerId, recipeV6);
       const roster = await getDb()
         .select()
         .from(characters)
@@ -505,7 +518,7 @@ describe('Lantern Coast explicit content refresh', () => {
 
   it('adds missing V6 maneuvers without reenabling options or changing existing play', async () => {
     await isolated(async (ownerId) => {
-      const { campaignId } = await seedLanternCoast(ownerId);
+      const { campaignId } = await seedLanternCoast(ownerId, recipeV6);
       const path = `/campaigns/${campaignId}`;
       const catalog = async () =>
         z
@@ -539,6 +552,7 @@ describe('Lantern Coast explicit content refresh', () => {
       const customized = (await catalog()).maneuvers;
       expect((await refreshLanternCoast(ownerId)).refreshed).toBe(true);
       const refreshed = await catalog();
+      expect(await lanternSeedVersion(campaignId)).toBe(6);
       expect(refreshed.sources).toEqual(initial.sources);
       expect(refreshed.maneuvers).toHaveLength(2);
       expect(refreshed.maneuvers.find(({ id }) => id === signals.id)).toEqual(customized[0]);
@@ -552,6 +566,9 @@ describe('Lantern Coast explicit content refresh', () => {
       await request(ownerId, `${path}/library/maneuvers/${added.id}`, 'DELETE');
       expect((await refreshLanternCoast(ownerId)).refreshed).toBe(false);
       expect((await catalog()).maneuvers).toEqual(customized);
+      const original = catalogSchema.parse(await request(ownerId, `${path}/library`));
+      expect(original.skills.some(({ name }) => name === 'Quayblade')).toBe(true);
+      expect(original.skills.some(({ name }) => name === 'Broadsword')).toBe(false);
     });
   }, 30000);
 
