@@ -40,11 +40,7 @@ describe('Try without an account', () => {
     renderAt('/');
     const link = await screen.findByRole('link', { name: 'Try without an account' });
     expect(link).toHaveAttribute('href', '/preview');
-    expect(
-      screen.getByText(
-        'Explore the Lantern Coast sample campaign, its party, and their character sheets in a read-only preview.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Lantern Coast.*This preview is read-only\./)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Take a look' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Create your account' })).toBeInTheDocument();
   });

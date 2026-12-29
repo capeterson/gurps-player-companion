@@ -43,9 +43,13 @@ campaign library and encounter are open to browse. The sample is read-only;
 
 Build out attributes, advantages, disadvantages, quirks, skills, techniques, languages, and spells. Derived stats, skill levels, a live point ledger, and campaign-limit warnings help you keep the numbers straight.
 
+![Kestrel Vale’s skill list with training costs and roll targets.](public/screenshots/skills-desktop.png)
+
+- **Build from a template.** Choose a campaign starting package and review the point cost before adding it to your sheet.
 - **Skills with room for your campaign.** Specializations, defaults, prerequisites, contextual modifiers, and authored skill actions keep the relevant rules beside the roll.
 - **Magic with resources attached.** Track spell costs and maintenance, allocate casting energy, and manage powerstones and magic items.
 - **Equipment that matters.** Organize nested containers with drag-and-drop, filter your pack, and track weight, cost, encumbrance, weapon modes, armor, and mechanical enchantments.
+- **Loadouts.** Compare weight and Move before equipping a saved set, then switch back with Restore Last Equipped.
 - **Portraits and campaign covers.** With optional object storage enabled, choose images online or offline; uploads queue on your device. Images use public links and persistent browser caching.
 - **Notes and a change history.** Keep character notes in a rich text or Markdown editor and review saved changes in the History tab.
 

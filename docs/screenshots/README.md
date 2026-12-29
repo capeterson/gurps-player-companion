@@ -1,22 +1,22 @@
 # README and landing-page screenshots
 
-The five current product screenshots live only in `public/screenshots/`. The
+The six current product screenshots live only in `public/screenshots/`. The
 root README links those exact files; the unauthenticated landing page serves
 those same assets at `/screenshots/`. Refresh them together by replacing the
 canonical files, never by adding a second copy under `docs/`.
 
-Captured on 2026-12-15 with the application-wide interaction updates based on `69a44bf`.
-These are real Chromium screenshots, not mockups, captured from this checkout's
-isolated `gpc-2507003398` development stack at `http://localhost:23398`.
+Captured on 2026-12-28 with the revised Lantern Coast library and party.
+These are real Chromium screenshots, not mockups, from an isolated local stack.
 All pictured accounts, characters, and campaigns come from the fictional
 [standard seed](../../bootstrap/README.md); no production account or campaign was used.
 
 | Canonical file | Surface | Theme | Image size |
 | --- | --- | --- | --- |
-| `armor-desktop.png` | Complete Incoming attack panel: torso protection, coverage map, active defenses, and cutting-damage controls | Corona Obsidian | 1224 × 853 |
+| `armor-desktop.png` | Complete Incoming attack panel: torso protection, coverage map, active defenses, and cutting-damage controls | Corona Obsidian | 1224 × 865 |
 | `combat-mobile.png` | Kestrel Vale's Combat section, current HP/FP, weapon attacks, and mobile navigation | Corona Obsidian | 430 × 932 |
 | `damage-mobile.png` | Incoming-damage preview: 10 cutting damage against torso DR 8 yields 3 injury | Corona Obsidian | 430 × 932 |
-| `inventory-desktop.png` | Complete Inventory panel, worn/equipped equipment, and expanded three-level trail-pack contents | Heliolance | 1224 × 1814 |
+| `inventory-desktop.png` | Complete Inventory panel, worn/equipped equipment, and expanded three-level trail-pack contents | Heliolance | 1224 × 1722 |
+| `skills-desktop.png` | Kestrel Vale’s Skills section, training and roll targets | Heliolance | 1440 × 1370 |
 | `campaign-desktop.png` | Lantern Coast campaign overview, rules, roster, and workspace navigation | Heliolance | 1440 × 920 |
 
 The Incoming attack capture runs from the section header through the
