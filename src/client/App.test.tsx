@@ -21,7 +21,7 @@ vi.mock('./lib/api.ts', async (importOriginal) => {
 });
 vi.mock('./lib/guestSession.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./lib/guestSession.ts')>();
-  return { ...actual, useIsGuestSession: () => guestState.guest };
+  return { ...actual, guestCampaignId: () => (guestState.guest ? 'preview' : null) };
 });
 vi.mock('./lib/themeSync.ts', () => ({ useThemePreferenceSync: () => undefined }));
 vi.mock('./components/SyncStatusIndicator.tsx', () => ({

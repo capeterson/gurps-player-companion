@@ -438,6 +438,53 @@ describe('accessible-set prune', () => {
     });
   });
 
+  it('moves a live guest to the replacement preview without signing in again', async () => {
+    const db = getLocalDb();
+    await db.campaigns.put({
+      id: STALE_CAMPAIGN_ID,
+      ownerId: 'user-2',
+      name: 'Retired preview',
+      revision: 1,
+    } as never);
+    const accessToken = jwtForUser('user-1');
+    tokenStore.write({
+      accessToken,
+      refreshToken: '',
+      accessTokenExpiresIn: 7200,
+      guest: { campaignId: STALE_CAMPAIGN_ID },
+    });
+    const sessionId = tokenStore.read()?.sessionId;
+    const data = {
+      id: KEPT_CAMPAIGN_ID,
+      ownerId: 'user-2',
+      name: 'Replacement preview',
+      revision: 2,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          cursorResponse(
+            [{ entityClass: 'campaign', entityId: data.id, command: 'patch', revision: 2, data }],
+            { characterIds: [], campaignIds: [data.id] },
+          ),
+        ),
+    );
+    const orchestrator = getSyncOrchestrator();
+    orchestrator.setCurrentUser('user-1');
+    await orchestrator.triggerCursorPull();
+
+    expect(await db.campaigns.get(STALE_CAMPAIGN_ID)).toBeUndefined();
+    expect(await db.campaigns.get(data.id)).toMatchObject({ name: data.name });
+    expect(tokenStore.read()).toMatchObject({
+      sessionId,
+      accessToken,
+      guest: { campaignId: data.id },
+    });
+    expect(await db.outbox.count()).toBe(0);
+  });
+
   it('resets every cursor once when access expands so old rows are backfilled', async () => {
     const db = getLocalDb();
     await db.syncCursors.bulkPut([

@@ -86,7 +86,7 @@ export function LoadoutsMenu({
   const buttonFlash = useFlashState(makeFlashKey('character', characterId, 'lastEquipmentSwitch'));
   const { loadouts, lastSwitch } = data;
   const active = loadouts.find((loadout) => loadout.id === lastSwitch?.activeLoadoutId);
-  const showPlans = canWrite && (open || !!review);
+  const showPlans = open || !!review;
   const needsItems = showPlans || !!active;
   const items = useMemo(
     () => (needsItems ? withStackKeys(inventory) : []),
@@ -103,7 +103,7 @@ export function LoadoutsMenu({
   );
   const plans = useMemo(() => {
     const result = new Map<string, PlannedSwitch>();
-    if (!open || !canWrite) return result;
+    if (!open) return result;
     for (const [id, resolution] of resolutions) {
       let nextId = 0;
       result.set(
@@ -118,7 +118,7 @@ export function LoadoutsMenu({
       );
     }
     return result;
-  }, [open, canWrite, resolutions, items, lastSwitch, character.updatedAt]);
+  }, [open, resolutions, items, lastSwitch, character.updatedAt]);
   const activeResolved = active ? resolutions.get(active.id)?.loadout : undefined;
   const delta = useMemo(
     () => (activeResolved ? loadoutDelta(items, activeResolved) : null),
@@ -526,7 +526,7 @@ function LoadoutRow({
       )}
       <div id={`${description}-name`} className="min-w-0 flex-1 px-1 [overflow-wrap:anywhere]">
         <span className={nameClass}>{name}</span>
-        {canWrite && active && <span className="ml-2 text-xs text-base-content/70">{active}</span>}
+        {active && <span className="ml-2 text-xs text-base-content/70">{active}</span>}
       </div>
       {canWrite && (
         <>

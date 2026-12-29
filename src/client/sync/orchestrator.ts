@@ -546,7 +546,8 @@ class SyncOrchestrator {
     if (!this.sessionIsCurrent(generation)) return false;
     if (this.recoveryInProgress && !force) return false;
     if (this.isClientOutdated()) return false;
-    if (!tokenStore.read()) {
+    const session = tokenStore.read();
+    if (!session) {
       // A session that vanished *after* bootstrap wasn't a sign-out --
       // something invalidated it underneath the user (see the refresh
       // handling in lib/api.ts).  Say so: every later cycle bails right
@@ -647,6 +648,15 @@ class SyncOrchestrator {
       // page is the only signal. Absent on old servers -> no-op.
       await this.pruneInaccessibleLocally(lastAccessible);
       if (!this.sessionIsCurrent(generation)) return false;
+      // A preview rebuild replaces the party, not the guest account. Its still-valid
+      // token can outlive the old campaign. Follow the single authoritative membership
+      // only after the replacement has synced, never over a newer login or renewal.
+      if (session.guest && lastAccessible?.campaignIds.length === 1) {
+        const campaignId = lastAccessible.campaignIds[0];
+        if (campaignId && session.guest.campaignId !== campaignId) {
+          tokenStore.replaceIfCurrent(session, { ...session, guest: { campaignId } });
+        }
+      }
       await this.releaseAbsentManeuverBaselines(absentCombatRows, lastAccessible);
       await rememberSuccessfulSync(() => this.sessionIsCurrent(generation));
       if (!this.sessionIsCurrent(generation)) return false;

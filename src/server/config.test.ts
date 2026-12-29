@@ -30,6 +30,16 @@ describe('loadConfig', () => {
       }
     }
   });
+  it('offers the preview by default and honors an explicit opt-out', () => {
+    const production = { ...goodEnv, ENVIRONMENT: 'production', APP_HOSTNAME: 'gpc.example' };
+    resetConfigCache();
+    expect(loadConfig(production).previewModeEnabled).toBe(true);
+    resetConfigCache();
+    expect(loadConfig({ ...production, PREVIEW_MODE_ENABLED: 'false' }).previewModeEnabled).toBe(
+      false,
+    );
+  });
+
   it('parses a valid environment', () => {
     resetConfigCache();
     const cfg = loadConfig({ ...goodEnv });

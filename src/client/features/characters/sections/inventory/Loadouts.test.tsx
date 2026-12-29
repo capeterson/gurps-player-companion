@@ -625,6 +625,8 @@ describe('Inventory loadouts', () => {
     await renderInventory(false);
     const menu = openMenu();
     expect(within(menu).getByText('Melee')).toBeVisible();
+    expect(within(menu).getAllByText(/^Move \d/)).toHaveLength(2);
+    expect(within(menu).getAllByText(/^Dodge \d/)).toHaveLength(2);
     expect(within(menu).queryByRole('menuitem', { name: 'Equip' })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('menuitem', { name: 'New loadout' })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('button', { name: /^Reorder/ })).not.toBeInTheDocument();

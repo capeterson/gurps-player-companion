@@ -20,6 +20,14 @@ explains why an existing installation can retain its previous icon.
 
 *Choose a hit location on the armor diagram to see its protection, defense bonuses, and incoming-damage options.*
 
+## Try without an account
+
+Choose **Try without an account** on the home page to explore The Lantern Coast.
+Meet the six adventurers, open Mira Ashfall’s sheet to inspect Research and
+Magery, or compare Kestrel Vale’s loadouts in Inventory. The adventure log,
+campaign library and encounter are open to browse. The sample is read-only;
+**Create your account** leaves the preview to start your own game.
+
 ## Keep the game moving
 
 - **Combat at your fingertips.** Adjust HP and FP, choose maneuvers, record posture and conditions, and roll weapon attacks, damage, Dodge, Parry, or Block from the same sheet.
@@ -177,7 +185,7 @@ The supplied Compose files set container variables explicitly: `.env` supplies `
 | `AUTH_RATE_LIMIT_RESET_MAX` | `3` | Password-recovery attempt limit per window. |
 | `AUTH_RATE_LIMIT_CHALLENGE_MAX` | `10` | Passkey-challenge attempt limit per window. |
 | `AUTH_RATE_LIMIT_GUEST_MAX` | `20` | Guest preview sessions started per source IP per window. |
-| `PREVIEW_MODE_ENABLED` | `false` | Adds **Try without an account** to the landing page: a read-only guest preview of the Lantern Coast sample campaign. The server builds the campaign at startup under credential-less system accounts and rebuilds it when a release changes its content. Turning it off invalidates every guest session. |
+| `PREVIEW_MODE_ENABLED` | `true` | Offers **Try without an account**. The server provisions an isolated, read-only Lantern Coast campaign at startup and replaces it when the sample changes. Set `false` to disable provisioning and reject all guest sessions, including existing tokens. |
 | `SHUTDOWN_GRACE_SECONDS` | `15` | On `SIGTERM`/`SIGINT`, how long (0–120) to let in-flight requests finish before forcing shutdown. Keep the orchestrator's stop timeout longer; Compose uses a 25 s `stop_grace_period`. |
 
 Development HMR uses `VITE_HMR_HOST` (default `localhost`), `VITE_HMR_PORT` (defaults to `PORT`, set to `3001` by dev Compose), and `VITE_HMR_PROTOCOL` (`ws`, or `wss` for TLS). These control the browser’s hot-reload connection, not the public application URL. Test-runner overrides are documented in [playwright.config.ts](playwright.config.ts).

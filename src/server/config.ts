@@ -93,7 +93,7 @@ const envSchema = z.object({
   AUTH_RATE_LIMIT_GUEST_MAX: z.coerce.number().int().positive().default(20),
   PREVIEW_MODE_ENABLED: z
     .enum(['true', 'false'])
-    .default('false')
+    .default('true')
     .transform((value) => value === 'true'),
   SHUTDOWN_GRACE_SECONDS: z.coerce.number().int().min(0).max(120).default(15),
   CORS_ORIGINS: z

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   maxIqWithMentalSecondaryCaps,
   maxMentalSecondaryModifier,
@@ -44,6 +44,7 @@ import { DRAFT_FIELD_CLASS, useDraftField } from '../../hooks/useDraftField.ts';
 import { useFieldFlash } from '../../hooks/useFieldFlash.ts';
 import { useMediaQuery } from '../../hooks/useMediaQuery.ts';
 import { api } from '../../lib/api.ts';
+import { isGuestSession } from '../../lib/guestSession.ts';
 import {
   intParser,
   nullableIntParser,
@@ -1576,6 +1577,8 @@ export function CharacterSheetPage() {
     );
   }
   if (character === null) {
+    // A rebuilt preview retires all six character IDs together.
+    if (isGuestSession()) return <Navigate to="/" replace />;
     return (
       <div className="space-y-3">
         <p className="text-error">Couldn't load character — not found locally.</p>

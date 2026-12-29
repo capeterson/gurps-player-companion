@@ -36,7 +36,7 @@ export function assertWritableSession(): void {
   if (isGuestSession()) throw new GuestReadOnlyError();
 }
 
-/** The preview campaign recorded when the guest session started. */
+/** The current preview campaign, including replacements discovered by sync. */
 export function guestCampaignId(): string | null {
   return tokenStore.read()?.guest?.campaignId ?? null;
 }

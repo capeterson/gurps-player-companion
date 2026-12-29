@@ -164,9 +164,10 @@ role. The MCP adapter uses one existing account for all characters, because user
 creation is outside MCP's domain surface.
 
 The read-only guest preview ([preview-mode.md](../docs/specs/preview-mode.md))
-is a third adapter. With `PREVIEW_MODE_ENABLED=true` the server builds the same
-campaign at startup under credential-less `@preview.invalid` system accounts, and
-`bun run db:seed` includes it. To build or rebuild it by hand:
+uses the same campaign under separate `@preview.invalid` system accounts.
+It is on by default: the server provisions it at startup and `bun run db:seed`
+includes it. Set `PREVIEW_MODE_ENABLED=false` to disable it. To build or rebuild
+the preview by hand:
 
 ```sh
 ./scripts/dev-worktree.sh run --rm migrate bun run db:seed:preview --force
