@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { appBreadcrumbPage, useAppEntityBreadcrumb } from './components/AppBreadcrumbs.ts';
 import { CharacterHeaderChromeContext } from './components/CharacterHeaderChromeContext.tsx';
@@ -13,7 +13,7 @@ import { useRouteFocusAndScroll } from './hooks/useRouteFocusAndScroll.ts';
 import { useUnsyncedChangesGuard } from './hooks/useUnsyncedChangesGuard.tsx';
 import { useViewportBoundedOverlay } from './hooks/useViewportBoundedOverlay.ts';
 import { api } from './lib/api.ts';
-import { useIsGuestSession } from './lib/guestSession.ts';
+import { guestCampaignId } from './lib/guestSession.ts';
 import { clearLocalUserPreferences, revokeRefreshToken } from './lib/localSessionCleanup.ts';
 import { clearSessionQueryCache } from './lib/sessionQueryCache.tsx';
 import {
@@ -63,7 +63,8 @@ export function App() {
     queryKey: ['auth', 'me'],
     queryFn: () => api<MeResponse>('/auth/me'),
   });
-  const guest = useIsGuestSession();
+  const previewId = useSyncExternalStore(tokenStore.subscribe, guestCampaignId, () => null);
+  const guest = previewId !== null;
 
   useThemePreferenceSync(!guest);
   const discardGuard = useUnsyncedChangesGuard();
@@ -197,8 +198,13 @@ export function App() {
     </nav>
   );
 
-  if (guest && (location.pathname.startsWith('/settings') || location.pathname === '/recycle-bin'))
-    return <Navigate to="/" replace />;
+  if (
+    guest &&
+    (location.pathname.startsWith('/settings') ||
+      location.pathname === '/recycle-bin' ||
+      (entityBreadcrumb?.kind === 'campaign' && entityBreadcrumb.id !== previewId))
+  )
+    return <Navigate to={`/campaigns/${previewId}`} replace />;
 
   return (
     <CharacterHeaderChromeContext.Provider
@@ -437,21 +443,28 @@ export function App() {
               aria-label="Preview"
               className="alert mb-4 flex flex-wrap items-center justify-between gap-3 border-info/40 bg-info/10 sm:mb-6"
             >
-              <span>
-                <strong>Read-only preview.</strong> Create an account to build your own characters
-                and campaigns.
+              <span className="flex flex-wrap items-center gap-x-3">
+                <strong>Read-only preview.</strong>
+                {location.pathname !== `/campaigns/${previewId}` && (
+                  <Link
+                    className="link inline-flex items-center pointer-coarse:min-h-11"
+                    to={`/campaigns/${previewId}`}
+                  >
+                    Back to the party
+                  </Link>
+                )}
               </span>
               <span className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-primary btn-sm pointer-coarse:min-h-11"
                   onClick={() => exitPreview('/register')}
                 >
                   Create your account
                 </button>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  className="btn btn-ghost btn-sm pointer-coarse:min-h-11"
                   onClick={() => exitPreview('/')}
                 >
                   Exit preview

@@ -666,6 +666,9 @@ re-authentication.
 A guest start that finishes late or was abandoned never replaces an existing
 session: only the currently mounted run adopts the token (including under React
 StrictMode), and an already signed-in visitor goes home.
+On the guest roster, character names open Overview and skill names jump to the
+trained skill on that sheet. **Back to the party** in the read-only banner
+returns to the current roster, including after a sample campaign replacement.
 
 ## Header menus, focus and sign-out
 

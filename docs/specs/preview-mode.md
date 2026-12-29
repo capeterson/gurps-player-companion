@@ -6,8 +6,10 @@ party, character sheets, library, adventure log and encounter. The preview is
 read-only: a guest can never change data, settings or credentials, including
 through features added later.
 
-The feature is opt-in per instance with `PREVIEW_MODE_ENABLED=true` (default
-`false`; development Compose defaults it on).
+Preview is enabled by default, including in the supplied Compose deployments.
+Set `PREVIEW_MODE_ENABLED=false` to opt out. This stops automatic provisioning,
+removes the landing-page link and rejects new and existing guest sessions.
+An explicit `false` in an existing deployment continues to take precedence.
 
 ## User experience
 
@@ -21,8 +23,14 @@ The feature is opt-in per instance with `PREVIEW_MODE_ENABLED=true` (default
 - A guest uses the normal campaign, character, library, log, history and
   encounter pages through the ordinary local-first read path. As a campaign
   member who does not own any character, they get the existing read-only views.
+  The guest roster links each full sheet's three most heavily trained skills
+  directly to the relevant rows, using invested points, not calculated levels.
+  Names still open Overview. From Inventory or Combat, guests can compare
+  saved loadouts' active state, weight, encumbrance, Move, Dodge and warnings
+  without equip, restore, reorder or editing actions.
 - A banner at the top of every page reads "Read-only preview" with **Create your
-  account** and **Exit preview**. Home redirects to the preview campaign.
+  account** and **Exit preview**. Away from campaign Overview it also links
+  **Back to the party**. Home redirects to the preview campaign.
   Notifications, Settings and the signed-in user menu are absent; the account
   menu offers About and **Exit preview** instead of **Sign out**.
 - Leaving (either button) wipes the device's preview data with the same purge
@@ -103,6 +111,10 @@ mode on provision at startup in the background, retrying every five minutes
 after a failure. An up-to-date campaign is left alone. A new content version
 deletes the old campaign and fixture characters and builds a fresh one;
 guest devices then prune the old rows through the normal cursor access sets.
+The guest account stays the same. After a successful pull the client adopts
+the replacement campaign ID from that account's single membership, without
+replacing a newer login or waiting for token expiry. An open or bookmarked
+retired campaign or missing character returns to the current party.
 `bun run db:seed:preview [--force]` runs the same provisioning by hand, and
 `bun run db:seed` includes it when preview mode is enabled. The runtime image
 copies `bootstrap/lantern_coast.yaml` and the art directory for this purpose.
@@ -123,7 +135,7 @@ copies `bootstrap/lantern_coast.yaml` and the art directory for this purpose.
   `removeImage` throw `GuestReadOnlyError`, so nothing is written to Dexie or
   queued even if a write control is reachable.
 - The WebSocket subscriber does not connect for guest sessions; the periodic
-  cursor pull keeps the unchanging preview current.
+  cursor pull keeps the preview current across releases.
 
 ## Files
 

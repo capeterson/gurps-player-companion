@@ -393,16 +393,26 @@ describe('preview campaign protection', () => {
     expect(register.status).toBe(409);
   });
 
-  it('is idempotent and rebuilds when forced', async () => {
+  async function checkReplacement(force: boolean) {
     expect(await provisionPreviewCampaign()).toEqual({ campaignId, rebuilt: false });
     await rolledBack(async () => {
-      const rebuilt = await provisionPreviewCampaign({ force: true });
+      if (!force) await getDb().update(previewCampaign).set({ contentVersion: 'previous-release' });
+      const rebuilt = await provisionPreviewCampaign({ force });
       expect(rebuilt.rebuilt).toBe(true);
       expect(rebuilt.campaignId).not.toBe(campaignId);
       const [old] = await getDb().select().from(campaigns).where(eq(campaigns.id, campaignId));
       expect(old).toBeUndefined();
       const [pointer] = await getDb().select().from(previewCampaign);
       expect(pointer?.campaignId).toBe(rebuilt.campaignId);
+      const campaignsResponse = await asGuest('/api/v1/campaigns');
+      expect(await campaignsResponse.json()).toMatchObject([{ id: rebuilt.campaignId }]);
+      const write = await asGuest(`/api/v1/campaigns/${rebuilt.campaignId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Changed' }),
+      });
+      expect(write.status).toBe(403);
+      expect(await errorOf(write)).toBe('guest_read_only');
       const party = await getDb()
         .select({ portrait: characters.portraitAssetId })
         .from(characters)
@@ -411,5 +421,12 @@ describe('preview campaign protection', () => {
       const portraits = party.map((row) => row.portrait).filter(Boolean);
       expect(new Set(portraits).size).toBe(mediaConfig().enabled ? 6 : 0);
     });
-  }, 120_000);
+  }
+
+  it('is idempotent and rebuilds when forced', () => checkReplacement(true), 120_000);
+  it(
+    'keeps an existing guest read-only across a content version replacement',
+    () => checkReplacement(false),
+    120_000,
+  );
 });

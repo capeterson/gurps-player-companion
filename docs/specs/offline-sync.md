@@ -517,8 +517,10 @@ token family. A failed replacement insert rolls the consume back with it.
 A read-only guest preview session ([preview-mode.md](preview-mode.md)) stores an
 empty refresh token. On expiry the same serialized path requests a new guest
 token instead, and a `404` ends the session. Guest sessions pull through the
-ordinary cursor but never open the WebSocket. The outbox, entity-patch and
-image-upload helpers refuse to run, so nothing is written to Dexie or queued.
+ordinary cursor but never open the WebSocket. After pruning a retired preview,
+the pull updates the still-current guest session's campaign ID from its sole
+accessible campaign. The outbox, entity-patch and image-upload helpers refuse
+to run, so no guest edit is written to Dexie or queued.
 
 `refreshTokens()` in `src/client/lib/api.ts` clears the token store **only** on
 a `401`/`403` from `/auth/refresh` — a definitive rejection of the refresh

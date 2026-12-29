@@ -621,9 +621,9 @@ the nightly run; overdue accounts run on the next night after startup.
   in the same transaction and prevent repeated refreshes from restoring later
   deletions; this bookkeeping table is not a syncable user entity. See [the seed guide](../../bootstrap/README.md)
   for fixture coverage, account credentials, and isolation tests.
-- Guest preview: `PREVIEW_MODE_ENABLED=true` makes the server provision a
-  read-only copy of the Lantern Coast at startup under credential-less system
-  accounts (`users.system_role`) and accept guest sessions. `bun run
+- Guest preview: by default the server provisions a read-only copy of the
+  Lantern Coast at startup under credential-less system accounts (`users.system_role`)
+  and accepts guest sessions. Set `PREVIEW_MODE_ENABLED=false` to disable it. `bun run
   db:seed:preview` runs the same provisioning by hand. See
   [preview-mode.md](preview-mode.md).
 

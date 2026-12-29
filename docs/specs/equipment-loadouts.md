@@ -124,8 +124,10 @@ containers of this character, no cycles, nothing equipped off the player),
 
 Loadouts and Last Equipped are private sheet data: minimal viewers receive
 neither (cursor, minimal sweep, 403 on the list), see
-[campaign-content-sharing.md](campaign-content-sharing.md). The guest preview may
-read the list. History summarizes loadout edits and folds each switch with its
+[campaign-content-sharing.md](campaign-content-sharing.md). Read-only full-sheet
+viewers, including guests, see the active state and projected weight, encumbrance,
+Move, Dodge and warnings without switch or management actions.
+History summarizes loadout edits and folds each switch with its
 item changes under "Equipped loadout Melee" / "Restored Last Equipped"; see
 [history-tracking.md](history-tracking.md#equipment-loadouts).
 
