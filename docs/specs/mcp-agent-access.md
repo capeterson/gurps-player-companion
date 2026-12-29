@@ -669,7 +669,8 @@ combatant IDs. Every domain write goes through an existing tool/handler.
 
 `tests/acceptance/lantern-coast-mcp.test.ts` initializes the real `/mcp` HTTP route with
 a persisted OAuth client, grant and access token, then creates the whole campaign:
-four fictional sources, all eleven library categories, six complete characters,
+four fictional sources, thirteen populated library categories including the
+Trail Scout build template, six complete characters,
 owned pricing and mechanics, nested/enhanced inventory, pools and active effects,
 shared/private logs with XP awards, and an encounter with hidden NPC and effect.
 The REST reference collects private notes through each author’s authorized feed,

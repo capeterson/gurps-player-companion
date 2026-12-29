@@ -594,16 +594,21 @@ the nightly run; overdue accounts run on the next night after startup.
   and reruns preserve its play state. A fresh seed completes in seconds and exits.
   Fresh Lantern content includes 26 items
   with legal layered loadouts, typed/directional protection, multiple weapon modes
-  and functional Power-15 enchantments, plus 30 traits,
-  48 skills, 16 spells, seven techniques, three styles, five languages, four
-  modifiers and three races (two templates, one with a complete variant and one with
-  an alternate form, plus an additive lens). Six sheets with 12–15 skills and 6–8 traits
+  and functional Power-15 enchantments. Ordinary adventuring skills and traits
+  underpin the lighthouse mystery; linked equipment and racial training use
+  those same skills. There are 30 traits, 48 skills, 16 spells, seven techniques,
+  three styles, five languages, four modifiers and three races (two templates,
+  one with a complete variant and one with an alternate form, plus an additive
+  lens). The Trail Scout build template offers a choice of Bow or Broadsword.
+  Six sheets with 12–15 skills and 6–8 traits
   each spend all but the six recently awarded points; three carry races. Five shared
   logs and three private entries per character. Optional portraits and a cover are
   uploaded through the normal media API from `bootstrap/lantern_coast_art/` when those
   files exist and media storage is enabled. `db:seed:lantern:refresh` is an explicit,
-  conservative one-time upgrade of recognized older defaults. It compares saved
-  fields with the previous fixture, preserves edits/deleted older entries and
+  conservative one-time upgrade of recognized older defaults. Existing player
+  campaigns keep their original rules: only a fresh seed or a rebuilt guest
+  preview gets the revised skills, traits and prices. The legacy refresh compares
+  saved fields with the previous fixture, preserves edits/deleted older entries and
   play state, and skips missing or ambiguous characters. Revision 3 enriches only
   equipment in campaigns already at revision 2, preserving later skill/journal
   deletions. Revision 4 (`lanternCoastContentV4.ts`) compares against

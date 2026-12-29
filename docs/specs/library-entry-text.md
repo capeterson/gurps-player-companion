@@ -88,7 +88,8 @@ either a **breakdown** or a problem; everything between them is plain text.
 - **A breakdown is made from the understood rule, never from its words.** It has three
   shapes in a fixed order: `what`, `amount` and `when`, each with a one- or two-word
   caption, plus joining words. Values the app never uses go in `shown` ("Shown only:
-  reach 1"). It holds no codes or keys. Names carry a link.
+  reach 1"). It holds no codes or keys. Names carry a link. A build plan's
+  breakdown keeps the printed citation beside the name to distinguish editions.
 - Notes, explanations and an outcome's words lie outside the clause.
 - A problem may carry `brief`, a few words shown beside corrections that say the rest.
   Agents always get the full `message`.

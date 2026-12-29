@@ -13,6 +13,7 @@ import { parseDamageSpec } from '../../../shared/domain/damageParse.ts';
 import { applyDamage } from '../../../shared/domain/injuryCalc.ts';
 import { benefitUnlocked } from '../../../shared/domain/skillProcedures.ts';
 import { adventureLogOut } from '../../../shared/schemas/adventureLog.ts';
+import { buildReview, libraryBuildTemplateOut } from '../../../shared/schemas/buildTemplate.ts';
 import { librarySkillOut, libraryTraitOut } from '../../../shared/schemas/campaignLibrary.ts';
 import { encounterOut } from '../../../shared/schemas/encounter.ts';
 import { libraryManeuverOut } from '../../../shared/schemas/maneuver.ts';
@@ -33,7 +34,7 @@ import {
   entityHistory,
 } from '../schema.ts';
 import { ensureDemoUser } from './accounts.ts';
-import { LANTERN_CAMPAIGN_NAME, seedLanternCoast } from './lanternCoast.ts';
+import { LANTERN_CAMPAIGN_NAME, inProcessSeedRequest, seedLanternCoast } from './lanternCoast.ts';
 import { lanternCharacters, lanternSharedLogs } from './lanternCoastData.ts';
 import { refreshLanternCoast } from './lanternCoastRefresh.ts';
 
@@ -153,6 +154,7 @@ describe('Lantern Coast standard seed', () => {
         ['modifiers', 4],
         ['races', 3],
         ['maneuvers', 2],
+        ['buildTemplates', 1],
       ] as const) {
         const entries = library[section] as { name: string; description: string | null }[];
         expect(entries, section).toHaveLength(count);
@@ -166,9 +168,18 @@ describe('Lantern Coast standard seed', () => {
         expect(`${source.notes} ${source.edition}`, source.name).not.toMatch(metaCopy);
       expect(campaign?.description ?? '').not.toMatch(metaCopy);
       for (const spell of library.spells as { name: string; prerequisites: string | null }[])
-        expect(spell.prerequisites, spell.name).toContain('Tideglass attunement');
-      const ropework = librarySkills.find((skill) => skill.name === 'Ropework');
-      expect(ropework?.procedures?.actions[0]).toMatchObject({
+        expect(spell.prerequisites, spell.name).toContain('Magery');
+      for (const name of ['Knot-Tying', 'Sewing']) {
+        const skill = librarySkills.find((entry) => entry.name === name);
+        expect(skill?.attribute, name).toBe('DX');
+        expect(skill?.defaults).toContainEqual({
+          kind: 'attribute',
+          attribute: 'DX',
+          modifier: -4,
+        });
+      }
+      const knots = librarySkills.find((skill) => skill.name === 'Knot-Tying');
+      expect(knots?.procedures?.actions[0]).toMatchObject({
         id: 'ropework_task',
         time: { amount: { kind: 'constant', value: 5 }, unit: 'minutes' },
         outcomes: [
@@ -176,23 +187,23 @@ describe('Lantern Coast standard seed', () => {
           { kind: 'note', on: 'failure' },
         ],
       });
-      expect(ropework?.procedures?.modifiers[0]).toMatchObject({
+      expect(knots?.procedures?.modifiers[0]).toMatchObject({
         when: [{ input: { domain: 'equipment', key: 'ropework_obstacle' }, value: true }],
         value: { kind: 'fixed', value: -2 },
         appliesTo: 'task_roll',
       });
-      const ropeworkBenefit = ropework?.procedures?.benefits?.[0];
-      if (!ropeworkBenefit) throw new Error('Missing Ropework training benefit');
-      expect(ropeworkBenefit).toMatchObject({
+      const benefit = knots?.procedures?.benefits?.[0];
+      if (!benefit) throw new Error('Missing Knot-Tying training benefit');
+      expect(benefit).toMatchObject({
         when: { minimumRelativeLevel: 2 },
-        effects: [{ target: 'skill', skillName: 'Net Mending', value: 1 }],
+        effects: [{ target: 'skill', skillName: 'Sewing', value: 1 }],
       });
-      expect(benefitUnlocked(ropeworkBenefit, 11, 10, 2, null)).toBe(false);
-      expect(benefitUnlocked(ropeworkBenefit, 12, 10, 4, null)).toBe(true);
+      expect(benefitUnlocked(benefit, 11, 10, 2, null)).toBe(false);
+      expect(benefitUnlocked(benefit, 12, 10, 4, null)).toBe(true);
       for (const [name, prerequisite] of [
-        ['Beacon Lenscraft', 'Salvage Fitting'],
-        ['Tideglass Inscription', 'Beacon Resonance'],
-        ['Patient Triage', 'Saltwound Care'],
+        ['Optics', 'Mechanic'],
+        ['Symbol Drawing', 'Thaumatology'],
+        ['Diagnosis', 'First Aid'],
       ] as const) {
         expect(librarySkills.find((skill) => skill.name === name)?.prerequisiteRules).toEqual({
           kind: 'skill',
@@ -201,7 +212,7 @@ describe('Lantern Coast standard seed', () => {
           minimumPoints: 1,
         });
       }
-      const signing = librarySkills.find((skill) => skill.name === 'Silent Signing');
+      const signing = librarySkills.find((skill) => skill.name === 'Gesture');
       expect(signing?.prerequisiteRules).toBeNull();
       expect(signing?.prerequisites).toBe('Knows Harbor Sign at any fluency.');
       const details = [];
@@ -257,10 +268,18 @@ describe('Lantern Coast standard seed', () => {
         expect(detail.languages.length, detail.name).toBeGreaterThanOrEqual(2);
         expect(detail.languages.length, detail.name).toBeLessThanOrEqual(3);
       }
-      expect(kestrel.skills.filter((skill) => skill.name === 'Coastal Foraging')).toHaveLength(2);
-      expect(kestrel.skills.find((skill) => skill.name === 'Quayside Barter')?.points).toBe(0);
-      const stealth = kestrel.skills.find((skill) => skill.name === 'Shingle Ghosting');
-      expect(stealth?.libraryMechanics?.skillRules?.procedures?.actions[0]?.id).toBe('slip_past');
+      expect(kestrel.traits.find((trait) => trait.name === 'Combat Reflexes')?.points).toBe(15);
+      expect(kestrel.traits.find((trait) => trait.name === 'Acute Vision')).toMatchObject({
+        level: 2,
+        points: 4,
+      });
+      expect(kestrel.skills.filter((skill) => skill.name === 'Survival')).toHaveLength(2);
+      expect(kestrel.skills.find((skill) => skill.name === 'Merchant')?.points).toBe(0);
+      const stealth = kestrel.skills.find((skill) => skill.name === 'Stealth');
+      expect(stealth?.libraryMechanics?.skillRules?.procedures?.actions[0]).toMatchObject({
+        id: 'slip_past',
+        contest: { kind: 'quick', opponent: 'Observation' },
+      });
       expect(stealth?.benefitStatus?.[0]?.unlocked).toBe(true);
       const compass = kestrel.inventory.find((item) => item.name === 'Brass compass');
       const pouch = kestrel.inventory.find((item) => item.id === compass?.parentId);
@@ -280,12 +299,10 @@ describe('Lantern Coast standard seed', () => {
         'Hook the Haft',
         'Low Haft Sweep',
       ]);
-      expect(
-        mira.skills.find((skill) => skill.name === 'Beacon Lenscraft')?.prerequisiteStatus,
-      ).toBe('met');
-      expect(
-        mira.skills.find((skill) => skill.name === 'Tideglass Inscription')?.prerequisiteStatus,
-      ).toBe('met');
+      expect(mira.skills.find((skill) => skill.name === 'Optics')?.prerequisiteStatus).toBe('met');
+      expect(mira.skills.find((skill) => skill.name === 'Symbol Drawing')?.prerequisiteStatus).toBe(
+        'met',
+      );
       expect(details.map((row) => row.name).sort()).toEqual([
         'Bram Stonebridge',
         'Iona Reedwake',
@@ -305,6 +322,7 @@ describe('Lantern Coast standard seed', () => {
         ).toBe(true);
       }
       const bow = kestrel.inventory.find((item) => item.name === 'Reedglass bow');
+      expect(bow?.baseWeaponData?.modes?.map((mode) => mode.skill)).toEqual(['Bow', 'Bow']);
       expect(bow?.baseWeaponData?.modes?.[0]?.ranged?.range?.kind).toBe('st_multiplier');
       expect(bow?.enchantments[0]?.mechanics?.effects[0]?.target).toBe('weapon_accuracy');
       const sable = details.find((row) => row.name === 'Sable Fenwick');
@@ -313,19 +331,19 @@ describe('Lantern Coast standard seed', () => {
       expect(iona?.race?.snapshot?.name).toBe('Selkie-blooded');
       expect(iona?.race?.snapshot?.forms.map((form) => form.name)).toEqual(['Seal form']);
       expect(iona?.languages.some((language) => language.name === 'Tidesong')).toBe(true);
-      expect(
-        sable?.skills.find((skill) => skill.name === 'Patient Triage')?.prerequisiteStatus,
-      ).toBe('met');
+      expect(sable?.skills.find((skill) => skill.name === 'Diagnosis')?.prerequisiteStatus).toBe(
+        'met',
+      );
       const orin = details.find((row) => row.name === 'Orin Bellstrand');
       expect(orin?.inventory.find((item) => item.name === 'Salvage apron')?.armor?.frontOnly).toBe(
         true,
       );
       expect(
-        orin?.skills.find((skill) => skill.name === 'Signal Weaving')?.effectiveLevel,
+        orin?.skills.find((skill) => skill.name === 'Cryptography')?.effectiveLevel,
       ).toBeGreaterThan(orin?.iq ?? 0);
       expect(orin?.race?.snapshot?.name).toBe('Fogward Shoalborn');
-      // The Fogward variant's racial Current Riding is a read-only projected skill.
-      expect(orin?.race?.snapshot?.skills.map((skill) => skill.name)).toEqual(['Current Riding']);
+      // The Fogward variant's racial Swimming is a read-only projected skill.
+      expect(orin?.race?.snapshot?.skills.map((skill) => skill.name)).toEqual(['Swimming']);
       // Exercise the same resolved inventory/effects used by Incoming attack,
       // rather than merely asserting that the authored YAML has armor fields.
       for (const detail of details) {
@@ -494,6 +512,32 @@ describe('Lantern Coast standard seed', () => {
         false,
       );
       expect(gmView.effects[0]?.maintenanceCost).toBe(1);
+
+      // A new player can buy either branch from the imported, source-linked plan.
+      const [scout] = libraryBuildTemplateOut.array().parse(library.buildTemplates);
+      if (!scout || scout.name !== 'Trail Scout') throw new Error('Missing Trail Scout');
+      const { token } = await signAccessToken(ownerId);
+      const request = inProcessSeedRequest(app);
+      const recruit = (await request(token, '/characters', 'POST', {
+        name: 'New recruit',
+        campaignId,
+      })) as { id: string };
+      for (const nodeId of ['bow', 'broadsword']) {
+        const review = buildReview.parse(
+          await request(token, `/characters/${recruit.id}/build-templates/preview`, 'POST', {
+            applicationId: randomUUID(),
+            templateId: scout.id,
+            answers: {
+              version: 1,
+              mode: 'build',
+              decisions: [{ action: 'select', nodeId, id: nodeId }],
+            },
+          }),
+        );
+        expect(review.state, JSON.stringify(review.issues)).toBe('ready');
+        expect(review.after?.total).toBe(10);
+        expect(review.printedPoints).toBe(10);
+      }
     });
   }, 30000);
 

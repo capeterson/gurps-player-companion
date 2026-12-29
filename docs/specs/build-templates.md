@@ -34,6 +34,11 @@ and inactive choices stay on the device. A refused application restores the shee
 the submitted draft without replacing newer edits, with a toast and flash. Applying works
 offline, but not while library edits are still waiting to sync.
 
+The Lantern Coast’s **Trail Scout** example buys Stealth for 4 points,
+Observation and Climbing for 2 each, and either Bow or Broadsword for 2.
+Both paths cost 10 points on a new sheet. The template and its skills travel
+together in the Shoalwatch Training Almanac (`LCST`).
+
 ## Evaluation
 
 `evaluateBuildTemplate` (`src/shared/domain/buildTemplates/`) is pure and shared by device

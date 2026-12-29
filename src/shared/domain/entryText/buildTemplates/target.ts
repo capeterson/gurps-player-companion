@@ -1061,8 +1061,10 @@ export function targetBreakdown(
       const entry = entryOf(target.kind, target.entry as Reference, context);
       const name = String(entry?.name ?? (target.entry as Reference).key);
       const section = sectionOf(target.kind);
+      const cite = entry && citeOf(target.kind, entry, context);
+      const label = cite ? `${name} ${cite}` : name;
       main.push(
-        what(name, target.kind === 'trait' ? target.traitKind : target.kind, {
+        what(label, target.kind === 'trait' ? target.traitKind : target.kind, {
           section,
           name,
           id: entry?.id as string | undefined,

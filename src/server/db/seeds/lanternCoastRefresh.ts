@@ -56,10 +56,10 @@ import { ensureDemoUser } from './accounts.ts';
 import { seedApp, seedLanternCoast } from './lanternCoast.ts';
 import { LANTERN_CAMPAIGN_NAME, type LanternRequest } from './lanternCoastContent.ts';
 import { refreshLanternCoastV4 } from './lanternCoastContentV4.ts';
-import { lanternCharacters, lanternSharedLogs } from './lanternCoastData.ts';
 import { refreshLanternCoastEquipment } from './lanternCoastEquipment.ts';
 import { addLanternLoadouts } from './lanternCoastLoadouts.ts';
-import { lanternSeedIsCurrent, recordLanternSeedVersion } from './lanternCoastRevision.ts';
+import { lanternSeedVersion, recordLanternSeedVersion } from './lanternCoastRevision.ts';
+import { LEGACY_LANTERN_VERSION, readLanternCoastV6 } from './lanternCoastV6.ts';
 
 const purchaseIdentity = (row: { name: string; specialization?: unknown }) =>
   JSON.stringify([row.name, row.specialization ?? null]);
@@ -111,16 +111,14 @@ export async function refreshLanternCoast(
       const result = await seedLanternCoast(ownerId, libraryText);
       return { ...result, refreshed: false, skippedCharacters: [] };
     }
-    if (await lanternSeedIsCurrent(campaign.id))
+    // V7 is a different ruleset, not a text update. Never mix new prices or
+    // name-based prerequisites with an existing party's purchases and weapons.
+    const version = await lanternSeedVersion(campaign.id);
+    if (version >= LEGACY_LANTERN_VERSION)
       return { campaignId: campaign.id, created: false, refreshed: false, skippedCharacters: [] };
 
-    const document = parseLibraryYaml(
-      libraryText ??
-        (await readFile(
-          new URL('../../../../bootstrap/lantern_coast.yaml', import.meta.url),
-          'utf8',
-        )),
-    );
+    const { yaml, lanternCharacters, lanternSharedLogs } = await readLanternCoastV6();
+    const document = parseLibraryYaml(libraryText ?? yaml);
     const [owner] = await db.select().from(users).where(eq(users.id, ownerId));
     if (!owner) throw new Error('Seed owner does not exist');
     const app = seedApp(loadConfig());
@@ -161,7 +159,6 @@ export async function refreshLanternCoast(
         .map((fixture) => fixture.character.name);
       return { players, skipped };
     };
-    const yamlOverride = libraryText === undefined ? {} : { yaml: libraryText };
     const refreshEquipment = async () => {
       const { players, skipped } = await matchedPlayers();
       await refreshLanternCoastEquipment({
@@ -169,7 +166,7 @@ export async function refreshLanternCoast(
         ownerActor: ownerToken,
         request,
         players,
-        ...yamlOverride,
+        document,
       });
       return skipped;
     };
@@ -180,7 +177,7 @@ export async function refreshLanternCoast(
         ownerActor: ownerToken,
         request,
         players,
-        ...yamlOverride,
+        document,
       });
       return skipped;
     };
@@ -224,19 +221,19 @@ export async function refreshLanternCoast(
     const finish = async (skippedCharacters: string[]): Promise<LanternRefreshResult> => {
       await refreshManeuvers();
       // Last write: a rerun must not recreate deliberate deletions after enrichment.
-      await recordLanternSeedVersion(campaign.id, ownerId);
+      await recordLanternSeedVersion(campaign.id, ownerId, LEGACY_LANTERN_VERSION);
       return { campaignId: campaign.id, created: false, refreshed: true, skippedCharacters };
     };
     // Each later revision runs alone on a campaign that already received the
     // earlier ones, so deleted V2 skills/notes and V3 equipment are not restored.
-    if (await lanternSeedIsCurrent(campaign.id, 5)) return finish([]);
-    if (await lanternSeedIsCurrent(campaign.id, 4)) return finish(await refreshLoadouts());
-    if (await lanternSeedIsCurrent(campaign.id, 3)) {
+    if (version === 5) return finish([]);
+    if (version === 4) return finish(await refreshLoadouts());
+    if (version === 3) {
       const skippedCharacters = await refreshContentV4();
       await refreshLoadouts();
       return finish(skippedCharacters);
     }
-    if (await lanternSeedIsCurrent(campaign.id, 2)) {
+    if (version === 2) {
       const skippedCharacters = await refreshEquipment();
       await refreshContentV4();
       await refreshLoadouts();

@@ -1,11 +1,13 @@
 # Original synthetic coastal fantasy library; its sourcebooks and locators are fictional.
-version: 16
+version: 17
 campaign:
   name: The Lantern Coast
   description: |-
-    Greyhaven's beacon has gone dark, its keeper Fen has vanished, and lanterns are burning in the sea caves below the cliffs where no lantern should be. Six companions bound by the Greyhaven charter follow the light down into the tide.
+    Greyhaven’s lighthouse went dark three nights ago. Now its beam sweeps the seabed, and ships that follow it come in empty. The last one carried a log in the missing keeper’s hand. Tomorrow’s entry lists six names: yours.
 
-    A low-magic coastal fantasy at TL3: ferries and shoals, bell towers and salt gardens, and tideglass wards older than the town.
+    Find Fen before the tide covers the cave mouth. The harbor council will pay to have the light restored. The ferrymen have taken up a collection to keep it dark.
+
+    A TL3 coastal fantasy of disputed salvage, hard crossings and old magic waking beneath the cliffs.
   pointTarget: 250
   disadvantageCap: 50
   quirkCap: 5
@@ -38,20 +40,23 @@ library:
     role: reference
     description: Before the party crosses a dark causeway, agree on a lantern signal for loose stones and another for turning back. This reminder grants no action or roll modifier.
   traits:
-  - name: Breakwater Poise
+  - name: Combat Reflexes
     kind: advantage
-    basePoints: 12
+    basePoints: 15
     effects:
+    - target: dodge
+      value: 1
     - target: parry
       value: 1
-    - target: will
+    - target: block
       value: 1
+    - target: fright_check
+      value: 2
     description: |-
-      Breakwater guards learn to fight on a wall barely wider than their boots, with spray in their eyes and a storm at their backs. The stance keeps the blade low and the mind steady.
+      You move before the ambush has quite begun. Bram had his shield up before anyone heard the bowstring.
 
-      - **On the sheet:** +1 Parry with every weapon and +1 Will, already included in both totals.
-      - **In play:** a minute of demonstration can teach a companion the stance's name, but not its benefit.
-      - **Limits:** no extra defenses, no immunity to surprise; footing and fear circumstances still apply.
+      - **On the sheet:** +1 to Dodge, Parry and Block, and +2 to fright checks.
+      - **Surprise:** When the party is caught off guard, roll IQ at +6 to shake off mental stun. You still need a usable defense.
     key: traits_1
     sourceKey: lantern_lives
     status: complete
@@ -63,7 +68,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: 12
+        value: 15
       outputs:
       - key: points
         node: points
@@ -74,15 +79,14 @@ library:
         max: 1000
     sourceLocator: traits.1
     source: LCGV traits.1
-  - name: Longwatch Lungs
+  - name: Extra Fatigue
     kind: advantage
-    basePoints: 7
+    basePoints: 3
     description: |-
-      Keepers of the long watch train their breathing on the lighthouse stairs, two hundred steps at a measured pace, until exertion stops stealing the night.
+      You have a reserve of stamina for the last mile, the last spell or one more trip up the lighthouse stairs.
 
-      - **On the sheet:** +1 FP, already included in the maximum.
-      - **In play:** spend the extra FP on exertion, extra effort or spellcasting like any other.
-      - **Limits:** this is stamina, not water-breathing; smoke, drowning and recovery time follow normal rules.
+      - **On the sheet:** +1 FP. Spend and recover it as part of your usual pool.
+      - **Limits:** This does not change HT rolls or let you breathe underwater.
     effects:
     - target: fp
       value: 1
@@ -97,7 +101,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: 7
+        value: 3
       outputs:
       - key: points
         node: points
@@ -108,20 +112,19 @@ library:
         max: 1000
     sourceLocator: traits.2
     source: LCGV traits.2
-  - name: Horizon Reader
+  - name: Acute Vision
     kind: advantage
     basePoints: 0
-    pointsPerLevel: 3
+    pointsPerLevel: 2
     maxLevel: 5
     description: |-
-      A horizon reader can tell a beacon's interval from a reflection on the swell, a fishing lantern from a signal, and a signal from a lure.
+      You pick out small details at a distance. Kestrel can tell whether that smudge on the headland is a man or a milestone.
 
-      - **On the sheet:** +1 Horizon Watch per level, up to five levels (3 points per level).
-      - **In play:** interpreting a suspicious light takes Horizon Watch's normal minute-long sweep.
-      - **Limits:** only Horizon Watch improves; Perception and other sense rolls are unchanged.
+      - **On the sheet:** +1 Observation per level, up to five levels at 2 points each. The watch here relies on sight.
+      - **Other rolls:** Add the same bonus to a visual Perception roll at the table. Never add it twice or use it in total darkness.
     effects:
     - target: skill
-      skillName: Horizon Watch
+      skillName: Observation
       value: 1
       scaling: per_level
     key: traits_3
@@ -130,23 +133,22 @@ library:
     role: definition
     sourceLocator: traits.3
     source: LCGV traits.3
-  - name: Magery (Tideglass attunement)
+  - name: Magery
     kind: advantage
-    basePoints: 7
-    pointsPerLevel: 9
+    basePoints: 5
+    pointsPerLevel: 10
     maxLevel: 3
     effects:
     - target: skill
-      skillName: Beacon Resonance
+      skillName: Thaumatology
       value: 1
       scaling: per_level
     description: |-
-      Tideglass answers some people the way a tuning fork answers a struck note. The attunement runs in families and coastal towns, and Greyhaven's archive keepers have catalogued it for two centuries.
+      You sense magic and can learn spells. At Greyhaven the first sign is often hearing the great lens hum while it stands cold.
 
-      - **Cost:** 7 points, plus 9 points per level, up to level 3.
-      - **On the sheet:** each level adds to spell levels and enables spells under the campaign's mana; each level also grants +1 Beacon Resonance.
-      - **In play:** spells are still learned individually, pay their full energy cost, and meet their own prerequisites.
-      - **Limits:** aptitude, not knowledge; the attunement does not reveal which spells a beacon carries.
+      - **Cost:** 5 points for level 0, then 10 per level to level 3.
+      - **On the sheet:** In normal mana even level 0 lets you cast. Each higher level adds +1 to learned spells and Thaumatology.
+      - **Limits:** Buy each spell separately and meet its prerequisites. Recognizing a spell is not the same as knowing it.
     tags:
     - beacon
     key: traits_4
@@ -155,15 +157,14 @@ library:
     role: definition
     sourceLocator: traits.4
     source: LCGV traits.4
-  - name: Stoneblood
+  - name: Damage Resistance
     kind: advantage
-    basePoints: 6
+    basePoints: 5
     description: |-
-      The old quarry families of Greyhaven are said to have stone in their blood. Their skin carries a faint mineral sheen that shrugs off scrapes and splinters.
+      Your skin turns a knife like good leather. Bram first noticed when a shower of stone chips left his apron in worse shape than his arms.
 
-      - **On the sheet:** innate DR 1 on every location, layered beneath worn armor.
-      - **In play:** quarry families recognize the sheen; strangers may remember it too.
-      - **Limits:** no extra ST, healing or immunity; weak points and armor divisors still apply.
+      - **On the sheet:** DR 1 across the body, in addition to worn protection.
+      - **Limits:** Subtract DR from incoming damage, not from injury already taken. It offers no defense against drowning.
     effects:
     - target: dr
       value: 1
@@ -178,7 +179,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: 6
+        value: 5
       outputs:
       - key: points
         node: points
@@ -189,15 +190,14 @@ library:
         max: 1000
     sourceLocator: traits.5
     source: LCGV traits.5
-  - name: Greyhaven Promise
+  - name: Sense of Duty (Friends)
     kind: disadvantage
-    basePoints: -7
+    basePoints: -5
     description: |-
-      Everyone who signed the Greyhaven charter swore the same short vow: *a rescued traveler reaches a safe harbor before the rescuer takes new pay.*
+      You look after your small circle of companions even when the smart thing would be to cut and run.
 
-      - **In play:** see a rescued person to real safety (escort, shelter or an agreed handover) before accepting unrelated paid work.
-      - **When routes conflict:** spend a scene arranging that handover rather than abandoning the traveler.
-      - **Limits:** the vow never demands a suicidal rescue; breaking it costs trust, contacts and commissions.
+      - **In play:** Share supplies in a shortage and go back for a friend who falls behind. At the tide gate that may cost you the last dry crossing.
+      - **Limits:** You can argue about the rescue plan. You cannot quietly leave someone to die.
     key: traits_6
     sourceKey: lantern_lives
     status: complete
@@ -209,7 +209,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: -7
+        value: -5
       outputs:
       - key: points
         node: points
@@ -220,20 +220,19 @@ library:
         max: 1000
     sourceLocator: traits.6
     source: LCGV traits.6
-  - name: Echo Collector
+  - name: Curiosity
     kind: disadvantage
-    basePoints: -6
+    basePoints: -5
     availableModifiers:
     - name: Trusted companion intervenes
       category: limitation
       costType: percent
       costValue: -30
     description: |-
-      An unfamiliar beacon echo is a puzzle that will not wait. Mira has stopped mid-chase to sketch a rhythm she may never hear again.
+      A locked box, a missing page or a familiar voice coming from an empty well can derail your best intentions.
 
-      - **In play:** on hearing a new echo, pause about ten minutes to record its pattern, or explain aloud why you will not.
-      - **Trusted companion intervenes (-30%):** a named companion's direct warning lets you defer the pause this once.
-      - **Payoff:** a recorded echo is a genuine clue for later Beacon Resonance work, though never a free success.
+      - **Self-control:** Roll 12 or less on 3d6 to pass up a dangerous discovery. On failure, stop and investigate long enough to risk the delay.
+      - **Trusted companion intervenes (-30%):** If a companion you named in advance warns you off, you can leave the mystery alone this time.
     key: traits_7
     sourceKey: lantern_lives
     status: complete
@@ -245,7 +244,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: -6
+        value: -5
       outputs:
       - key: points
         node: points
@@ -256,15 +255,14 @@ library:
         max: 1000
     sourceLocator: traits.7
     source: LCGV traits.7
-  - name: Bridgekeeper Oath
+  - name: Code of Honor (Defender)
     kind: disadvantage
-    basePoints: -8
+    basePoints: -10
     description: |-
-      The Stonebridge masons keep crossings open in floods and wars alike. Their oath is old enough that the village still pays it in bread.
+      You put yourself between danger and those under your protection. A promise to hold a crossing means staying until the last cart is clear.
 
-      - **In play:** let refugees cross without toll, and repair or make restitution for any damage you cause to a public crossing.
-      - **Scale:** a reasonable repair or arranged restitution, not every damaged bridge on the coast.
-      - **When refused:** consequences arrive through people, guild standing and access, not as a skill penalty.
+      - **In play:** Warn noncombatants, accept a sincere surrender and be the last of your guard to withdraw.
+      - **Limits:** You may yield ground to save lives. Keeping your reputation is no excuse to spend theirs.
     key: traits_8
     sourceKey: lantern_lives
     status: complete
@@ -276,7 +274,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: -8
+        value: -10
       outputs:
       - key: points
         node: points
@@ -287,14 +285,14 @@ library:
         max: 1000
     sourceLocator: traits.8
     source: LCGV traits.8
-  - name: Lantern vigil
+  - name: Keeps a Night Light
     kind: quirk
     basePoints: -1
     description: |-
-      At each safe evening halt, a small candle burns for the people the coast has taken. Some lanterns on the jetty have burned this way for decades.
+      You sleep badly without a little light nearby, even in a room you have known since childhood.
 
-      - **In play:** spend a minute lighting the candle, or say aloud why tonight no flame can be spared.
-      - **Effect:** none beyond the ritual; it often opens a conversation with other mourners.
+      - **In play:** Spend a minute trimming a wick or bank the fire before you turn in.
+      - **Complication:** Discuss cover with the sentry. A visible flame can give away the camp.
     key: traits_9
     sourceKey: lantern_lives
     status: complete
@@ -317,20 +315,17 @@ library:
         max: 1000
     sourceLocator: traits.9
     source: LCGV traits.9
-  - name: Tidewise Balance
+  - name: Perfect Balance
     kind: advantage
-    basePoints: 8
+    basePoints: 15
     description: |-
-      Years on pitching decks and slick ladders leave a sailor's balance in the knees, not the head.
+      You can stand on a yardarm in a swell as comfortably as most people stand on the quay.
 
-      - **On the sheet:** +1 Current Riding and +1 Cliff Traverse, already included in both effective levels.
-      - **Limits:** Dodge, Move and general DX rolls are unchanged; wet holds and strong currents still carry their task penalties.
+      - **On the sheet:** +1 Climbing. You can walk a sound narrow beam without a routine balance roll.
+      - **Danger:** When struck or shaken, roll DX at +4 to keep your feet. A broken support can still drop you.
     effects:
     - target: skill
-      skillName: Current Riding
-      value: 1
-    - target: skill
-      skillName: Cliff Traverse
+      skillName: Climbing
       value: 1
     key: traits_10
     sourceKey: lantern_lives
@@ -343,7 +338,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: 8
+        value: 15
       outputs:
       - key: points
         node: points
@@ -354,21 +349,20 @@ library:
         max: 1000
     sourceLocator: traits.10
     source: LCGV traits.10
-  - name: Signal Memory
+  - name: Eidetic Memory
     kind: advantage
-    basePoints: 6
+    basePoints: 5
     description: |-
-      Bellhouse apprentices memorize hundreds of signal phrases and the catalog shelves where their histories are kept.
+      You remember the order of things: the hands in a card game, the entries on a page, the pauses in a coded signal.
 
-      - **On the sheet:** +1 Signal Weaving and +1 Archive Diving.
-      - **In play:** composing a message or locating a record still takes the skill's normal time.
-      - **Limits:** practice, not perfect recall; an unknown code is still unknown.
+      - **On the sheet:** +1 to Research and Cryptography when working from the records you carry in your head or on paper.
+      - **Recall:** Roll IQ to retrieve a detail you encountered earlier. You cannot remember what you never noticed.
     effects:
     - target: skill
-      skillName: Signal Weaving
+      skillName: Cryptography
       value: 1
     - target: skill
-      skillName: Archive Diving
+      skillName: Research
       value: 1
     key: traits_11
     sourceKey: lantern_lives
@@ -381,7 +375,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: 6
+        value: 5
       outputs:
       - key: points
         node: points
@@ -392,20 +386,26 @@ library:
         max: 1000
     sourceLocator: traits.11
     source: LCGV traits.11
-  - name: Gentle Hands
+  - name: Healer
     kind: advantage
-    basePoints: 7
+    basePoints: 10
     description: |-
-      Patients relax and quarrelling crews lower their voices around someone who works slowly, explains each step and never rushes a frightened person.
+      You have a gift for spotting pain and knowing what to do about it. Sable can tell which patient needs the bed before the arguing starts.
 
-      - **On the sheet:** +1 Saltwound Care and +1 Harbor Mediation.
-      - **Limits:** no automatic healing, sedation or loyalty; consent and supplies still matter.
+      - **On the sheet:** +1 to First Aid, Diagnosis, Physician and Pharmacy (Herbal).
+      - **Limits:** Training and equipment still matter. This talent neither restores HP on its own nor improves healing spells.
     effects:
     - target: skill
-      skillName: Saltwound Care
+      skillName: First Aid
       value: 1
     - target: skill
-      skillName: Harbor Mediation
+      skillName: Diagnosis
+      value: 1
+    - target: skill
+      skillName: Physician
+      value: 1
+    - target: skill
+      skillName: Pharmacy (Herbal)
       value: 1
     key: traits_12
     sourceKey: lantern_lives
@@ -418,7 +418,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: 7
+        value: 10
       outputs:
       - key: points
         node: points
@@ -429,15 +429,14 @@ library:
         max: 1000
     sourceLocator: traits.12
     source: LCGV traits.12
-  - name: Storm Debt
+  - name: Guilt Complex
     kind: disadvantage
-    basePoints: -9
+    basePoints: -5
     description: |-
-      A storm-guild crew risked three boats to pull Orin from a capsized winch barge. Guild debts are paid in salvage service, and the guild keeps careful books.
+      When someone in your care gets hurt, you look for the choice you could have made differently. Orin still remembers the storm when the alarm came late.
 
-      - **In play:** when a summons arrives, negotiate terms or name a substitute before taking competing work.
-      - **Scale:** a routine duty takes a watch, not a whole adventure; a summons to certain death may be challenged openly.
-      - **Unresolved:** the debt stays on the guild's books until the story repays it.
+      - **Trigger:** If you believe you could have prevented a loss, you feel responsible even when others disagree.
+      - **In play:** Pick a concrete remedy with the GM, such as replacing the lost boat or keeping a watch for the bereaved.
     key: traits_13
     sourceKey: lantern_lives
     status: complete
@@ -449,7 +448,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: -9
+        value: -5
       outputs:
       - key: points
         node: points
@@ -460,14 +459,14 @@ library:
         max: 1000
     sourceLocator: traits.13
     source: LCGV traits.13
-  - name: Counts the gulls
+  - name: Counts the Gulls
     kind: quirk
     basePoints: -1
     description: |-
-      Iona counts the gulls before every departure and announces the omen to her crew, whether they want to hear it or not.
+      You count the birds circling a ship before you board. Iona counts them again whenever a passenger goes missing.
 
-      - **In play:** about a minute of counting before setting sail. If a hurried departure prevents it, she stays visibly unsettled until a safe pause allows a substitute ritual.
-      - **Effect:** a habit, not a prophecy; it gives no weather or navigation information.
+      - **In play:** Pause at the gangplank to finish the count. If interrupted, start over or spend the voyage worrying about it.
+      - **Limits:** An odd count is a bad omen to you, not a forecast.
     key: traits_14
     sourceKey: lantern_lives
     status: complete
@@ -490,14 +489,14 @@ library:
         max: 1000
     sourceLocator: traits.14
     source: LCGV traits.14
-  - name: Pocket gardener
+  - name: Green Thumb
     kind: perk
     basePoints: 1
     description: |-
-      A tin of salt-tolerant cuttings travels everywhere in Sable's coat, and every refuge garden on the coast has one of her seedlings.
+      A cutting, a cracked cup and a little soil are enough to start a garden wherever you lodge.
 
-      - **In play:** with an hour of care, keep one ordinary cutting alive through travel, and trade cuttings with any gardener met along the way.
-      - **Limits:** it cannot feed a crew or replace Coastal Foraging.
+      - **In play:** Given a week of ordinary care, keep a common kitchen herb alive even on a voyage.
+      - **Limits:** This small knack supplies seasoning, not medicine or a meal. Sable still carries her own stores.
     key: traits_15
     sourceKey: lantern_lives
     status: complete
@@ -520,14 +519,14 @@ library:
         max: 1000
     sourceLocator: traits.15
     source: LCGV traits.15
-  - name: Beacon Courier's Seal
+  - name: Courtesy Rank (Courier)
     kind: perk
     basePoints: 1
     description: |-
-      The blue courier seal grants a place in the beacon office's next dispatch and a dry bed at any keeper station along the route.
+      A blue seal marks you as a sworn courier. Station keepers treat you as a colleague when you arrive on business.
 
-      - **In play:** present the seal to deliver a sealed message during the office's open watch; checking it takes a few minutes.
-      - **Limits:** no priority over a declared emergency, no immunity to search and no access to restricted records. Misuse revokes it.
+      - **In play:** Present the seal for a bunk, a look at the public charts and a place in the next dispatch.
+      - **Limits:** You cannot command the watch or open someone else's mail.
     key: traits_16
     sourceKey: lantern_lives
     status: complete
@@ -550,14 +549,14 @@ library:
         max: 1000
     sourceLocator: traits.16
     source: LCGV traits.16
-  - name: Missing-Keeper Obligation
+  - name: Vow (Find Fen)
     kind: disadvantage
     basePoints: -5
     description: |-
-      Kestrel promised Fen's sister a true account every time the road passes through Greyhaven, and an honest search until he is found.
+      You gave Fen’s sister your word. The search for the missing lighthouse keeper will outlast the charter if it has to.
 
-      - **In play:** before leaving Greyhaven on unrelated business, spend an evening following a credible lead or arranging help.
-      - **Released:** the household may release the promise after an honest resolution, whatever it turns out to be.
+      - **In play:** Pursue a credible lead even if the money runs out. If Fen is dead, bring home proof instead of a reassuring story.
+      - **Release:** Only his sister can release you early. Settle the point cost with the GM when you fulfill the vow.
     key: traits_17
     sourceKey: lantern_lives
     status: complete
@@ -580,14 +579,14 @@ library:
         max: 1000
     sourceLocator: traits.17
     source: LCGV traits.17
-  - name: Always Checks the Knot
+  - name: Checks Every Knot
     kind: quirk
     basePoints: -1
     description: |-
-      Kestrel's first courier bag went overboard because of a knot someone else tied. It has not happened since.
+      You lost an important parcel once. Now you tug every strap and test every knot twice.
 
-      - **In play:** before a rope carries a person, spend a few seconds checking its main knot, even if an expert tied it.
-      - **Effect:** a habit, not an inspection; it cannot find hidden rot.
+      - **In play:** Before a climb or a departure, take a moment to check the fastenings, even if someone else just did.
+      - **Limits:** If a knot is suspect, roll Knot-Tying as usual. Checking it twice does not guarantee safety.
     key: traits_18
     sourceKey: lantern_lives
     status: complete
@@ -610,14 +609,14 @@ library:
         max: 1000
     sourceLocator: traits.18
     source: LCGV traits.18
-  - name: Archive Custodian
+  - name: Library Access
     kind: perk
     basePoints: 1
     description: |-
-      Greyhaven's archive custodians hold keys to the public chart drawers and a standing claim on the copying desk by the north window.
+      The Greyhaven archive has your signature on file. You know which clerk holds the key to the little room behind the map cases.
 
-      - **In play:** request supervised access to the public drawers and a copying desk during office hours (about ten minutes when the office is staffed).
-      - **Limits:** sealed holdings and rival archives still require permission.
+      - **In play:** During staffed hours you can consult uncatalogued charts and request a supervised look at fragile manuscripts.
+      - **Limits:** You still roll Research to find the right entry. Removing an original requires separate permission.
     key: traits_19
     sourceKey: lantern_lives
     status: complete
@@ -640,14 +639,14 @@ library:
         max: 1000
     sourceLocator: traits.19
     source: LCGV traits.19
-  - name: Must Credit the Discoverer
+  - name: Honesty
     kind: disadvantage
-    basePoints: -5
+    basePoints: -10
     description: |-
-      Mira's mentor published her first discovery under his own name. She has never let that happen to anyone else.
+      You follow the law even when no one is watching. Mira would rather argue for a salvage permit than break a single seal.
 
-      - **In play:** when publishing a chart, selling research or reporting to patrons, name whoever made the observation possible, and spend the time to confirm it.
-      - **Exception:** never expose an endangered informant; ask their consent or withhold publication.
+      - **Self-control:** Roll 12 or less on 3d6 to knowingly break a law, even for a good cause. On failure, take the lawful route or abandon the attempt.
+      - **In play:** Where the law is unclear, follow the customs of home. You expect others to do the same.
     key: traits_20
     sourceKey: lantern_lives
     status: complete
@@ -659,7 +658,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: -5
+        value: -10
       outputs:
       - key: points
         node: points
@@ -670,14 +669,14 @@ library:
         max: 1000
     sourceLocator: traits.20
     source: LCGV traits.20
-  - name: Keeps Every Rubbing
+  - name: Keeps Every Sketch
     kind: quirk
     basePoints: -1
     description: |-
-      Every significant inscription leaves a rubbing in Mira's satchel, including the failed copies, each one dated and labelled.
+      You cannot bring yourself to throw away a drawing, even a poor copy of a mark you later learned was a stain.
 
-      - **In play:** ask to keep a rubbing or copied line from each important inscription, which usually takes ten minutes and some wax or paper.
-      - **When copying is unsafe:** come back later, or say plainly what you regret leaving behind.
+      - **In play:** Date each sketch and put it in the folio. When the pack is full, something else must go.
+      - **Limits:** An old sketch can be evidence, but the GM decides what was actually visible.
     key: traits_21
     sourceKey: lantern_lives
     status: complete
@@ -700,14 +699,14 @@ library:
         max: 1000
     sourceLocator: traits.21
     source: LCGV traits.21
-  - name: Dockwright's Union Token
+  - name: Guild Membership
     kind: perk
     basePoints: 1
     description: |-
-      A brass token stamped with the Dockwrights' hammer opens the union repair bench and its tool wall.
+      Your union token opens doors in towns where the dockwrights keep a hall.
 
-      - **In play:** borrow one ordinary hand tool while the workshop is staffed; sign for it and return it by the end of the watch.
-      - **Limits:** scarce materials and paid labor are not included; abusing the loan suspends access.
+      - **In play:** Ask the steward for an introduction or borrow an ordinary hand tool against your name for one shift.
+      - **Limits:** Return what you borrow. The guild does not supply free materials, labor or armed backup.
     key: traits_22
     sourceKey: lantern_lives
     status: complete
@@ -730,15 +729,14 @@ library:
         max: 1000
     sourceLocator: traits.22
     source: LCGV traits.22
-  - name: Unsafe-Bridge Compulsion
+  - name: Compulsive Repair
     kind: disadvantage
     basePoints: -5
     description: |-
-      Bram helped build the Stonebridge crossing that failed in the rain. He will not walk past another bad crossing.
+      Loose hinges and rotten planks bother you more than an unpaid bill. The thought of someone getting hurt on them is worse.
 
-      - **In play:** after spotting a credible defect in a public crossing, warn its users and spend at least a short scene marking the hazard or finding whoever is responsible.
-      - **Emergency:** if repair is impossible, evacuating people is a valid answer.
-      - **Limits:** the compulsion does not reveal defects without a successful inspection.
+      - **Self-control:** Roll 12 or less on 3d6 to leave a dangerous fault alone. On failure, stop to repair it or close it off until help comes.
+      - **Limits:** Spend the time and materials and roll the appropriate craft skill. Good intentions will not hold up a bridge.
     key: traits_23
     sourceKey: lantern_lives
     status: complete
@@ -761,14 +759,14 @@ library:
         max: 1000
     sourceLocator: traits.23
     source: LCGV traits.23
-  - name: Tidepilot's Charter
+  - name: License (Pilot)
     kind: perk
     basePoints: 1
     description: |-
-      A charter from the Greyhaven harbor office: permission to take paid pilotage on the marked local channels.
+      Your name is on the harbor office list of pilots qualified to take paying passengers through the shoals.
 
-      - **In play:** take paid piloting work on the marked channels; presenting the charter takes a few minutes.
-      - **Limits:** it does not license unfamiliar waters or guarantee clients, and an unsafe voyage suspends it.
+      - **In play:** Accept fares, file a passage plan and read the daily notices before leaving port.
+      - **Limits:** The license ends at the district line. It gives no bonus to Navigation (Sea) and no right to commandeer a vessel.
     key: traits_24
     sourceKey: lantern_lives
     status: complete
@@ -791,14 +789,14 @@ library:
         max: 1000
     sourceLocator: traits.24
     source: LCGV traits.24
-  - name: Crew Before Cargo
+  - name: Code of Honor (Sailor)
     kind: disadvantage
-    basePoints: -5
+    basePoints: -10
     description: |-
-      Iona has thrown a season's profit overboard to keep a boat afloat with all its passengers. She tells every new client that before loading their goods.
+      Everyone aboard is entitled to a place in the boats. Freight, profit and even the vessel come second.
 
-      - **In play:** when safety and cargo conflict, choose the person. Salvage only after the evacuation is secure.
-      - **Limits:** no hopeless rescues; clients may still demand compensation for lost goods.
+      - **In play:** Answer distress calls, share the last water and throw cargo overboard before you leave a passenger behind.
+      - **Limits:** When two ships call at once, choose whom you can save and be ready to answer for the choice.
     key: traits_25
     sourceKey: lantern_lives
     status: complete
@@ -810,7 +808,7 @@ library:
       nodes:
       - id: points
         op: constant
-        value: -5
+        value: -10
       outputs:
       - key: points
         node: points
@@ -821,14 +819,14 @@ library:
         max: 1000
     sourceLocator: traits.25
     source: LCGV traits.25
-  - name: Refuge-House Key
+  - name: Sanctuary
     kind: perk
     basePoints: 1
     description: |-
-      The refuge-house key opens the public kitchen and the treatment corner where Sable keeps her clean linens.
+      You have a key to a refuge where travelers can sleep under a sound roof without being asked for coin.
 
-      - **In play:** request a sheltered place for one person until the next watch, after a short conversation with the caretaker.
-      - **Limits:** the caretaker may refuse during quarantine, overcrowding or abuse; private stores stay locked.
+      - **In play:** Request a cot, a hot meal and a corner to tend a patient. In return you owe the house an occasional shift.
+      - **Limits:** Beds go to the sick first. The house will not hide a fugitive from a lawful search.
     key: traits_26
     sourceKey: lantern_lives
     status: complete
@@ -851,14 +849,14 @@ library:
         max: 1000
     sourceLocator: traits.26
     source: LCGV traits.26
-  - name: Patient Before Purse
+  - name: Vow (Treat the Poor)
     kind: disadvantage
     basePoints: -5
     description: |-
-      Sable treats the person at the door first and asks who will pay afterwards, if she remembers to ask at all.
+      You have sworn never to turn away a patient for want of money. Sable keeps an empty purse beside the door as a reminder.
 
-      - **In play:** offer immediate assessment of an urgent, treatable wound before any bargaining, then provide treatment or arrange a competent replacement.
-      - **Limits:** no requirement to promise a cure or walk into a hopeless hazard.
+      - **In play:** Give urgent care before discussing payment. If the patient cannot pay, absorb the cost or find a patron yourself.
+      - **Limits:** Triage by need is allowed. You need not attempt a treatment you know will do harm.
     key: traits_27
     sourceKey: lantern_lives
     status: complete
@@ -881,14 +879,14 @@ library:
         max: 1000
     sourceLocator: traits.27
     source: LCGV traits.27
-  - name: Bellkeeper's Credentials
+  - name: Maintenance Access
     kind: perk
     basePoints: 1
     description: |-
-      Bellkeeper's credentials let Orin climb any public bell tower, read its maintenance book and ring a supervised test interval.
+      A stamped brass pass identifies you as a repairer trusted with public machinery.
 
-      - **In play:** inspect the public bell schedule and request one supervised test on an idle bell; coordinating takes about ten minutes.
-      - **Limits:** no access to private codes, and no authority over the harbor network or to issue warnings.
+      - **In play:** Sign the register to inspect a bell tower, its machinery and the maintenance book during a work shift.
+      - **Limits:** A guard can insist on escorting you. The pass does not cover private buildings or restricted messages.
     key: traits_28
     sourceKey: lantern_lives
     status: complete
@@ -911,14 +909,14 @@ library:
         max: 1000
     sourceLocator: traits.28
     source: LCGV traits.28
-  - name: Stolen-Signal Suspicion
+  - name: Suspicious
     kind: disadvantage
     basePoints: -5
     description: |-
-      The Saltmarsh Bellhouse believes Orin copied its private dispatch pattern. He did not, but he knows who taught it to him.
+      When a request for help comes from a stranger, your first thought is to look for the trap.
 
-      - **In play:** when dealing with that bellhouse or its allies, expect your commissions to be inspected and an explanation to be demanded before routine cooperation.
-      - **Scope:** strangers outside that network are unaffected.
+      - **Self-control:** Roll 12 or less on 3d6 to accept an unverified claim under pressure. On failure, demand proof or check the story yourself before acting.
+      - **In play:** Orin asks for a second signal. An honest caller may not have time to send one.
     key: traits_29
     sourceKey: lantern_lives
     status: complete
@@ -941,14 +939,14 @@ library:
         max: 1000
     sourceLocator: traits.29
     source: LCGV traits.29
-  - name: Rehearses in Whispers
+  - name: Mutters to Self
     kind: quirk
     basePoints: -1
     description: |-
-      Orin rehearses every formal call under his breath before he sounds it, even with a storm coming in.
+      You rehearse difficult phrases under your breath. To Orin even a string of numbers has a tune.
 
-      - **In play:** a few seconds of whispered rehearsal before a formal signal. It can be suppressed in an emergency, with visible discomfort.
-      - **Side effect:** a close listener may hear the call before it is sounded.
+      - **In play:** Repeat a new call quietly before sending it, particularly when someone is waiting for an answer.
+      - **Risk:** A nearby listener might catch part of the message. The GM decides whether a hearing roll is warranted.
     key: traits_30
     sourceKey: lantern_lives
     status: complete
@@ -972,7 +970,7 @@ library:
     sourceLocator: traits.30
     source: LCGV traits.30
   skills:
-  - name: Quayblade
+  - name: Broadsword
     attribute: DX
     difficulty: A
     defaults:
@@ -980,10 +978,10 @@ library:
       attribute: DX
       modifier: -5
     description: |-
-      The quayblade is a short, broad coastal sword built for fighting where there is no room to swing: narrow quays, ship rails and crowded stairs.
+      A one-handed sword leaves your other hand free for a buckler, a torch or the rope that is keeping you on the ledge.
 
-      - **Use:** melee attacks and parries with any quayblade-class weapon; damage, reach and parry come from the weapon row.
-      - **Time:** one attack per turn; studying an opponent's guard takes about a minute.
+      - **Use:** Cut, thrust or parry with a balanced sword. Choose a weapon mode for reach and damage.
+      - **Time:** 1 second.
       - **Penalty:** -2 when tangled mooring lines restrict the weapon.
     key: skills_1
     sourceKey: lantern_training
@@ -1009,7 +1007,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: quayblade_task
-        label: Make a quayblade attack
+        label: Attack with a sword
         roll:
           basis: skill
         time:
@@ -1026,7 +1024,7 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Bulwark Handling
+  - name: Shield
     attribute: DX
     difficulty: E
     defaults:
@@ -1034,11 +1032,11 @@ library:
       attribute: DX
       modifier: -4
     description: |-
-      Breakwater guards carry a small iron-rimmed buckler that blocks spray as readily as steel, and punches nearly as hard.
+      Set the rim to turn a blow or step in behind it to drive an opponent back.
 
-      - **Use:** block with a buckler or shield, or strike with its rim using the item's own attack mode.
-      - **Time:** one action per turn.
-      - **Penalty:** -2 when rigging or a crowded rail obstructs the shield arm.
+      - **Use:** Block with a ready shield or attack with its rim. A shield bash is an attack, not another Block.
+      - **Time:** 1 second.
+      - **Penalty:** -2 when rigging obstructs the shield arm.
     key: skills_2
     sourceKey: lantern_training
     status: complete
@@ -1080,19 +1078,19 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Reedbow
+  - name: Bow
     attribute: DX
-    difficulty: H
+    difficulty: A
     defaults:
     - kind: attribute
       attribute: DX
       modifier: -5
     description: |-
-      Reedbows are short, layered bows of steamed marsh reed and horn. They are cheap to build, quick to string and treacherous in a crosswind.
+      A good archer judges distance and wind before drawing. Along the coast a wet string can spoil an otherwise perfect shot.
 
-      - **Use:** ranged attacks with reedbows; accuracy, range and damage come from the bow's shot modes.
-      - **Time:** one shot per turn after readying an arrow.
-      - **Penalty:** -2 when a strong crosswind cuts across the firing lane.
+      - **Use:** Shoot a bow at a chosen target. Allow separate time to ready the next arrow or take Aim.
+      - **Time:** 1 second.
+      - **Penalty:** -2 in a strong crosswind.
     key: skills_3
     sourceKey: lantern_training
     status: complete
@@ -1117,7 +1115,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: reedbow_task
-        label: Loose a reedbow shot
+        label: Loose an arrow
         roll:
           basis: skill
         time:
@@ -1134,7 +1132,7 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Salvage Haft
+  - name: Axe/Mace
     attribute: DX
     difficulty: A
     defaults:
@@ -1142,10 +1140,10 @@ library:
       attribute: DX
       modifier: -5
     description: |-
-      Salvage hafts began as wreckers' tools: a hook, a spike and a heavy head on a stout pole. Dock fighters still prefer them to anything forged for war.
+      From a wood axe to a flanged mace, a heavy head gives the swing its force and makes recovery the tricky part.
 
-      - **Use:** melee attacks and parries with axes, hooks and similar hafted weapons, in each of the weapon's modes.
-      - **Time:** one attack per turn.
+      - **Use:** Strike with a one-handed axe, mace or pick. Check the weapon mode before counting on a parry.
+      - **Time:** 1 second.
       - **Penalty:** -2 when wreckage shifts underfoot.
     key: skills_4
     sourceKey: lantern_training
@@ -1171,7 +1169,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: salvage_haft_task
-        label: Make a haft strike
+        label: Swing an axe or mace
         roll:
           basis: skill
         time:
@@ -1188,19 +1186,19 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Beacon Rod
+  - name: Staff
     attribute: DX
-    difficulty: E
+    difficulty: A
     defaults:
     - kind: attribute
       attribute: DX
       modifier: -5
     description: |-
-      A beacon rod is a keeper's iron pole, long enough to reach a high lantern and heavy enough to settle an argument.
+      With both hands on the shaft you can change ends faster than a swordsman can change his grip.
 
-      - **Use:** attacks and parries with the rod's thrust and swing modes.
-      - **Time:** one action per turn.
-      - **Penalty:** -2 under low beams that restrict the sweep.
+      - **Use:** Thrust, sweep or parry with a long staff. The keeper’s iron-shod rod serves just as well in a fight.
+      - **Time:** 1 second.
+      - **Penalty:** -2 when low beams restrict the rod sweep.
     key: skills_5
     sourceKey: lantern_training
     status: complete
@@ -1225,7 +1223,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: beacon_rod_task
-        label: Use a beacon rod mode
+        label: Strike with a staff
         roll:
           basis: skill
         time:
@@ -1242,16 +1240,16 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Dockside Scrapping
+  - name: Wrestling
     attribute: DX
-    difficulty: E
+    difficulty: A
     defaults: []
     description: |-
-      Dockside scrapping is what crews learn between shifts: grabs, shoves and short holds that end a quarrel before anyone draws steel.
+      A firm grip and a shift of weight can settle a fight without drawing steel.
 
-      - **Use:** unarmed grapples, holds and shoves; the skill has no default, so it must be learned.
-      - **Time:** one attempt per turn.
-      - **Penalty:** -2 when a crowded workbench or cargo stack obstructs movement.
+      - **Use:** Grapple an opponent at close quarters or fight free of a hold. Resolve resistance before declaring anyone pinned.
+      - **Time:** 1 second.
+      - **Penalty:** -2 when cramped quarters restrict movement.
     key: skills_6
     sourceKey: lantern_training
     status: complete
@@ -1261,12 +1259,12 @@ library:
     procedures:
       modifiers:
       - id: dockside_scrapping_obstacle
-        label: A crowded workbench obstructs movement
+        label: Cramped quarters restrict movement
         when:
         - input:
             domain: environment
             key: dockside_scrapping_obstacle
-            label: A crowded workbench obstructs movement
+            label: Cramped quarters restrict movement
           operator: equals
           value: true
         value:
@@ -1276,7 +1274,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: dockside_scrapping_task
-        label: Attempt a dockside hold
+        label: Attempt a grapple
         roll:
           basis: skill
         time:
@@ -1293,7 +1291,7 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Shingle Ghosting
+  - name: Stealth
     attribute: DX
     difficulty: A
     defaults:
@@ -1301,11 +1299,12 @@ library:
       attribute: DX
       modifier: -5
     description: |-
-      Shingle ghosting is the coast scout's craft of crossing loose stone and wet sand without a sound, keeping to the shadow of the cliff.
+      Move without drawing eyes or ears. Kestrel times her footfalls to the rush of each wave.
 
-      - **Use:** move unseen and unheard past a lookout, or set up a hidden vantage point.
-      - **Penalty:** -2 on loose shingle underfoot.
-      - **Benefit:** at relative level +2 or better, the scout is recognized as a practiced coastal scout by the keeper stations.
+      - **Use:** Slip between hiding places. Resolve a Quick Contest against the lookout’s Observation.
+      - **Time:** One crossing, at a pace the GM agrees is quiet enough.
+      - **Penalty:** -2 on loose shingle.
+      - **Benefit:** At relative level +2, the keeper stations recognize you as a practiced coastal scout.
     procedures:
       modifiers:
       - id: noisy_ground
@@ -1328,7 +1327,7 @@ library:
           basis: skill
         contest:
           kind: quick
-          opponent: Horizon Watch
+          opponent: Observation
         outcomes:
         - kind: note
           text: Reach cover if the contest is won; the GM resolves the opponent.
@@ -1346,7 +1345,7 @@ library:
     role: definition
     sourceLocator: skills.7
     source: LCST skills.7
-  - name: Coastal Foraging
+  - name: Survival
     attribute: Per
     difficulty: A
     specializationPolicy:
@@ -1354,7 +1353,7 @@ library:
       options:
       - name: Cliff Gardens
         description: Ledge gardens of samphire, sea kale and wild thyme, plus the rain cisterns the old keepers
-          carved into the rock. Reaching an exposed ledge needs Cliff Traverse first.
+          carved into the rock. Reaching an exposed ledge needs Climbing first.
       - name: Tide Flats
         description: Cockle beds, mussel ropes and the safe paths across the mud between tides. The flats are
           generous and quick to drown the careless.
@@ -1362,13 +1361,18 @@ library:
     - kind: attribute
       attribute: Per
       modifier: -5
+    - kind: skill
+      name: Naturalist
+      specialization:
+        kind: any
+      modifier: -3
     description: |-
-      The coast feeds those who know where to look: samphire on the cliff ledges, cockles in the flats, rainwater in the old stone cisterns.
+      Know where to sleep, where to find water and what you can eat when the provisions run out.
 
-      - **Specialization required:** Cliff Gardens or Tide Flats.
-      - **Time:** one hour of careful gathering in the learned habitat.
-      - **Penalty:** -2 when the gathering patch shows contamination.
-      - **Result:** success finds enough for a modest meal or a useful sample; quantity depends on the season and the patch.
+      - **Use:** Gather a meal or find a dry campsite in familiar terrain. Choose Cliff Gardens or Tide Flats when learning this skill.
+      - **Time:** 1 hour.
+      - **Penalty:** -3 when the gathering patch shows contamination.
+      - **Specialization required:** Learn each habitat separately. The season and the state of the patch determine the size of a find.
     key: skills_8
     sourceKey: lantern_training
     status: complete
@@ -1388,12 +1392,12 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -3
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: coastal_foraging_task
-        label: Gather from the learned habitat
+        label: Forage for a meal
         roll:
           basis: skill
         time:
@@ -1410,7 +1414,7 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Horizon Watch
+  - name: Observation
     attribute: Per
     difficulty: A
     defaults:
@@ -1418,11 +1422,11 @@ library:
       attribute: Per
       modifier: -5
     description: |-
-      Lookouts sweep the horizon in a fixed rhythm: left to right, sky to sea, then the shore. They read shapes, sails and lights long before anyone else.
+      Keep watch without letting a single movement distract you from the rest of the scene.
 
-      - **Use:** spot ships, signals, weather fronts and movement on the water or shore.
-      - **Time:** one minute for a full sweep.
-      - **Penalty:** -2 when dense mist obscures the horizon.
+      - **Use:** Watch a stretch of road, pick out a tail or notice a change in a pattern of lights. Use Search for a hands-on inspection.
+      - **Time:** 1 minute.
+      - **Penalty:** -3 when dense mist obscures the horizon.
     key: skills_9
     sourceKey: lantern_training
     status: complete
@@ -1442,7 +1446,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -3
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -1464,7 +1468,7 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Current Riding
+  - name: Swimming
     attribute: HT
     difficulty: E
     defaults:
@@ -1472,10 +1476,10 @@ library:
       attribute: HT
       modifier: -4
     description: |-
-      Coast children learn to ride a current before they learn to fight one: angle across it, rest in the eddies and never swim straight against the pull.
+      Pick a point you can reach and keep your head above water on the way there.
 
-      - **Use:** cross rips, channel currents and surf without being swept away.
-      - **Time:** one minute for a short crossing.
+      - **Use:** Cross a current or stay afloat after a fall. The GM sets progress and fatigue for the water and load.
+      - **Time:** 1 minute.
       - **Penalty:** -2 when a strong current opposes the route.
     key: skills_10
     sourceKey: lantern_training
@@ -1518,7 +1522,7 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Cliff Traverse
+  - name: Climbing
     attribute: DX
     difficulty: A
     defaults:
@@ -1526,11 +1530,11 @@ library:
       attribute: DX
       modifier: -5
     description: |-
-      Cliff traverse is sideways climbing along sea cliffs between the tide line and the heather, the only way to reach many caves and nesting ledges.
+      Read the face of a wall or cliff, finding the next hold before you put weight on it.
 
-      - **Use:** climb and traverse rock faces, sea walls and rigging.
-      - **Time:** about ten minutes per marked pitch.
-      - **Penalty:** -2 when holds are wet or crumbling.
+      - **Use:** Climb or descend one pitch. A rope can arrest a fall, but someone still has to secure it.
+      - **Time:** 10 minutes.
+      - **Penalty:** -3 when holds are wet and crumbling.
     key: skills_11
     sourceKey: lantern_training
     status: complete
@@ -1550,7 +1554,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -3
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -1572,7 +1576,7 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Beacon Resonance
+  - name: Thaumatology
     attribute: IQ
     difficulty: VH
     prerequisiteRules:
@@ -1582,19 +1586,16 @@ library:
         attribute: IQ
         minimum: 12
       - kind: trait
-        name: Magery (Tideglass attunement)
+        name: Magery
         minimumLevel: 0
-    defaults:
-    - kind: attribute
-      attribute: IQ
-      modifier: -7
+    defaults: []
     description: |-
-      Every beacon on the Lantern Coast hums with a pattern laid into its tideglass lens. A resonant can hear that pattern, judge whether it is healthy, and sometimes recognize who laid it.
+      Study how spells fit together. The same principles that explain a charm on a door might tell you why a drowned lighthouse still casts a shadow.
 
-      - **Use:** examine a beacon pulse, diagnose a ward or compare one tideglass working against another.
-      - **Time:** ten minutes of undisturbed examination.
+      - **Use:** Compare magical signatures, identify the purpose of a ward or trace the flaw in a working. Analysis alone cannot dispel it.
+      - **Time:** 10 minutes.
       - **Penalty:** -2 when the beacon lens is cracked.
-      - **Synergy:** each level of Tideglass attunement adds +1.
+      - **Prerequisites:** IQ 12 and Magery 0 or better. Add +1 per level of Magery. There is no untrained default.
     key: skills_12
     sourceKey: lantern_training
     status: complete
@@ -1636,9 +1637,9 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Saltwound Care
+  - name: First Aid
     attribute: IQ
-    difficulty: A
+    difficulty: E
     techLevelPolicy:
       kind: required
     defaults:
@@ -1646,13 +1647,12 @@ library:
       attribute: IQ
       modifier: -4
     description: |-
-      Saltwater wounds fester quickly. Coastal healers clean with boiled brine, pack with honeyed lint and bind tight against the damp.
+      Give immediate care to someone hurt in a fight or a fall. At Stonebridge the first clean bandage was worth more than silver.
 
-      - **Tech level required:** learned at a specific TL.
-      - **Use:** dress wounds, stop bleeding and manage infection.
-      - **Time:** one minute per wound.
+      - **Use:** Dress a wound with supplies appropriate to your TL. After a success, resolve recovery separately.
+      - **Time:** 1 minute.
       - **Penalty:** -2 without a suitable clean treatment kit.
-      - **Result:** apply the campaign's first-aid recovery after a success.
+      - **Tech level required:** Choose the TL of your training.
     procedures:
       actions:
       - id: dress_wound
@@ -1688,7 +1688,7 @@ library:
     role: definition
     sourceLocator: skills.13
     source: LCST skills.13
-  - name: Archive Diving
+  - name: Research
     attribute: IQ
     difficulty: A
     defaults:
@@ -1696,11 +1696,11 @@ library:
       attribute: IQ
       modifier: -5
     description: |-
-      Harbor archives are damp, crowded and gloriously disorganized. Archive divers know which shelf floods first and which clerk files everything under the ship's second name.
+      Find a useful fact among records that disagree, then check who wrote it and when.
 
-      - **Use:** find records, charts, manifests and correspondence in an archive.
-      - **Time:** one hour per search.
-      - **Penalty:** -2 when records are unsorted or water-damaged.
+      - **Use:** Trace a name through a ledger, locate an older map or compare successive copies of a charter.
+      - **Time:** 1 hour.
+      - **Penalty:** -1 when records are unsorted or water-damaged.
     key: skills_14
     sourceKey: lantern_training
     status: complete
@@ -1720,7 +1720,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -1
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -1743,19 +1743,19 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Harbor Mediation
+  - name: Diplomacy
     attribute: IQ
-    difficulty: A
+    difficulty: H
     defaults:
     - kind: attribute
       attribute: IQ
       modifier: -6
     description: |-
-      Harbor mediators settle berth quarrels, salvage disputes and wage strikes. The best leave both sides convinced they won something.
+      Find terms that people on opposite sides of a dispute can live with.
 
-      - **Use:** propose and broker compromises between parties who are willing to talk.
-      - **Time:** about ten minutes per proposal.
-      - **Penalty:** -2 when the parties have an active feud.
+      - **Use:** Persuade two crews to share a berth or negotiate a truce. A good offer can open talks, not compel agreement.
+      - **Time:** 10 minutes.
+      - **Penalty:** -3 when the parties have an active feud.
     key: skills_15
     sourceKey: lantern_training
     status: complete
@@ -1775,12 +1775,12 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -3
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: harbor_mediation_task
-        label: Propose a harbor compromise
+        label: Negotiate a truce
         roll:
           basis: skill
         time:
@@ -1799,8 +1799,8 @@ library:
           changes manually.
         contest:
           kind: quick
-          opponent: Harbor Mediation
-  - name: Quayside Barter
+          opponent: Diplomacy
+  - name: Merchant
     attribute: IQ
     difficulty: A
     defaults:
@@ -1808,11 +1808,11 @@ library:
       attribute: IQ
       modifier: -5
     description: |-
-      On the quays everything has two prices: the one shouted and the one paid. Quayside barter is the art of finding the second without insulting anyone.
+      Judge the worth of ordinary goods and know when to hold out for a better offer.
 
-      - **Use:** buy, sell and trade in harbor markets.
-      - **Time:** about ten minutes per trade.
-      - **Penalty:** -2 in markets whose customs are unfamiliar.
+      - **Use:** Estimate a fair price or bargain over a single lot. The parties still have to agree to the exchange.
+      - **Time:** 10 minutes.
+      - **Penalty:** -1 when the market customs are unfamiliar.
     key: skills_16
     sourceKey: lantern_training
     status: complete
@@ -1832,7 +1832,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -1
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -1856,8 +1856,8 @@ library:
           changes manually.
         contest:
           kind: quick
-          opponent: Quayside Barter
-  - name: Salvage Fitting
+          opponent: Merchant
+  - name: Mechanic
     attribute: IQ
     difficulty: A
     techLevelPolicy:
@@ -1868,13 +1868,19 @@ library:
     - kind: attribute
       attribute: IQ
       modifier: -5
+    - kind: skill
+      name: Engineer (Machines)
+      specialization:
+        kind: any
+      modifier: -4
     description: |-
-      Salvage fitters make broken things work again from whatever the tide brought in: armor from a drowned mercenary's kit, hinges from a wrecked gate.
+      Recognize a worn part by the way a mechanism sticks, then repair it with what the workshop has to offer.
 
-      - **Specialization and TL required:** for example Body Armor or Jetty Hardware.
-      - **Use:** fit, adapt and repair salvaged components in the chosen specialty.
-      - **Time:** one hour per component.
-      - **Penalty:** -2 with only improvised tools.
+      - **Use:** Adjust, replace or salvage a component in your specialty. Pick a TL and a field such as Body Armor or Jetty Hardware.
+      - **Time:** 1 hour.
+      - **Penalty:** -2 with improvised tools.
+      - **Specialization required:** Learn each class of equipment separately.
+      - **Tech level required:** Choose the TL of your training.
     key: skills_17
     sourceKey: lantern_training
     status: complete
@@ -1916,20 +1922,19 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Tidepilot
+  - name: Navigation (Sea)
     attribute: IQ
-    difficulty: H
+    difficulty: A
     defaults:
     - kind: attribute
       attribute: IQ
-      modifier: -6
+      modifier: -5
     description: |-
-      Tidepilots plot a safe line through the shoals: when to leave, which channel to take and where the water will be at each turn of the tide.
+      Take a bearing, allow for drift and work out where the ship will be when the tide turns.
 
-      - **Use:** plan passages through shoals, sandbars and tidal channels.
-      - **Time:** ten minutes per leg.
-      - **Penalty:** -2 when the available chart is obsolete.
-      - **Note:** plotting the route is separate from handling the boat (see Smallcraft Sailing).
+      - **Use:** Plot a safe course or estimate your position. Use Boating (Sailboat) for the actual sailing.
+      - **Time:** 10 minutes.
+      - **Penalty:** -3 when the available chart is obsolete.
     key: skills_18
     sourceKey: lantern_training
     status: complete
@@ -1949,7 +1954,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -3
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -1971,19 +1976,19 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Signal Weaving
+  - name: Cryptography
     attribute: IQ
-    difficulty: A
+    difficulty: H
     defaults:
     - kind: attribute
       attribute: IQ
-      modifier: -5
+      modifier: -6
     description: |-
-      Signal weavers compose messages in bells, lanterns and flags, and read the ones other weavers send.
+      Hide the meaning of a message or recover it from clues in the text. Orin knows the harbor code well enough to notice an extra pause.
 
-      - **Use:** draft, send and decode harbor signals in a known code.
-      - **Time:** about a minute per message.
-      - **Penalty:** -2 with an unfamiliar codebook format.
+      - **Use:** Encode a short order with a shared key or compare an intercepted signal to a known code. An unknown cipher takes longer.
+      - **Time:** 1 minute.
+      - **Penalty:** -1 when the codebook format is unfamiliar.
     key: skills_19
     sourceKey: lantern_training
     status: complete
@@ -2003,12 +2008,12 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -1
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: signal_weaving_task
-        label: Draft a harbor signal
+        label: Encode a short order
         roll:
           basis: skill
         time:
@@ -2025,19 +2030,19 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Marsh Distilling
+  - name: Pharmacy (Herbal)
     attribute: IQ
     difficulty: H
     techLevelPolicy:
       kind: required
     defaults: []
     description: |-
-      Marsh distillers render salt herbs into tinctures, washes and bitter tonics in copper coils packed into a roll of oilcloth.
+      Prepare plant remedies from identified ingredients and a trusted recipe. The refuge keeps a book of formulas under lock and key.
 
-      - **Tech level required;** the skill has no default.
-      - **Use:** prepare infusions and identify marsh ingredients.
-      - **Time:** two hours per batch.
-      - **Penalty:** -2 when a sample's identity is uncertain.
+      - **Use:** Prepare a familiar remedy at your TL. Identifying a patient’s illness and treating it are separate tasks.
+      - **Time:** 2 hours.
+      - **Penalty:** -2 when the sample identity is uncertain.
+      - **Tech level required:** Choose the TL of your training.
     key: skills_20
     sourceKey: lantern_training
     status: complete
@@ -2079,22 +2084,22 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Harbor Winchcraft
+  - name: Engineer (Machines)
     attribute: IQ
-    difficulty: A
+    difficulty: H
     techLevelPolicy:
       kind: required
     defaults:
     - kind: attribute
       attribute: IQ
-      modifier: -5
+      modifier: -6
     description: |-
-      Harbor winches lift everything from cargo nets to drowned boats. A winchwright knows the drums, pawls and ratchets by sound.
+      Design a mechanism and work out the forces it must withstand. A dock crane is only as sound as its weakest fastening.
 
-      - **Tech level required.**
-      - **Use:** rig, operate and repair harbor lifts and cranes.
-      - **Time:** about ten minutes to rig a lift.
+      - **Use:** Sketch a gear train or check the load on a lifting rig. Use Mechanic for the actual fitting and repair.
+      - **Time:** 10 minutes.
       - **Penalty:** -2 when the winch drum is corroded.
+      - **Tech level required:** Choose the TL of your training.
     key: skills_21
     sourceKey: lantern_training
     status: complete
@@ -2136,18 +2141,18 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Gullcall Performance
+  - name: Singing
     attribute: HT
-    difficulty: A
+    difficulty: E
     defaults:
     - kind: attribute
       attribute: HT
-      modifier: -5
+      modifier: -4
     description: |-
-      Gullcalling is the coast's oldest performance: a voice pitched to carry over wind and water, used for crew calls, shanties and storm warnings.
+      Carry a tune clearly enough for a crowd to follow, from a lullaby to a rowing song.
 
-      - **Use:** project calls, songs and warnings across a harbor.
-      - **Time:** about ten seconds for a call.
+      - **Use:** Perform a familiar verse or lead a crew in a call and response. A listener still needs to know the words.
+      - **Time:** 10 seconds.
       - **Penalty:** -2 when severe wind disrupts the call.
     key: skills_22
     sourceKey: lantern_training
@@ -2173,7 +2178,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: gullcall_performance_task
-        label: Project a crew call
+        label: Lead a rowing song
         roll:
           basis: skill
         time:
@@ -2190,19 +2195,19 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Tether Cast
+  - name: Lasso
     attribute: DX
-    difficulty: H
+    difficulty: A
     defaults:
     - kind: attribute
       attribute: DX
-      modifier: -6
+      modifier: -5
     description: |-
-      A rescue tether is a weighted line thrown to a swimmer, a falling climber or a fleeing thief. It is a lifeline first and a weapon second.
+      Cast a loop over a post, an animal or a hand stretched out above the surf.
 
-      - **Use:** cast a weighted line to reach, snag or lash a target; range and damage come from the tether's modes.
-      - **Time:** one cast per turn.
-      - **Penalty:** -2 when a crosswind moves the line.
+      - **Use:** Throw a weighted loop at a target in range. Securing the line or hauling in the catch is a separate task.
+      - **Time:** 1 second.
+      - **Penalty:** -2 when crosswind moves the weighted line.
     key: skills_23
     sourceKey: lantern_training
     status: complete
@@ -2245,7 +2250,7 @@ library:
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
-  - name: Ropework
+  - name: Knot-Tying
     attribute: DX
     difficulty: E
     defaults:
@@ -2253,17 +2258,17 @@ library:
       attribute: DX
       modifier: -4
     - kind: skill
-      name: Tether Cast
+      name: Lasso
       specialization:
         kind: any
       modifier: -4
     description: |-
-      Every sailor knows a dozen knots. A ropeworker knows which one will hold a person, which will release under load, and which will jam forever.
+      Choose a knot that holds under strain and can still be undone when the work is over.
 
-      - **Use:** tie load-bearing knots, rig lines and lifts.
-      - **Time:** about five minutes to prepare a load-bearing line.
-      - **Penalty:** -2 when the rope is frayed.
-      - **Benefit:** at relative level +2, sustained practice grants +1 Net Mending.
+      - **Use:** Join ropes, bind a package or rig an anchor. Inspect the rope before trusting it with a life.
+      - **Time:** 5 minutes.
+      - **Penalty:** -2 when the available rope is frayed.
+      - **Benefit:** At relative level +2, practice with fine cord grants +1 Sewing.
     procedures:
       modifiers:
       - id: ropework_obstacle
@@ -2301,14 +2306,14 @@ library:
           changes manually.
       benefits:
       - id: cross_training
-        label: Practiced net mending
+        label: Practiced stitching
         when:
           minimumRelativeLevel: 2
         effects:
         - target: skill
-          skillName: Net Mending
+          skillName: Sewing
           value: 1
-        sourceText: At relative level +2, sustained training grants +1 Net Mending; no other skill receives this
+        sourceText: At relative level +2, sustained training grants +1 Sewing; no other skill receives this
           benefit.
     key: skills_24
     sourceKey: lantern_training
@@ -2316,7 +2321,7 @@ library:
     role: definition
     sourceLocator: skills.24
     source: LCST skills.24
-  - name: Shoal Cartography
+  - name: Cartography
     attribute: IQ
     difficulty: A
     defaults:
@@ -2324,16 +2329,16 @@ library:
       attribute: IQ
       modifier: -5
     - kind: skill
-      name: Tidepilot
+      name: Navigation (Sea)
       specialization:
         kind: any
-      modifier: -3
+      modifier: -4
     description: |-
-      A shoal chart is never finished. Cartographers survey bearings, mark soundings and redraw the sandbars after every storm.
+      Turn landmarks, bearings and distances into a map that someone else can follow.
 
-      - **Use:** draft and correct charts of shoals, channels and approaches.
-      - **Time:** two hours per approach chart.
-      - **Penalty:** -2 when survey bearings are incomplete.
+      - **Use:** Draft a chart from field notes. Mark uncertain stretches rather than inventing detail.
+      - **Time:** 2 hours.
+      - **Penalty:** -3 when survey bearings are incomplete.
     procedures:
       modifiers:
       - id: shoal_cartography_obstacle
@@ -2347,7 +2352,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -3
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -2375,24 +2380,24 @@ library:
     role: definition
     sourceLocator: skills.25
     source: LCST skills.25
-  - name: Smallcraft Sailing
-    attribute: IQ
+  - name: Boating (Sailboat)
+    attribute: DX
     difficulty: A
     defaults:
     - kind: attribute
-      attribute: IQ
+      attribute: DX
       modifier: -5
     - kind: skill
-      name: Tidepilot
+      name: Seamanship
       specialization:
         kind: any
       modifier: -4
     description: |-
-      Smallcraft sailors handle skiffs, ferries and fishing boats: sheet, tiller and crew, all at once.
+      Steer a small sailing craft, trim the sail and judge when to change tack.
 
-      - **Use:** sail and maneuver small boats.
-      - **Time:** about a minute to coordinate a tack.
-      - **Penalty:** -2 with a torn sail.
+      - **Use:** Bring a skiff about or thread a ferry between obstacles. Plot longer routes with Navigation (Sea).
+      - **Time:** 1 minute.
+      - **Penalty:** -2 when a sail is torn.
     procedures:
       modifiers:
       - id: smallcraft_sailing_obstacle
@@ -2434,7 +2439,7 @@ library:
     role: definition
     sourceLocator: skills.26
     source: LCST skills.26
-  - name: Dockside Etiquette
+  - name: Savoir-Faire
     attribute: IQ
     difficulty: E
     defaults:
@@ -2442,16 +2447,16 @@ library:
       attribute: IQ
       modifier: -4
     - kind: skill
-      name: Harbor Mediation
+      name: Diplomacy
       specialization:
         kind: any
       modifier: -3
     description: |-
-      Every quay has its own etiquette: whom to greet first, where not to stand, which foreman never shakes hands.
+      Read the courtesies of a formal gathering. In Greyhaven even the order of introductions can decide who gets heard.
 
-      - **Use:** make introductions and avoid giving offense among dock crews and harbor officials.
-      - **Time:** about five minutes per introduction.
-      - **Penalty:** -2 when local quay customs are unfamiliar.
+      - **Use:** Approach an official or make an introduction without giving offense. Proper manners do not confer rank.
+      - **Time:** 5 minutes.
+      - **Penalty:** -1 when local quay customs are unfamiliar.
     procedures:
       modifiers:
       - id: dockside_etiquette_obstacle
@@ -2465,7 +2470,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -1
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -2493,7 +2498,7 @@ library:
     role: definition
     sourceLocator: skills.27
     source: LCST skills.27
-  - name: Weather Reading
+  - name: Weather Sense
     attribute: IQ
     difficulty: A
     defaults:
@@ -2501,16 +2506,16 @@ library:
       attribute: IQ
       modifier: -5
     - kind: skill
-      name: Tidepilot
+      name: Navigation (Sea)
       specialization:
         kind: any
       modifier: -4
     description: |-
-      Weather readers watch the clouds, the swell, the gulls and their own aching knees, then decide whether the next watch sails or waits.
+      Read the wind, the clouds and the behavior of birds before committing to an exposed route.
 
-      - **Use:** forecast the next few hours of weather and sea state.
-      - **Time:** ten minutes of observation.
-      - **Penalty:** -2 when the signs conflict and change rapidly.
+      - **Use:** Forecast local conditions for the next watch. A sudden magical storm may defy ordinary signs.
+      - **Time:** 10 minutes.
+      - **Penalty:** -2 when weather signs conflict rapidly.
     procedures:
       modifiers:
       - id: weather_reading_obstacle
@@ -2552,7 +2557,7 @@ library:
     role: definition
     sourceLocator: skills.28
     source: LCST skills.28
-  - name: Marsh Tracking
+  - name: Tracking
     attribute: Per
     difficulty: A
     defaults:
@@ -2560,16 +2565,16 @@ library:
       attribute: Per
       modifier: -5
     - kind: skill
-      name: Horizon Watch
+      name: Naturalist
       specialization:
         kind: any
-      modifier: -4
+      modifier: -5
     description: |-
-      Marsh trackers follow prints in mud that fills as they watch, and crushed reeds that spring back within the hour.
+      Follow a trail by broken stems, disturbed dust or the water that gathers in a fresh print.
 
-      - **Use:** follow people and animals through marsh, mudflat and reed bed.
-      - **Time:** ten minutes per stretch of trail.
-      - **Penalty:** -2 when the rising tide is erasing tracks.
+      - **Use:** Pick up a trail or follow it through a change of terrain. The tracks can suggest a pace, not a motive.
+      - **Time:** 10 minutes.
+      - **Penalty:** -4 when the rising tide is erasing tracks.
     procedures:
       modifiers:
       - id: marsh_tracking_obstacle
@@ -2583,7 +2588,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -4
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -2611,7 +2616,7 @@ library:
     role: definition
     sourceLocator: skills.29
     source: LCST skills.29
-  - name: Wreck Survey
+  - name: Search
     attribute: Per
     difficulty: A
     defaults:
@@ -2619,25 +2624,25 @@ library:
       attribute: Per
       modifier: -5
     - kind: skill
-      name: Horizon Watch
+      name: Observation
       specialization:
         kind: any
       modifier: -4
     description: |-
-      Wreck surveyors decide whether a hulk can be boarded, salvaged or should be left alone: which beams still bear weight and which deck will give way.
+      Examine a place or person closely enough to find what a passing glance would miss.
 
-      - **Use:** assess wrecks, collapsed buildings and damaged structures.
-      - **Time:** ten minutes per section.
-      - **Penalty:** -2 when load-bearing members are obscured.
+      - **Use:** Check a room, pack or section of wreckage for hidden objects. Say what you move or open.
+      - **Time:** 10 minutes.
+      - **Penalty:** -2 when debris conceals the floor.
     procedures:
       modifiers:
       - id: wreck_survey_obstacle
-        label: Load-bearing members are obscured
+        label: Debris conceals the floor
         when:
         - input:
             domain: environment
             key: wreck_survey_obstacle
-            label: Load-bearing members are obscured
+            label: Debris conceals the floor
           operator: equals
           value: true
         value:
@@ -2647,7 +2652,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: wreck_survey_task
-        label: Survey a wreck section
+        label: Search part of a wreck
         roll:
           basis: skill
         time:
@@ -2670,25 +2675,20 @@ library:
     role: definition
     sourceLocator: skills.30
     source: LCST skills.30
-  - name: Jetty Masonry
+  - name: Masonry
     attribute: IQ
-    difficulty: A
+    difficulty: E
     defaults:
     - kind: attribute
       attribute: IQ
-      modifier: -5
-    - kind: skill
-      name: Salvage Fitting
-      specialization:
-        kind: any
       modifier: -4
     description: |-
-      Jetty masons set stone where the sea fights back: lime mortar that cures underwater, interlocking blocks and drain channels for the storm surge.
+      Lay and repair load-bearing stonework. Bram listens for the hollow note that gives away a loose block.
 
-      - **Tech level required.**
-      - **Use:** build and repair quays, sea walls and stone crossings.
-      - **Time:** about four hours for a minor repair.
+      - **Use:** Reset a few stones or shore up a failing wall. Allow time for mortar to set before removing the braces.
+      - **Time:** 4 hours.
       - **Penalty:** -2 when the work face is flooded.
+      - **Tech level required:** Choose the TL of your training.
     procedures:
       modifiers:
       - id: jetty_masonry_obstacle
@@ -2732,25 +2732,25 @@ library:
     source: LCST skills.31
     techLevelPolicy:
       kind: required
-  - name: Hull Patching
+  - name: Carpentry
     attribute: IQ
-    difficulty: A
+    difficulty: E
     defaults:
     - kind: attribute
       attribute: IQ
-      modifier: -5
+      modifier: -4
     - kind: skill
-      name: Salvage Fitting
+      name: Mechanic
       specialization:
         kind: any
-      modifier: -4
+      modifier: -5
     description: |-
-      A good patch keeps the water out long enough to reach harbor. A great one is still there next season.
+      Shape and join timber for everything from a door latch to a replacement plank.
 
-      - **Tech level required.**
-      - **Use:** patch and caulk hull leaks on boats and barges.
-      - **Time:** about an hour per accessible leak.
-      - **Penalty:** -2 when water is entering while the patch is fitted.
+      - **Use:** Patch a wooden hull or brace a broken beam. Major rebuilding takes a workshop and more time.
+      - **Time:** 1 hour.
+      - **Penalty:** -3 when water enters while the patch is fitted.
+      - **Tech level required:** Choose the TL of your training.
     procedures:
       modifiers:
       - id: hull_patching_obstacle
@@ -2764,7 +2764,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -3
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -2794,7 +2794,7 @@ library:
     source: LCST skills.32
     techLevelPolicy:
       kind: required
-  - name: Net Mending
+  - name: Sewing
     attribute: DX
     difficulty: E
     defaults:
@@ -2802,15 +2802,15 @@ library:
       attribute: DX
       modifier: -4
     - kind: skill
-      name: Ropework
+      name: Knot-Tying
       specialization:
         kind: any
-      modifier: -3
+      modifier: -4
     description: |-
-      Net mending is quiet work for long evenings, and every fishing family on the coast teaches it early.
+      Cut, fit and mend cloth or netting so that the repair holds when the fabric stretches.
 
-      - **Use:** repair nets, mesh, sailcloth and woven lines.
-      - **Time:** about thirty minutes per small tear.
+      - **Use:** Patch a sail, close a torn seam or mend a section of net with the right thread.
+      - **Time:** 30 minutes.
       - **Penalty:** -2 when the mesh is wet and tangled.
     procedures:
       modifiers:
@@ -2853,18 +2853,18 @@ library:
     role: definition
     sourceLocator: skills.33
     source: LCST skills.33
-  - name: Beacon Lenscraft
+  - name: Optics
     attribute: IQ
     difficulty: H
     defaults: []
     description: |-
-      Beacon lenses are ground tideglass set in brass mounts. A misaligned mount scatters the beam, and sometimes the ward with it.
+      Work out where a beam will fall after passing through glass or striking a mirror.
 
-      - **Prerequisite:** at least 1 point in Salvage Fitting (any specialty).
-      - **Tech level required;** the skill has no default.
-      - **Use:** align, mount and repair beacon lenses.
-      - **Time:** about an hour per mount.
-      - **Penalty:** -2 when the lens edge is chipped.
+      - **Use:** Align lenses, test a spyglass or focus a signal lamp. A perfect image tells you nothing about an enchantment.
+      - **Time:** 1 hour.
+      - **Penalty:** -3 when the lens edge is chipped.
+      - **Prerequisite:** At least 1 point in Mechanic, any specialty. No untrained default.
+      - **Tech level required:** Choose the TL of your training.
     procedures:
       modifiers:
       - id: beacon_lenscraft_obstacle
@@ -2878,7 +2878,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -3
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -2910,22 +2910,22 @@ library:
       kind: required
     prerequisiteRules:
       kind: skill
-      name: Salvage Fitting
+      name: Mechanic
       specialization:
         kind: any
       minimumPoints: 1
-    prerequisites: At least 1 purchased point in Salvage Fitting; any learned specialization qualifies.
-  - name: Tideglass Inscription
+    prerequisites: At least 1 purchased point in Mechanic; any learned specialization qualifies.
+  - name: Symbol Drawing
     attribute: IQ
     difficulty: H
     defaults: []
     description: |-
-      Tideglass inscribers etch protective patterns into glass and stone. A keeper can only copy a pattern they already understand through resonance.
+      Draw a magical figure in the right sequence and proportions. A single reversed stroke can turn a warning into an invitation.
 
-      - **Prerequisite:** at least 1 point in Beacon Resonance; the skill has no default.
-      - **Use:** copy, restore and repair known tideglass patterns.
-      - **Time:** about two hours per pattern.
-      - **Penalty:** -2 when the reference pattern is incomplete.
+      - **Use:** Copy a known symbol or prepare a ritual diagram. Activating it takes the appropriate spell.
+      - **Time:** 2 hours.
+      - **Penalty:** -4 when the reference pattern is incomplete.
+      - **Prerequisite:** At least 1 point in Thaumatology. No untrained default.
     procedures:
       modifiers:
       - id: tideglass_inscription_obstacle
@@ -2939,7 +2939,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -4
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -2969,28 +2969,28 @@ library:
     source: LCST skills.35
     prerequisiteRules:
       kind: skill
-      name: Beacon Resonance
+      name: Thaumatology
       specialization:
         kind: any
       minimumPoints: 1
-    prerequisites: At least 1 purchased point in Beacon Resonance; any learned specialization qualifies.
-  - name: Channel Sounding
+    prerequisites: At least 1 purchased point in Thaumatology; any learned specialization qualifies.
+  - name: Seamanship
     attribute: IQ
-    difficulty: A
+    difficulty: E
     defaults:
     - kind: attribute
       attribute: IQ
-      modifier: -5
+      modifier: -4
     - kind: skill
-      name: Tidepilot
+      name: Boating (Sailboat)
       specialization:
         kind: any
       modifier: -3
     description: |-
-      Leadsmen call the depth from the bow while the pilot listens. Channel sounding turns those calls into a safe line through the water.
+      Do the everyday work of a deckhand, from taking soundings to making a vessel fast.
 
-      - **Use:** measure depths and map a channel section.
-      - **Time:** ten minutes per section.
+      - **Use:** Use a lead line to check depth or prepare a mooring. Report the measurement and the state of the tide together.
+      - **Time:** 10 minutes.
       - **Penalty:** -2 when turbulence obscures the sounding.
     procedures:
       modifiers:
@@ -3033,7 +3033,7 @@ library:
     role: definition
     sourceLocator: skills.36
     source: LCST skills.36
-  - name: Rescue Coordination
+  - name: Leadership
     attribute: IQ
     difficulty: A
     defaults:
@@ -3041,16 +3041,16 @@ library:
       attribute: IQ
       modifier: -5
     - kind: skill
-      name: Storm Drill
+      name: Tactics
       specialization:
         kind: any
-      modifier: -3
+      modifier: -4
     description: |-
-      When a ferry capsizes, the first five minutes decide everything: who swims, who rows and who throws the line.
+      Get frightened or exhausted people working toward the same goal.
 
-      - **Use:** brief and direct rescue teams, evacuations and search parties.
-      - **Time:** about five minutes per briefing.
-      - **Penalty:** -2 when the team receives conflicting instructions.
+      - **Use:** Assign jobs in a rescue and rally a wavering crew. People still have to make their own skill rolls.
+      - **Time:** 5 minutes.
+      - **Penalty:** -3 when the team receives conflicting instructions.
     procedures:
       modifiers:
       - id: rescue_coordination_obstacle
@@ -3064,12 +3064,12 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -3
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: rescue_coordination_task
-        label: Brief a rescue team
+        label: Rally a rescue party
         roll:
           basis: skill
         time:
@@ -3093,7 +3093,7 @@ library:
     role: definition
     sourceLocator: skills.37
     source: LCST skills.37
-  - name: Patient Triage
+  - name: Diagnosis
     attribute: IQ
     difficulty: H
     defaults:
@@ -3101,17 +3101,18 @@ library:
       attribute: IQ
       modifier: -6
     - kind: skill
-      name: Saltwound Care
+      name: Physician
       specialization:
         kind: any
       modifier: -4
     description: |-
-      After a storm the refuge fills faster than any healer can work. Triage decides who is treated first.
+      Recognize what is wrong with a patient and how urgently they need attention.
 
-      - **Prerequisite:** at least 1 point in Saltwound Care. **Tech level required.**
-      - **Use:** assess and prioritize a small group of patients.
-      - **Time:** about five minutes per group.
-      - **Penalty:** -2 when patient histories are incomplete.
+      - **Use:** Assess symptoms, choose whom to see first and identify what else you need to know before treatment.
+      - **Time:** 5 minutes.
+      - **Penalty:** -1 when patient histories are incomplete.
+      - **Prerequisite:** At least 1 point in First Aid.
+      - **Tech level required:** Choose the TL of your training.
     procedures:
       modifiers:
       - id: patient_triage_obstacle
@@ -3125,7 +3126,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -1
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -3157,30 +3158,22 @@ library:
       kind: required
     prerequisiteRules:
       kind: skill
-      name: Saltwound Care
+      name: First Aid
       specialization:
         kind: any
       minimumPoints: 1
-    prerequisites: At least 1 purchased point in Saltwound Care; any learned specialization qualifies.
-  - name: Quarantine Stewardship
+    prerequisites: At least 1 purchased point in First Aid; any learned specialization qualifies.
+  - name: Physician
     attribute: IQ
-    difficulty: A
-    defaults:
-    - kind: attribute
-      attribute: IQ
-      modifier: -5
-    - kind: skill
-      name: Patient Triage
-      specialization:
-        kind: any
-      modifier: -4
+    difficulty: H
+    defaults: []
     description: |-
-      Fevers travel by boat. Quarantine stewards keep a refuge working (clean water, clean linen, safe visiting) without closing the harbor.
+      Plan care for the ill and injured over hours or days. A crowded refuge tests more than bedside manner.
 
-      - **Tech level required.**
-      - **Use:** plan and run isolation, supply routes and precautions.
-      - **Time:** about an hour per plan.
+      - **Use:** Arrange treatment, isolation and follow-up with the supplies at hand. Track any recovery separately.
+      - **Time:** 1 hour.
       - **Penalty:** -2 when officials issue conflicting precautions.
+      - **Tech level required:** Choose the TL of your training.
     procedures:
       modifiers:
       - id: quarantine_stewardship_obstacle
@@ -3224,24 +3217,24 @@ library:
     source: LCST skills.39
     techLevelPolicy:
       kind: required
-  - name: Coastal Cooking
+  - name: Cooking
     attribute: IQ
-    difficulty: E
+    difficulty: A
     defaults:
     - kind: attribute
       attribute: IQ
-      modifier: -4
+      modifier: -5
     - kind: skill
-      name: Coastal Foraging
+      name: Survival
       specialization:
         kind: any
       modifier: -4
     description: |-
-      Crew pots are stews of whatever the tide and market provide: fish, samphire, barley and a heel of yesterday's bread.
+      Turn ordinary provisions into a meal worth stopping for. A hot pot can be the best argument for taking a rest.
 
-      - **Use:** cook nourishing meals for a crew from local ingredients.
-      - **Time:** about an hour per pot.
-      - **Penalty:** -2 when stored ingredients have spoiled.
+      - **Use:** Prepare a meal from safe ingredients for a small group. The cook still needs fuel and time.
+      - **Time:** 1 hour.
+      - **Penalty:** -2 when stored ingredients are spoiled.
     procedures:
       modifiers:
       - id: coastal_cooking_obstacle
@@ -3283,33 +3276,33 @@ library:
     role: definition
     sourceLocator: skills.40
     source: LCST skills.40
-  - name: Cargo Appraisal
-    attribute: IQ
-    difficulty: A
+  - name: Scrounging
+    attribute: Per
+    difficulty: E
     defaults:
     - kind: attribute
-      attribute: IQ
-      modifier: -5
+      attribute: Per
+      modifier: -4
     - kind: skill
-      name: Quayside Barter
+      name: Search
       specialization:
         kind: any
-      modifier: -3
+      modifier: -4
     description: |-
-      Cargo appraisers know what a crate is worth, whether it matches its manifest and who would pay most to have it.
+      Find useful odds and ends in places other people have given up on.
 
-      - **Use:** value and inspect cargo, salvage and trade goods.
-      - **Time:** about ten minutes per small lot.
-      - **Penalty:** -2 when packaging prevents a full inspection.
+      - **Use:** Hunt through discarded cargo for a length of chain, dry cloth or a serviceable tool. Value it with Merchant.
+      - **Time:** 10 minutes.
+      - **Penalty:** -2 when most of the useful cargo has been picked over.
     procedures:
       modifiers:
       - id: cargo_appraisal_obstacle
-        label: The packaging prevents a full inspection
+        label: Most of the useful cargo has been picked over
         when:
         - input:
             domain: equipment
             key: cargo_appraisal_obstacle
-            label: The packaging prevents a full inspection
+            label: Most of the useful cargo has been picked over
           operator: equals
           value: true
         value:
@@ -3319,7 +3312,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: cargo_appraisal_task
-        label: Appraise a small cargo lot
+        label: Find salvageable gear
         roll:
           basis: skill
         time:
@@ -3329,10 +3322,10 @@ library:
           unit: minutes
         outcomes:
         - kind: note
-          text: The GM gives an ordinary condition assessment and a plausible local value range.
+          text: The GM identifies a useful find and its condition. Record anything you take.
           'on': success
         - kind: note
-          text: A defect or price signal remains unclear; the GM describes the uncertainty manually.
+          text: Nothing usable turns up before time runs out. The GM decides who notices the search.
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
@@ -3342,24 +3335,19 @@ library:
     role: definition
     sourceLocator: skills.41
     source: LCST skills.41
-  - name: Smuggler Routes
+  - name: Streetwise
     attribute: IQ
     difficulty: A
     defaults:
     - kind: attribute
       attribute: IQ
       modifier: -5
-    - kind: skill
-      name: Tidepilot
-      specialization:
-        kind: any
-      modifier: -4
     description: |-
-      The coast is laced with landings that appear on no public chart. Some are used for smuggling; some once saved lives during a blockade.
+      Know who deals in favors, who sells rumors and which questions will get you followed.
 
-      - **Use:** find, assess and avoid concealed landing routes and their watchers.
-      - **Time:** about thirty minutes per route.
-      - **Penalty:** -2 when patrol schedules have changed recently.
+      - **Use:** Find a discreet contact or learn which landing the smugglers use. Information may cost a favor.
+      - **Time:** 30 minutes.
+      - **Penalty:** -2 when patrol schedules changed recently.
     procedures:
       modifiers:
       - id: smuggler_routes_obstacle
@@ -3378,7 +3366,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: smuggler_routes_task
-        label: Assess a concealed landing route
+        label: Ask about a clandestine landing
         roll:
           basis: skill
         time:
@@ -3401,7 +3389,7 @@ library:
     role: definition
     sourceLocator: skills.42
     source: LCST skills.42
-  - name: Harbor Law
+  - name: Law (Local)
     attribute: IQ
     difficulty: H
     defaults:
@@ -3409,16 +3397,16 @@ library:
       attribute: IQ
       modifier: -6
     - kind: skill
-      name: Archive Diving
+      name: Research
       specialization:
         kind: any
-      modifier: -4
+      modifier: -5
     description: |-
-      Three harbor authorities, two guild charters and a centuries-old treaty all claim the same mudflat. Harbor lawyers make a living from that confusion.
+      Understand the rules a local court will enforce and what evidence it will hear.
 
-      - **Use:** research and argue berthing rights, salvage claims and manifests.
-      - **Time:** about an hour per dispute.
-      - **Penalty:** -2 when more than one harbor claims jurisdiction.
+      - **Use:** Check a claim, challenge a fine or work out who owns a wreck. A convincing argument still needs a hearing.
+      - **Time:** 1 hour.
+      - **Penalty:** -3 when more than one harbor claims jurisdiction.
     procedures:
       modifiers:
       - id: harbor_law_obstacle
@@ -3432,7 +3420,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -3
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -3460,7 +3448,7 @@ library:
     role: definition
     sourceLocator: skills.43
     source: LCST skills.43
-  - name: Storykeeping
+  - name: Public Speaking
     attribute: IQ
     difficulty: A
     defaults:
@@ -3468,15 +3456,15 @@ library:
       attribute: IQ
       modifier: -5
     - kind: skill
-      name: Gullcall Performance
+      name: Diplomacy
       specialization:
         kind: any
-      modifier: -4
+      modifier: -5
     description: |-
-      Storykeepers remember who told which story first and how it has changed since. Their versions are the ones the coast trusts.
+      Organize a story or argument so an audience can follow it, even in a crowded hall.
 
-      - **Use:** recall, retell and attribute local stories, songs and witness accounts.
-      - **Time:** about ten minutes per account.
+      - **Use:** Report what happened, appeal for volunteers or present a case. Listeners decide whether they believe you.
+      - **Time:** 10 minutes.
       - **Penalty:** -2 when witness accounts contradict each other.
     procedures:
       modifiers:
@@ -3496,7 +3484,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: storykeeping_task
-        label: Retell an attributed coast story
+        label: Address a public meeting
         roll:
           basis: skill
         time:
@@ -3519,24 +3507,24 @@ library:
     role: definition
     sourceLocator: skills.44
     source: LCST skills.44
-  - name: Tidepool Lore
+  - name: Naturalist
     attribute: IQ
-    difficulty: A
+    difficulty: H
     defaults:
     - kind: attribute
       attribute: IQ
-      modifier: -5
+      modifier: -6
     - kind: skill
-      name: Coastal Foraging
+      name: Survival
       specialization:
         kind: any
-      modifier: -3
+      modifier: -4
     description: |-
-      A tidepool is a small world that changes with every tide. Reading one tells you how healthy the shore is.
+      Recognize plants and animals, their habits and the signs that something has disturbed them.
 
-      - **Use:** identify shore life and judge the health of a tidepool or garden.
-      - **Time:** about ten minutes per pool.
-      - **Penalty:** -2 when a seasonal species is unfamiliar.
+      - **Use:** Identify a species or explain why a familiar one has vanished. A dead tidepool may be a clue, not a diagnosis.
+      - **Time:** 10 minutes.
+      - **Penalty:** -1 when the seasonal species is unfamiliar.
     procedures:
       modifiers:
       - id: tidepool_lore_obstacle
@@ -3550,7 +3538,7 @@ library:
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -1
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
@@ -3579,44 +3567,39 @@ library:
     role: definition
     sourceLocator: skills.45
     source: LCST skills.45
-  - name: Storm Drill
+  - name: Tactics
     attribute: IQ
-    difficulty: A
+    difficulty: H
     defaults:
     - kind: attribute
       attribute: IQ
-      modifier: -5
-    - kind: skill
-      name: Harbor Winchcraft
-      specialization:
-        kind: any
-      modifier: -4
+      modifier: -6
     description: |-
-      Storm drills are practiced until they are boring, so that when the real storm comes nobody has to think.
+      Judge the ground, anticipate a threat and place a small group where it can respond.
 
-      - **Use:** rehearse and run storm responses: securing boats, evacuating quays and manning winches.
-      - **Time:** about ten minutes per rehearsal.
-      - **Penalty:** -2 when the crew has not worked together before.
-      - **Benefit:** at relative level +2, sustained drilling grants +1 Rescue Coordination.
+      - **Use:** Plan an ambush or rehearse a fighting withdrawal. Use Leadership to keep people together when the danger arrives.
+      - **Time:** 10 minutes.
+      - **Penalty:** -1 when the escape route is unfamiliar.
+      - **Benefit:** At relative level +2, experience directing a team grants +1 Leadership.
     procedures:
       modifiers:
       - id: storm_drill_obstacle
-        label: The crew has not worked together before
+        label: The escape route is unfamiliar
         when:
         - input:
             domain: familiarity
             key: storm_drill_obstacle
-            label: The crew has not worked together before
+            label: The escape route is unfamiliar
           operator: equals
           value: true
         value:
           kind: fixed
-          value: -2
+          value: -1
         appliesTo: task_roll
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: storm_drill_task
-        label: Rehearse a storm response
+        label: Plan a fighting withdrawal
         roll:
           basis: skill
         time:
@@ -3626,23 +3609,23 @@ library:
           unit: minutes
         outcomes:
         - kind: note
-          text: The GM records an understood plan and the next specific preparation step.
+          text: The GM marks a covered route and a rally point. Moving the party still takes time.
           'on': success
         - kind: note
-          text: A role or safety step is missed; the GM identifies the gap before an actual storm.
+          text: An exposed approach goes unnoticed. The GM decides when the opposition spots the opening.
           'on': failure
         sourceText: The action previews a task roll; the GM resolves its outcome and records resources or physical
           changes manually.
       benefits:
       - id: cross_training
-        label: Practiced rescue coordination
+        label: Practiced command
         when:
           minimumRelativeLevel: 2
         effects:
         - target: skill
-          skillName: Rescue Coordination
+          skillName: Leadership
           value: 1
-        sourceText: At relative level +2, sustained training grants +1 Rescue Coordination; no other skill receives
+        sourceText: At relative level +2, sustained training grants +1 Leadership; no other skill receives
           this benefit.
     key: skills_46
     sourceKey: lantern_training
@@ -3650,25 +3633,20 @@ library:
     role: definition
     sourceLocator: skills.46
     source: LCST skills.46
-  - name: Silent Signing
-    attribute: DX
-    difficulty: A
+  - name: Gesture
+    attribute: IQ
+    difficulty: E
     defaults:
     - kind: attribute
-      attribute: DX
-      modifier: -5
-    - kind: skill
-      name: Signal Weaving
-      specialization:
-        kind: any
+      attribute: IQ
       modifier: -4
     description: |-
-      Harbor Sign carries across a roaring winch room or a silent night approach. Signers phrase their messages for the moving eye, not the page.
+      Get a simple idea across without speaking. The ferry crews use that talent to send urgent warnings through spray and wind.
 
-      - **Prerequisite:** the signer must know Harbor Sign.
-      - **Use:** deliver and read moving sign phrases at a distance.
-      - **Time:** about ten seconds per phrase.
+      - **Use:** Mime a warning or adapt a familiar hand sign for a distant watcher. Complex conversation requires a shared language.
+      - **Time:** 10 seconds.
       - **Penalty:** -2 when the sightline is intermittently obstructed.
+      - **Prerequisite:** Know Harbor Sign at any fluency for the local system of signals.
     procedures:
       modifiers:
       - id: silent_signing_obstacle
@@ -3687,7 +3665,7 @@ library:
         sourceText: Apply only when the player and GM confirm this circumstance for the current task.
       actions:
       - id: silent_signing_task
-        label: Deliver a moving sign phrase
+        label: Signal a warning
         roll:
           basis: skill
         time:
@@ -3711,25 +3689,17 @@ library:
     sourceLocator: skills.47
     source: LCST skills.47
     prerequisites: Knows Harbor Sign at any fluency.
-  - name: Bell Tuning
+  - name: Musical Instrument (Bells)
     attribute: IQ
-    difficulty: A
-    defaults:
-    - kind: attribute
-      attribute: IQ
-      modifier: -5
-    - kind: skill
-      name: Signal Weaving
-      specialization:
-        kind: any
-      modifier: -4
+    difficulty: H
+    defaults: []
     description: |-
-      Every bell on the coast has its own voice. A cracked hanger or a warped lip changes that voice, and with it the meaning of every signal.
+      Play a tuned set of bells, keeping the rhythm steady even as the tower sways.
 
-      - **Tech level required.**
-      - **Use:** compare and adjust signal bells against a reference tone.
-      - **Time:** about thirty minutes per adjustment.
+      - **Use:** Perform a sequence or bring a bell into tune with the others. Decoding a hidden message takes Cryptography.
+      - **Time:** 30 minutes.
       - **Penalty:** -2 when heavy harbor noise obscures the reference.
+      - **Tech level required:** Choose the TL of your training.
     procedures:
       modifiers:
       - id: bell_tuning_obstacle
@@ -3773,6 +3743,53 @@ library:
     source: LCST skills.48
     techLevelPolicy:
       kind: required
+  buildTemplates:
+  - name: Trail Scout
+    key: trail_scout
+    sourceKey: lantern_training
+    sourceLocator: training.1
+    source: LCST training.1
+    role: template
+    status: complete
+    printedPoints: 10
+    description: |-
+      Scouts go ahead of the column, spot trouble and find a way around it. The Greyhaven charter needs someone to get down the cliff path unseen.
+
+      - **Fieldcraft:** Stealth, Observation and Climbing.
+      - **Weapon:** choose Bow to cover the party from a distance or Broadsword to hold a narrow path.
+    plan:
+      version: 1
+      root: scout
+      nodes:
+      - id: scout
+        kind: all
+        children: [stealth, observation, climbing, weapon]
+      - id: stealth
+        kind: buy
+        match: at_least
+        target: {kind: skill, entry: {key: skills_7, sourceKey: lantern_training}, unit: points, value: 4}
+      - id: observation
+        kind: buy
+        match: at_least
+        target: {kind: skill, entry: {key: skills_9, sourceKey: lantern_training}, unit: points, value: 2}
+      - id: climbing
+        kind: buy
+        match: at_least
+        target: {kind: skill, entry: {key: skills_11, sourceKey: lantern_training}, unit: points, value: 2}
+      - id: weapon
+        kind: choose
+        label: Weapon training
+        min: 1
+        max: 1
+        children: [bow, broadsword]
+      - id: bow
+        kind: buy
+        match: at_least
+        target: {kind: skill, entry: {key: skills_3, sourceKey: lantern_training}, unit: points, value: 2}
+      - id: broadsword
+        kind: buy
+        match: at_least
+        target: {kind: skill, entry: {key: skills_1, sourceKey: lantern_training}, unit: points, value: 2}
   spells:
   - name: Glimmer Shoal
     college: Beacon Light
@@ -3792,7 +3809,7 @@ library:
     role: definition
     sourceLocator: spells.1
     source: LCTR spells.1
-    prerequisites: Tideglass attunement 1
+    prerequisites: Magery 1
   - name: Ember Thread
     college: Hearthcraft
     difficulty: H
@@ -3810,7 +3827,7 @@ library:
     role: definition
     sourceLocator: spells.2
     source: LCTR spells.2
-    prerequisites: Tideglass attunement 1
+    prerequisites: Magery 1
   - name: Borrowed Dawn
     college: Tide Vitality
     difficulty: H
@@ -3828,7 +3845,7 @@ library:
     role: definition
     sourceLocator: spells.3
     source: LCTR spells.3
-    prerequisites: Tideglass attunement 1
+    prerequisites: Magery 1
   - name: Stitch the Salt
     college: Tide Vitality
     difficulty: H
@@ -3846,13 +3863,13 @@ library:
     role: definition
     sourceLocator: spells.4
     source: LCTR spells.4
-    prerequisites: Tideglass attunement 1
+    prerequisites: Magery 1
   - name: Mend the Undertow
     college: Tide Vitality
     difficulty: VH
     baseEnergyCost: 4
     castingTime: 8 seconds
-    prerequisites: Tideglass attunement 1; Stitch the Salt
+    prerequisites: Magery 1; Stitch the Salt
     duration: Instant
     description: |-
       The caster reads a wound's reflection in a bowl of seawater and draws the injured flesh back into the shape it remembers.
@@ -3883,7 +3900,7 @@ library:
     role: definition
     sourceLocator: spells.6
     source: LCTR spells.6
-    prerequisites: Tideglass attunement 1; Glimmer Shoal
+    prerequisites: Magery 1; Glimmer Shoal
   - name: Wake Compass
     college: Wayfinding
     difficulty: H
@@ -3902,7 +3919,7 @@ library:
     role: definition
     sourceLocator: spells.7
     source: LCTR spells.7
-    prerequisites: Tideglass attunement 1
+    prerequisites: Magery 1
   - name: Quiet Mooring
     college: Shelter
     difficulty: H
@@ -3921,7 +3938,7 @@ library:
     role: definition
     sourceLocator: spells.8
     source: LCTR spells.8
-    prerequisites: Tideglass attunement 1
+    prerequisites: Magery 1
   - name: Glasswake Message
     college: Beacon Light
     difficulty: VH
@@ -3941,7 +3958,7 @@ library:
     role: definition
     sourceLocator: spells.9
     source: LCTR spells.9
-    prerequisites: Tideglass attunement 2; Glimmer Shoal; Wake Compass
+    prerequisites: Magery 2; Glimmer Shoal; Wake Compass
   - name: Root the Jetty
     college: Shorecraft
     difficulty: H
@@ -3960,13 +3977,13 @@ library:
     role: definition
     sourceLocator: spells.10
     source: LCTR spells.10
-    prerequisites: Tideglass attunement 1; Quiet Mooring
+    prerequisites: Magery 1; Quiet Mooring
   - name: Fogbank Lantern
     college: Beacon Light
     difficulty: H
     baseEnergyCost: 3
     castingTime: 2 seconds
-    prerequisites: Tideglass attunement 1; Glimmer Shoal
+    prerequisites: Magery 1; Glimmer Shoal
     duration: 1 minute
     description: |-
       The keepers' answer to sea fog: a ruddy lantern-light that the mist cannot swallow.
@@ -3985,7 +4002,7 @@ library:
     difficulty: H
     baseEnergyCost: 2
     castingTime: 3 seconds
-    prerequisites: Tideglass attunement 1; Stitch the Salt
+    prerequisites: Magery 1; Stitch the Salt
     duration: 1 day
     description: |-
       A thin film of salt-light seals a dressed wound against the damp and the rot.
@@ -4003,7 +4020,7 @@ library:
     difficulty: H
     baseEnergyCost: 1
     castingTime: 1 second
-    prerequisites: Tideglass attunement 1; Ember Thread
+    prerequisites: Magery 1; Ember Thread
     duration: 1 hour
     description: |-
       Every keeper learns this first: a lamp that burns without oil through the longest watch.
@@ -4021,7 +4038,7 @@ library:
     difficulty: H
     baseEnergyCost: 4
     castingTime: 10 seconds
-    prerequisites: Tideglass attunement 1; Quiet Mooring
+    prerequisites: Magery 1; Quiet Mooring
     duration: 1 minute
     description: |-
       The caster lays both palms on the water and the chop flattens in a widening ring.
@@ -4041,7 +4058,7 @@ library:
     difficulty: H
     baseEnergyCost: 2
     castingTime: 5 seconds
-    prerequisites: Tideglass attunement 1; Wake Compass
+    prerequisites: Magery 1; Wake Compass
     duration: Instant
     description: |-
       The caster trails a hand in the water behind a vessel and feels every keel that has passed in the last hour.
@@ -4059,7 +4076,7 @@ library:
     difficulty: H
     baseEnergyCost: 2
     castingTime: 2 seconds
-    prerequisites: Tideglass attunement 1; Quiet Mooring
+    prerequisites: Magery 1; Quiet Mooring
     duration: 1 minute
     description: |-
       A whispered word muffles a bell's voice until the spell lapses.
@@ -4103,7 +4120,7 @@ library:
       A sign language developed by dock crews to be read across a roaring winch room or a silent night approach. Phrases are broad and visible from a distance.
 
       - **Signed only;** it has no written form.
-      - **Use:** required for Silent Signing.
+      - **Use:** required for Gesture.
     key: languages_3
     sourceKey: lantern_lives
     status: complete
@@ -4137,15 +4154,15 @@ library:
     source: LCGV languages.5
   techniques:
   - name: False Lantern Step
-    defaultSkillName: Quayblade
+    defaultSkillName: Broadsword
     difficulty: H
     defaultModifier: -1
     maxLevel: 3
     description: |-
       Greyhaven guards carry lanterns on night patrol. The False Lantern Step swings the light one way while the blade comes from the other.
 
-      - **Default:** Quayblade-1; can be bought up to Quayblade+2.
-      - **Use:** a deceptive attack; the defender rolls against the technique's level as a Quick Contest of skill before choosing a defense.
+      - **Default:** Broadsword-1; can be bought up to Broadsword+2.
+      - **Use:** Feint with this technique in a Quick Contest against the foe’s combat skill. If you win, subtract your margin of victory from their defense against your next attack on the following turn.
     key: techniques_1
     sourceKey: lantern_training
     status: complete
@@ -4153,14 +4170,14 @@ library:
     sourceLocator: techniques.1
     source: LCST techniques.1
   - name: Hook the Haft
-    defaultSkillName: Salvage Haft
+    defaultSkillName: Axe/Mace
     difficulty: H
     defaultModifier: -2
     maxLevel: 4
     description: |-
       A salvage hook catches behind an opponent's haft or crossguard and wrenches it out of line.
 
-      - **Default:** Salvage Haft-2; can be bought up to Salvage Haft+2.
+      - **Default:** Axe/Mace-2; can be bought up to Axe/Mace+2.
       - **Use:** a disarm attempt with a hooked weapon: roll against the technique instead of the skill.
     key: techniques_2
     sourceKey: lantern_training
@@ -4169,14 +4186,14 @@ library:
     sourceLocator: techniques.2
     source: LCST techniques.2
   - name: Breakwater Bind
-    defaultSkillName: Bulwark Handling
+    defaultSkillName: Shield
     difficulty: H
     defaultModifier: -3
     maxLevel: 3
     description: |-
       The buckler's iron rim pins a weapon against the wall or rail long enough for a companion to strike.
 
-      - **Default:** Bulwark Handling-3; can be bought up to full Bulwark Handling.
+      - **Default:** Shield-3; can be bought up to full Shield.
       - **Use:** after a successful block, roll against this technique to bind the attacking weapon until the attacker breaks free (Quick Contest of ST).
     key: lc_breakwater_bind
     sourceKey: lantern_training
@@ -4185,14 +4202,14 @@ library:
     sourceLocator: techniques.3
     source: LCST techniques.3
   - name: Low Haft Sweep
-    defaultSkillName: Salvage Haft
+    defaultSkillName: Axe/Mace
     difficulty: A
     defaultModifier: -3
     maxLevel: 3
     description: |-
       A low swing of the haft behind the knee: the quay fighter's favorite way to put someone in the water.
 
-      - **Default:** Salvage Haft-3; can be bought up to full Salvage Haft.
+      - **Default:** Axe/Mace-3; can be bought up to full Axe/Mace.
       - **Use:** a sweep attack against the legs; a hit forces a DX roll to stay standing instead of dealing damage.
     key: lc_low_haft_sweep
     sourceKey: lantern_training
@@ -4201,14 +4218,14 @@ library:
     sourceLocator: techniques.4
     source: LCST techniques.4
   - name: Tether Snare
-    defaultSkillName: Tether Cast
+    defaultSkillName: Lasso
     difficulty: H
     defaultModifier: -2
     maxLevel: 2
     description: |-
       A weighted line cast low wraps around an ankle or an oar.
 
-      - **Default:** Tether Cast-2; can be bought up to full Tether Cast.
+      - **Default:** Lasso-2; can be bought up to full Lasso.
       - **Use:** a cast at the legs or a held object; a hit entangles the target until they spend a turn and a DX roll to free themselves.
     key: lc_tether_snare
     sourceKey: lantern_training
@@ -4217,15 +4234,15 @@ library:
     sourceLocator: techniques.5
     source: LCST techniques.5
   - name: Running Shot
-    defaultSkillName: Reedbow
+    defaultSkillName: Bow
     difficulty: H
     defaultModifier: -4
     maxLevel: 3
     description: |-
       Coast scouts shoot from moving boats and shifting shingle and learn to time a release between strides.
 
-      - **Default:** Reedbow-4; can be bought up to Reedbow-1.
-      - **Use:** removes part of the penalty for shooting while moving; roll against this technique instead of Reedbow.
+      - **Default:** Bow-4; can be bought up to Bow-1.
+      - **Use:** removes part of the penalty for shooting while moving; roll against this technique instead of Bow.
     key: lc_running_shot
     sourceKey: lantern_training
     status: complete
@@ -4233,14 +4250,14 @@ library:
     sourceLocator: techniques.6
     source: LCST techniques.6
   - name: Close-Quarter Rod
-    defaultSkillName: Beacon Rod
+    defaultSkillName: Staff
     difficulty: A
     defaultModifier: -2
     maxLevel: 2
     description: |-
       Keepers fight on narrow lighthouse stairs. They choke up on the rod and jab with the ferrule.
 
-      - **Default:** Beacon Rod-2; can be bought up to full Beacon Rod.
+      - **Default:** Staff-2; can be bought up to full Staff.
       - **Use:** offsets the penalty for using a long rod in a tight space or at close range.
     key: lc_close_quarter_rod
     sourceKey: lantern_training
@@ -4253,18 +4270,16 @@ library:
     description: |-
       The Greyhaven harbor watch trains on the breakwater itself: sword and buckler on a wet wall, a lantern in the off hand at night, and a lookout's eye between bouts.
 
-      **Teaches:** Quayblade, Bulwark Handling and Horizon Watch, with False Lantern Step and Breakwater Bind.
+      **Teaches:** Broadsword, Shield and Observation, with False Lantern Step and Breakwater Bind.
     skills:
-    - Quayblade
-    - Bulwark Handling
-    - Horizon Watch
+    - Broadsword
+    - Shield
+    - Observation
     techniques:
     - name: False Lantern Step
-      defaultSkillName: Quayblade
+      defaultSkillName: Broadsword
     - name: Breakwater Bind
-      defaultSkillName: Bulwark Handling
-    perks:
-    - Lantern Guard
+      defaultSkillName: Shield
     key: styles_1
     sourceKey: lantern_training
     status: complete
@@ -4275,21 +4290,18 @@ library:
     description: |-
       The Stonebridge masons' guild has fought for its crossings since before the town had walls. Their style uses a work haft and a buckler, and wins by putting the enemy in the river.
 
-      **Teaches:** Salvage Haft, Bulwark Handling and Dockside Scrapping, with Hook the Haft, Low Haft Sweep and Breakwater Bind.
+      **Teaches:** Axe/Mace, Shield and Wrestling, with Hook the Haft, Low Haft Sweep and Breakwater Bind.
     skills:
-    - Salvage Haft
-    - Bulwark Handling
-    - Dockside Scrapping
+    - Axe/Mace
+    - Shield
+    - Wrestling
     techniques:
     - name: Hook the Haft
-      defaultSkillName: Salvage Haft
+      defaultSkillName: Axe/Mace
     - name: Low Haft Sweep
-      defaultSkillName: Salvage Haft
+      defaultSkillName: Axe/Mace
     - name: Breakwater Bind
-      defaultSkillName: Bulwark Handling
-    perks:
-    - Shield-Wall Training
-    - Haft Retention
+      defaultSkillName: Shield
     key: lc_stonebridge_hafters
     sourceKey: lantern_training
     status: complete
@@ -4300,17 +4312,15 @@ library:
     description: |-
       Reedwake ferry crews are rescuers first. The lifeline drills teach them to throw, snare and haul from a moving deck, and to fight only long enough to get everyone aboard.
 
-      **Teaches:** Tether Cast, Ropework, Current Riding and Smallcraft Sailing, with Tether Snare.
+      **Teaches:** Lasso, Knot-Tying, Swimming and Boating (Sailboat), with Tether Snare.
     skills:
-    - Tether Cast
-    - Ropework
-    - Current Riding
-    - Smallcraft Sailing
+    - Lasso
+    - Knot-Tying
+    - Swimming
+    - Boating (Sailboat)
     techniques:
     - name: Tether Snare
-      defaultSkillName: Tether Cast
-    perks:
-    - Deck Footing
+      defaultSkillName: Lasso
     key: lc_reedwake_lifeline
     sourceKey: lantern_training
     status: complete
@@ -4411,11 +4421,11 @@ library:
     description: |-
       Each bead is tuned to a different harbor code and hums faintly when the right phrase is formed.
 
-      - **On the sheet:** +1 Signal Weaving while the beads are equipped.
+      - **On the sheet:** +1 Cryptography while the beads are equipped.
     applicability: any
     effects:
     - target: skill
-      skillName: Signal Weaving
+      skillName: Cryptography
       value: 1
     stackingPolicy:
       kind: highest
@@ -4510,21 +4520,21 @@ library:
         reach: '1'
         parry: '0'
         stRequired: 9
-        skill: Quayblade
+        skill: Broadsword
       - key: point
         name: Beacon point
         damage: thr+1 imp
         reach: '1'
         parry: '0'
         stRequired: 9
-        skill: Quayblade
+        skill: Broadsword
       - key: pommel
         name: Close pommel
         damage: thr cr
         reach: C
         parry: '0'
         stRequired: 9
-        skill: Quayblade
+        skill: Broadsword
         notes: Close-combat crushing alternative to the sweep and impaling point.
     key: items_1
     sourceKey: lantern_outfits
@@ -4533,7 +4543,7 @@ library:
     description: |-
       The classic Greyhaven quayblade: broad, short and weighted toward the point, with a heavy brass pommel for the close fight.
 
-      - **Modes:** quay sweep (cutting), beacon point (impaling) and close pommel (crushing), all with Quayblade.
+      - **Modes:** quay sweep (cutting), beacon point (impaling) and close pommel (crushing), all with Broadsword.
     calculation:
       version: 1
       inputs: []
@@ -4571,7 +4581,7 @@ library:
       reach: '1'
       parry: 'No'
       db: 1
-      skill: Bulwark Handling
+      skill: Shield
       wieldedSide: left
     key: items_2
     sourceKey: lantern_outfits
@@ -4580,7 +4590,7 @@ library:
     description: |-
       A round iron-rimmed buckler worn by breakwater guards. It turns spray as well as steel, and its rim makes a fine club.
 
-      - **Use:** Bulwark Handling for blocks and rim strikes.
+      - **Use:** Shield for blocks and rim strikes.
     calculation:
       version: 1
       inputs: []
@@ -4620,7 +4630,7 @@ library:
         damage: thr imp
         parry: 'No'
         stRequired: 9
-        skill: Reedbow
+        skill: Bow
         ranged:
           acc: 3
           range:
@@ -4639,7 +4649,7 @@ library:
         damage: thr-1(2) imp
         parry: 'No'
         stRequired: 9
-        skill: Reedbow
+        skill: Bow
         ranged:
           acc: 3
           range:
@@ -5026,21 +5036,21 @@ library:
         reach: 1,2
         parry: '0'
         stRequired: 7
-        skill: Beacon Rod
+        skill: Staff
       - key: sweep
         name: Rod sweep
         damage: sw+1 cr
         reach: 1,2
         parry: '0'
         stRequired: 7
-        skill: Beacon Rod
+        skill: Staff
       - key: ferrule
         name: Ferrule jab
         damage: thr-1 imp
         reach: '1'
         parry: '0'
         stRequired: 7
-        skill: Beacon Rod
+        skill: Staff
         notes: A pointed ferrule trades damage for an impaling wound modifier; not a ranged spell.
     key: items_11
     sourceKey: lantern_outfits
@@ -5090,14 +5100,14 @@ library:
         reach: '1'
         parry: 0U
         stRequired: 11
-        skill: Salvage Haft
+        skill: Axe/Mace
       - key: spike
         name: Gate spike
         damage: thr+1(2) imp
         reach: '1'
         parry: 0U
         stRequired: 11
-        skill: Salvage Haft
+        skill: Axe/Mace
         notes: A hardened back spike that halves DR. The axe is unbalanced, so it cannot parry after attacking.
       - key: haft
         name: Short haft blow
@@ -5105,7 +5115,7 @@ library:
         reach: C
         parry: '0'
         stRequired: 9
-        skill: Salvage Haft
+        skill: Axe/Mace
     key: items_12
     sourceKey: lantern_outfits
     status: complete
@@ -5254,7 +5264,7 @@ library:
         damage: thr-1 cr
         parry: 'No'
         stRequired: 8
-        skill: Tether Cast
+        skill: Lasso
         ranged:
           acc: 1
           range:
@@ -5272,7 +5282,7 @@ library:
         reach: 1,2
         parry: '-2'
         stRequired: 8
-        skill: Tether Cast
+        skill: Lasso
         notes: A melee alternative to the weighted cast; entanglement and rescue outcomes remain manual.
     key: items_15
     sourceKey: lantern_outfits
@@ -6010,7 +6020,7 @@ library:
       Somewhere in a selkie-blooded family tree is a grey seal who came ashore and stayed a while. Their descendants are sleek-haired and dark-eyed, swim as easily as they walk, and on the right night can take the sealskin form of their ancestor.
 
       - **On the sheet:** +1 HT and +1 Will, plus Cold-Water Hardy and Pull of the Sea.
-      - **Racial training:** Current Riding.
+      - **Racial training:** Swimming.
       - **Alternate form:** Seal form, which keeps the race's cost.
     kind: race
     points: 26
@@ -6043,7 +6053,7 @@ library:
     - specialization: null
       techLevel: null
       key: current-riding
-      name: Current Riding
+      name: Swimming
       attribute: HT
       difficulty: E
       points: 1
@@ -6106,7 +6116,7 @@ library:
       Families who have fished, piloted and salvaged the Lantern Coast shoals for twenty generations. They are broad-handed, salt-weathered and comfortable in cold water. Most never learn to sleep well on land.
 
       - **On the sheet:** +1 HT and +1 Per, plus Shoal Breath, Salt-Squint and the Landsick quirk.
-      - **Racial training:** Current Riding.
+      - **Racial training:** Swimming.
     kind: race
     points: 24
     attributeModifiers:
@@ -6138,7 +6148,7 @@ library:
     - specialization: null
       techLevel: null
       key: current-riding
-      name: Current Riding
+      name: Swimming
       attribute: HT
       difficulty: E
       points: 1
@@ -6180,7 +6190,7 @@ library:
       - specialization: null
         techLevel: null
         key: current-riding
-        name: Current Riding
+        name: Swimming
         attribute: HT
         difficulty: E
         points: 1
@@ -6205,7 +6215,7 @@ library:
       Some who drown on the Lantern Coast come back. The sea leaves them a little colder, a little quieter, and able to hear the beacons sing.
 
       - **Applies to:** any race, including Human.
-      - **On the sheet:** +1 Will and the Beacon Hum trait (+1 Beacon Resonance).
+      - **On the sheet:** +1 Will and the Beacon Hum trait (+1 Thaumatology).
     kind: lens
     points: 10
     attributeModifiers:
@@ -6216,10 +6226,10 @@ library:
       kind: advantage
       points: 5
       level: null
-      description: Hears the faint song of tideglass wards; +1 Beacon Resonance.
+      description: Hears the faint song of tideglass wards; +1 Thaumatology.
       effects:
       - target: skill
-        skillName: Beacon Resonance
+        skillName: Thaumatology
         value: 1
     skills: []
     features:

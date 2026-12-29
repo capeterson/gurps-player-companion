@@ -15,6 +15,7 @@ import {
 } from '../../../shared/domain/libraryPricing.ts';
 import { normalizeWeaponData } from '../../../shared/domain/weaponModes.ts';
 import {
+  type LibraryYamlDoc,
   libraryEnchantmentOut,
   libraryItemCreate,
   libraryItemOut,
@@ -27,7 +28,7 @@ import {
   inventoryItemUpdate,
 } from '../../../shared/schemas/inventory.ts';
 import { libraryModifierOut, librarySourceOut } from '../../../shared/schemas/libraryMetadata.ts';
-import { emitLibraryYaml, parseLibraryYaml } from '../../../shared/yaml/library.ts';
+import { emitLibraryYaml } from '../../../shared/yaml/library.ts';
 import {
   exportSourceReferences,
   importSourceReferences,
@@ -48,22 +49,15 @@ export async function refreshLanternCoastEquipment({
   ownerActor,
   request,
   players,
-  yaml,
+  document,
 }: {
   campaignId: string;
   ownerActor: string;
   request: LanternRequest;
   players: Player[];
-  yaml?: string;
+  document: LibraryYamlDoc;
 }) {
   const path = `/campaigns/${campaignId}`;
-  const document = parseLibraryYaml(
-    yaml ??
-      (await readFile(
-        new URL('../../../../bootstrap/lantern_coast.yaml', import.meta.url),
-        'utf8',
-      )),
-  );
   const baseline = JSON.parse(
     await readFile(new URL('./lanternCoastEquipmentV2.json', import.meta.url), 'utf8'),
   ) as {

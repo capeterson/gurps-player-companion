@@ -875,9 +875,11 @@ mechanism for sharing content between campaigns or seeding a new one.
   creates The Lantern Coast from the synthetic `bootstrap/lantern_coast.yaml`
   plus six populated character fixtures. Its owner, manager, and member accounts, private/shared
   logs, and hidden-NPC encounter exercise the same permissions as normal API
-  writes. Its twelve library categories, including races, use four original sourcebooks (`LCGV`,
-  `LCST`, `LCTR`, `LCQO`) and current calculation/pricing snapshots, weapon modes,
-  structured Range, prerequisites and procedures. The 26-item catalog equips
+  writes. Its thirteen populated library categories use four original sourcebooks
+  (`LCGV`, `LCST`, `LCTR`, `LCQO`). The same skills appear across owned purchases,
+  weapon modes, prerequisites and procedures: both Reedglass bow shots use Bow,
+  for example. The v17 Trail Scout build template and all five skills it cites
+  share the same training sourcebook. The 26-item catalog equips
   all six sheets with legal layered armor and typed/directional protection;
   synthetic enchanted purchases record item Power 15. The reusable shared recipe
   also runs through MCP with one existing owner; integration coverage compares
