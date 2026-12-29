@@ -56,8 +56,9 @@ export function LandingPage() {
                 All on one sheet.
               </h1>
               <p className="text-lg leading-relaxed text-base-content/75">
-                Meet Sunbolt, your character sheet, combat companion, and campaign notebook. Keep
-                the numbers straight and the rules close, so you can stay in the story.
+                Build a character with your group’s rules, roll straight from the sheet, and see how
+                a change of gear affects your next fight. Sunbolt keeps the party’s sheets, shared
+                library, and session notes together.
               </p>
               <div className="flex flex-wrap gap-3">
                 <Link to="/register" className="btn btn-primary">
@@ -71,13 +72,13 @@ export function LandingPage() {
               </div>
               {previewAvailable && (
                 <p className="text-sm text-muted">
-                  Explore the Lantern Coast sample campaign, its party, and their character sheets
-                  in a read-only preview.
+                  The lighthouse keeper is missing. Meet the six adventurers searching the Lantern
+                  Coast and follow their clues in the adventure log. This preview is read-only.
                 </p>
               )}
               <p className="text-sm text-muted">
-                Phone, tablet, or desktop. Install from your browser. Open your characters online
-                once, then keep editing when the connection drops.
+                Install Sunbolt from your browser on a phone, tablet, or computer. Open your
+                characters online once, then keep editing offline.
               </p>
             </div>
             <figure className="w-full max-w-xs shrink-0 overflow-hidden rounded-box border border-base-300 shadow-arcane-lg">
@@ -95,16 +96,16 @@ export function LandingPage() {
           <div className="grid gap-4 md:grid-cols-3">
             {[
               [
-                'A sheet that adds up',
-                'Attributes, skills, traits, spells, and a live point ledger. Derived stats and campaign limits do the bookkeeping for you.',
+                'Spend your points',
+                'Start from a campaign template or build from scratch. Check the cost of a trait and see how much another point in a skill will buy you.',
               ],
               [
-                'Ready when dice roll',
-                'Roll attacks and defenses, explore armor coverage, preview incoming damage, and track HP, FP, and temporary bonuses.',
+                'Pack for the job',
+                'Save a travel loadout and a fighting kit. Compare encumbrance and Move before switching, then restore what you had equipped.',
               ],
               [
-                'A place for your party',
-                'Share campaign libraries and house rules, invite your players, and record session notes and earned character points.',
+                'Share your sheet',
+                'Send a read-only link to someone outside the campaign. They can browse your gear, print the sheet, or save a copy without signing in.',
               ],
             ].map(([title, body]) => (
               <article key={title} className="card card-border bg-base-100">
@@ -117,28 +118,41 @@ export function LandingPage() {
           </div>
           <figure className="card card-border overflow-hidden bg-base-100">
             <img
-              src="/screenshots/armor-desktop.png"
-              alt="Sunbolt Combat section showing armor coverage, active defenses, and damage protection."
-              width="1224"
-              height="853"
+              src="/screenshots/skills-desktop.png"
+              alt="Kestrel Vale’s skills, with points, governing attributes, and roll targets."
+              width="1440"
+              height="1370"
               loading="lazy"
             />
             <figcaption className="px-6 py-4 text-sm text-muted">
-              See what stops a hit. Select a location, check your defenses, and resolve damage with
-              your equipment already accounted for.
+              Check Kestrel’s Stealth before slipping past a guard. Open a skill to see how it
+              works, or roll its level with modifiers for the situation.
             </figcaption>
           </figure>
           <figure className="card card-border overflow-hidden bg-base-100">
             <img
-              src="/screenshots/inventory-desktop.png"
-              alt="Sunbolt inventory with carried equipment and nested containers."
+              src="/screenshots/armor-desktop.png"
+              alt="Sunbolt Combat section showing armor coverage, active defenses, and damage protection."
               width="1224"
-              height="1814"
+              height="865"
               loading="lazy"
             />
             <figcaption className="px-6 py-4 text-sm text-muted">
-              A pack with a place for everything. Track carried gear, nested containers, weight,
-              armor, and weapon modes.
+              A blade gets past your shield. Choose where it landed and preview the injury after
+              armor before you apply it to HP.
+            </figcaption>
+          </figure>
+          <figure className="card card-border overflow-hidden bg-base-100">
+            <img
+              src="/screenshots/campaign-desktop.png"
+              alt="The Lantern Coast campaign with its party roster, rules, and adventure log link."
+              width="1440"
+              height="920"
+              loading="lazy"
+            />
+            <figcaption className="px-6 py-4 text-sm text-muted">
+              Between sessions, add house rules to the library, divide up group gear, and award
+              points to the players who joined the adventure.
             </figcaption>
           </figure>
           <p className="text-center">

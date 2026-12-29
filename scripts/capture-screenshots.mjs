@@ -69,16 +69,27 @@ try {
   const expand = page.getByRole('button', { name: 'Expand contents', exact: true });
   while (await expand.count()) await expand.first().click();
   await ready();
-  const inventory = page
-    .getByRole('heading', { name: 'Inventory', exact: true })
-    .last()
-    .locator('..');
+  const inventory = page.locator('section.card').filter({
+    has: page.getByText('Trail pack', { exact: true }),
+  });
   await inventory.scrollIntoViewIfNeeded();
   await inventory.screenshot({
     path: resolve(output, 'inventory-desktop.png'),
     animations: 'disabled',
   });
   console.log('Inventory captured');
+  await page.setViewportSize({ width: 1440, height: 1370 });
+  await section('Skills');
+  const stealth = page.getByRole('table', { name: 'Skills' }).getByText('Stealth', { exact: true });
+  await stealth.waitFor();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await ready();
+  const skill = await stealth.boundingBox();
+  const dock = await page.locator('.sheet-dock').boundingBox();
+  if (!skill || !dock || skill.y < 0 || skill.y + skill.height > dock.y) {
+    throw new Error('Stealth must be visible above the sheet dock.');
+  }
+  await page.screenshot({ path: resolve(output, 'skills-desktop.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 1440, height: 920 });
   await page.goto('/campaigns');
   await page
@@ -94,6 +105,7 @@ try {
     'combat-mobile',
     'damage-mobile',
     'inventory-desktop',
+    'skills-desktop',
     'campaign-desktop',
   ]) {
     const bytes = await readFile(resolve(output, `${file}.png`));

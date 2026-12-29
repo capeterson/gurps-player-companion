@@ -213,7 +213,23 @@ limits, internal scrolling, Escape/outside dismissal and keyboard focus manageme
 
 ### Public introduction
 
-Unauthenticated visitors to `/` see `LandingPage`: a brief Sunbolt overview, registration and sign-in links, an offline-use explanation, and real application screenshots. When the instance enables the guest preview (`PREVIEW_MODE_ENABLED`), **Try without an account** opens `/preview`: a read-only guest session in the server-provisioned Lantern Coast campaign, with a persistent read-only banner offering **Create your account** and **Exit preview**. Guests cannot change anything; see [preview-mode.md](preview-mode.md). Its headline scales across responsive breakpoints so the two phrases remain on their intended lines at tablet and desktop widths. Authenticated visitors retain the recent-character dashboard. Password and passkey sign-in restore validated internal destinations, including their query and sheet anchor; OAuth reauthentication retains its request query. Admin destinations use their own allow-list. The landing page and root README use the same canonical files in `public/screenshots/`; capture instructions remain in `docs/screenshots/README.md`.
+Unauthenticated visitors to `/` see `LandingPage`: character builds, loadouts,
+public sharing, offline use, registration and sign-in. Real screenshots show
+mobile combat, Kestrel's skills and armor, and the Lantern Coast roster.
+The headline keeps its two phrases on separate lines at tablet and desktop widths.
+The landing page and root README use the same canonical files in
+`public/screenshots/`; see [capture instructions](../screenshots/README.md).
+
+**Try without an account** opens `/preview` when the sample is ready. Guest
+preview is on by default; set `PREVIEW_MODE_ENABLED=false` to opt out.
+Visitors can explore the Lantern Coast campaign but cannot edit it. The persistent
+read-only banner offers **Create your account** and **Exit preview**.
+See [preview-mode.md](preview-mode.md).
+
+Authenticated visitors retain the recent-character dashboard. Password and
+passkey sign-in restore validated internal destinations, including their query
+and sheet anchor; OAuth reauthentication retains its request query. Admin
+destinations use their own allow-list.
 
 ### Accounts & authentication
 - Email/password registration and login (`/register`, `/login`).

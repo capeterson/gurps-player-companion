@@ -242,10 +242,7 @@ test('landing hero headline keeps its intended two lines across responsive break
   }
 });
 
-test('public landing, palette choices, Overview default, and campaign reassignment warning work', async ({
-  page,
-}, testInfo) => {
-  test.setTimeout(120_000);
+test('public landing shows the current sheet and campaign screenshots', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /your next adventure/i })).toBeVisible();
@@ -260,7 +257,9 @@ test('public landing, palette choices, Overview default, and campaign reassignme
   await expect(
     page.getByRole('img', { name: /Sunbolt Combat section showing armor coverage/i }),
   ).toBeVisible();
-  await expect(page.getByRole('img', { name: /Sunbolt inventory/i })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Kestrel Vale’s skills/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /The Lantern Coast campaign/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pack for the job' })).toBeVisible();
   await expect(
     page.getByRole('heading', { name: /built for long sessions|make it your companion/i }),
   ).toHaveCount(0);
@@ -276,18 +275,30 @@ test('public landing, palette choices, Overview default, and campaign reassignme
       width,
     );
     const screenshots = page.getByRole('main').getByRole('img');
-    await expect(screenshots).toHaveCount(3);
-    for (let index = 0; index < 3; index += 1) {
-      const image = screenshots.nth(index);
+    await expect(screenshots).toHaveCount(4);
+    for (const image of await screenshots.all()) {
       await image.scrollIntoViewIfNeeded();
       await expect(image).toBeVisible();
+      const size = await image.evaluate(async (element: HTMLImageElement) => {
+        await element.decode();
+        return [element.naturalWidth, element.naturalHeight];
+      });
+      expect(size).toEqual([
+        Number(await image.getAttribute('width')),
+        Number(await image.getAttribute('height')),
+      ]);
       const box = await image.boundingBox();
       expect(box).not.toBeNull();
       expect(box?.x).toBeGreaterThanOrEqual(0);
       expect((box?.x ?? 0) + (box?.width ?? width)).toBeLessThanOrEqual(width);
     }
   }
+});
 
+test('palette choices, Overview default, and campaign reassignment warning work', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/register');
   await page.getByLabel(/email/i).fill(createAccountEmail());
