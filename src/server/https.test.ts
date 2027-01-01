@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { Hono } from 'hono';
+import { inProcessSeedRequest } from './db/seeds/seedTransport.ts';
 import { productionHttps } from './https.ts';
+import { createOpenApiApp } from './openapi/app.ts';
 import { integrationTestConfig } from './testConfig.ts';
 
 function appFor(
@@ -8,7 +9,7 @@ function appFor(
   trustProxy = true,
   rawResponse = false,
 ) {
-  const app = new Hono();
+  const app = createOpenApiApp();
   app.use(
     '*',
     productionHttps({
@@ -55,6 +56,14 @@ describe('production HTTPS boundary', () => {
       ).status,
     ).toBe(308);
     expect((await appFor('production', false).request('https://gpc.example/')).status).toBe(200);
+  });
+
+  it('lets the Lantern seeder reach its route in production without proxy headers', async () => {
+    const app = createOpenApiApp();
+    app.use('*', productionHttps({ ...integrationTestConfig, environment: 'production' }));
+    app.post('/api/v1/campaigns', (c) => c.body(null, 204));
+
+    expect(await inProcessSeedRequest(app)('fixture-token', '/campaigns')).toBeNull();
   });
 
   it('sets HSTS on raw static responses while preserving their body and headers', async () => {

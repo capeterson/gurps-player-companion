@@ -21,7 +21,9 @@ async function readArtwork(slug: string): Promise<Buffer | null> {
 /** Calls the API in-process as the supplied bearer, so seeds share every route guard. */
 export function inProcessSeedRequest(app: ReturnType<typeof createApp>): LanternRequest {
   return async (token, path, method = 'POST', body?: unknown) => {
-    const response = await app.request(`/api/v1${path}`, {
+    // Hono gives relative requests an HTTP URL. Use HTTPS for this in-memory
+    // dispatch so production reaches the shared route instead of redirecting.
+    const response = await app.request(`https://gpc.internal/api/v1${path}`, {
       method,
       headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
