@@ -952,6 +952,9 @@ below 640px: name and category icons on the left, weight over quantity and cost 
 right, then the edit action. Quantity 1 is implied rather than repeated, and
 the units (`lb`, `$`, `×`) replace per-row column labels. Long names and icon
 groups wrap at every width so the table also fits at the desktop breakpoint.
+In the Inventory and Group gear **Add item** dialogs, phones reserve a line
+above the actions for draft status so the message stays readable when
+**Discard draft** appears.
 Expanded inventory editors use the summary row for the item name and keep
 the **+ Category** and **Done** actions inside the viewport. At the
 desktop-table breakpoint, item names and category icons may flow onto separate
@@ -1082,8 +1085,11 @@ the entry name in their accessible label. Tables have accessible collection
 names, and form fields have programmatically associated labels. Icon-only
 actions keep a descriptive accessible name and a usable touch target.
 
-Library selection uses `LibraryAutocomplete`; governing skills use
-`SkillReferenceCombobox`. Both build on `PickerCombobox` (React Aria ComboBox).
+The sheet and group gear use `CampaignLibraryPicker` for campaign choices.
+It gives `LibraryAutocomplete` the local lookup and the section's labels and
+summaries. `SheetEntryName` keeps the plain text field for standalone characters.
+Governing skills use `SkillReferenceCombobox`. Both comboboxes build on
+`PickerCombobox` (React Aria ComboBox).
 Picking reports only through `onPick`, so a pick never clears the caller's
 library link; the list stays closed after a pick, Escape or blur until the user
 types or refocuses. Results for an earlier query stay visible but cannot be
@@ -1235,14 +1241,14 @@ are inspected alongside bounding-box and overlap assertions.
 | Character cards across home, listing and campaign views | `src/client/features/characters/CharacterCard.tsx`, `src/client/features/campaigns/GmCharacterCard.tsx` |
 | Sheet composition and panel folds | `src/client/features/characters/CharacterSheetPage.tsx`, `src/client/components/ui/FoldSection.tsx` |
 | Table filters and grouped row lifetime | `src/client/components/ui/Table.tsx` |
-| Skill/trait summary and editor references | `src/client/features/characters/sections/SkillsPanel.tsx`, `SkillPointsBreakdown.tsx`, `TraitsPanel.tsx` |
+| Skill/trait summary and editor references | `src/client/features/characters/sections/RankedEntryTable.tsx`, `useSortableCharacterRows.tsx`, `SkillsPanel.tsx`, `SkillPointsBreakdown.tsx`, `TraitsPanel.tsx` |
 | Spells, reference and energy payment | `src/client/features/characters/sections/SpellsPanel.tsx`, `CastSpellDialog.tsx`, `spellTablePreferences.ts` |
 | Magic tab, shared search, stored energy and item spells | `src/client/features/characters/sections/MagicSection.tsx`, `PowerstonesPanel.tsx`, `ItemSpellsPanel.tsx`, `magicActionStyles.ts` |
-| Languages and techniques | `src/client/features/characters/sections/LanguagesPanel.tsx`, `TechniquesPanel.tsx` |
+| Languages and techniques | `src/client/features/characters/sections/PointEntryTable.tsx`, `LanguagesPanel.tsx`, `TechniquesPanel.tsx` |
 | Combat attack ledger and modifier breakdowns | `src/client/features/characters/sections/combat/AttacksCard.tsx`, `weaponEffectView.tsx` |
-| Inventory responsive item layout | `src/client/features/characters/sections/InventoryPanel.tsx`, `InventoryRow.tsx`, `inventory/inventory.css` |
+| Inventory responsive item layout | `src/client/features/characters/sections/InventoryPanel.tsx`, `InventoryRow.tsx`, `inventory/InventoryGroup.tsx`, `inventory/inventory.css` |
 | Draft serialization and rollback feedback | `src/client/hooks/useDraftField.ts`, `src/client/features/characters/sections/useEntityRowPatch.ts` |
-| Explicit-save working drafts | `src/client/drafts/` (`useWorkingDraft`, `DraftUi`, `useDraftIndicators`), `useSheetCreationDraft.ts` |
+| Explicit-save working drafts | `src/client/drafts/` (`useWorkingDraft`, `DraftUi`, `useDraftIndicators`), `useSheetCreationDraft.ts`, `SheetCreationControls.tsx`, `creationValidation.ts` |
 | Inventory range selection | `src/client/hooks/useRangeSelect.ts`, `InventoryPanel.tsx`, `InventoryRow.tsx` |
 | Rich-text links and source-mode toolbar | `src/client/components/markdown/RichTextEditor.tsx`, `LinkDialog.tsx`, `markdownSourceEdit.ts` |
 | Header menus and route focus/scroll | `src/client/hooks/useDropdownMenu.ts`, `useRouteFocusAndScroll.ts` |
@@ -1251,7 +1257,7 @@ are inspected alongside bounding-box and overlap assertions.
 | Toasts and update prompt | `src/client/lib/toast.tsx`, `components/SwUpdatePrompt.tsx`, `src/sw/registerSW.ts` |
 | Visible rollback feedback for closed disclosures | `src/client/hooks/useFlashGroup.ts`, `useFlashState.ts` |
 | Creation and confirmed deletion | `src/client/features/characters/sections/useAddEntityForm.ts`, `useConfirmedEntityDelete.tsx` |
-| Library and governing-skill selection | `src/client/components/ui/LibraryAutocomplete.tsx`, `SkillReferenceCombobox.tsx` |
+| Library and governing-skill selection | `CampaignLibraryPicker.tsx`, `useLibraryFetcher.ts`, `src/client/components/ui/LibraryAutocomplete.tsx`, `SkillReferenceCombobox.tsx` |
 | Campaign library workspace | `src/client/features/library/LibraryPage.tsx`, `LibraryList.tsx`, `EntryView.tsx`, `EntryEditor.tsx`, `BulkReview.tsx` |
 | Lines of a library entry | `src/client/features/library/RuleLine.tsx`, `WriteRule.tsx`, `src/shared/domain/entryText/` |
 | Anchored overlay containment | `src/client/hooks/useViewportBoundedOverlay.ts` |

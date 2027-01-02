@@ -161,7 +161,8 @@
   .inventory-table .inventory-item-row > td:first-child {
     grid-area: main;
     align-self: stretch;
-    padding: 8px 0 8px var(--inventory-gutter);
+    /* The row separator takes the last pixel of the 8px bottom gutter. */
+    padding: 8px 0 7px var(--inventory-gutter);
   }
 
   .inventory-table .inventory-item-row > td.inventory-weight {

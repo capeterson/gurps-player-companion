@@ -1,6 +1,6 @@
-import type { LibraryGraphEntry } from '../../shared/domain/libraryGraph.ts';
+import type { LibraryGraph, LibraryGraphEntry } from '../../shared/domain/libraryGraph.ts';
 import { normalizePricingWrite } from '../../shared/domain/libraryPricing.ts';
-import type { LibrarySectionKey } from '../../shared/schemas/campaignLibrary.ts';
+import { LIBRARY_SECTIONS, type LibrarySectionKey } from '../../shared/schemas/campaignLibrary.ts';
 import {
   type LibraryBatch,
   validateLibraryDeletion,
@@ -9,7 +9,7 @@ import {
 /**
  * Config-driven factory for the campaign-library CRUD routes and the YAML
  * import upsert loop.  `campaignLibrary.ts` calls `registerLibraryCrud`
- * once per entity kind (traits/skills/spells/items) with a
+ * once per entity kind with a
  * `LibraryEntityConfig` from `campaignLibraryEntities.ts`; each call
  * registers the POST/PATCH/DELETE triple with the same literal paths,
  * operation summaries, and status codes the hand-written routes used to
@@ -78,6 +78,22 @@ export async function selectLibrarySection<TTable extends LibraryTable, TCreate,
     .where(eq(cfg.table.campaignId, campaignId))
     .orderBy(...cfg.orderBy);
   return rows as TTable['$inferSelect'][];
+}
+
+/** Both structured and YAML reads expose books to members, but restricted content only to owners. */
+export async function selectVisibleLibrarySection<
+  TTable extends LibraryTable,
+  TCreate,
+  TUpdate,
+  TOut,
+>(
+  db: DbOrTx,
+  cfg: LibraryEntityConfig<TTable, TCreate, TUpdate, TOut>,
+  campaignId: string,
+  owner: boolean,
+) {
+  const rows = await selectLibrarySection(db, cfg, campaignId);
+  return owner || cfg.yamlKey === 'sources' ? rows : rows.filter((row) => !row.restricted);
 }
 
 /** Unordered variant of `selectLibrarySection`, used for the import's existing-rows scan. */
@@ -419,6 +435,31 @@ export interface UpsertCounts {
   readonly deleted: number;
 }
 
+/** Books have a separate UUID/alias lifecycle. The other sections all carry book references. */
+export const LIBRARY_CONTENT_SECTIONS = LIBRARY_SECTIONS.filter((section) => section !== 'sources');
+
+/** Books already have UUIDs; validate each translated section before writing it. */
+export async function upsertLibraryContents(
+  tx: AuditTx,
+  campaignId: string,
+  incoming: LibraryGraph,
+  mode: 'merge' | 'replace',
+  scopedIds: ReadonlySet<string> | undefined,
+) {
+  const counts = {} as Record<(typeof LIBRARY_CONTENT_SECTIONS)[number], UpsertCounts>;
+  const inScope = scopedIds
+    ? (row: LibraryTable['$inferSelect']) =>
+        typeof row.sourceId === 'string' && scopedIds.has(row.sourceId)
+    : undefined;
+  for (const section of LIBRARY_CONTENT_SECTIONS) {
+    const cfg = librarySectionConfig(section);
+    // Preserve undefined for omitted/excluded sections; [] is a replace instruction.
+    const entries = incoming[section]?.map((entry) => cfg.createSchema.parse(entry));
+    counts[section] = await upsertByKey(tx, cfg, campaignId, entries, mode, inScope);
+  }
+  return counts;
+}
+
 /**
  * Load-existing / key-by-natural-key / update-or-insert / prune-on-replace
  * for one library section of a YAML import.
@@ -426,7 +467,7 @@ export interface UpsertCounts {
  * An omitted optional YAML section leaves the existing rows untouched, even
  * in replace mode; an explicit `[]` prunes the section in replace mode.
  */
-export async function upsertByKey<TTable extends LibraryTable, TCreate, TUpdate, TOut>(
+async function upsertByKey<TTable extends LibraryTable, TCreate, TUpdate, TOut>(
   tx: AuditTx,
   cfg: LibraryEntityConfig<TTable, TCreate, TUpdate, TOut>,
   campaignId: string,

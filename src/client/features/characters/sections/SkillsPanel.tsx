@@ -1,4 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import {
+  SKILL_ATTRIBUTES,
+  SKILL_DIFFICULTIES,
+  type SkillAttribute,
+  type SkillDifficulty,
+} from '../../../../shared/constants/skills.ts';
 import { skillDisplayName } from '../../../../shared/domain/defenseCalc.ts';
 import { skillPurchaseMechanics } from '../../../../shared/domain/libraryPurchaseMechanics.ts';
 import {
@@ -15,16 +21,19 @@ import type { SkillOut } from '../../../../shared/schemas/skill.ts';
 import { Markdown } from '../../../components/markdown/Markdown.tsx';
 import { AppIcon } from '../../../components/ui/AppIcon.tsx';
 import { InfoTooltip } from '../../../components/ui/InfoTooltip.tsx';
-import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.tsx';
 import { RollLevelChip } from '../../../components/ui/RollLevelChip.tsx';
-import { Table, TableBody } from '../../../components/ui/Table.tsx';
-import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
+import { TableBody } from '../../../components/ui/Table.tsx';
+import { draftAccentClass } from '../../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../../hooks/useDraftField.ts';
+import { SheetEntryName } from './CampaignLibraryPicker.tsx';
 import { LibraryMechanicsNote } from './LibraryMechanicsNote.tsx';
+import { type EntryDisclosure, RankedEntryTable } from './RankedEntryTable.tsx';
 import { RollSheet } from './RollSheet.tsx';
+import { AddButton, CreationDraftActions } from './SheetCreationControls.tsx';
 import { ProseActionPreview } from './SkillActionDetails.tsx';
 import { SkillPointsBreakdown } from './SkillPointsBreakdown.tsx';
 import { ModifierBreakdownContent, skillEffectsForRow } from './combat/weaponEffectView.tsx';
+import { type IntCheck, checkInt } from './creationValidation.ts';
 import { ENTRY_EDIT_BUTTON_CLASS, ENTRY_NAME_BUTTON_CLASS } from './entryRowControls.ts';
 import type { RollRequest } from './rollTypes.ts';
 import {
@@ -40,23 +49,12 @@ import {
   useEntityPointsField,
   useEntityRowPatch,
 } from './useEntityRowPatch.ts';
-import { useLibraryFetcher } from './useLibraryFetcher.ts';
+import type { SheetCreationDraft } from './useSheetCreationDraft.ts';
 import {
-  type SheetCreationDraft,
-  creationToggleLabel,
-  useSheetCreationDraft,
-} from './useSheetCreationDraft.ts';
-import {
-  SortableHeader,
   compareOptionalLevel,
   compareTableText,
   useSortableCharacterRows,
 } from './useSortableCharacterRows.tsx';
-
-const ATTRIBUTES = ['ST', 'DX', 'IQ', 'HT', 'Will', 'Per', 'Other'] as const;
-const DIFFICULTIES = ['E', 'A', 'H', 'VH'] as const;
-type SkillAttribute = (typeof ATTRIBUTES)[number];
-type SkillDifficulty = (typeof DIFFICULTIES)[number];
 
 interface AddSkillFormProps {
   characterId: string;
@@ -85,11 +83,6 @@ const SKILL_CREATION_DEFAULTS: SkillCreationValues = {
   techLevel: '',
 };
 
-function describeSkillDraft(values: SkillCreationValues): string {
-  const name = values.name.trim();
-  return name ? `new skill ${name}` : 'new skill';
-}
-
 interface SkillSnapshot {
   name: string;
   nameRaw: string;
@@ -108,18 +101,6 @@ function fixedPickedTechLevel(skill: LibrarySkillOut | null): number | null {
   if (!skill) return null;
   if (skill.techLevelPolicy?.kind === 'fixed') return skill.techLevelPolicy.techLevel;
   return skill.techLevelPolicy == null ? skill.techLevel : null;
-}
-
-type IntCheck = { value: number } | { error: string };
-
-/** Whole-number draft check that never reads blank or junk as a default. */
-function checkInt(raw: string, min: number, max: number, blank: string): IntCheck {
-  const text = raw.trim();
-  if (text === '') return { error: blank };
-  const n = Number(text);
-  if (!Number.isInteger(n)) return { error: 'Enter a whole number.' };
-  if (n < min || n > max) return { error: `Must be between ${min} and ${max}.` };
-  return { value: n };
 }
 
 function AddSkillForm({ characterId, campaignId, canWrite, creation }: AddSkillFormProps) {
@@ -145,10 +126,6 @@ function AddSkillForm({ characterId, campaignId, canWrite, creation }: AddSkillF
     setValues({ name: value, picked: null, specialization: '', techLevel: '' });
   };
 
-  const { fetchOptions, allSources, setAllSources } = useLibraryFetcher<LibrarySkillOut>(
-    'skills',
-    campaignId,
-  );
   const {
     creating,
     submit: submitEntity,
@@ -264,62 +241,24 @@ function AddSkillForm({ characterId, campaignId, canWrite, creation }: AddSkillF
       }}
     >
       <div className="form-control flex-1 basis-40 min-w-0">
-        <span className="label-text text-xs" id="add-skill-name-label">
-          Skill
-        </span>
-        {campaignId ? (
-          <LibraryAutocomplete<LibrarySkillOut>
-            value={name}
-            onChange={editName}
-            onPick={(opt) => {
-              nameVersion.current++;
-              setValues({
-                name: opt.name,
-                attribute: opt.attribute as SkillAttribute,
-                difficulty: opt.difficulty as SkillDifficulty,
-                picked: opt,
-                specialization: initialLibrarySkillSpecialization(opt) ?? '',
-                techLevel: fixedPickedTechLevel(opt)?.toString() ?? '',
-              });
-            }}
-            fetchOptions={fetchOptions}
-            sourceSelection={
-              campaignId && setAllSources ? { allSources, onChange: setAllSources } : undefined
-            }
-            getOptionKey={(o) => o.id}
-            renderOption={(o) => (
-              <span className="flex items-baseline justify-between gap-2">
-                <span className="truncate">
-                  {o.name}
-                  {o.techLevelPolicy?.kind === 'required'
-                    ? ' / TL'
-                    : o.techLevel != null
-                      ? ` / TL${o.techLevel}`
-                      : ''}
-                </span>
-                <span className="num text-xs text-base-content/70">
-                  {o.attribute}/{o.difficulty}
-                </span>
-              </span>
-            )}
-            placeholder="e.g. Broadsword"
-            inputProps={{
-              'aria-labelledby': 'add-skill-name-label',
-              'aria-invalid': attempted && nameMissing,
-              ...(attempted && nameMissing ? { 'aria-describedby': nameErrorId } : {}),
-            }}
-          />
-        ) : (
-          <input
-            aria-labelledby="add-skill-name-label"
-            aria-invalid={attempted && nameMissing}
-            aria-describedby={attempted && nameMissing ? nameErrorId : undefined}
-            className="input input-bordered input-sm"
-            value={name}
-            onChange={(e) => editName(e.target.value)}
-            placeholder="e.g. Broadsword"
-          />
-        )}
+        <SheetEntryName
+          section="skills"
+          campaignId={campaignId}
+          errorId={attempted && nameMissing ? nameErrorId : undefined}
+          value={name}
+          onChange={editName}
+          onPick={(opt) => {
+            nameVersion.current++;
+            setValues({
+              name: opt.name,
+              attribute: opt.attribute as SkillAttribute,
+              difficulty: opt.difficulty as SkillDifficulty,
+              picked: opt,
+              specialization: initialLibrarySkillSpecialization(opt) ?? '',
+              techLevel: fixedPickedTechLevel(opt)?.toString() ?? '',
+            });
+          }}
+        />
         {attempted && nameMissing && (
           <span id={nameErrorId} role="alert" className="text-error text-xs">
             Enter a skill name.
@@ -403,7 +342,7 @@ function AddSkillForm({ characterId, campaignId, canWrite, creation }: AddSkillF
           value={attribute}
           onChange={(e) => setField('attribute', e.target.value as SkillAttribute)}
         >
-          {ATTRIBUTES.map((a) => (
+          {SKILL_ATTRIBUTES.map((a) => (
             <option key={a}>{a}</option>
           ))}
         </select>
@@ -415,7 +354,7 @@ function AddSkillForm({ characterId, campaignId, canWrite, creation }: AddSkillF
           value={difficulty}
           onChange={(e) => setField('difficulty', e.target.value as SkillDifficulty)}
         >
-          {DIFFICULTIES.map((d) => (
+          {SKILL_DIFFICULTIES.map((d) => (
             <option key={d}>{d}</option>
           ))}
         </select>
@@ -440,39 +379,28 @@ function AddSkillForm({ characterId, campaignId, canWrite, creation }: AddSkillF
         )}
       </div>
       <div className="flex basis-full flex-wrap items-center justify-end gap-2">
-        <DraftStatus draft={draft} className="mr-auto" />
-        {draft.dirty && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={creation.requestDiscard}>
-            Discard draft
-          </button>
-        )}
-        <button
-          type="submit"
-          className="btn btn-sm btn-primary"
-          disabled={
-            creating ||
-            !creation.ready ||
-            ((pickedPolicy?.kind === 'required_catalog' ||
-              pickedPolicy?.kind === 'required_freeform') &&
-              !specialization.trim()) ||
-            (picked?.techLevelPolicy?.kind === 'required' && !techLevel.trim())
+        <CreationDraftActions creation={creation} />
+        <AddButton
+          creating={creating}
+          ready={
+            creation.ready &&
+            !(
+              (pickedPolicy?.kind === 'required_catalog' ||
+                pickedPolicy?.kind === 'required_freeform') &&
+              !specialization.trim()
+            ) &&
+            !(picked?.techLevelPolicy?.kind === 'required' && !techLevel.trim())
           }
-        >
-          {creating ? 'Adding…' : 'Add'}
-        </button>
+        />
       </div>
     </form>
   );
 }
 
-type SkillRowMode = 'closed' | 'details' | 'edit';
-
-interface SkillRowProps {
+interface SkillRowProps extends EntryDisclosure {
   characterId: string;
   skill: SkillOut;
   canWrite: boolean;
-  mode: SkillRowMode;
-  onMode: (mode: SkillRowMode) => void;
   onRoll: (req: RollRequest) => void;
   effects: CharacterDetail['effects'];
   /** Without a level, but a situation would give one. */
@@ -624,14 +552,14 @@ function SkillRow({
     `${displayName} attribute`,
     'attribute',
     skill.attribute,
-    ATTRIBUTES,
+    SKILL_ATTRIBUTES,
   );
   const difficultyField = useEntityEnumField(
     rowPatch,
     `${displayName} difficulty`,
     'difficulty',
     skill.difficulty,
-    DIFFICULTIES,
+    SKILL_DIFFICULTIES,
   );
   const specializationField = useDraftField<string | null>({
     name: `${displayName} specialization`,
@@ -808,7 +736,7 @@ function SkillRow({
                       className={`${DRAFT_FIELD_CLASS} select select-sm w-full`}
                       {...attributeField.selectProps}
                     >
-                      {ATTRIBUTES.map((attribute) => (
+                      {SKILL_ATTRIBUTES.map((attribute) => (
                         <option key={attribute}>{attribute}</option>
                       ))}
                     </select>
@@ -820,7 +748,7 @@ function SkillRow({
                       className={`${DRAFT_FIELD_CLASS} select select-sm w-full`}
                       {...difficultyField.selectProps}
                     >
-                      {DIFFICULTIES.map((difficulty) => (
+                      {SKILL_DIFFICULTIES.map((difficulty) => (
                         <option key={difficulty}>{difficulty}</option>
                       ))}
                     </select>
@@ -971,26 +899,8 @@ function SkillsTable({
   // table opens the SAME sheet instance instead of each row owning its
   // own dialog state.
   const [rollRequest, setRollRequest] = useState<RollRequest | null>(null);
-  const [showAdd, setShowAdd] = useState(false);
-  const addId = useId();
-  const creation = useSheetCreationDraft({
-    collection: 'skill',
-    characterId: character.id,
-    campaignId: character.campaignId ?? null,
-    enabled: canWrite,
-    defaults: SKILL_CREATION_DEFAULTS,
-    describe: describeSkillDraft,
-    onDiscarded: () => setShowAdd(false),
-  });
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<{ id: string; mode: SkillRowMode } | null>(null);
-  const {
-    preferences,
-    saveFailed,
-    announcement,
-    visibleRows: visibleSkills,
-    sortBy,
-  } = useSortableCharacterRows<SkillOut, SkillSort>({
+  const table = useSortableCharacterRows<SkillOut, SkillSort>({
     rows: character.skills,
     characterId: character.id,
     query,
@@ -1026,157 +936,45 @@ function SkillsTable({
         .join(' ')
         .toLocaleLowerCase()
         .includes(normalizedQuery),
-    announcementName: (skill) => skill.name,
   });
 
   return (
     <section className={hideHeading ? 'min-w-0' : 'card p-0'}>
-      <header
-        className={`flex items-center justify-between gap-3 pb-3 ${hideHeading ? '' : 'px-4 pt-4 sm:px-5 sm:pt-5'}`}
-      >
-        <div>
-          {!hideHeading && (
-            <>
-              <p className="label-eyebrow">Skills</p>
-              <h2 className="font-display text-2xl">Skills & abilities</h2>
-            </>
-          )}
-          <p className={`${hideHeading ? '' : 'mt-1 '}text-xs text-base-content/60`}>
-            {character.skills.length} {character.skills.length === 1 ? 'skill' : 'skills'}
-          </p>
-        </div>
-        {canWrite && (
-          <button
-            type="button"
-            className={`btn btn-sm ${showAdd ? 'btn-ghost' : 'btn-primary'}`}
-            onClick={() => setShowAdd((current) => !current)}
-            aria-expanded={showAdd}
-            aria-controls={addId}
-          >
-            {creationToggleLabel(showAdd, creation.draft.dirty, 'skill')}
-          </button>
+      <RankedEntryTable
+        collection="skill"
+        character={character}
+        canWrite={canWrite}
+        hideHeading={hideHeading}
+        defaults={SKILL_CREATION_DEFAULTS}
+        renderForm={(creation) => (
+          <AddSkillForm
+            characterId={character.id}
+            campaignId={character.campaignId ?? null}
+            canWrite={canWrite}
+            creation={creation}
+          />
         )}
-      </header>
-
-      <div
-        id={addId}
-        hidden={!showAdd || !canWrite}
-        className={hideHeading ? 'pb-3' : 'px-4 pb-3 sm:px-5'}
+        query={query}
+        onQuery={setQuery}
+        ordering={table}
+        filterRows={character.skills.map(skillFilterValues)}
+        searchRows={table.visibleRows.map(skillFilterValues)}
       >
-        <AddSkillForm
-          characterId={character.id}
-          campaignId={character.campaignId ?? null}
-          canWrite={canWrite}
-          creation={creation}
-        />
-      </div>
-      {creation.discardDialog}
-
-      {character.skills.length === 0 ? (
-        <p className={`pb-5 text-sm text-base-content/60 ${hideHeading ? '' : 'px-4 sm:px-5'}`}>
-          No skills yet.
-        </p>
-      ) : (
-        <>
-          <div className={hideHeading ? 'pb-3' : 'px-4 pb-3 sm:px-5'}>
-            <label className="input input-sm flex w-full items-center gap-2 bg-base-200">
-              <svg
-                className="h-4 w-4 shrink-0 fill-none stroke-current text-base-content/50"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <circle cx="10" cy="10" r="6.5" />
-                <path d="m15 15 5 5" />
-              </svg>
-              <input
-                type="search"
-                className="min-w-0 grow"
-                aria-label="Search skills"
-                placeholder="Search skills…"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-          </div>
-          <div className="border-t border-base-300">
-            <Table
-              preferenceKey={`${character.id}:skills`}
-              filterRows={character.skills.map(skillFilterValues)}
-              searchRows={visibleSkills.map(skillFilterValues)}
-              className="table table-sm w-full table-fixed"
-              aria-label="Skills"
-            >
-              <caption className="sr-only">Character skills. Sort with column headings.</caption>
-              <thead>
-                <tr>
-                  <SortableHeader
-                    label="Skill"
-                    sort="name"
-                    preferences={preferences}
-                    onSort={sortBy}
-                  />
-                  <SortableHeader
-                    label="Attr/Dif"
-                    sort="basis"
-                    preferences={preferences}
-                    onSort={sortBy}
-                    headerClassName="w-0 px-0 text-center sm:w-20"
-                    hideButtonOnMobile
-                  />
-                  <SortableHeader
-                    label="Points"
-                    sort="points"
-                    preferences={preferences}
-                    onSort={sortBy}
-                    headerClassName="w-11 text-right sm:w-14"
-                    shortLabel="Pts"
-                  />
-                  <SortableHeader
-                    label="Level"
-                    sort="level"
-                    preferences={preferences}
-                    onSort={sortBy}
-                    headerClassName="w-12 text-right sm:w-16"
-                    shortLabel="Lvl"
-                  />
-                </tr>
-              </thead>
-              {visibleSkills.map((skill) => {
-                return (
-                  <SkillRow
-                    key={skill.id}
-                    characterId={character.id}
-                    skill={skill}
-                    canWrite={canWrite && !skill.raceGranted}
-                    mode={expanded?.id === skill.id ? expanded.mode : 'closed'}
-                    onMode={(next) =>
-                      setExpanded(next === 'closed' ? null : { id: skill.id, mode: next })
-                    }
-                    onRoll={setRollRequest}
-                    effects={character.effects}
-                    gainsLevel={canGainLevel(character, skill)}
-                  />
-                );
-              })}
-            </Table>
-          </div>
-          {visibleSkills.length === 0 && (
-            <p className="px-4 py-8 text-center text-sm text-base-content/60">
-              No skills match “{query}”.
-            </p>
-          )}
-          {saveFailed && (
-            <output
-              className={`block pb-3 text-xs text-warning ${hideHeading ? '' : 'px-4 sm:px-5'}`}
-            >
-              This browser could not save the skill order. It will reset when you leave this page.
-            </output>
-          )}
-          <output className="sr-only" aria-live="polite">
-            {announcement}
-          </output>
-        </>
-      )}
+        {(disclosure) =>
+          table.visibleRows.map((skill) => (
+            <SkillRow
+              key={skill.id}
+              characterId={character.id}
+              skill={skill}
+              canWrite={canWrite && !skill.raceGranted}
+              {...disclosure(skill.id)}
+              onRoll={setRollRequest}
+              effects={character.effects}
+              gainsLevel={canGainLevel(character, skill)}
+            />
+          ))
+        }
+      </RankedEntryTable>
 
       {rollRequest && (
         <RollSheet

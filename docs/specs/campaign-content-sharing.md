@@ -603,7 +603,7 @@ seeds the character row's written fluency to `n/a`.
   purchases keep their rules; new member links to a restricted definition are denied.
   Accepted maneuvers are not purchases: loss of access hides the restricted selection.
 - **Write** (per-entity CRUD): campaign **owner** only, through REST
-  (`POST/PATCH/DELETE /campaigns/{id}/library/{sources|modifiers|traits|skills|spells|items|enchantments|active-effects|languages|techniques|styles|races|maneuvers}[/{id}]`
+  (`POST/PATCH/DELETE /campaigns/{id}/library/{sources|modifiers|traits|skills|spells|items|enchantments|active-effects|languages|techniques|styles|races|maneuvers|build-templates}[/{id}]`
   in `src/server/routes/campaignLibrary.ts`) or `/sync/operations`. Both
   doors share one service layer (`createLibraryEntry` / `updateLibraryEntry` /
   `deleteLibraryEntry`). The write checks the current owner under the campaign
@@ -616,7 +616,7 @@ seeds the character row's written fluency to `n/a`.
 - Client surfaces: `CampaignLibraryPage` (`/campaigns/:id/library`, rendering
   `LibraryPage`), `CampaignLibraryTransferPage` (opened by **Import & export**
   in the Library menu, rendering `LibraryTransfer`), plus
-  `LibraryAutocomplete` / `LibraryModifierPicker` on the
+  `CampaignLibraryPicker` (via `LibraryAutocomplete`) / `LibraryModifierPicker` on the
   character sheet, which let a player search the campaign library when adding a
   trait/skill/spell/item/enchantment/language/technique. All of them read the
   synced Dexie stores.

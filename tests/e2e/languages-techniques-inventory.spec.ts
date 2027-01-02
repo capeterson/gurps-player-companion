@@ -31,36 +31,39 @@ async function noHorizontalOverflow(page: Page) {
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);
 }
-async function expectOptionHitTargets(page: Page, list: Locator) {
+async function expectOptionHitTargets(list: Locator) {
   const option = list.getByRole('option').first();
-  const optionBox = await box(option);
+  await expect(option).toBeVisible();
   const listId = await list.getAttribute('id');
   const optionId = await option.getAttribute('id');
   expect(listId).toBeTruthy();
   expect(optionId).toBeTruthy();
-  const points = [{ x: optionBox.x + optionBox.width / 2, y: optionBox.y + optionBox.height / 2 }];
-  // Desktop uses a dock instead of this mobile toggle. Do not pay the action
-  // timeout looking for an absent element on every autocomplete assertion.
-  const navigationToggle = page.locator('.sheet-nav-toggle');
-  const navigation = (await navigationToggle.isVisible())
-    ? await navigationToggle.boundingBox()
-    : null;
-  if (navigation) {
-    const left = Math.max(optionBox.x, navigation.x);
-    const top = Math.max(optionBox.y, navigation.y);
-    const right = Math.min(optionBox.x + optionBox.width, navigation.x + navigation.width);
-    const bottom = Math.min(optionBox.y + optionBox.height, navigation.y + navigation.height);
-    if (left < right && top < bottom) points.push({ x: (left + right) / 2, y: (top + bottom) / 2 });
-  }
-  for (const point of points) {
-    const hit = await page.evaluate(({ x, y }) => {
+  // Focusing a resumed draft can scroll the sheet and flip the popover. Measure
+  // and hit-test in the same frame, not at a previous frame's screen coordinates.
+  const hits = await option.evaluate((entry) => {
+    const box = entry.getBoundingClientRect();
+    const points = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }];
+    const navigation = document.querySelector('.sheet-nav-toggle')?.getBoundingClientRect();
+    if (navigation) {
+      const left = Math.max(box.left, navigation.left);
+      const top = Math.max(box.top, navigation.top);
+      const right = Math.min(box.right, navigation.right);
+      const bottom = Math.min(box.bottom, navigation.bottom);
+      if (left < right && top < bottom)
+        points.push({ x: (left + right) / 2, y: (top + bottom) / 2 });
+    }
+    return points.map(({ x, y }) => {
       const element = document.elementFromPoint(x, y);
       return {
+        x,
+        y,
         optionId: element?.closest('[role="option"]')?.id ?? null,
         listboxId: element?.closest('[role="listbox"]')?.id ?? null,
       };
-    }, point);
-    expect(hit.optionId, `pointer target at ${point.x},${point.y} is not the suggestion`).toBe(
+    });
+  });
+  for (const hit of hits) {
+    expect(hit.optionId, `pointer target at ${hit.x},${hit.y} is not the suggestion`).toBe(
       optionId,
     );
     expect(hit.listboxId).toBe(listId);
@@ -73,8 +76,7 @@ async function suggestions(page: Page, input: Locator, query: string) {
   if (!listId) throw new Error('Open combobox has no listbox reference');
   const list = page.locator(`[id="${listId}"]`);
   await inside(page, list, true);
-  await expect(list.getByRole('option').first()).toBeVisible();
-  await expectOptionHitTargets(page, list);
+  await expectOptionHitTargets(list);
   return list;
 }
 async function skillSuggestions(page: Page, input: Locator, query: string) {
@@ -83,8 +85,7 @@ async function skillSuggestions(page: Page, input: Locator, query: string) {
   await input.fill(query);
   const list = page.getByRole('listbox');
   await inside(page, list, true);
-  await expect(list.getByRole('option').first()).toBeVisible();
-  await expectOptionHitTargets(page, list);
+  await expectOptionHitTargets(list);
   return list;
 }
 

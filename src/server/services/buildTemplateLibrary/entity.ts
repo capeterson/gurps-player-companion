@@ -6,8 +6,8 @@ import {
   type LibraryBuildTemplateUpdate,
   libraryBuildTemplateCreate,
   libraryBuildTemplateOut,
-  libraryBuildTemplateUpdate,
 } from '../../../shared/schemas/buildTemplate.ts';
+import { librarySection } from '../../db/librarySections.ts';
 import { campaignLibraryBuildTemplates } from '../../db/schema.ts';
 import type { LibraryEntityConfig } from '../../routes/campaignLibraryEntities.ts';
 
@@ -53,12 +53,8 @@ export const buildTemplateEntity: LibraryEntityConfig<
   pathSegment: 'build-templates',
   paramName: 'buildTemplateId',
   entityLabel: 'build template',
-  yamlKey: 'buildTemplates',
-  table: campaignLibraryBuildTemplates,
+  ...librarySection('buildTemplates'),
   orderBy: [asc(campaignLibraryBuildTemplates.name)],
-  createSchema: libraryBuildTemplateCreate,
-  updateSchema: libraryBuildTemplateUpdate,
-  outSchema: libraryBuildTemplateOut,
   summaries: {
     post: 'Add a library build template (owner only)',
     patch: 'Update a library build template (owner only)',

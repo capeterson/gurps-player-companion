@@ -12,13 +12,7 @@ import type { LibraryGraph } from '../../shared/domain/libraryGraph.ts';
 import { parseLibraryYaml } from '../../shared/yaml/library.ts';
 import { importSourceReferences } from '../../shared/yaml/sourceReferences.ts';
 import { loadConfig } from '../config.ts';
-import { upsertByKey } from '../routes/campaignLibraryCrud.ts';
-import {
-  itemEntity,
-  skillEntity,
-  spellEntity,
-  traitEntity,
-} from '../routes/campaignLibraryEntities.ts';
+import { upsertLibraryContents } from '../routes/campaignLibraryCrud.ts';
 import { provisionPreviewCampaign } from '../services/preview/provision.ts';
 import { withAudit } from './auditContext.ts';
 import { closeDb, getDb, runInDbTransaction } from './client.ts';
@@ -57,15 +51,7 @@ async function seedCampaign(db: ReturnType<typeof getDb>, ownerId: string): Prom
   return created.id;
 }
 
-/**
- * Upserts the bootstrap YAML into the campaign library, keyed the same
- * way the `/library/import` route does (`upsertByKey`, natural-key
- * match), so this stays in lockstep with the route's field mapping
- * instead of hand-duplicating it — the previous version of this
- * function used raw `onConflictDoUpdate` with a plain-column conflict
- * target, which stopped matching once the natural-key unique indexes
- * became case-insensitive functional indexes (migration 0021).
- */
+/** Merge the Sample entries using the same natural keys and field mappings as YAML import. */
 async function seedLibrary(actorId: string, campaignId: string): Promise<void> {
   const yamlText = await readFile(
     new URL('../../../bootstrap/sample_library.yaml', import.meta.url),
@@ -79,34 +65,7 @@ async function seedLibrary(actorId: string, campaignId: string): Promise<void> {
       .from(campaignLibrarySources)
       .where(eq(campaignLibrarySources.campaignId, campaignId));
     const live = importSourceReferences(doc.library, books) as LibraryGraph;
-    await upsertByKey(
-      tx,
-      traitEntity,
-      campaignId,
-      live.traits?.map((entry) => traitEntity.createSchema.parse(entry)),
-      'merge',
-    );
-    await upsertByKey(
-      tx,
-      skillEntity,
-      campaignId,
-      live.skills?.map((entry) => skillEntity.createSchema.parse(entry)),
-      'merge',
-    );
-    await upsertByKey(
-      tx,
-      spellEntity,
-      campaignId,
-      live.spells?.map((entry) => spellEntity.createSchema.parse(entry)),
-      'merge',
-    );
-    await upsertByKey(
-      tx,
-      itemEntity,
-      campaignId,
-      live.items?.map((entry) => itemEntity.createSchema.parse(entry)),
-      'merge',
-    );
+    await upsertLibraryContents(tx, campaignId, live, 'merge', undefined);
   });
 }
 

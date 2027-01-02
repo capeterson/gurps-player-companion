@@ -5,7 +5,6 @@
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useRef } from 'react';
-import { ENTRY_SCHEMAS } from '../../../shared/domain/entryText/sections.ts';
 import {
   type LibraryGraph,
   type LibraryGraphEntry,
@@ -15,45 +14,19 @@ import { canonicalLibraryKey, libraryEntryKey } from '../../../shared/domain/lib
 import { followLibraryIdentity } from '../../../shared/domain/libraryReferences.ts';
 import { validateLibrarySkillSpecializationDefault } from '../../../shared/domain/librarySkillSpecializations.ts';
 import { validateRaceDefinition } from '../../../shared/domain/race.ts';
-import { activeEffectDefinitionUpdate } from '../../../shared/schemas/activeEffects.ts';
-import { libraryBuildTemplateUpdate } from '../../../shared/schemas/buildTemplate.ts';
 import {
+  LIBRARY_SCHEMAS,
   LIBRARY_SECTIONS,
   type LibrarySectionKey,
-  libraryEnchantmentUpdate,
-  libraryItemUpdate,
-  libraryLanguageUpdate,
-  librarySkillUpdate,
-  librarySpellUpdate,
-  libraryStyleUpdate,
-  libraryTechniqueUpdate,
-  libraryTraitUpdate,
 } from '../../../shared/schemas/campaignLibrary.ts';
+import { libraryRaceCreate } from '../../../shared/schemas/race.ts';
 import {
-  libraryModifierUpdate,
-  librarySourceUpdate,
-} from '../../../shared/schemas/libraryMetadata.ts';
-import { libraryManeuverUpdate } from '../../../shared/schemas/maneuver.ts';
-import { libraryRaceCreate, libraryRaceUpdate } from '../../../shared/schemas/race.ts';
-import type { LibraryEntityClass } from '../../../shared/schemas/sync.ts';
-import type { LocalLibraryBuildTemplate, LocalLibraryRace } from '../../db/dexie.ts';
-import { LIBRARY_STORE_NAMES } from '../../db/dexie.ts';
-import type { LocalLibraryModifier, LocalLibrarySource } from '../../db/dexie.ts';
-import {
-  type LocalLibraryActiveEffect,
-  type LocalLibraryEnchantment,
-  type LocalLibraryItem,
-  type LocalLibraryLanguage,
-  type LocalLibraryManeuver,
-  type LocalLibrarySkill,
-  type LocalLibrarySpell,
-  type LocalLibraryStyle,
-  type LocalLibraryTechnique,
-  type LocalLibraryTrait,
-  type OutboxEntry,
-  getLocalDb,
-} from '../../db/dexie.ts';
-import { syncEntityTable } from '../../db/syncEntityStore.ts';
+  LIBRARY_CLASS_BY_SECTION,
+  LIBRARY_SECTION_BY_CLASS,
+  isLibraryEntityClass,
+} from '../../../shared/schemas/sync.ts';
+import { type LocalLibraryEntry, type OutboxEntry, getLocalDb } from '../../db/dexie.ts';
+import { readLibraryRows, syncEntityTable } from '../../db/syncEntityStore.ts';
 import { draftValuesEqual } from '../../drafts/draftValues.ts';
 import {
   enqueueCreate,
@@ -64,37 +37,12 @@ import {
 } from '../../sync/outbox.ts';
 import { sectionInfo } from './librarySections.ts';
 
-export type LocalLibrary = {
-  races: LocalLibraryRace[];
-  buildTemplates: LocalLibraryBuildTemplate[];
-  sources: LocalLibrarySource[];
-  modifiers: LocalLibraryModifier[];
-  traits: LocalLibraryTrait[];
-  skills: LocalLibrarySkill[];
-  spells: LocalLibrarySpell[];
-  items: LocalLibraryItem[];
-  languages: LocalLibraryLanguage[];
-  techniques: LocalLibraryTechnique[];
-  maneuvers: LocalLibraryManeuver[];
-  styles: LocalLibraryStyle[];
-  enchantments: LocalLibraryEnchantment[];
-  activeEffects: LocalLibraryActiveEffect[];
-};
-
-/** Cursor rows preserve PostgreSQL numeric strings; UI forms and pickers use API numbers. */
-export function normalizeLibraryItemRow(row: LocalLibraryItem): LocalLibraryItem {
-  return {
-    ...row,
-    cost: Number(row.cost),
-    weightLbs: Number(row.weightLbs),
-    hideawayCapacityLbs: Number(row.hideawayCapacityLbs),
-  };
-}
+export type LocalLibrary = { [K in LibrarySectionKey]: LocalLibraryEntry<K>[] };
 
 type Row = { id: string; name: string; updatedAt?: string; revision?: number };
 
-const byName = (a: { name: string }, b: { name: string }) =>
-  a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+const nameOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+const byName = (a: Row, b: Row) => nameOrder.compare(a.name, b.name);
 
 /**
  * Reuse the previous object for rows whose content did not change. Dexie
@@ -109,20 +57,19 @@ function useRowReuse() {
   const previous = useRef(new Map<string, Row>());
   return useCallback(() => {
     const next = new Map<string, Row>();
-    const keep = <T extends Row>(rows: T[]): T[] =>
-      rows.map((row) => {
-        const old = previous.current.get(row.id);
-        const kept = (
-          old &&
-          old.revision === row.revision &&
-          old.updatedAt === row.updatedAt &&
-          draftValuesEqual(old, row)
-            ? old
-            : row
-        ) as T;
-        next.set(row.id, kept);
-        return kept;
-      });
+    const keep = <T extends Row>(row: T) => {
+      const old = previous.current.get(row.id);
+      const kept =
+        old &&
+        old.revision === row.revision &&
+        old.updatedAt === row.updatedAt &&
+        draftValuesEqual(old, row)
+          ? old
+          : row;
+      next.set(row.id, kept);
+      // A structurally identical row has the same section-specific fields.
+      return kept as T;
+    };
     return {
       keep,
       commit: () => {
@@ -137,136 +84,39 @@ export function useLocalLibrary(campaignId: string | null): LocalLibrary | undef
   const reuse = useRowReuse();
   return useLiveQuery(async () => {
     if (!campaignId) return emptyLibrary();
-    const db = getLocalDb();
-    const [
-      races,
-      traits,
-      skills,
-      spells,
-      items,
-      languages,
-      techniques,
-      maneuvers,
-      styles,
-      enchantments,
-      effects,
-      sources,
-      modifiers,
-      buildTemplates,
-      pending,
-    ] = await Promise.all([
-      db.campaignLibraryRaces.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibraryTraits.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibrarySkills.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibrarySpells.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibraryItems.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibraryLanguages.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibraryTechniques.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibraryManeuvers.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibraryStyles.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibraryEnchantments.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibraryActiveEffects.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibrarySources.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibraryModifiers.where('campaignId').equals(campaignId).toArray(),
-      db.campaignLibraryBuildTemplates.where('campaignId').equals(campaignId).toArray(),
-      db.outbox.where('status').anyOf(['pending', 'in_flight', 'transient_retry']).toArray(),
-    ]);
-    const queued = pending.filter(
-      (op) => op.parentId === campaignId && op.entityClass.startsWith('campaign_library_'),
-    );
-    const followed = followQueuedMoves(
-      {
-        races,
-        buildTemplates,
-        sources,
-        modifiers,
-        traits,
-        skills,
-        spells,
-        items: items.map(normalizeLibraryItemRow),
-        languages,
-        techniques,
-        maneuvers,
-        styles,
-        enchantments,
-        activeEffects: effects,
-      } as unknown as LibraryGraph,
-      queued,
-    ) as unknown as LocalLibrary;
-    // A locally edited rule is not the server revision it was based on. Resolve
-    // against its exact definition until the queued write receives a revision.
+    const { stored, queued } = await readLocalLibrary(campaignId);
+    // Following references changes fields, never the section a row belongs to.
+    const library = followQueuedMoves(stored, queued) as unknown as LocalLibrary;
     const speculative = new Set(queued.map((op) => op.entityId));
-    const pricingRows = <T extends { id: string; revision: number }>(rows: T[]) =>
-      rows.map((row) => (speculative.has(row.id) ? { ...row, revision: -1 } : row));
     const { keep, commit } = reuse();
-    const library: LocalLibrary = {
-      races: keep(pricingRows(followed.races)).sort(byName),
-      buildTemplates: keep(followed.buildTemplates).sort(byName),
-      traits: keep(pricingRows(followed.traits)).sort(
-        (a, b) => a.kind.localeCompare(b.kind) || byName(a, b),
-      ),
-      skills: keep(followed.skills).sort(byName),
-      spells: keep(followed.spells).sort(byName),
-      items: keep(pricingRows(followed.items)).sort(byName),
-      languages: keep(followed.languages).sort(byName),
-      techniques: keep(followed.techniques).sort(byName),
-      maneuvers: keep(followed.maneuvers).sort(byName),
-      styles: keep(followed.styles).sort(byName),
-      enchantments: keep(followed.enchantments).sort(byName),
-      activeEffects: keep(followed.activeEffects).sort(byName),
-      sources: keep(followed.sources).sort(byName),
-      modifiers: keep(pricingRows(followed.modifiers)).sort(byName),
-    };
+    const sorted: Record<string, Row[]> = {};
+    for (const section of LIBRARY_SECTIONS) {
+      // Live queries on the same store share Dexie's cached array, and a later
+      // run can get it again, so build a new one and never write to this one.
+      // Resolve a locally edited pricing rule against its exact definition,
+      // not the server revision it was based on.
+      const priced =
+        section === 'traits' ||
+        section === 'items' ||
+        section === 'modifiers' ||
+        section === 'races';
+      const stamp = <T extends Row>(row: T) =>
+        keep(priced && speculative.has(row.id) ? { ...row, revision: -1 } : row);
+      sorted[section] =
+        section === 'traits'
+          ? library.traits.map(stamp).sort((a, b) => a.kind.localeCompare(b.kind) || byName(a, b))
+          : (library[section] as readonly Row[]).map(stamp).sort(byName);
+    }
     commit();
-    return library;
+    return sorted as unknown as LocalLibrary;
   }, [campaignId, reuse]);
 }
 
 export function emptyLibrary(): LocalLibrary {
-  return {
-    races: [],
-    buildTemplates: [],
-    sources: [],
-    modifiers: [],
-    traits: [],
-    skills: [],
-    spells: [],
-    items: [],
-    languages: [],
-    techniques: [],
-    maneuvers: [],
-    styles: [],
-    enchantments: [],
-    activeEffects: [],
-  };
+  const library = {} as LocalLibrary;
+  for (const section of LIBRARY_SECTIONS) library[section] = [];
+  return library;
 }
-
-/** How each category is stored and patched; creation uses the shared entry schemas. */
-export const LIBRARY_CLASSES = {
-  races: { entityClass: 'campaign_library_race', update: libraryRaceUpdate },
-  buildTemplates: {
-    entityClass: 'campaign_library_build_template',
-    update: libraryBuildTemplateUpdate,
-  },
-  sources: { entityClass: 'campaign_library_source', update: librarySourceUpdate },
-  modifiers: { entityClass: 'campaign_library_modifier', update: libraryModifierUpdate },
-  traits: { entityClass: 'campaign_library_trait', update: libraryTraitUpdate },
-  skills: { entityClass: 'campaign_library_skill', update: librarySkillUpdate },
-  spells: { entityClass: 'campaign_library_spell', update: librarySpellUpdate },
-  items: { entityClass: 'campaign_library_item', update: libraryItemUpdate },
-  languages: { entityClass: 'campaign_library_language', update: libraryLanguageUpdate },
-  techniques: { entityClass: 'campaign_library_technique', update: libraryTechniqueUpdate },
-  maneuvers: { entityClass: 'campaign_library_maneuver', update: libraryManeuverUpdate },
-  styles: { entityClass: 'campaign_library_style', update: libraryStyleUpdate },
-  enchantments: { entityClass: 'campaign_library_enchantment', update: libraryEnchantmentUpdate },
-  activeEffects: {
-    entityClass: 'campaign_library_active_effect',
-    update: activeEffectDefinitionUpdate,
-  },
-} as const satisfies Record<
-  LibrarySectionKey,
-  { entityClass: LibraryEntityClass; update: { parse(value: unknown): unknown } }
->;
 
 /**
  * Rules that name an entry follow it when its key or source changes. The server
@@ -290,8 +140,9 @@ interface QueuedMove {
 function queuedMoves(graph: LibraryGraph, queued: readonly OutboxEntry[]): readonly QueuedMove[] {
   return queued.flatMap((op) => {
     if (op.command !== 'patch' || op.fieldPath !== undefined || !op.prevValue) return [];
-    const section = SECTION_BY_CLASS.get(op.entityClass);
-    const after = section && graph[section]?.find((row) => row.id === op.entityId);
+    if (!isLibraryEntityClass(op.entityClass)) return [];
+    const section = LIBRARY_SECTION_BY_CLASS[op.entityClass];
+    const after = graph[section]?.find((row) => row.id === op.entityId);
     if (!after || section === 'sources') return [];
     const before = { ...after, ...(op.prevValue as Partial<LibraryGraphEntry>) };
     return libraryEntryKey(before) === libraryEntryKey(after) ? [] : [{ section, before, after }];
@@ -315,9 +166,6 @@ function followed(
       if (found.entry.id === entry.id) Object.assign(changes, found.changes);
   return changes;
 }
-const SECTION_BY_CLASS = new Map<string, LibrarySectionKey>(
-  LIBRARY_SECTIONS.map((section) => [LIBRARY_CLASSES[section].entityClass, section]),
-);
 
 /** The entry has the same name, source and kind as another one, so it needs a different one. */
 export class LibraryEntryClash extends Error {
@@ -404,12 +252,12 @@ export async function createLibraryEntry(
   section: LibrarySectionKey,
   raw: Record<string, unknown>,
 ): Promise<string> {
-  const body = ENTRY_SCHEMAS[section].parse(raw) as Record<string, unknown>;
+  const body = LIBRARY_SCHEMAS[section].createSchema.parse(raw);
   const id = newClientId();
   const { stored, queued } = await readLocalLibrary(campaignId);
   validateEntry(section, followQueuedMoves(stored, queued), { ...body, id }, undefined);
   await enqueueCreate({
-    entityClass: LIBRARY_CLASSES[section].entityClass,
+    entityClass: LIBRARY_CLASS_BY_SECTION[section],
     entityId: id,
     campaignId,
     attemptedValue: body,
@@ -424,7 +272,8 @@ export async function updateLibraryEntry(
   id: string,
   raw: Record<string, unknown>,
 ): Promise<void> {
-  const { entityClass, update } = LIBRARY_CLASSES[section];
+  const entityClass = LIBRARY_CLASS_BY_SECTION[section];
+  const { updateSchema: update } = LIBRARY_SCHEMAS[section];
   const body = update.parse(raw) as Record<string, unknown>;
   const current = (await syncEntityTable(entityClass)?.get(id)) as LibraryGraphEntry | undefined;
   if (!current) throw new Error(`This ${sectionInfo(section).noun} no longer exists.`);
@@ -461,7 +310,8 @@ export async function patchLibraryEntries(
   section: LibrarySectionKey,
   patches: readonly { readonly id: string; readonly name: string; readonly body: object }[],
 ): Promise<void> {
-  const { entityClass, update } = LIBRARY_CLASSES[section];
+  const entityClass = LIBRARY_CLASS_BY_SECTION[section];
+  const { updateSchema: update } = LIBRARY_SCHEMAS[section];
   const batchId = patches.length > 1 ? newBatchId() : undefined;
   const db = getLocalDb();
   const table = syncEntityTable(entityClass);
@@ -515,7 +365,7 @@ export async function deleteLibraryEntries(
   for (const entry of entries) place(entry.id);
   await enqueueDeletes(
     ordered.map(({ id, name }) => ({
-      entityClass: LIBRARY_CLASSES[section].entityClass,
+      entityClass: LIBRARY_CLASS_BY_SECTION[section],
       entityId: id,
       campaignId,
       humanName: inHistory(section, name),
@@ -528,18 +378,15 @@ async function readLocalLibrary(
   campaignId: string,
 ): Promise<{ readonly stored: LibraryGraph; readonly queued: readonly OutboxEntry[] }> {
   const db = getLocalDb();
-  const [stores, queued] = await Promise.all([
+  const [sections, queued] = await Promise.all([
     Promise.all(
-      LIBRARY_STORE_NAMES.map(async (name) => {
-        const suffix = name.replace('campaignLibrary', '');
-        const key = suffix[0]?.toLowerCase() + suffix.slice(1);
-        return [key, await db.table(name).where('campaignId').equals(campaignId).toArray()];
-      }),
+      LIBRARY_SECTIONS.map(async (key) => [key, await readLibraryRows(campaignId, key)] as const),
     ),
-    db.outbox.where('status').anyOf(['pending', 'in_flight', 'transient_retry']).toArray(),
+    db.outbox
+      .where('status')
+      .anyOf(['pending', 'in_flight', 'transient_retry'])
+      .filter((op) => op.parentId === campaignId && isLibraryEntityClass(op.entityClass))
+      .toArray(),
   ]);
-  return {
-    stored: Object.fromEntries(stores) as LibraryGraph,
-    queued: queued.filter((op) => op.parentId === campaignId),
-  };
+  return { stored: Object.fromEntries(sections) as LibraryGraph, queued };
 }

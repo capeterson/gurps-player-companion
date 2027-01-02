@@ -1,6 +1,6 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 import { test } from './authenticated-fixture';
-import { selectCharacterSection } from './character-navigation';
+import { expectItemDraftActions, selectCharacterSection } from './character-navigation';
 import { ensureThemeMode } from './header-theme';
 import { attachReviewScreenshot } from './review-artifacts';
 
@@ -135,7 +135,12 @@ test('shares a bundle, redistributes loot offline and retains stock across disab
   const add = page.getByRole('dialog', { name: 'Add item' });
   await add.getByLabel('Item name').fill('Lantern oil');
   await add.getByLabel('Quantity').fill('6');
-  await inside(page, add.locator('.modal-box'));
+  for (const width of [320, 639, 640, 641, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await inside(page, add.locator('.modal-box'));
+    await expectItemDraftActions(add);
+    if (width === 320) await attachReviewScreenshot(page, testInfo, 'group-gear-add-320');
+  }
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Resume .*draft/ }).click();
   await expect(add.getByLabel('Item name')).toHaveValue('Lantern oil');

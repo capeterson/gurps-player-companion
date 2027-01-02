@@ -62,7 +62,7 @@ const pickLatin = vi.hoisted(() => ({
 }));
 
 vi.mock('./useLibraryFetcher.ts', () => ({
-  useLibraryFetcher: () => ({ fetchOptions: async () => [], isLoading: false }),
+  useLibraryFetcher: () => ({ fetchOptions: async () => [] }),
 }));
 
 vi.mock('../../../components/ui/LibraryAutocomplete.tsx', () => ({

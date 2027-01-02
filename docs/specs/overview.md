@@ -1554,9 +1554,12 @@ src/
                  campaignLibrary, invitations, notifications, notificationPreferences, sync, syncWs,
                  history, admin, adventureLog, characterSubResources, characterLoadouts, apiKeys,
                  health, encounters, characterShares (owner-managed public links and the
-                 anonymous /share/{token} page), preview — the guest-session entry). campaignLibrary.ts is now a thin factory wiring:
-                 campaignLibraryEntities.ts (per-entity-kind config: schemas,
-                 DTO/insert/update mappers, natural key) and
+                 anonymous /share/{token} page), preview — the guest-session entry).
+                 characterSubResources.ts shares the five library-linked child
+                 routes with the write helpers in services/characterChildren.ts.
+                 campaignLibrary.ts wires shared/schemas/campaignLibrary.ts
+                 (section schemas) and db/librarySections.ts (table bindings) to
+                 campaignLibraryEntities.ts (DTO/insert/update mappers, natural key) and
                  campaignLibraryText.ts (entries as printed lines, for agents),
                  campaignLibraryLines.ts (line reference),
                  campaignLibraryDescriptions.ts (agent-facing descriptions),
@@ -1584,7 +1587,8 @@ src/
                  publicCharacterPage/Parts/Styles/Markdown (server-rendered public share sheet),
                  publicCharacterInventory and publicCharacterInventoryScript (its Equipment
                  section and read-only browsing controls; the
-                 pure inventory ledger is shared/domain/inventoryLedger.ts and the Markdown
+                 pure inventory ledger is shared/domain/inventoryLedger.ts; it shares
+                 stash grouping with the sheet via shared/domain/inventoryLocations.ts. The Markdown
                  pipeline shared/markdown/markdownProcessor.ts),
                  defaultCampaignSources (new-campaign GURPS 4e source list),
                  libraryReferences (transactional source authorization for all
@@ -1636,7 +1640,8 @@ src/
       characters/SheetNavigation.tsx  Responsive desktop dock/mobile flower navigation
       characters/joinCharacterMechanics.ts, mechanicsUnavailableReason.ts and MechanicsUnavailable.tsx  Owned rule joins and named calculation blockers shared by player and GM views
       characters/sheetAnchors.ts, SheetAnchorLink.tsx and InventoryAnchorLink.tsx  Stable entry hashes and routed source/equipment links
-      characters/sections/inventory/ Inline category editors, field disclosure,
+      characters/sections/inventory/ InventoryGroup (flat types or nested locations),
+                 inline category editors, field disclosure,
                                       structured Range inputs, transactional JSON-property mutations,
                                       inventoryMoves (the one move path for the Location select,
                                       bulk Move menu and drag and drop), enchantment effects form and
@@ -1658,7 +1663,10 @@ src/
                  SkillsPanel (searchable/sortable compact table and inline
                  editor), skillTablePreferences and tablePreferences
                  (per-character device-only sort/custom order),
-                 useSortableCharacterRows (shared skill/trait table behavior),
+                 RankedEntryTable (skills and traits), PointEntryTable (languages
+                 and techniques), useSortableCharacterRows (also used by spells),
+                 SheetCreationControls, useSheetCreationDraft and creationValidation
+                 (add forms), CampaignLibraryPicker and useLibraryFetcher (local choices),
                  useAddEntityForm
                  (the add form), useEntityRowPatch (per-row field patch
                  dispatch, incl. useEntityEnumField for enum <select>s),
@@ -1727,7 +1735,8 @@ src/
                  state, flashBus, minimalViewSweep,
                  wsSubscriber — the local-first engine
     db/          dexie.ts, migrateSourcebookReferences.ts and syncEntityStore.ts — IndexedDB stores and shared
-                 sync row lookup/writes (UI source of truth),
+                 sync row lookup/writes and readLibraryRows (campaign-scoped
+                 local library reads for editors, build plans and sheet pickers),
                   plus per-character device-only solo tracker scratchpads
     components/ui/AppIcon.tsx  Shared Lucide icon names, size and stroke conventions
     components/ui/BrandMark.tsx  Shared app mark used by player/admin/error chrome

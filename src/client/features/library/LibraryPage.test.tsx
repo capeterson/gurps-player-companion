@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { campaignHouseRules } from '../../../shared/schemas/campaign.ts';
 import { getLocalDb } from '../../db/dexie.ts';
@@ -348,6 +349,28 @@ it('says where a saved entry went when the filters hide it, and shows it on requ
   ).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Show it' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Dark Sight' })).toHaveFocus());
+});
+
+it('opens the entry clicked while the search is still being written to the URL', async () => {
+  await seed();
+  openLibrary();
+  const search = await screen.findByRole('searchbox');
+  const entry = await screen.findByRole('button', { name: 'Night Vision' });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    act(() => {
+      fireEvent.click(entry);
+      // The router has the new URL, but React has not rendered it yet.
+      flushSync(() => type(search, 'night'));
+      vi.advanceTimersByTime(300);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+  await waitFor(() =>
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent(`open=${NIGHT}`),
+  );
+  expect(screen.getByLabelText('Current URL')).toHaveTextContent('q=night');
 });
 
 it('duplicates an entry with its own name and key, leaving the original alone', async () => {

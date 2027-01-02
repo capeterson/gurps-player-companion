@@ -189,8 +189,14 @@ describe('Inventory loadouts', () => {
       parentId: null,
       worn: true,
     });
-    await waitFor(() => expect(menuButton()).toHaveTextContent('Archery ▾'));
-    expect(within(menuButton()).getByText('Archery')).toHaveClass('font-semibold', 'text-primary');
+    // The name and the inventory that matches it arrive from separate live reads.
+    await waitFor(() =>
+      expect(within(menuButton()).getByText('Archery')).toHaveClass(
+        'font-semibold',
+        'text-primary',
+      ),
+    );
+    expect(menuButton()).toHaveTextContent('Archery ▾');
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
     expect(

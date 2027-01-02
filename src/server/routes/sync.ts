@@ -28,6 +28,7 @@ import {
   type SyncCursorChange,
   type SyncCursorRequest,
   type SyncCursorResponse,
+  isLibraryEntityClass,
   syncCursorRequest,
   syncCursorResponse,
   syncOperationsRequest,
@@ -52,7 +53,7 @@ import {
   entityTombstones,
 } from '../db/schema.ts';
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
-import { CHARACTER_CHILD_TABLES } from '../services/characterChildren.ts';
+import { CHARACTER_CHILD_TABLES, isCharacterChildClass } from '../services/characterChildren.ts';
 import { withLibraryMechanics } from '../services/libraryMechanics.ts';
 import { projectManeuverRows } from '../services/maneuverProjection.ts';
 import { sharedGearRowOut } from '../services/sharedGear.ts';
@@ -604,6 +605,25 @@ async function fetchClassUpserts(
     characterAccess,
     accessibleCampaignIds,
   } = args;
+  if (isLibraryEntityClass(entityClass)) {
+    return fetchLibraryClass(db, entityClass, sinceRevision, limit, accessibleCampaignIds, userId);
+  }
+  if (isCharacterChildClass(entityClass)) {
+    const table = CHARACTER_CHILD_TABLES[entityClass];
+    const changes = await fetchChildClass(db, {
+      entityClass,
+      table,
+      idCol: table.id,
+      revisionCol: table.revision,
+      characterIdCol: table.characterId,
+      accessibleCharacterIds: fullAccessCharacterIds,
+      sinceRevision,
+      limit,
+    });
+    return entityClass === 'character_trait' || entityClass === 'character_skill'
+      ? withLibraryMechanics(changes, accessibleCampaignIds)
+      : changes;
+  }
   switch (entityClass) {
     case 'character': {
       const rows = await db
@@ -640,29 +660,6 @@ async function fetchClassUpserts(
         );
       });
     }
-    case 'character_trait':
-    case 'character_skill':
-    case 'character_spell':
-    case 'character_language':
-    case 'character_technique':
-    case 'character_inventory':
-    case 'character_loadout': {
-      const table = CHARACTER_CHILD_TABLES[entityClass];
-      const changes = await fetchChildClass(db, {
-        entityClass,
-        table,
-        idCol: table.id,
-        revisionCol: table.revision,
-        characterIdCol: table.characterId,
-        accessibleCharacterIds: fullAccessCharacterIds,
-        sinceRevision,
-        limit,
-      });
-      // Trait and skill rows carry their library mechanics declarations.
-      return entityClass === 'character_trait' || entityClass === 'character_skill'
-        ? await withLibraryMechanics(changes, accessibleCampaignIds)
-        : changes;
-    }
     case 'character_combat': {
       if (fullAccessCharacterIds.length === 0) return [];
       // Combat is 1:1; cursors and tombstones key on the parent character.
@@ -683,10 +680,8 @@ async function fetchClassUpserts(
       );
     }
     case 'campaign': {
-      // Campaigns sync READ-ONLY: the client needs them locally so the
-      // minimal-view sweep can evaluate `shareCharacterSheets` and so
-      // campaign names resolve offline.  Mutations still go through the
-      // REST routes; there is no /sync/operations dispatcher for them.
+      // Campaign access drives the minimal-view sweep and offline names.
+      // Only cover changes are writable through sync.
       if (accessibleCampaignIds.length === 0) return [];
       const rows = await db
         .select({ campaign: campaigns, viewerRole: campaignMemberships.role })
@@ -738,28 +733,6 @@ async function fetchClassUpserts(
         }),
       );
     }
-    case 'campaign_library_trait':
-    case 'campaign_library_skill':
-    case 'campaign_library_spell':
-    case 'campaign_library_item':
-    case 'campaign_library_language':
-    case 'campaign_library_technique':
-    case 'campaign_library_style':
-    case 'campaign_library_enchantment':
-    case 'campaign_library_race':
-    case 'campaign_library_maneuver':
-    case 'campaign_library_build_template':
-    case 'campaign_library_active_effect':
-    case 'campaign_library_source':
-    case 'campaign_library_modifier':
-      return await fetchLibraryClass(
-        db,
-        entityClass,
-        sinceRevision,
-        limit,
-        accessibleCampaignIds,
-        userId,
-      );
     case 'campaign_shared_item': {
       // Group gear is campaign data every member reads, like the library; it
       // is not character sheet data, so the share gate does not apply.

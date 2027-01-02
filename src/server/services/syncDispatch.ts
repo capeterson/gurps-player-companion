@@ -20,7 +20,7 @@ import { prepareRace } from './races.ts';
  * of the batch.
  *
  * Field-level patches are validated against per-entity-class
- * `WRITABLE_FIELDS` whitelists.  We carve per-field Zod parsers from
+ * `FIELD_VALIDATORS` schemas. We read per-field Zod parsers from
  * the existing `xxxUpdate.shape[field]` definitions in
  * `src/shared/schemas/*.ts` so the sync path enforces the exact same
  * constraints as the legacy CRUD routes.
@@ -51,6 +51,8 @@ import { skillUpdate } from '../../shared/schemas/skill.ts';
 import { spellUpdate } from '../../shared/schemas/spell.ts';
 import {
   type EntityClass,
+  FIELD_PATCH_CLASSES,
+  type FieldPatchClass,
   LIBRARY_ENTITY_CLASSES,
   type LibraryEntityClass,
   type OperationEnvelope,
@@ -149,45 +151,7 @@ const FIELD_VALIDATORS = {
   character_combat: combatStateUpdate,
   character_loadout: loadoutUpdate,
   campaign_shared_item: sharedGearUpdate,
-} as const;
-
-type WritableEntityClass = keyof typeof FIELD_VALIDATORS;
-
-const WRITABLE_FOR_PATCH: Record<EntityClass, readonly string[] | null> = {
-  character: Object.keys(characterSyncPatch.shape) as readonly string[],
-  character_trait: Object.keys(traitUpdate.shape) as readonly string[],
-  character_skill: Object.keys(skillUpdate.shape) as readonly string[],
-  character_spell: Object.keys(spellUpdate.shape) as readonly string[],
-  character_language: Object.keys(languageUpdate.shape) as readonly string[],
-  character_technique: Object.keys(techniqueUpdate.shape) as readonly string[],
-  character_inventory: Object.keys(inventoryItemUpdate.shape) as readonly string[],
-  character_combat: Object.keys(combatStateUpdate.shape) as readonly string[],
-  character_loadout: Object.keys(loadoutUpdate.shape) as readonly string[],
-  // A command, not a row: create only, dispatched by dispatchBuildApplication.
-  character_build_application: null,
-  // Only the campaign cover is outbox-backed; other settings remain REST-only.
-  campaign: ['coverAssetId'],
-  campaign_membership: null,
-  // Library classes accept whole-entry patches only (AGENTS.md S13); their
-  // body is validated by the entity's REST update schema in dispatchLibrary.
-  campaign_library_trait: null,
-  campaign_library_skill: null,
-  campaign_library_spell: null,
-  campaign_library_item: null,
-  campaign_library_language: null,
-  campaign_library_technique: null,
-  campaign_library_style: null,
-  campaign_library_enchantment: null,
-  campaign_library_race: null,
-  campaign_library_maneuver: null,
-  campaign_library_build_template: null,
-  campaign_library_active_effect: null,
-  campaign_library_source: null,
-  campaign_library_modifier: null,
-  // Field patches; the `take` transfer is dispatched before this whitelist.
-  campaign_shared_item: Object.keys(sharedGearUpdate.shape) as readonly string[],
-  adventure_log: null,
-};
+} as const satisfies Record<FieldPatchClass, z.ZodObject>;
 
 const NUMERIC_INVENTORY_FIELDS = new Set(['weightLbs', 'cost', 'hideawayCapacityLbs']);
 
@@ -238,32 +202,9 @@ function loadChildParentAccess(
 
 /** Entity classes that have a write dispatcher below. */
 const DISPATCHABLE_CLASSES = new Set<EntityClass>([
-  'character',
-  'campaign',
-  'character_trait',
-  'character_skill',
-  'character_spell',
-  'character_language',
-  'character_technique',
-  'character_inventory',
-  'character_combat',
-  'character_loadout',
+  ...FIELD_PATCH_CLASSES,
+  ...LIBRARY_ENTITY_CLASSES,
   'character_build_application',
-  'campaign_library_trait',
-  'campaign_library_skill',
-  'campaign_library_spell',
-  'campaign_library_item',
-  'campaign_library_language',
-  'campaign_library_technique',
-  'campaign_library_style',
-  'campaign_library_enchantment',
-  'campaign_library_race',
-  'campaign_library_maneuver',
-  'campaign_library_build_template',
-  'campaign_library_active_effect',
-  'campaign_library_source',
-  'campaign_library_modifier',
-  'campaign_shared_item',
 ]);
 
 /**
@@ -738,6 +679,7 @@ async function dispatchOperationInner(
   op: OperationEnvelope,
   tx: AuditTx,
 ): Promise<OperationOutcome> {
+  if (isLibraryEntityClass(op.entityClass)) return dispatchLibrary(ctx, op, op.entityClass, tx);
   switch (op.entityClass) {
     case 'campaign':
       await requireCampaignOwner(op.entityId, ctx.userId);
@@ -774,21 +716,6 @@ async function dispatchOperationInner(
       return dispatchBuildApplication(ctx, op);
     case 'campaign_shared_item':
       return dispatchSharedGear(ctx, op, tx);
-    case 'campaign_library_trait':
-    case 'campaign_library_skill':
-    case 'campaign_library_spell':
-    case 'campaign_library_item':
-    case 'campaign_library_language':
-    case 'campaign_library_technique':
-    case 'campaign_library_style':
-    case 'campaign_library_enchantment':
-    case 'campaign_library_race':
-    case 'campaign_library_maneuver':
-    case 'campaign_library_build_template':
-    case 'campaign_library_active_effect':
-    case 'campaign_library_source':
-    case 'campaign_library_modifier':
-      return dispatchLibrary(ctx, op, op.entityClass, tx);
     default:
       return {
         clientOpId: op.clientOpId,
@@ -1465,7 +1392,7 @@ async function dispatchCombat(
 interface PatchEntityArgs {
   readonly op: OperationEnvelope;
   readonly userId: string;
-  readonly entityClass: WritableEntityClass;
+  readonly entityClass: FieldPatchClass;
   readonly tx: AuditTx;
   // biome-ignore lint/suspicious/noExplicitAny: drizzle table object
   readonly table: any;
@@ -1482,77 +1409,42 @@ interface PatchEntityArgs {
 async function patchEntity(args: PatchEntityArgs): Promise<OperationOutcome> {
   const { op, entityClass, tx, table, childWhere, valueTransform, extraValidate } = args;
   const latestEntityOut = args.latestEntityOut ?? ((row: unknown) => row);
-  const writableFields = WRITABLE_FOR_PATCH[entityClass];
-  if (!writableFields) {
-    return { clientOpId: op.clientOpId, status: 'rejected', reason: 'entity class not writable' };
-  }
-
-  const fieldPath = op.fieldPath;
-  if (!fieldPath) {
-    // Whole-body patch: validate against the partial schema and apply
-    // every present field.  Used for create-style upserts (combat) and
-    // for legacy clients that don't bother with per-field paths.
-    //
-    // Deliberately NOT built with `buildPatchSet`: `valueTransform` is
-    // async and per-field (e.g. the character dispatcher re-validates a
-    // patched `campaignId` against the actor's membership before it's
-    // allowed through), which `buildPatchSet`'s synchronous
-    // value-copy-or-stringify shape can't express.
-    const validator = FIELD_VALIDATORS[entityClass];
-    const body = validator.parse(op.attemptedValue);
-    const updates: Record<string, unknown> = { updatedAt: new Date() };
-    for (const [k, v] of Object.entries(body)) {
-      if (v === undefined) continue;
-      // Whole-body patches are not exempt from cross-field/entity
-      // validation.  In particular, inventory parent changes need the same
-      // ownership and cycle checks as field-path patches.
-      if (extraValidate) await extraValidate(k, v);
-      const transformed = valueTransform ? await valueTransform(k, v) : v;
-      updates[k] = transformed;
-    }
-    // Lock the target row on the same transaction used for the update.
-    // A pooled read followed by an unqualified UPDATE lets two devices
-    // both accept the same base revision and silently overwrite each other.
-    const [current] = await tx.select().from(table).where(childWhere()).for('update');
-    if (!current) return { clientOpId: op.clientOpId, status: 'unauthorized', reason: 'not found' };
-    if (current && op.baseRevision !== undefined && Number(current.revision) > op.baseRevision) {
+  const validator = FIELD_VALIDATORS[entityClass];
+  const { fieldPath } = op;
+  const updates: Record<string, unknown> = {};
+  if (fieldPath) {
+    // Only own shape keys are writable. Inherited names such as `constructor`
+    // are not fields, even when they resolve on the shape object.
+    const shape: Record<string, z.ZodTypeAny> = validator.shape;
+    const field = Object.hasOwn(shape, fieldPath) ? shape[fieldPath] : undefined;
+    if (!field) {
       return {
         clientOpId: op.clientOpId,
-        status: 'stale_base',
-        reason: 'newer server revision',
-        latestEntity: latestEntityOut(current),
+        status: 'rejected',
+        reason: `field "${fieldPath}" not writable on ${entityClass}`,
       };
     }
-    await args.prepareUpdates?.(updates);
-    const result = await tx.update(table).set(updates).where(childWhere()).returning();
-    const updated = result[0];
-    if (!updated) return { clientOpId: op.clientOpId, status: 'unauthorized', reason: 'not found' };
-    return appliedOutcome(op, Number(updated.revision));
+    const value = field.parse(op.attemptedValue);
+    if (extraValidate) await extraValidate(fieldPath, value);
+    updates[fieldPath] = value;
+  } else {
+    // Whole-body validation and transforms precede the lock, including
+    // membership and inventory containment checks for each supplied field.
+    const body = validator.parse(op.attemptedValue);
+    updates.updatedAt = new Date();
+    for (const [key, value] of Object.entries(body)) {
+      if (value === undefined) continue;
+      if (extraValidate) await extraValidate(key, value);
+      updates[key] = valueTransform ? await valueTransform(key, value) : value;
+    }
   }
 
-  if (!writableFields.includes(fieldPath)) {
-    return {
-      clientOpId: op.clientOpId,
-      status: 'rejected',
-      reason: `field "${fieldPath}" not writable on ${entityClass}`,
-    };
-  }
-
-  const validator = FIELD_VALIDATORS[entityClass];
-  const fieldShape = (validator.shape as Record<string, z.ZodTypeAny>)[fieldPath];
-  if (!fieldShape) {
-    return {
-      clientOpId: op.clientOpId,
-      status: 'rejected',
-      reason: `no validator for field ${fieldPath}`,
-    };
-  }
-  const parsed = fieldShape.parse(op.attemptedValue);
-  if (extraValidate) await extraValidate(fieldPath, parsed);
-
-  const [current] = await tx.select().from(table).where(childWhere()).for('update');
+  // Both patch shapes lock and write the same parent-scoped row. A pooled
+  // read outside this transaction would let two devices accept the same base.
+  const where = childWhere();
+  const [current] = await tx.select().from(table).where(where).for('update');
   if (!current) return { clientOpId: op.clientOpId, status: 'unauthorized', reason: 'not found' };
-  if (current && op.baseRevision !== undefined && Number(current.revision) > op.baseRevision) {
+  if (op.baseRevision !== undefined && Number(current.revision) > op.baseRevision) {
     return {
       clientOpId: op.clientOpId,
       status: 'stale_base',
@@ -1560,14 +1452,13 @@ async function patchEntity(args: PatchEntityArgs): Promise<OperationOutcome> {
       latestEntity: latestEntityOut(current),
     };
   }
-
-  const transformed = valueTransform ? await valueTransform(fieldPath, parsed) : parsed;
-  const updates: Record<string, unknown> = {
-    [fieldPath]: transformed,
-    updatedAt: new Date(),
-  };
+  // Single-field transforms only run for an accepted revision.
+  if (fieldPath) {
+    if (valueTransform) updates[fieldPath] = await valueTransform(fieldPath, updates[fieldPath]);
+    updates.updatedAt = new Date();
+  }
   await args.prepareUpdates?.(updates);
-  const result = await tx.update(table).set(updates).where(childWhere()).returning();
+  const result = await tx.update(table).set(updates).where(where).returning();
   const updated = result[0];
   if (!updated) return { clientOpId: op.clientOpId, status: 'unauthorized', reason: 'not found' };
   return appliedOutcome(op, Number(updated.revision));

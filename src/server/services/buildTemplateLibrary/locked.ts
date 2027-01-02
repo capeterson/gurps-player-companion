@@ -11,8 +11,10 @@ import type { LibraryBuildTemplateOut } from '../../../shared/schemas/buildTempl
 import { requireCampaignMember } from '../../auth/permissions.ts';
 import type { AuditTx } from '../../db/auditContext.ts';
 import { campaigns } from '../../db/schema.ts';
-import { selectLibrarySection } from '../../routes/campaignLibraryCrud.ts';
+import { selectVisibleLibrarySection } from '../../routes/campaignLibraryCrud.ts';
 import {
+  type LibraryEntityConfig,
+  type LibraryTable,
   itemEntity,
   languageEntity,
   modifierEntity,
@@ -44,30 +46,26 @@ export async function lockBuildLibrary(
     .for('share');
   const { campaign } = await requireCampaignMember(campaignId, userId, tx);
   const isOwner = campaign.ownerId === userId;
-  const visible = <T extends { restricted?: boolean }>(rows: T[]): T[] =>
-    isOwner ? rows : rows.filter((row) => !row.restricted);
+  async function visible<TTable extends LibraryTable, TCreate, TUpdate, TOut>(
+    section: LibraryEntityConfig<TTable, TCreate, TUpdate, TOut>,
+  ) {
+    const rows = await selectVisibleLibrarySection(tx, section, campaignId, isOwner);
+    return rows.map(section.toOut);
+  }
   // One transaction is one connection: keep the reads sequential.
-  const template = visible(await selectLibrarySection(tx, buildTemplateEntity, campaignId)).find(
-    (row) => row.id === templateId,
-  );
-  const sources = await selectLibrarySection(tx, sourceEntity, campaignId);
-  const modifiers = await selectLibrarySection(tx, modifierEntity, campaignId);
-  const traits = await selectLibrarySection(tx, traitEntity, campaignId);
-  const skills = await selectLibrarySection(tx, skillEntity, campaignId);
-  const spells = await selectLibrarySection(tx, spellEntity, campaignId);
-  const languages = await selectLibrarySection(tx, languageEntity, campaignId);
-  const items = await selectLibrarySection(tx, itemEntity, campaignId);
+  const templates = await selectVisibleLibrarySection(tx, buildTemplateEntity, campaignId, isOwner);
+  const template = templates.find((row) => row.id === templateId);
   return {
     template: template ? buildTemplateEntity.toOut(template) : null,
     isOwner,
     catalog: {
-      sources: sources.map(sourceEntity.toOut),
-      modifiers: visible(modifiers).map(modifierEntity.toOut),
-      traits: visible(traits).map(traitEntity.toOut),
-      skills: visible(skills).map(skillEntity.toOut),
-      spells: visible(spells).map(spellEntity.toOut),
-      languages: visible(languages).map(languageEntity.toOut),
-      items: visible(items).map(itemEntity.toOut),
+      sources: await visible(sourceEntity),
+      modifiers: await visible(modifierEntity),
+      traits: await visible(traitEntity),
+      skills: await visible(skillEntity),
+      spells: await visible(spellEntity),
+      languages: await visible(languageEntity),
+      items: await visible(itemEntity),
     },
   };
 }

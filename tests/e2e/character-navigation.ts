@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
 
 export const CHARACTER_SECTIONS = [
   'Overview',
@@ -74,4 +74,22 @@ export async function openAddItem(page: Page) {
   }
   await expect(dialog).toBeVisible();
   return dialog;
+}
+
+/** Inventory and group gear use the same add-item actions, even on a narrow phone. */
+export async function expectItemDraftActions(dialog: Locator) {
+  const status = dialog.getByText('Unsaved changes', { exact: true });
+  await expect(status).toBeVisible();
+  await expect(status).toBeInViewport({ ratio: 1 });
+  const lines = await status.evaluate((node) => {
+    const text = document.createRange();
+    text.selectNodeContents(node);
+    return text.getClientRects().length;
+  });
+  expect(lines, 'Unsaved changes should fit on a single line').toBe(1);
+  for (const name of ['Discard draft', 'Close', 'Add']) {
+    const button = dialog.getByRole('button', { name, exact: true });
+    await expect(button).toBeVisible();
+    await expect(button).toBeInViewport({ ratio: 1 });
+  }
 }

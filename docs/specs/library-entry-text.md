@@ -135,7 +135,8 @@ stored as `notes`; every other category uses `description`. `UNPRINTED_FIELDS`
 
 | Path | Contents |
 |---|---|
-| `sections.ts` | `ENTRY_LINES`, each category's lines in printing order, and `ENTRY_SCHEMAS`, its create schema. |
+| `sections.ts` | `ENTRY_LINES`, each category's lines in printing order. |
+| `src/shared/schemas/campaignLibrary.ts` | `LIBRARY_SCHEMAS`, including the create schema used to validate each printed entry. |
 | `common.ts` | Source, edition, access and tag lines, and small helpers. |
 | `exactLine.ts`, `notes.ts`, `words.ts` | Print-only-what-reads-back wrapper, prose and choice lines, trailing notes, lists and quotes. |
 | `traits.ts`, `traitOptions.ts`, `modifiers.ts`, `modifierCost.ts` | Trait type and cost, variants, enhancements and limitations. |
@@ -233,8 +234,9 @@ editor's behavior.
    `campaignLibraryLines.ts`, and update the
    [authoring skill](../../skills/gpc-library-authoring/SKILL.md) references.
 
-A new category also needs entries in `sections.ts`, `librarySections.ts` and
-`LibraryLineReference.tsx`.
+A new category also needs its schemas in `LIBRARY_SCHEMAS`, its class in
+`LIBRARY_CLASS_BY_SECTION`, the server table and local store bindings, and
+entries in `sections.ts`, the client `librarySections.ts` and `LibraryLineReference.tsx`.
 
 `marks.test.ts` fails when a line declares neither clauses nor a reason, or when an
 example's marks disagree with its reader. `entryText.test.ts` fails when a field has no owner or two, when an example is not

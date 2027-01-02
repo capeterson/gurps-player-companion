@@ -1,11 +1,16 @@
 import { useState } from 'react';
+import {
+  type InventoryLocationGroup,
+  NO_STASH_LOCATION_LABEL,
+} from '../../../../../shared/domain/inventoryLocations.ts';
 import { CATEGORY_LABELS, type ItemCategory } from '../../../../../shared/domain/itemCategories.ts';
 import type { InventoryItemOut } from '../../../../../shared/schemas/inventory.ts';
 import { AppIcon } from '../../../../components/ui/AppIcon.tsx';
 import { useTableFiltersActive, useTableRowMatches } from '../../../../components/ui/Table.tsx';
 import { CATEGORY_ICONS, InventoryRow, type InventoryRowProps } from '../InventoryRow.tsx';
 import { readTypeGroupExpanded, writeTypeGroupExpanded } from '../inventoryContainerState.ts';
-import { type InventoryTypeGroup as Group, inventoryFilterValues } from '../inventoryTree.ts';
+import type { InventoryList } from '../inventoryTablePreferences.ts';
+import { type InventoryTypeGroup, flattenDFS, inventoryFilterValues } from '../inventoryTree.ts';
 
 const ICON_BY_LABEL = new Map(
   (Object.keys(CATEGORY_LABELS) as ItemCategory[]).map((category) => [
@@ -14,14 +19,8 @@ const ICON_BY_LABEL = new Map(
   ]),
 );
 
-/**
- * One folding type section. It is a presentation over the list, never a
- * container: it is not a drop target, and moving or editing an item never
- * refers to it. Like a container, it folds, remembers that choice on this
- * device, opens while filtering or revealing a linked item, and collapsing
- * it deselects the items inside.
- */
-export function InventoryTypeGroup({
+/** Presentation only: a flat type section or a stash with its full container tree. */
+export function InventoryGroup({
   characterId,
   list,
   group,
@@ -32,24 +31,31 @@ export function InventoryTypeGroup({
   rowProps,
 }: {
   characterId: string;
-  list: string;
-  group: Group;
+  list: InventoryList;
+  group: InventoryTypeGroup | InventoryLocationGroup<InventoryItemOut>;
   byId: ReadonlyMap<string, InventoryItemOut>;
   revealItemId: string | null;
   forceOpen: boolean;
   onCollapse: (itemIds: ReadonlySet<string>) => void;
   rowProps: Omit<InventoryRowProps, 'item' | 'depth' | 'flat' | 'containerName'>;
 }) {
-  const [open, setOpen] = useState(() => readTypeGroupExpanded(characterId, list, group.type));
+  const flat = 'type' in group;
+  const label = flat ? group.type : (group.location ?? NO_STASH_LOCATION_LABEL);
+  const foldKey = flat ? group.type : `location:${group.key}`;
+  const [open, setOpen] = useState(() => readTypeGroupExpanded(characterId, list, foldKey));
   const columnFiltersActive = useTableFiltersActive();
   const matchesRow = useTableRowMatches();
   const forced = forceOpen || columnFiltersActive;
-  const revealed = group.items.some((item) => item.id === revealItemId);
-  const expanded = forced || revealed || open;
-  const visibleCount = group.items.filter((item) =>
-    matchesRow(inventoryFilterValues(item, Boolean(rowProps.inStashed), rowProps.costTotals)),
-  ).length;
-  const icon = ICON_BY_LABEL.get(group.type);
+  const items = flat ? group.items : flattenDFS(group.items, rowProps.byParent);
+  let expanded = forced || open;
+  let visibleCount = 0;
+  for (const item of items) {
+    if (item.id === revealItemId) expanded = true;
+    if (matchesRow(inventoryFilterValues(item, list === 'stashed', rowProps.costTotals))) {
+      visibleCount++;
+    }
+  }
+  const icon = flat ? ICON_BY_LABEL.get(group.type) : undefined;
   const countLabel = `${visibleCount} ${visibleCount === 1 ? 'item' : 'items'}`;
   return (
     <tbody className="inventory-type-group" hidden={visibleCount === 0}>
@@ -65,19 +71,29 @@ export function InventoryTypeGroup({
                 type="button"
                 className="inventory-slot inventory-expand btn btn-ghost btn-xs text-base-content/60"
                 aria-expanded={expanded}
-                aria-label={`${expanded ? 'Collapse' : 'Expand'} ${group.type}`}
+                aria-label={`${expanded ? 'Collapse' : 'Expand'} ${label}`}
                 onClick={() => {
                   const next = !expanded;
                   setOpen(next);
-                  writeTypeGroupExpanded(characterId, list, group.type, next);
-                  if (!next) onCollapse(new Set(group.items.map((item) => item.id)));
+                  writeTypeGroupExpanded(characterId, list, foldKey, next);
+                  if (!next) {
+                    const hiddenIds = new Set<string>();
+                    for (const item of items) hiddenIds.add(item.id);
+                    onCollapse(hiddenIds);
+                  }
                 }}
               >
                 <AppIcon name={expanded ? 'chevronDown' : 'chevronRight'} size={15} />
               </button>
             )}
             {icon && <AppIcon name={icon} size={16} className="text-base-content/65" />}
-            <span className="font-display text-base">{group.type}</span>
+            <span
+              className={
+                flat ? 'font-display text-base' : 'font-display text-base break-words min-w-0'
+              }
+            >
+              {label}
+            </span>
             {!expanded && (
               <span className="badge badge-sm badge-ghost" aria-label={countLabel}>
                 {countLabel}
@@ -92,9 +108,10 @@ export function InventoryTypeGroup({
           {...rowProps}
           item={item}
           depth={0}
-          flat
           ancestorHidden={!expanded}
-          containerName={item.parentId ? (byId.get(item.parentId)?.name ?? null) : null}
+          flat={flat}
+          hideStashLocation={!flat}
+          containerName={flat && item.parentId ? (byId.get(item.parentId)?.name ?? null) : null}
         />
       ))}
     </tbody>

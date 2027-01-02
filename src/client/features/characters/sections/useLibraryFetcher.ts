@@ -5,25 +5,10 @@ import {
   canonicalLibraryKey,
   preferredLibraryEditions,
 } from '../../../../shared/domain/libraryIdentity.ts';
-import type { ActiveEffectDefinitionOut } from '../../../../shared/schemas/activeEffects.ts';
-import type {
-  LibraryEnchantmentOut,
-  LibraryItemOut,
-  LibraryLanguageOut,
-  LibrarySkillOut,
-  LibrarySpellOut,
-  LibraryTechniqueOut,
-  LibraryTraitOut,
-} from '../../../../shared/schemas/campaignLibrary.ts';
-import type { LibraryManeuverOut } from '../../../../shared/schemas/maneuver.ts';
-import type { LibraryRaceOut } from '../../../../shared/schemas/race.ts';
-import type { LibraryEntityClass } from '../../../../shared/schemas/sync.ts';
 import { labelLibraryOptionEdition } from '../../../components/ui/LibraryAutocomplete.tsx';
-import type { LocalLibraryItem, LocalLibrarySource } from '../../../db/dexie.ts';
-import { getLocalDb } from '../../../db/dexie.ts';
-import { syncEntityTable } from '../../../db/syncEntityStore.ts';
+import { type LocalLibraryEntry, type LocalLibrarySource, getLocalDb } from '../../../db/dexie.ts';
+import { readLibraryRows } from '../../../db/syncEntityStore.ts';
 import { readActiveUser } from '../../../sync/activeUser.ts';
-import { normalizeLibraryItemRow } from '../../library/useLocalLibrary.ts';
 
 /**
  * `fetchOptions(query)` for `<LibraryAutocomplete>`, reading the campaign's
@@ -53,17 +38,7 @@ type Kind =
   | 'enchantments'
   | 'activeEffects';
 
-type LibraryEntry =
-  | LibraryRaceOut
-  | LibraryTraitOut
-  | LibrarySkillOut
-  | LibrarySpellOut
-  | LibraryItemOut
-  | LibraryLanguageOut
-  | LibraryTechniqueOut
-  | LibraryManeuverOut
-  | LibraryEnchantmentOut
-  | ActiveEffectDefinitionOut;
+type LibraryEntry = LocalLibraryEntry<Kind>;
 
 /** Publication title, plus its edition when the title does not already name it. */
 function publicationLabel(source: LocalLibrarySource | undefined): string {
@@ -100,58 +75,19 @@ function labelEditions(
   }
 }
 
-const ENTITY_CLASS: Record<Kind, LibraryEntityClass> = {
-  traits: 'campaign_library_trait',
-  skills: 'campaign_library_skill',
-  spells: 'campaign_library_spell',
-  items: 'campaign_library_item',
-  languages: 'campaign_library_language',
-  techniques: 'campaign_library_technique',
-  maneuvers: 'campaign_library_maneuver',
-  enchantments: 'campaign_library_enchantment',
-  activeEffects: 'campaign_library_active_effect',
-  races: 'campaign_library_race',
-};
-
-export function useLibraryFetcher<T extends LibraryEntry>(
-  kind: Kind,
-  campaignId: string | null,
-): {
-  fetchOptions: (query: string) => Promise<T[]>;
-  isLoading: boolean;
-  allSources: boolean;
-  setAllSources: (value: boolean) => void;
-} {
+export function useLibraryFetcher<K extends Kind>(kind: K, campaignId: string | null) {
   const [allSources, setAllSources] = useState(false);
   const fetchOptions = useCallback(
-    async (q: string): Promise<T[]> => {
+    async (q: string): Promise<LocalLibraryEntry<K>[]> => {
       if (!campaignId) return [];
-      if (
-        kind === 'activeEffects' &&
-        (await getLocalDb().campaigns.get(campaignId))?.experimentalActiveEffects !== true
-      )
-        return [];
-      const table = syncEntityTable(ENTITY_CLASS[kind]);
-      // The caller's `T` is one of the union members; the kind arg
-      // discriminates which store we read. TS can't narrow through that
-      // mapping, so this cast is necessary at the boundary.
-      const all = ((await table?.where('campaignId').equals(campaignId).toArray()) ??
-        []) as unknown as T[];
-      const sources = await getLocalDb()
-        .campaignLibrarySources.where('campaignId')
-        .equals(campaignId)
-        .toArray();
-      const normalized =
-        kind === 'items'
-          ? all.map(
-              (row) => normalizeLibraryItemRow(row as unknown as LocalLibraryItem) as unknown as T,
-            )
-          : all;
       const campaign = await getLocalDb().campaigns.get(campaignId);
+      if (kind === 'activeEffects' && campaign?.experimentalActiveEffects !== true) return [];
+      const [rows, sources] = await Promise.all([
+        readLibraryRows(campaignId, kind),
+        readLibraryRows(campaignId, 'sources'),
+      ]);
       const owner = campaign?.ownerId === readActiveUser();
-      const available = normalized.filter(
-        owner ? canAdoptLibraryEntry : canPlayerSelectLibraryEntry,
-      );
+      const available = rows.filter(owner ? canAdoptLibraryEntry : canPlayerSelectLibraryEntry);
       const list = allSources ? available : preferredLibraryEditions(available, sources);
       if (q.length === 0) {
         const first = [...list].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 20);
@@ -181,5 +117,5 @@ export function useLibraryFetcher<T extends LibraryEntry>(
     [kind, campaignId, allSources],
   );
 
-  return { fetchOptions, isLoading: false, allSources, setAllSources };
+  return { fetchOptions, allSources, setAllSources };
 }

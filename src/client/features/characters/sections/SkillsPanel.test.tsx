@@ -58,7 +58,7 @@ const picks = vi.hoisted(() =>
   })),
 );
 vi.mock('./useLibraryFetcher.ts', () => ({
-  useLibraryFetcher: () => ({ fetchOptions: async () => [], isLoading: false }),
+  useLibraryFetcher: () => ({ fetchOptions: async () => [] }),
 }));
 vi.mock('../../../components/ui/LibraryAutocomplete.tsx', () => ({
   LibraryAutocomplete: ({
@@ -517,6 +517,28 @@ describe('SkillsPanel', () => {
     expect(pointsHeading).toHaveAttribute('aria-sort', 'ascending');
     fireEvent.click(screen.getByRole('button', { name: 'Sort by Points' }));
     expect(pointsHeading).toHaveAttribute('aria-sort', 'descending');
+  });
+
+  it('keeps saved tie order, skips removed skills and appends unsorted new ties in sheet order', () => {
+    localStorage.setItem(
+      'gurps:skillTable:char-1',
+      JSON.stringify({ sort: 'custom', descending: false, order: ['z', 'removed', 'a'] }),
+    );
+    renderPanel(
+      makeCharacter([
+        makeSkill({ id: 'a', name: 'Acrobatics' }),
+        makeSkill({ id: 'c', name: 'Climbing' }),
+        makeSkill({ id: 'z', name: 'Zephyr' }),
+        makeSkill({ id: 'b', name: 'Bow' }),
+      ]),
+    );
+    const names = () =>
+      screen.getAllByText(/^(Zephyr|Acrobatics|Climbing|Bow)$/).map((cell) => cell.textContent);
+    expect(names()).toEqual(['Zephyr', 'Acrobatics', 'Climbing', 'Bow']);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Points' }));
+    expect(names()).toEqual(['Zephyr', 'Acrobatics', 'Climbing', 'Bow']);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Skill' }));
+    expect(names()).toEqual(['Acrobatics', 'Bow', 'Climbing', 'Zephyr']);
   });
 
   it('filters by details without exposing a second browsing column', () => {

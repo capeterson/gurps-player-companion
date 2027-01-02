@@ -62,6 +62,7 @@ import type {
   LibraryEnchantmentOut,
   LibraryItemOut,
   LibraryLanguageOut,
+  LibrarySectionKey,
   LibrarySkillOut,
   LibrarySpellOut,
   LibraryStyleOut,
@@ -78,8 +79,11 @@ import type { LibraryMechanics } from '../../shared/schemas/libraryMechanics.ts'
 import type { LibraryManeuverOut, ManeuverSelection } from '../../shared/schemas/maneuver.ts';
 import {
   type EntityClass,
+  LIBRARY_SECTION_BY_CLASS,
+  type LibraryEntityClass,
   type OperationCommand,
   entityClass as entityClassSchema,
+  isLibraryEntityClass,
 } from '../../shared/schemas/sync.ts';
 import type { LocalManeuverOperation } from '../sync/localManeuvers.ts';
 import { inferLegacyCampaignOrder, legacyReferenceFields } from './legacyCampaignDependencies.ts';
@@ -1003,23 +1007,32 @@ export async function resetLocalDb(): Promise<void> {
   dbInstance = null;
 }
 
-/** Stores included in shared campaign-library transactions. */
-export const LIBRARY_STORE_NAMES = [
-  'campaignLibrarySources',
-  'campaignLibraryModifiers',
-  'campaignLibraryTraits',
-  'campaignLibrarySkills',
-  'campaignLibrarySpells',
-  'campaignLibraryItems',
-  'campaignLibraryRaces',
-  'campaignLibraryBuildTemplates',
-  'campaignLibraryLanguages',
-  'campaignLibraryTechniques',
-  'campaignLibraryManeuvers',
-  'campaignLibraryStyles',
-  'campaignLibraryEnchantments',
-  'campaignLibraryActiveEffects',
-] as const;
+/** The one binding between library sections and the versioned Dexie stores. */
+export const LIBRARY_STORE_BY_SECTION = {
+  sources: 'campaignLibrarySources',
+  modifiers: 'campaignLibraryModifiers',
+  traits: 'campaignLibraryTraits',
+  skills: 'campaignLibrarySkills',
+  spells: 'campaignLibrarySpells',
+  items: 'campaignLibraryItems',
+  races: 'campaignLibraryRaces',
+  buildTemplates: 'campaignLibraryBuildTemplates',
+  languages: 'campaignLibraryLanguages',
+  techniques: 'campaignLibraryTechniques',
+  maneuvers: 'campaignLibraryManeuvers',
+  styles: 'campaignLibraryStyles',
+  enchantments: 'campaignLibraryEnchantments',
+  activeEffects: 'campaignLibraryActiveEffects',
+} as const satisfies {
+  [K in LibrarySectionKey]: `campaignLibrary${Capitalize<K>}` & keyof LocalDb;
+};
+
+type TableRow<T> = T extends Table<infer Row, string> ? Row : never;
+export type LocalLibraryEntry<K extends LibrarySectionKey> = TableRow<
+  LocalDb[(typeof LIBRARY_STORE_BY_SECTION)[K]]
+>;
+
+export const LIBRARY_STORE_NAMES = Object.values(LIBRARY_STORE_BY_SECTION);
 
 /** All store names — handy for transactions that touch every table. */
 export const ALL_STORE_NAMES = [
@@ -1051,11 +1064,12 @@ export const ALL_STORE_NAMES = [
 
 /**
  * The Dexie store for each entity class, or null for a class with no local
- * store (the `entityClass` enum carries headroom values). A `Record` over
- * every class, so adding a class to the enum without deciding its store is a
- * compile error rather than a silently unsynced class.
+ * store (the `entityClass` enum carries headroom values). Library classes
+ * use LIBRARY_STORE_BY_SECTION; the remaining classes are exhaustive here.
  */
-const STORE_BY_ENTITY_CLASS: Readonly<Record<EntityClass, keyof LocalDb | null>> = {
+const STORE_BY_ENTITY_CLASS: Readonly<
+  Record<Exclude<EntityClass, LibraryEntityClass>, keyof LocalDb | null>
+> = {
   character: 'characters',
   character_trait: 'characterTraits',
   character_skill: 'characterSkills',
@@ -1067,22 +1081,8 @@ const STORE_BY_ENTITY_CLASS: Readonly<Record<EntityClass, keyof LocalDb | null>>
   character_loadout: 'characterLoadouts',
   campaign: 'campaigns',
   campaign_membership: null,
-  campaign_library_source: 'campaignLibrarySources',
-  campaign_library_modifier: 'campaignLibraryModifiers',
-  campaign_library_trait: 'campaignLibraryTraits',
-  campaign_library_skill: 'campaignLibrarySkills',
-  campaign_library_spell: 'campaignLibrarySpells',
-  campaign_library_item: 'campaignLibraryItems',
-  campaign_library_race: 'campaignLibraryRaces',
-  campaign_library_build_template: 'campaignLibraryBuildTemplates',
   // Receipts are local evidence with no cursor rows; `buildApply.ts` owns them.
   character_build_application: null,
-  campaign_library_language: 'campaignLibraryLanguages',
-  campaign_library_technique: 'campaignLibraryTechniques',
-  campaign_library_maneuver: 'campaignLibraryManeuvers',
-  campaign_library_style: 'campaignLibraryStyles',
-  campaign_library_enchantment: 'campaignLibraryEnchantments',
-  campaign_library_active_effect: 'campaignLibraryActiveEffects',
   campaign_shared_item: 'campaignSharedItems',
   adventure_log: null,
 };
@@ -1092,17 +1092,17 @@ const STORE_BY_ENTITY_CLASS: Readonly<Record<EntityClass, keyof LocalDb | null>>
  * the orchestrator when applying /sync/cursor responses.
  */
 export function storeForEntityClass(entityClass: EntityClass): keyof LocalDb | null {
-  return STORE_BY_ENTITY_CLASS[entityClass] ?? null;
+  return isLibraryEntityClass(entityClass)
+    ? LIBRARY_STORE_BY_SECTION[LIBRARY_SECTION_BY_CLASS[entityClass]]
+    : (STORE_BY_ENTITY_CLASS[entityClass] ?? null);
 }
 
 /**
  * Every class with a local store, in `entityClass` enum order: the classes
- * the orchestrator pulls through /sync/cursor. Campaigns are pulled
- * READ-ONLY (for the minimal-view sweep and offline campaign names); their
- * mutations stay on REST (AGENTS.md S0).
+ * the orchestrator pulls through /sync/cursor.
  */
 export const SYNCED_ENTITY_CLASSES: readonly EntityClass[] = entityClassSchema.options.filter(
-  (entityClass) => STORE_BY_ENTITY_CLASS[entityClass] !== null,
+  (entityClass) => storeForEntityClass(entityClass) !== null,
 );
 
 /** Build the outbox coalesce key.  Empty fieldPath collapses to bare entityId. */

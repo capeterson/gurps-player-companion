@@ -24,7 +24,7 @@ import {
   useWorkingDraft,
 } from '../../../drafts/index.ts';
 
-export interface UseSheetCreationDraftOptions<T extends DraftValues> {
+export interface UseSheetCreationDraftOptions<T extends DraftValues & { name: string }> {
   /** Collection noun used in the draft kind, e.g. `language` → `sheet.create.language`. */
   readonly collection: string;
   /** Overrides the `sheet.create.<collection>` kind for campaign-level collections. */
@@ -36,8 +36,8 @@ export interface UseSheetCreationDraftOptions<T extends DraftValues> {
   readonly enabled: boolean;
   /** Stable (module-level) creation defaults the draft is compared against. */
   readonly defaults: T;
-  /** User-visible draft name from the current values, e.g. `new language Latin`. */
-  readonly describe: (values: T) => string;
+  /** Human-readable noun when the collection key is not itself a label. */
+  readonly noun?: string;
   /** Runs after the user confirmed (or a clean form allowed) discarding. */
   readonly onDiscarded?: () => void;
 }
@@ -75,16 +75,17 @@ export function creationToggleLabel(open: boolean, hasDraft: boolean, noun: stri
   return hasDraft ? `Resume ${noun} draft` : `+ Add ${noun}`;
 }
 
-export function useSheetCreationDraft<T extends DraftValues>({
+export function useSheetCreationDraft<T extends DraftValues & { name: string }>({
   collection,
   kind,
   characterId,
   campaignId,
   enabled,
   defaults,
-  describe,
+  noun = collection,
   onDiscarded,
 }: UseSheetCreationDraftOptions<T>): SheetCreationDraft<T> {
+  const describe = ({ name }: T) => `new ${noun} ${name.trim()}`.trimEnd();
   // The label names this scope's entry; after a scope change, until the
   // values are described again, it must not name the previous scope's entry.
   const scopeKey = JSON.stringify([characterId, campaignId, collection]);

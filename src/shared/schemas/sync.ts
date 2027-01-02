@@ -1,11 +1,41 @@
 import { z } from 'zod';
+import type { LibrarySectionKey } from './campaignLibrary.ts';
 import { isoTimestamp, revision, uuid } from './common.ts';
 
 /**
- * Entity classes that participate in sync.  This is the closed set the
- * client and server agree on for outbox routing and cursor backfill.
+ * One spelling for each library category across the cursor, outbox, editor
+ * and links. Keep protocol order here; YAML has its own source-first order.
  */
-export const entityClass = z.enum([
+export const LIBRARY_CLASS_BY_SECTION = {
+  traits: 'campaign_library_trait',
+  skills: 'campaign_library_skill',
+  spells: 'campaign_library_spell',
+  items: 'campaign_library_item',
+  languages: 'campaign_library_language',
+  techniques: 'campaign_library_technique',
+  styles: 'campaign_library_style',
+  enchantments: 'campaign_library_enchantment',
+  activeEffects: 'campaign_library_active_effect',
+  races: 'campaign_library_race',
+  maneuvers: 'campaign_library_maneuver',
+  buildTemplates: 'campaign_library_build_template',
+  sources: 'campaign_library_source',
+  modifiers: 'campaign_library_modifier',
+} as const satisfies Record<LibrarySectionKey, `campaign_library_${string}`>;
+
+export type LibraryEntityClass = (typeof LIBRARY_CLASS_BY_SECTION)[LibrarySectionKey];
+export const LIBRARY_ENTITY_CLASSES: readonly LibraryEntityClass[] =
+  Object.values(LIBRARY_CLASS_BY_SECTION);
+
+export const LIBRARY_SECTION_BY_CLASS = Object.fromEntries(
+  Object.entries(LIBRARY_CLASS_BY_SECTION).map(([section, name]) => [name, section]),
+) as Readonly<Record<LibraryEntityClass, LibrarySectionKey>>;
+
+export function isLibraryEntityClass(value: string | undefined): value is LibraryEntityClass {
+  return value !== undefined && Object.hasOwn(LIBRARY_SECTION_BY_CLASS, value);
+}
+
+const CHARACTER_ROWS = [
   'character',
   'character_trait',
   'character_skill',
@@ -15,55 +45,23 @@ export const entityClass = z.enum([
   'character_inventory',
   'character_combat',
   'character_loadout',
-  /** One build-template apply; the envelope carries the command (create only). */
-  'character_build_application',
+] as const;
+
+/** The client captures field baselines for exactly the classes the server validates by field. */
+export const FIELD_PATCH_CLASSES = [...CHARACTER_ROWS, 'campaign', 'campaign_shared_item'] as const;
+export type FieldPatchClass = (typeof FIELD_PATCH_CLASSES)[number];
+
+/** Closed wire vocabulary, including reserved classes without a dispatcher. */
+export const entityClass = z.enum([
+  ...CHARACTER_ROWS,
+  'character_build_application', // Create-only command, not a row.
   'campaign',
   'campaign_membership',
-  'campaign_library_trait',
-  'campaign_library_skill',
-  'campaign_library_spell',
-  'campaign_library_item',
-  'campaign_library_language',
-  'campaign_library_technique',
-  'campaign_library_style',
-  'campaign_library_enchantment',
-  'campaign_library_active_effect',
-  'campaign_library_race',
-  'campaign_library_maneuver',
-  'campaign_library_build_template',
-  'campaign_library_source',
-  'campaign_library_modifier',
+  ...LIBRARY_ENTITY_CLASSES, // Whole-entry patches parented by campaign (S13).
   'campaign_shared_item',
   'adventure_log',
 ]);
 export type EntityClass = z.infer<typeof entityClass>;
-
-/**
- * Campaign-library classes: sync-backed like the character classes, but
- * parented by a campaign. Their envelope `parentId` is the campaign id, and
- * edits are whole-entry patches (AGENTS.md S13).
- */
-export const LIBRARY_ENTITY_CLASSES = [
-  'campaign_library_trait',
-  'campaign_library_skill',
-  'campaign_library_spell',
-  'campaign_library_item',
-  'campaign_library_language',
-  'campaign_library_technique',
-  'campaign_library_style',
-  'campaign_library_enchantment',
-  'campaign_library_active_effect',
-  'campaign_library_race',
-  'campaign_library_maneuver',
-  'campaign_library_build_template',
-  'campaign_library_source',
-  'campaign_library_modifier',
-] as const satisfies readonly EntityClass[];
-export type LibraryEntityClass = (typeof LIBRARY_ENTITY_CLASSES)[number];
-
-export function isLibraryEntityClass(value: string | undefined): value is LibraryEntityClass {
-  return (LIBRARY_ENTITY_CLASSES as readonly string[]).includes(value ?? '');
-}
 
 export const operationCommand = z.enum(['create', 'patch', 'delete']);
 export type OperationCommand = z.infer<typeof operationCommand>;
