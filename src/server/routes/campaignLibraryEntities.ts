@@ -6,25 +6,29 @@ import { normalizeWeaponData } from '../../shared/domain/weaponModes.ts';
 import {
   activeEffectDefinitionCreate,
   activeEffectDefinitionOut,
-  activeEffectDefinitionUpdate,
+  type activeEffectDefinitionUpdate,
 } from '../../shared/schemas/activeEffects.ts';
 import {
   type LibraryMetadata,
   libraryModifierCreate,
   libraryModifierOut,
-  libraryModifierUpdate,
+  type libraryModifierUpdate,
   librarySourceCreate,
   librarySourceOut,
-  librarySourceUpdate,
+  type librarySourceUpdate,
 } from '../../shared/schemas/libraryMetadata.ts';
 import {
   type LibraryManeuverCreate,
   type LibraryManeuverOut,
   libraryManeuverCreate,
   libraryManeuverOut,
-  libraryManeuverUpdate,
+  type libraryManeuverUpdate,
 } from '../../shared/schemas/maneuver.ts';
-import { libraryRaceCreate, libraryRaceOut, libraryRaceUpdate } from '../../shared/schemas/race.ts';
+import {
+  libraryRaceCreate,
+  libraryRaceOut,
+  type libraryRaceUpdate,
+} from '../../shared/schemas/race.ts';
 import { campaignLibraryModifiers, campaignLibrarySources } from '../db/schema.ts';
 import { campaignLibraryRaces } from '../db/schema.ts';
 import { campaignLibraryActiveEffects } from '../db/schema.ts';
@@ -75,31 +79,24 @@ import {
   type LibraryTraitUpdate,
   libraryEnchantmentCreate,
   libraryEnchantmentOut,
-  libraryEnchantmentUpdate,
   libraryItemCreate,
   libraryItemOut,
-  libraryItemUpdate,
   libraryLanguageCreate,
   libraryLanguageOut,
-  libraryLanguageUpdate,
   librarySkillCreate,
   librarySkillOut,
-  librarySkillUpdate,
   librarySpellCreate,
   librarySpellOut,
-  librarySpellUpdate,
   libraryStyleCreate,
   libraryStyleOut,
-  libraryStyleUpdate,
   libraryTechniqueCreate,
   libraryTechniqueOut,
-  libraryTechniqueUpdate,
   libraryTraitCreate,
   libraryTraitOut,
-  libraryTraitUpdate,
 } from '../../shared/schemas/campaignLibrary.ts';
-import type { LibraryEntityClass } from '../../shared/schemas/sync.ts';
+import { LIBRARY_SECTION_BY_CLASS, type LibraryEntityClass } from '../../shared/schemas/sync.ts';
 import type { AuditTx } from '../db/auditContext.ts';
+import { type LIBRARY_TABLES, librarySection } from '../db/librarySections.ts';
 import {
   campaignLibraryEnchantments,
   campaignLibraryItems,
@@ -221,12 +218,8 @@ export const traitEntity: LibraryEntityConfig<
   pathSegment: 'traits',
   paramName: 'traitId',
   entityLabel: 'trait',
-  yamlKey: 'traits',
-  table: campaignLibraryTraits,
+  ...librarySection('traits'),
   orderBy: [asc(campaignLibraryTraits.kind), asc(campaignLibraryTraits.name)],
-  createSchema: libraryTraitCreate,
-  updateSchema: libraryTraitUpdate,
-  outSchema: libraryTraitOut,
   summaries: {
     post: 'Add a library trait (owner only)',
     patch: 'Update a library trait (owner only)',
@@ -322,12 +315,8 @@ export const skillEntity: LibraryEntityConfig<
   pathSegment: 'skills',
   paramName: 'skillId',
   entityLabel: 'skill',
-  yamlKey: 'skills',
-  table: campaignLibrarySkills,
+  ...librarySection('skills'),
   orderBy: [asc(campaignLibrarySkills.name)],
-  createSchema: librarySkillCreate,
-  updateSchema: librarySkillUpdate,
-  outSchema: librarySkillOut,
   summaries: {
     post: 'Add a library skill (owner only)',
     patch: 'Update a library skill (owner only)',
@@ -460,12 +449,8 @@ export const spellEntity: LibraryEntityConfig<
   pathSegment: 'spells',
   paramName: 'spellId',
   entityLabel: 'spell',
-  yamlKey: 'spells',
-  table: campaignLibrarySpells,
+  ...librarySection('spells'),
   orderBy: [asc(campaignLibrarySpells.name)],
-  createSchema: librarySpellCreate,
-  updateSchema: librarySpellUpdate,
-  outSchema: librarySpellOut,
   summaries: {
     post: 'Add a library spell (owner only)',
     patch: 'Update a library spell (owner only)',
@@ -541,12 +526,8 @@ export const enchantmentEntity: LibraryEntityConfig<
   pathSegment: 'enchantments',
   paramName: 'enchantmentId',
   entityLabel: 'enchantment',
-  yamlKey: 'enchantments',
-  table: campaignLibraryEnchantments,
+  ...librarySection('enchantments'),
   orderBy: [asc(campaignLibraryEnchantments.name)],
-  createSchema: libraryEnchantmentCreate,
-  updateSchema: libraryEnchantmentUpdate,
-  outSchema: libraryEnchantmentOut,
   summaries: {
     post: 'Add a library enchantment (owner only)',
     patch: 'Update a library enchantment (owner only)',
@@ -634,12 +615,8 @@ export const itemEntity: LibraryEntityConfig<
   pathSegment: 'items',
   paramName: 'itemId',
   entityLabel: 'item',
-  yamlKey: 'items',
-  table: campaignLibraryItems,
+  ...librarySection('items'),
   orderBy: [asc(campaignLibraryItems.name)],
-  createSchema: libraryItemCreate,
-  updateSchema: libraryItemUpdate,
-  outSchema: libraryItemOut,
   stringifyKeys: ['weightLbs', 'cost', 'hideawayCapacityLbs'],
   summaries: {
     post: 'Add a library item (owner only)',
@@ -731,12 +708,8 @@ export const languageEntity: LibraryEntityConfig<
   pathSegment: 'languages',
   paramName: 'languageId',
   entityLabel: 'language',
-  yamlKey: 'languages',
-  table: campaignLibraryLanguages,
+  ...librarySection('languages'),
   orderBy: [asc(campaignLibraryLanguages.name)],
-  createSchema: libraryLanguageCreate,
-  updateSchema: libraryLanguageUpdate,
-  outSchema: libraryLanguageOut,
   summaries: {
     post: 'Add a library language (owner only)',
     patch: 'Update a library language (owner only)',
@@ -796,12 +769,8 @@ export const techniqueEntity: LibraryEntityConfig<
   pathSegment: 'techniques',
   paramName: 'techniqueId',
   entityLabel: 'technique',
-  yamlKey: 'techniques',
-  table: campaignLibraryTechniques,
+  ...librarySection('techniques'),
   orderBy: [asc(campaignLibraryTechniques.name)],
-  createSchema: libraryTechniqueCreate,
-  updateSchema: libraryTechniqueUpdate,
-  outSchema: libraryTechniqueOut,
   summaries: {
     post: 'Add a library technique (owner only)',
     patch: 'Update a library technique (owner only)',
@@ -867,12 +836,8 @@ export const styleEntity: LibraryEntityConfig<
   pathSegment: 'styles',
   paramName: 'styleId',
   entityLabel: 'style',
-  yamlKey: 'styles',
-  table: campaignLibraryStyles,
+  ...librarySection('styles'),
   orderBy: [asc(campaignLibraryStyles.name)],
-  createSchema: libraryStyleCreate,
-  updateSchema: libraryStyleUpdate,
-  outSchema: libraryStyleOut,
   summaries: {
     post: 'Add a library style (owner only)',
     patch: 'Update a library style (owner only)',
@@ -922,12 +887,8 @@ export const activeEffectEntity: LibraryEntityConfig<
   pathSegment: 'active-effects',
   paramName: 'effectId',
   entityLabel: 'active effect',
-  yamlKey: 'activeEffects',
-  table: campaignLibraryActiveEffects,
+  ...librarySection('activeEffects'),
   orderBy: [asc(campaignLibraryActiveEffects.name)],
-  createSchema: activeEffectDefinitionCreate,
-  updateSchema: activeEffectDefinitionUpdate,
-  outSchema: activeEffectDefinitionOut,
   summaries: {
     post: 'Add a library active effect (owner only)',
     patch: 'Update a library active effect (owner only)',
@@ -970,12 +931,8 @@ export const raceEntity: LibraryEntityConfig<
   pathSegment: 'races',
   paramName: 'raceId',
   entityLabel: 'race',
-  yamlKey: 'races',
-  table: campaignLibraryRaces,
+  ...librarySection('races'),
   orderBy: [asc(campaignLibraryRaces.name)],
-  createSchema: libraryRaceCreate,
-  updateSchema: libraryRaceUpdate,
-  outSchema: libraryRaceOut,
   summaries: {
     post: 'Add a library race (owner only)',
     patch: 'Update a library race (owner only)',
@@ -1030,12 +987,8 @@ export const maneuverEntity: LibraryEntityConfig<
   pathSegment: 'maneuvers',
   paramName: 'maneuverId',
   entityLabel: 'maneuver',
-  yamlKey: 'maneuvers',
-  table: campaignLibraryManeuvers,
+  ...librarySection('maneuvers'),
   orderBy: [asc(campaignLibraryManeuvers.name)],
-  createSchema: libraryManeuverCreate,
-  updateSchema: libraryManeuverUpdate,
-  outSchema: libraryManeuverOut,
   summaries: {
     post: 'Add a library maneuver (owner only)',
     patch: 'Update a library maneuver (owner only)',
@@ -1059,7 +1012,7 @@ export const maneuverEntity: LibraryEntityConfig<
     ),
 };
 
-/** All entity configs, in the order routes/list/export/import must process them. */
+// ===================== sources and modifiers =====================
 export const sourceEntity: LibraryEntityConfig<
   typeof campaignLibrarySources,
   z.infer<typeof librarySourceCreate>,
@@ -1070,12 +1023,8 @@ export const sourceEntity: LibraryEntityConfig<
   pathSegment: 'sources',
   paramName: 'sourceId',
   entityLabel: 'source',
-  yamlKey: 'sources',
-  table: campaignLibrarySources,
+  ...librarySection('sources'),
   orderBy: [asc(campaignLibrarySources.priority), asc(campaignLibrarySources.name)],
-  createSchema: librarySourceCreate,
-  updateSchema: librarySourceUpdate,
-  outSchema: librarySourceOut,
   summaries: {
     post: 'Add a library source (owner only)',
     patch: 'Update a library source (owner only)',
@@ -1115,12 +1064,8 @@ export const modifierEntity: LibraryEntityConfig<
   pathSegment: 'modifiers',
   paramName: 'modifierId',
   entityLabel: 'modifier',
-  yamlKey: 'modifiers',
-  table: campaignLibraryModifiers,
+  ...librarySection('modifiers'),
   orderBy: [asc(campaignLibraryModifiers.name)],
-  createSchema: libraryModifierCreate,
-  updateSchema: libraryModifierUpdate,
-  outSchema: libraryModifierOut,
   summaries: {
     post: 'Add a library modifier (owner only)',
     patch: 'Update a library modifier (owner only)',
@@ -1151,37 +1096,34 @@ export const modifierEntity: LibraryEntityConfig<
     ),
 };
 
-/** Entity-class → config, shared by the sync dispatcher and cursor reader. */
-export const LIBRARY_ENTITY_CONFIGS = {
-  campaign_library_trait: traitEntity,
-  campaign_library_skill: skillEntity,
-  campaign_library_spell: spellEntity,
-  campaign_library_item: itemEntity,
-  campaign_library_language: languageEntity,
-  campaign_library_technique: techniqueEntity,
-  campaign_library_style: styleEntity,
-  campaign_library_enchantment: enchantmentEntity,
-  campaign_library_active_effect: activeEffectEntity,
-  campaign_library_race: raceEntity,
-  campaign_library_maneuver: maneuverEntity,
-  campaign_library_build_template: buildTemplateEntity,
-  campaign_library_source: sourceEntity,
-  campaign_library_modifier: modifierEntity,
-} as const satisfies Record<LibraryEntityClass, unknown>;
+/** REST, sync and YAML dispatch to the same section-specific projections and writes. */
+const CONFIG_BY_SECTION = {
+  traits: traitEntity,
+  skills: skillEntity,
+  spells: spellEntity,
+  items: itemEntity,
+  languages: languageEntity,
+  techniques: techniqueEntity,
+  styles: styleEntity,
+  enchantments: enchantmentEntity,
+  activeEffects: activeEffectEntity,
+  races: raceEntity,
+  maneuvers: maneuverEntity,
+  buildTemplates: buildTemplateEntity,
+  sources: sourceEntity,
+  modifiers: modifierEntity,
+} as const satisfies { [K in LibrarySectionKey]: { table: (typeof LIBRARY_TABLES)[K] } };
 
 // biome-ignore lint/suspicious/noExplicitAny: heterogeneous configs are only used through the generic services.
 export type AnyLibraryEntityConfig = LibraryEntityConfig<LibraryTable, any, any, any, string>;
 
 export function libraryEntityConfig(entityClass: LibraryEntityClass): AnyLibraryEntityConfig {
-  return LIBRARY_ENTITY_CONFIGS[entityClass] as unknown as AnyLibraryEntityConfig;
+  return librarySectionConfig(LIBRARY_SECTION_BY_CLASS[entityClass]);
 }
 
-const CONFIGS_BY_SECTION = Object.fromEntries(
-  Object.values(LIBRARY_ENTITY_CONFIGS).map((cfg) => [cfg.yamlKey, cfg]),
-) as unknown as Readonly<Record<LibrarySectionKey, AnyLibraryEntityConfig>>;
-
 export function librarySectionConfig(section: LibrarySectionKey): AnyLibraryEntityConfig {
-  return CONFIGS_BY_SECTION[section];
+  // At dynamic dispatch the table and callbacks stay paired, but the concrete row type is erased.
+  return CONFIG_BY_SECTION[section] as unknown as AnyLibraryEntityConfig;
 }
 
 /** The cursor/stale-base projection of a library row: its REST shape plus `revision`. */

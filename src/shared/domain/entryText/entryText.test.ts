@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import type { z } from 'zod';
-import { LIBRARY_SECTIONS, type LibrarySectionKey } from '../../schemas/campaignLibrary.ts';
+import {
+  LIBRARY_SCHEMAS,
+  LIBRARY_SECTIONS,
+  type LibrarySectionKey,
+} from '../../schemas/campaignLibrary.ts';
 import { parseLibraryYaml } from '../../yaml/library.ts';
 import { importSourceReferences } from '../../yaml/sourceReferences.ts';
 import { sameRule } from '../ruleText.ts';
@@ -16,7 +19,7 @@ import {
 } from './entryText.ts';
 import { exampleLibrary } from './lineTests.ts';
 import { markLine } from './markLine.ts';
-import { ENTRY_LINES, ENTRY_SCHEMAS, UNPRINTED_FIELDS } from './sections.ts';
+import { ENTRY_LINES, UNPRINTED_FIELDS } from './sections.ts';
 
 const libraries = ['lantern_coast', 'sample_library'].map((file) => {
   const doc = parseLibraryYaml(
@@ -54,7 +57,7 @@ describe('every category', () => {
   for (const section of LIBRARY_SECTIONS)
     it(`${section}: each field is owned by exactly one line`, () => {
       const owned = ENTRY_LINES[section].flatMap((line) => line.owns);
-      const shape = (ENTRY_SCHEMAS[section] as unknown as { shape: object }).shape;
+      const { shape } = LIBRARY_SCHEMAS[section].createSchema;
       const unprinted: string[] = [...UNPRINTED_FIELDS, 'name', proseField(section)];
       const expected = Object.keys(shape).filter((key) => !unprinted.includes(key));
       expect([...owned].sort()).toEqual(expected.sort());
@@ -69,13 +72,11 @@ for (const { file, library, context } of libraries)
   describe(`${file} entries`, () => {
     for (const section of LIBRARY_SECTIONS)
       it(`${section}: print, change nothing when untouched, and read back alone`, () => {
-        const schema = ENTRY_SCHEMAS[section];
+        const schema = LIBRARY_SCHEMAS[section].createSchema;
         for (const raw of library[section] ?? []) {
           const entry = schema.parse(
             Object.fromEntries(
-              Object.entries(raw).filter(([key]) =>
-                Object.hasOwn((schema as unknown as { shape: object }).shape, key),
-              ),
+              Object.entries(raw).filter(([key]) => Object.hasOwn(schema.shape, key)),
             ),
           ) as EntryFields;
           const printed = writeEntry(section, entry, context);
@@ -132,8 +133,8 @@ for (const { file, library, context } of libraries)
     for (const section of LIBRARY_SECTIONS)
       it(`${section}: changing one line preserves every unrelated field`, () => {
         for (const raw of library[section] ?? []) {
-          const schema = ENTRY_SCHEMAS[section];
-          const shape = (schema as unknown as z.ZodObject).shape;
+          const schema = LIBRARY_SCHEMAS[section].createSchema;
+          const { shape } = schema;
           const entry = schema.parse(
             Object.fromEntries(Object.entries(raw).filter(([key]) => Object.hasOwn(shape, key))),
           ) as EntryFields;

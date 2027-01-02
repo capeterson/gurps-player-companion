@@ -5,6 +5,7 @@
  * Hideaway and Lighten reduction) and are never recomputed here.
  */
 import { inventoryAvailability, inventoryOnPlayer } from './inventoryAvailability.ts';
+import { NO_STASH_LOCATION_LABEL, groupInventoryByLocation } from './inventoryLocations.ts';
 
 /** Why an item marked equipped is not in effect (B266). */
 export type EquippedBlocker = 'stashed' | 'quantity' | 'container' | 'missing-container' | 'loop';
@@ -65,27 +66,6 @@ const byName = (a: LedgerItem, b: LedgerItem) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) ||
   (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-const stashKey = (location: string | null) => (location ?? '').trim().toLocaleLowerCase();
-
-/** The most-used spelling of each case-insensitive stash location, ties by code unit. */
-function stashLabels(roots: readonly LedgerItem[]): Map<string, string> {
-  const spellings = new Map<string, Map<string, number>>();
-  for (const item of roots) {
-    const key = stashKey(item.externalLocation);
-    if (!key) continue;
-    const spelling = (item.externalLocation as string).trim();
-    const counts = spellings.get(key) ?? new Map<string, number>();
-    counts.set(spelling, (counts.get(spelling) ?? 0) + 1);
-    spellings.set(key, counts);
-  }
-  const labels = new Map<string, string>();
-  for (const [key, counts] of spellings) {
-    const [best] = [...counts].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0));
-    if (best) labels.set(key, best[0]);
-  }
-  return labels;
-}
-
 interface Node<T extends LedgerItem> {
   item: T;
   depth: number;
@@ -105,16 +85,6 @@ interface Node<T extends LedgerItem> {
 export function buildInventoryLedger<T extends LedgerItem>(items: readonly T[]): LedgerGroup<T>[] {
   const ids = new Set(items.map((item) => item.id));
   const children = new Map<string, T[]>();
-  const roots: T[] = [];
-  for (const item of items) {
-    if (item.parentId !== null && item.parentId !== item.id && ids.has(item.parentId)) {
-      const siblings = children.get(item.parentId) ?? [];
-      siblings.push(item);
-      children.set(item.parentId, siblings);
-    } else if (item.parentId === null || !ids.has(item.parentId)) {
-      roots.push(item);
-    }
-  }
   const availability = inventoryAvailability(items);
   const orphans = new Set(
     items.filter((item) => item.parentId !== null && !ids.has(item.parentId)).map(({ id }) => id),
@@ -122,6 +92,17 @@ export function buildInventoryLedger<T extends LedgerItem>(items: readonly T[]):
   const location = inventoryOnPlayer(
     items.map((item) => (orphans.has(item.id) ? { ...item, parentId: null } : item)),
   );
+  const carried: T[] = [];
+  const stashed: T[] = [];
+  for (const item of items) {
+    if (item.parentId === null || !ids.has(item.parentId)) {
+      (location.get(item.id) ? carried : stashed).push(item);
+    } else if (item.parentId !== item.id) {
+      const siblings = children.get(item.parentId) ?? [];
+      siblings.push(item);
+      children.set(item.parentId, siblings);
+    }
+  }
 
   function blocker(item: T, resolved: boolean): EquippedBlocker | null {
     if (!item.equipped || availability.get(item.id)?.equipped) return null;
@@ -202,32 +183,21 @@ export function buildInventoryLedger<T extends LedgerItem>(items: readonly T[]):
     }));
   }
 
-  const labels = stashLabels(roots.filter((item) => !location.get(item.id)));
-  const buckets = new Map<string, T[]>();
-  for (const root of roots) {
-    const key = location.get(root.id) ? '' : `stash:${stashKey(root.externalLocation)}`;
-    buckets.set(key, [...(buckets.get(key) ?? []), root]);
+  const groups: LedgerGroup<T>[] = [];
+  if (carried.length) {
+    groups.push(summarize('person', 'On person', true, false, toRows(walk(carried), true)));
   }
-  const keys = [...buckets.keys()].sort((a, b) => {
-    if (a === '' || b === '') return a === '' ? -1 : 1;
-    const x = labels.get(a.slice(6));
-    const y = labels.get(b.slice(6));
-    if (x === undefined || y === undefined)
-      return Number(x === undefined) - Number(y === undefined);
-    return x.localeCompare(y, undefined, { sensitivity: 'base', numeric: true });
-  });
-
-  const groups: LedgerGroup<T>[] = keys.map((key) => {
-    const rows = toRows(walk(buckets.get(key) ?? []), true);
-    const label = labels.get(key.slice(6));
-    return summarize(
-      key === '' ? 'person' : key,
-      key === '' ? 'On person' : `Stashed — ${label ?? 'No location'}`,
-      key === '',
-      false,
-      rows,
+  for (const stash of groupInventoryByLocation(stashed)) {
+    groups.push(
+      summarize(
+        `stash:${stash.key}`,
+        `Stashed — ${stash.location ?? NO_STASH_LOCATION_LABEL}`,
+        false,
+        false,
+        toRows(walk(stash.items), true),
+      ),
     );
-  });
+  }
 
   // Items only reachable through a containment loop. Their roll-ups would be
   // ambiguous, so they are listed once each, without contents totals.

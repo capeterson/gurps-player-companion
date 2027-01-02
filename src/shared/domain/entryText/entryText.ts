@@ -1,5 +1,4 @@
-import type { z } from 'zod';
-import type { LibrarySectionKey } from '../../schemas/campaignLibrary.ts';
+import { LIBRARY_SCHEMAS, type LibrarySectionKey } from '../../schemas/campaignLibrary.ts';
 import { type RuleNote, sameRule } from '../ruleText.ts';
 import {
   type EntryContext,
@@ -11,10 +10,10 @@ import {
   type WrittenLine,
   entryLineEnabled,
 } from './contract.ts';
-import { ENTRY_LINES, ENTRY_SCHEMAS } from './sections.ts';
+import { ENTRY_LINES } from './sections.ts';
 
-const shapeOf = (section: LibrarySectionKey): readonly string[] =>
-  Object.keys((ENTRY_SCHEMAS[section] as unknown as z.ZodObject).shape);
+const shapeOf = (section: LibrarySectionKey) =>
+  Object.keys(LIBRARY_SCHEMAS[section].createSchema.shape);
 
 /** Longest name every category stores. */
 export const NAME_MAX = 160;
@@ -201,7 +200,7 @@ export function readEntry(
       });
   if (problems.length) return { ok: false, problems };
 
-  const checked = ENTRY_SCHEMAS[section].safeParse(body);
+  const checked = LIBRARY_SCHEMAS[section].createSchema.safeParse(body);
   if (checked.success) return { ok: true, body: checked.data as Record<string, unknown> };
   for (const issue of checked.error.issues) {
     const field = String(issue.path[0] ?? '');

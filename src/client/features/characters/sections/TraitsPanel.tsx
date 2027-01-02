@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { locationLabel } from '../../../../shared/constants/hitLocations.ts';
+import { TRAIT_KINDS, type TraitKind } from '../../../../shared/constants/traits.ts';
 import { traitPurchaseMechanics } from '../../../../shared/domain/libraryPurchaseMechanics.ts';
 import { computeTraitCost } from '../../../../shared/domain/traitCost.ts';
 import { formatSigned } from '../../../../shared/format/number.ts';
@@ -17,20 +18,22 @@ import { Markdown } from '../../../components/markdown/Markdown.tsx';
 import { RichTextEditor } from '../../../components/markdown/RichTextEditor.tsx';
 import { AppIcon } from '../../../components/ui/AppIcon.tsx';
 import { FoldSection } from '../../../components/ui/FoldSection.tsx';
-import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.tsx';
 import {
   LibraryModifierPicker,
   applyModifierToggle,
 } from '../../../components/ui/LibraryModifierPicker.tsx';
-import { Table, TableBody } from '../../../components/ui/Table.tsx';
-import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
+import { TableBody } from '../../../components/ui/Table.tsx';
+import { draftAccentClass } from '../../../drafts/index.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../../hooks/useDraftField.ts';
 import { useCampaignHouseRules } from '../../campaigns/useCampaignHouseRules.ts';
 import { EffectsEditor, effectPreview } from '../../library/EffectsEditor.tsx';
 import { PricingResolver } from '../../library/PricingResolver.tsx';
 import { RepriceEntry } from '../../library/RepriceEntry.tsx';
-import { pricingDisplayValue } from '../../library/pricingDisplay.ts';
+import { SheetEntryName } from './CampaignLibraryPicker.tsx';
 import { LibraryMechanicsNote } from './LibraryMechanicsNote.tsx';
+import { type EntryDisclosure, RankedEntryTable } from './RankedEntryTable.tsx';
+import { AddButton, CreationDraftActions } from './SheetCreationControls.tsx';
+import { type IntCheck, checkInt } from './creationValidation.ts';
 import { ENTRY_EDIT_BUTTON_CLASS, ENTRY_NAME_BUTTON_CLASS } from './entryRowControls.ts';
 import {
   type TraitSort,
@@ -44,29 +47,12 @@ import {
   useEntityPointsField,
   useEntityRowPatch,
 } from './useEntityRowPatch.ts';
-import { useLibraryFetcher } from './useLibraryFetcher.ts';
+import type { SheetCreationDraft } from './useSheetCreationDraft.ts';
 import {
-  type SheetCreationDraft,
-  creationToggleLabel,
-  useSheetCreationDraft,
-} from './useSheetCreationDraft.ts';
-import {
-  SortableHeader,
   compareOptionalLevel,
   compareTableText,
   useSortableCharacterRows,
 } from './useSortableCharacterRows.tsx';
-
-const TRAIT_KINDS = [
-  'advantage',
-  'disadvantage',
-  'perk',
-  'quirk',
-  'language',
-  'cultural_familiarity',
-] as const;
-
-type TraitKind = (typeof TRAIT_KINDS)[number];
 
 function traitKindLabel(kind: TraitKind): string {
   return kind.replaceAll('_', ' ');
@@ -126,11 +112,6 @@ const TRAIT_CREATION_DEFAULTS: TraitCreationValues = {
   resolvedModifiers: [],
 };
 
-function describeTraitDraft(values: TraitCreationValues): string {
-  const name = values.name.trim();
-  return name ? `new trait ${name}` : 'new trait';
-}
-
 interface TraitSnapshot {
   pricingResolution: PricingResolution | null;
   resolvedModifiers: AppliedTraitModifier[];
@@ -176,18 +157,6 @@ function previewLeveledCost(
   }
   if (variant?.pointCostDelta !== undefined) withVariant += variant.pointCostDelta;
   return computeTraitCost(withVariant, selectedModifiers, limitationCapPercent);
-}
-
-type IntCheck = { value: number } | { error: string };
-
-/** Whole-number draft check that never reads blank or junk as 0. */
-function checkInt(raw: string, min: number, max: number, blank: string): IntCheck {
-  const text = raw.trim();
-  if (text === '') return { error: blank };
-  const n = Number(text);
-  if (!Number.isInteger(n)) return { error: 'Enter a whole number.' };
-  if (n < min || n > max) return { error: `Must be between ${min} and ${max}.` };
-  return { value: n };
 }
 
 function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitFormProps) {
@@ -238,10 +207,6 @@ function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitF
   };
 
   const { limitationCapPercent } = useCampaignHouseRules(campaignId);
-  const { fetchOptions, allSources, setAllSources } = useLibraryFetcher<LibraryTraitOut>(
-    'traits',
-    campaignId,
-  );
   const {
     creating,
     submit: submitEntity,
@@ -436,70 +401,31 @@ function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitF
       )}
       <div className="flex flex-wrap items-end gap-2">
         <div className="form-control flex-1 min-w-[10rem]">
-          <span className="label-text text-xs" id="add-trait-name-label">
-            Trait name
-          </span>
-          {campaignId ? (
-            <LibraryAutocomplete<LibraryTraitOut>
-              value={name}
-              onChange={editName}
-              onPick={(opt) => {
-                draftVersion.current++;
-                setResolverOpen(true);
-                setValues({
-                  name: opt.name,
-                  kind: opt.kind,
-                  points: String(opt.basePoints),
-                  pickedLibraryId: opt.id,
-                  pickedTrait: opt,
-                  pricing: null,
-                  resolvedModifiers: [],
-                  selectedModifiers: [],
-                  // Default level to 1 for leveled traits (most useful starting
-                  // value); leave blank otherwise so the input stays out of the way.
-                  levelDraft: opt.pointsPerLevel != null ? '1' : '',
-                  variantName: null,
-                });
-              }}
-              fetchOptions={fetchOptions}
-              sourceSelection={
-                campaignId && setAllSources ? { allSources, onChange: setAllSources } : undefined
-              }
-              getOptionKey={(o) => o.id}
-              renderOption={(o) => (
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="truncate">
-                    {o.name}
-                    <span className="ml-1 text-xs uppercase tracking-wider text-muted">
-                      {o.kind.replace('_', ' ')}
-                    </span>
-                  </span>
-                  <span className="num text-xs text-base-content/70">
-                    {o.sourceLocator ?? ''} ·{' '}
-                    {pricingDisplayValue(o.calculation, 'points', o.basePoints) == null
-                      ? 'Calculated'
-                      : `${pricingDisplayValue(o.calculation, 'points', o.basePoints)} pts`}
-                  </span>
-                </span>
-              )}
-              placeholder="e.g. Combat Reflexes"
-              inputProps={{
-                'aria-labelledby': 'add-trait-name-label',
-                'aria-invalid': attempted && nameMissing,
-                ...(attempted && nameMissing ? { 'aria-describedby': nameError } : {}),
-              }}
-            />
-          ) : (
-            <input
-              aria-labelledby="add-trait-name-label"
-              aria-invalid={attempted && nameMissing}
-              aria-describedby={attempted && nameMissing ? nameError : undefined}
-              className="input input-bordered input-sm"
-              value={name}
-              onChange={(e) => editName(e.target.value)}
-              placeholder="e.g. Combat Reflexes"
-            />
-          )}
+          <SheetEntryName
+            section="traits"
+            campaignId={campaignId}
+            errorId={attempted && nameMissing ? nameError : undefined}
+            value={name}
+            onChange={editName}
+            onPick={(opt) => {
+              draftVersion.current++;
+              setResolverOpen(true);
+              setValues({
+                name: opt.name,
+                kind: opt.kind,
+                points: String(opt.basePoints),
+                pickedLibraryId: opt.id,
+                pickedTrait: opt,
+                pricing: null,
+                resolvedModifiers: [],
+                selectedModifiers: [],
+                // Default level to 1 for leveled traits (most useful starting
+                // value); leave blank otherwise so the input stays out of the way.
+                levelDraft: opt.pointsPerLevel != null ? '1' : '',
+                variantName: null,
+              });
+            }}
+          />
           {attempted && nameMissing && (
             <span id={nameError} role="alert" className="text-error text-xs">
               Enter a trait name.
@@ -611,21 +537,10 @@ function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitF
             </span>
           )}
         </div>
-        <button
-          type="submit"
-          className="btn btn-sm btn-primary"
-          disabled={creating || !creation.ready}
-        >
-          {creating ? 'Adding…' : 'Add'}
-        </button>
+        <AddButton creating={creating} ready={creation.ready} />
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <DraftStatus draft={draft} className="mr-auto" />
-        {draft.dirty && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={creation.requestDiscard}>
-            Discard draft
-          </button>
-        )}
+        <CreationDraftActions creation={creation} />
       </div>
       {hasVariants && pickedTrait !== null && (
         <label className="form-control">
@@ -696,19 +611,15 @@ function AddTraitForm({ characterId, campaignId, canWrite, creation }: AddTraitF
   );
 }
 
-type TraitRowMode = 'closed' | 'details' | 'edit';
-
-interface TraitRowProps {
+interface TraitRowProps extends EntryDisclosure {
   characterId: string;
   campaignId: string | null;
   characterSkills: CharacterDetail['skills'];
   trait: TraitOut;
   inventory: CharacterDetail['inventory'];
   canWrite: boolean;
-  mode: TraitRowMode;
   visible: boolean;
   highlighted: boolean;
-  onMode: (mode: TraitRowMode) => void;
 }
 
 const characterEffectsSchema = traitEffect.array().max(50);
@@ -1208,19 +1119,7 @@ function TraitsTable({
   anchorTraitId: string | null;
   hideHeading: boolean;
 }) {
-  const [showAdd, setShowAdd] = useState(false);
-  const addId = useId();
-  const creation = useSheetCreationDraft({
-    collection: 'trait',
-    characterId: character.id,
-    campaignId: character.campaignId ?? null,
-    enabled: canWrite,
-    defaults: TRAIT_CREATION_DEFAULTS,
-    describe: describeTraitDraft,
-    onDiscarded: () => setShowAdd(false),
-  });
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<{ id: string; mode: TraitRowMode } | null>(null);
   const [revealedAnchor, setRevealedAnchor] = useState<string | null>(null);
   const revealingAnchor = !!anchorTraitId && anchorTraitId !== revealedAnchor;
   useEffect(() => {
@@ -1232,15 +1131,7 @@ function TraitsTable({
     setQuery('');
     setRevealedAnchor(anchorTraitId);
   }, [anchorTraitId, revealingAnchor]);
-  const {
-    preferences,
-    saveFailed,
-    announcement,
-    sortedRows: sortedTraits,
-    visibleRows: visibleTraits,
-    visibleIds: visibleTraitIds,
-    sortBy,
-  } = useSortableCharacterRows<TraitOut, TraitSort>({
+  const table = useSortableCharacterRows<TraitOut, TraitSort>({
     rows: character.traits,
     characterId: character.id,
     query: revealingAnchor ? '' : query,
@@ -1267,159 +1158,47 @@ function TraitsTable({
         .join(' ')
         .toLocaleLowerCase()
         .includes(normalizedQuery),
-    announcementName: (trait) => trait.name,
   });
 
   return (
     <section className={hideHeading ? 'min-w-0' : 'card p-0'}>
-      <header
-        className={`flex items-center justify-between gap-3 pb-3 ${hideHeading ? '' : 'px-4 pt-4 sm:px-5 sm:pt-5'}`}
-      >
-        <div className="min-w-0 flex-1">
-          {!hideHeading && (
-            <>
-              <p className="label-eyebrow">Traits</p>
-              <h2 className="font-display text-2xl">Advantages, disadvantages & quirks</h2>
-            </>
-          )}
-          <p className={`${hideHeading ? '' : 'mt-1 '}text-xs text-base-content/60`}>
-            {character.traits.length} {character.traits.length === 1 ? 'trait' : 'traits'}
-          </p>
-        </div>
-        {canWrite && (
-          <button
-            type="button"
-            className={`btn btn-sm shrink-0 ${showAdd ? 'btn-ghost' : 'btn-primary'}`}
-            onClick={() => setShowAdd((current) => !current)}
-            aria-expanded={showAdd}
-            aria-controls={addId}
-          >
-            {creationToggleLabel(showAdd, creation.draft.dirty, 'trait')}
-          </button>
+      <RankedEntryTable
+        collection="trait"
+        character={character}
+        canWrite={canWrite}
+        hideHeading={hideHeading}
+        defaults={TRAIT_CREATION_DEFAULTS}
+        renderForm={(creation) => (
+          <AddTraitForm
+            characterId={character.id}
+            campaignId={character.campaignId ?? null}
+            canWrite={canWrite}
+            creation={creation}
+          />
         )}
-      </header>
-
-      <div
-        id={addId}
-        hidden={!showAdd || !canWrite}
-        className={hideHeading ? 'pb-3' : 'px-4 pb-3 sm:px-5'}
+        query={query}
+        onQuery={setQuery}
+        ordering={table}
+        filterRows={character.traits.map(traitFilterValues)}
+        searchRows={table.visibleRows.map(traitFilterValues)}
       >
-        <AddTraitForm
-          characterId={character.id}
-          campaignId={character.campaignId ?? null}
-          canWrite={canWrite}
-          creation={creation}
-        />
-      </div>
-      {creation.discardDialog}
-
-      {character.traits.length === 0 ? (
-        <p className={`pb-5 text-sm text-base-content/60 ${hideHeading ? '' : 'px-4 sm:px-5'}`}>
-          No traits yet.
-        </p>
-      ) : (
-        <>
-          <div className={hideHeading ? 'pb-3' : 'px-4 pb-3 sm:px-5'}>
-            <label className="input input-sm flex w-full items-center gap-2 bg-base-200">
-              <svg
-                className="h-4 w-4 shrink-0 fill-none stroke-current text-base-content/50"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <circle cx="10" cy="10" r="6.5" />
-                <path d="m15 15 5 5" />
-              </svg>
-              <input
-                type="search"
-                className="min-w-0 grow"
-                aria-label="Search traits"
-                placeholder="Search traits…"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </label>
-          </div>
-          <div className="border-t border-base-300">
-            <Table
-              preferenceKey={`${character.id}:traits`}
-              filterRows={character.traits.map(traitFilterValues)}
-              searchRows={visibleTraits.map(traitFilterValues)}
-              className="table table-sm w-full table-fixed"
-              aria-label="Traits"
-            >
-              <caption className="sr-only">Character traits. Sort with column headings.</caption>
-              <thead>
-                <tr>
-                  <SortableHeader
-                    label="Trait"
-                    sort="name"
-                    preferences={preferences}
-                    onSort={sortBy}
-                  />
-                  <SortableHeader
-                    label="Type"
-                    sort="kind"
-                    preferences={preferences}
-                    onSort={sortBy}
-                    headerClassName="w-0 px-0 text-center sm:w-32"
-                    hideButtonOnMobile
-                  />
-                  <SortableHeader
-                    label="Points"
-                    sort="points"
-                    preferences={preferences}
-                    onSort={sortBy}
-                    headerClassName="w-11 text-right sm:w-14"
-                    shortLabel="Pts"
-                  />
-                  <SortableHeader
-                    label="Level"
-                    sort="level"
-                    preferences={preferences}
-                    onSort={sortBy}
-                    headerClassName="w-12 text-right sm:w-16"
-                    shortLabel="Lvl"
-                  />
-                </tr>
-              </thead>
-              {sortedTraits.map((trait) => (
-                <TraitRow
-                  key={trait.id}
-                  characterId={character.id}
-                  campaignId={character.campaignId ?? null}
-                  characterSkills={character.skills}
-                  trait={trait}
-                  inventory={character.inventory}
-                  canWrite={canWrite}
-                  mode={expanded?.id === trait.id ? expanded.mode : 'closed'}
-                  visible={visibleTraitIds.has(trait.id)}
-                  highlighted={
-                    anchorTraitId === trait.id && (revealingAnchor || query.trim() === '')
-                  }
-                  onMode={(next) =>
-                    setExpanded(next === 'closed' ? null : { id: trait.id, mode: next })
-                  }
-                />
-              ))}
-            </Table>
-          </div>
-          {visibleTraits.length === 0 && (
-            <p className="px-4 py-8 text-center text-sm text-base-content/60">
-              No traits match “{query}”.
-            </p>
-          )}
-          {saveFailed && (
-            <output
-              className={`block pb-3 text-xs text-warning ${hideHeading ? '' : 'px-4 sm:px-5'}`}
-            >
-              This browser could not save the trait order. It will reset when you leave this page.
-            </output>
-          )}
-          <output className="sr-only" aria-live="polite">
-            {announcement}
-          </output>
-        </>
-      )}
+        {(disclosure) =>
+          table.sortedRows.map((trait) => (
+            <TraitRow
+              key={trait.id}
+              characterId={character.id}
+              campaignId={character.campaignId ?? null}
+              characterSkills={character.skills}
+              trait={trait}
+              inventory={character.inventory}
+              canWrite={canWrite}
+              {...disclosure(trait.id)}
+              visible={table.visibleIds.has(trait.id)}
+              highlighted={anchorTraitId === trait.id && (revealingAnchor || query.trim() === '')}
+            />
+          ))
+        }
+      </RankedEntryTable>
     </section>
   );
 }

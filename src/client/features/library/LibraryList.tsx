@@ -6,12 +6,12 @@
 import { type ReactNode, memo } from 'react';
 import type { EntryContext } from '../../../shared/domain/entryText/contract.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
+import { LIBRARY_CLASS_BY_SECTION } from '../../../shared/schemas/sync.ts';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
 import { DraftResumeButton } from '../../drafts/DraftUi.tsx';
 import { DRAFT_FIELD_CLASS } from '../../hooks/useDraftField.ts';
 import { useFlashState } from '../../hooks/useFlashState.ts';
 import { type LibraryRow, sectionInfo } from './librarySections.ts';
-import { LIBRARY_CLASSES } from './useLocalLibrary.ts';
 
 export interface LibraryGroup {
   /** Empty for a category without headings. */
@@ -186,7 +186,7 @@ const Row = memo(function Row({
   const { flashProps } = useFlashState(
     undefined,
     undefined,
-    `${LIBRARY_CLASSES[section].entityClass}:${row.id}:`,
+    `${LIBRARY_CLASS_BY_SECTION[section]}:${row.id}:`,
   );
   const summary = [info.summary?.(row), showSource && 'source' in row ? row.source : '']
     .filter(Boolean)

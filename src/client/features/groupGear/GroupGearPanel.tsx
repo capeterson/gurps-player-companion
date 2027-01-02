@@ -19,11 +19,7 @@ import {
 } from '../characters/sections/useSheetCreationDraft.ts';
 import { SortableHeader } from '../characters/sections/useSortableCharacterRows.tsx';
 import type { CampaignSummary } from '../characters/useCharacterAccess.ts';
-import {
-  AddGroupGearDialog,
-  GROUP_GEAR_CREATION_DEFAULTS,
-  describeGroupGearDraft,
-} from './AddGroupGearDialog.tsx';
+import { AddGroupGearDialog, GROUP_GEAR_CREATION_DEFAULTS } from './AddGroupGearDialog.tsx';
 import { GroupGearEntryRows } from './GroupGearRow.tsx';
 import { TakeGroupGearDialog } from './TakeGroupGearDialog.tsx';
 import { groupGearTablePreferences } from './groupGearPreferences.ts';
@@ -105,7 +101,7 @@ export function GroupGearPanel({
     campaignId,
     enabled: canEdit,
     defaults: GROUP_GEAR_CREATION_DEFAULTS,
-    describe: describeGroupGearDraft,
+    noun: 'group gear item',
     onDiscarded: () => setAddOpen(false),
   });
 

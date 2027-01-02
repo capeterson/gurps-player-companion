@@ -45,6 +45,7 @@ import { patchesOverlap, unsettledPatch } from './patchKeys.ts';
 import { type LibraryMechanics, libraryMechanics } from '../../shared/schemas/libraryMechanics.ts';
 import {
   type EntityClass,
+  FIELD_PATCH_CLASSES,
   type LibraryEntityClass,
   type OperationCommand,
   isLibraryEntityClass,
@@ -826,30 +827,12 @@ function parentIdFor(
   return undefined;
 }
 
-/**
- * Field patches read their prior value and base revision from the local
- * character-family or group gear row. Library entries use whole-entry
- * patches and campaigns are cursor-only, so neither has a field-patch base
- * here.
- */
-const FIELD_PATCH_CLASSES: ReadonlySet<EntityClass> = new Set([
-  'campaign',
-  'character',
-  'character_trait',
-  'character_skill',
-  'character_spell',
-  'character_language',
-  'character_technique',
-  'character_inventory',
-  'character_combat',
-  'character_loadout',
-  'campaign_shared_item',
-]);
+const fieldPatchClasses = new Set<EntityClass>(FIELD_PATCH_CLASSES);
 
 async function readFieldPatchRow(
   args: EnqueueFieldPatchArgs,
 ): Promise<Record<string, unknown> | undefined> {
-  if (!FIELD_PATCH_CLASSES.has(args.entityClass)) return undefined;
+  if (!fieldPatchClasses.has(args.entityClass)) return undefined;
   return readSyncEntity(args.entityClass, args.entityId);
 }
 

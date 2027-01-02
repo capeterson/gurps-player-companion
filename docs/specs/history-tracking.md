@@ -61,7 +61,11 @@ remain in the append-only audit table but are excluded before pagination from th
 campaign history feed. Actual campaign and library changes remain visible.
 
 ### Why triggers (the key architectural decision)
-All *character* writes funnel through one server chokepoint — `dispatchOperation()` in `src/server/services/syncDispatch.ts`. But *campaign* writes (settings, membership, library, adventure log) go through separate REST routes (`campaigns.ts`, `invitations.ts`, `campaignLibrary.ts`, `adventureLog.ts`) and do **not** pass through sync. A database-trigger capture sits *below* both paths, so it records every write uniformly with no per-route bookkeeping. It also reuses machinery the codebase already trusts: the `bump_revision()` BEFORE-UPDATE trigger (migration `0002`/`0004`) and the `record_*_tombstone()` AFTER-DELETE triggers (migration `0003`/`0004`) on the same set of syncable tables.
+Character and library writes can arrive through either REST handlers or
+`dispatchOperation()` in `src/server/services/syncDispatch.ts`. Campaign
+settings, membership and adventure logs use REST handlers. Database triggers
+capture both paths below the routes, alongside revision and tombstone triggers.
+The handlers supply attribution, not individual history rows.
 
 The one thing triggers can't see on their own — *who* made the change and *which user gesture* it belongs to — is threaded in via Postgres session settings (`current_setting('app.actor_id', true)` / `current_setting('app.batch_id', true)`) set at the start of each request's DB work.
 
@@ -117,21 +121,14 @@ Modeled directly on `0003`/`0004`. Adds:
 2. **`AFTER INSERT OR UPDATE OR DELETE` triggers** named `record_history_trg` on every syncable table, each passing its `(entity_class, scope)` labels — the exact same 12-table list enumerated in `0002`/`0004`. Use three wrapper functions mirroring the tombstone trio: `record_character_history()` (the `characters` root), `record_character_child_history(entity_class)` (trait/skill/spell/inventory/combat — resolves owner/campaign from the parent `characters` row), and `record_campaign_history(entity_class)` (campaigns + children). **Use AFTER, not BEFORE** (unlike `bump_revision`) so the trigger sees the post-bump `NEW.revision`; the history row pulls its *own* separate `nextval('revisions_seq')` so one live update maps to exactly one distinctly-ordered history row.
 
 ### Setting `app.actor_id` / `app.batch_id` — MUST be transaction-local
-**Critical constraint (verified against the code):** `getDb()` is a Drizzle instance over a shared `pg.Pool`, and the hot write path `patchEntity()` issues a **bare** `getDb().update(table)...` (syncDispatch.ts:719, 760) with *no surrounding transaction*. A bare statement borrows an arbitrary pooled connection for one statement. Therefore the GUC **must be set with `SET LOCAL` inside the same transaction as the write** — a non-`LOCAL` `SET`, or a `SET` run on a different pooled checkout, would either be invisible to the write or leak the actor id onto a pooled connection and mis-attribute the *next* request.
 
-Add a helper `withAudit(actorId, batchId, fn)` in a new `src/server/db/auditContext.ts`:
-```
-db.transaction(async (tx) => {
-  await tx.execute(sql`select set_config('app.actor_id', ${actorId}, true)`);   // true = LOCAL
-  await tx.execute(sql`select set_config('app.batch_id', ${batchId ?? ''}, true)`);
-  return fn(tx);
-});
-```
-Wire it in at the write paths:
-- **Sync path:** wrap the whole `dispatchOperationInner` body in `withAudit(ctx.userId, ctx.batchId)` and thread the resulting `tx` down — replace the bare `getDb()` writes in `patchEntity` and each `dispatch*` with the passed `tx`. The inventory create's existing nested `db.transaction` (syncDispatch.ts:464) collapses into this outer tx. Extend the dispatch context to `{ userId, batchId }`; `/sync/operations` (sync.ts) reads `op.batchId`. When an op has no `batchId`, default `app.batch_id` to the op's `clientOpId` so even singleton edits get a stable, non-null batch id.
-- **Campaign REST path:** wrap each mutating handler's writes in `campaigns.ts`, `invitations.ts`, `campaignLibrary.ts`, `adventureLog.ts` in `withAudit(c.get('user').id, ...)`. (Prefer explicit per-handler wrapping over a global request-tx middleware — these handlers already issue multiple independent `getDb()` calls and a couple manage their own `db.transaction`, so a request-scoped tx retrofit is more invasive.) Authz *reads* (`loadCharacterOr403`, etc.) may stay on `getDb()`; only the **writes** must run on the audit `tx`.
-
-Edge case: writes with no GUC set (DB seed, migrations, scripts) record `actor_user_id = NULL` — acceptable, attributable to "system".
+`withAudit` in `src/server/db/auditContext.ts` sets the actor, history and
+notification batch IDs, and any delegated OAuth client and grant IDs with
+`set_config(..., true)`. The mutation runs on that transaction's connection,
+so the settings cannot leak to the next request in the pool. The shared
+character child and library CRUD handlers use the same boundary as sync.
+Scripts or migrations without an actor setting record `actor_user_id = NULL`
+(system).
 
 ### Batch grouping (foldable detail requirement)
 A "batch" = the set of mutations from one user gesture (e.g. multi-select inventory move). Implement with a client-generated `batchId`:
@@ -250,11 +247,10 @@ Create:
 
 Modify:
 - `src/server/db/schema.ts` — add `entityHistory` Drizzle table.
-- `src/shared/schemas/sync.ts` — add `batchId` to `operationEnvelope`; add `SYNCABLE_TABLES`.
-- `src/client/db/dexie.ts` — add `batchId` to `OutboxEntry`.
-- `src/client/sync/outbox.ts` — thread `batchId`; add `runBatch()`.
-- `src/server/services/syncDispatch.ts` — wrap dispatchers in `withAudit` and thread the `tx` into `patchEntity`/each `dispatch*` (replacing bare `getDb()` writes); carry `batchId` in the dispatch context. `src/server/routes/sync.ts` — read `op.batchId` into the context.
-- `src/server/routes/{campaigns,invitations,campaignLibrary,adventureLog}.ts` — set `app.actor_id` on mutating handlers.
+- `src/shared/schemas/sync.ts` — `batchId` on `operationEnvelope`; `src/shared/schemas/history.ts` — `SYNCABLE_TABLES`.
+- `src/server/db/auditContext.ts` — transaction-local attribution for REST and sync.
+- `src/server/services/syncDispatch.ts` — dispatch operations with actor and batch context.
+- `src/server/routes/{characterSubResources,campaigns,invitations,campaignLibrary,campaignLibraryCrud,adventureLog}.ts` — audited REST mutations.
 - `src/client/features/characters/CharacterSheetPage.tsx` — add `History` tab.
 - `src/client/features/characters/sections/HistoryPanel.tsx` — host the default
   Change history and device-only Roll history sub-tabs.

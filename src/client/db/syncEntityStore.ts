@@ -1,6 +1,38 @@
 import type { Table } from 'dexie';
+import type { LibrarySectionKey } from '../../shared/schemas/campaignLibrary.ts';
 import type { EntityClass } from '../../shared/schemas/sync.ts';
-import { getLocalDb, storeForEntityClass } from './dexie.ts';
+import {
+  LIBRARY_STORE_BY_SECTION,
+  type LocalLibraryEntry,
+  type LocalLibraryItem,
+  getLocalDb,
+  storeForEntityClass,
+} from './dexie.ts';
+
+/**
+ * Read just the requested campaign section, with the same numbers in every
+ * consumer. Inside a live query the array and rows are shared with other
+ * subscribers: copy before sorting or changing them.
+ */
+export async function readLibraryRows<K extends LibrarySectionKey>(
+  campaignId: string,
+  section: K,
+): Promise<LocalLibraryEntry<K>[]> {
+  const rows = await getLocalDb()
+    .table<LocalLibraryEntry<K>, string>(LIBRARY_STORE_BY_SECTION[section])
+    .where('campaignId')
+    .equals(campaignId)
+    .toArray();
+  if (section !== 'items') return rows;
+  // Cursor rows carry PostgreSQL decimal strings. The section fixes the row
+  // type, but TypeScript cannot narrow K here.
+  return (rows as LocalLibraryItem[]).map((item) => ({
+    ...item,
+    cost: Number(item.cost),
+    weightLbs: Number(item.weightLbs),
+    hideawayCapacityLbs: Number(item.hideawayCapacityLbs),
+  })) as LocalLibraryEntry<K>[];
+}
 
 type SyncRow = { id: string; revision: number; [key: string]: unknown };
 

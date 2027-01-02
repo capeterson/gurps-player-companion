@@ -8,9 +8,9 @@ import { libraryMetadataValues } from '../../../shared/domain/libraryIdentity.ts
 import type { BuildAnswersV1 } from '../../../shared/schemas/buildTemplate.ts';
 import { isLibraryEntityClass } from '../../../shared/schemas/sync.ts';
 import { LIBRARY_STORE_NAMES, getLocalDb } from '../../db/dexie.ts';
+import { readLibraryRows } from '../../db/syncEntityStore.ts';
 import { joinCharacterMechanics } from '../../features/characters/joinCharacterMechanics.ts';
 import { canEditCharacter } from '../../features/characters/useCharacterAccess.ts';
-import { normalizeLibraryItemRow } from '../../features/library/useLocalLibrary.ts';
 import { readUserIdFromToken } from '../../lib/tokenStore.ts';
 
 export interface BuildInputArgs {
@@ -72,7 +72,6 @@ export async function writableBuildSheet(characterId: string) {
 export async function loadBuildInput(args: BuildInputArgs): Promise<BuildEvaluationInput> {
   const db = getLocalDb();
   const { userId, character, campaignId, campaign } = await writableBuildSheet(args.characterId);
-  const inCampaign = { campaignId };
   /** Restricted entries are the campaign owner's alone. */
   const visible = <T extends { restricted?: boolean | undefined }>(rows: T[]): T[] =>
     campaign.ownerId === userId ? rows : rows.filter((row) => !row.restricted);
@@ -101,7 +100,7 @@ export async function loadBuildInput(args: BuildInputArgs): Promise<BuildEvaluat
     throw new BuildUnavailableError(
       'Library changes are still waiting to sync. Build from a template once they are saved.',
     );
-  const stored = visible(await db.campaignLibraryBuildTemplates.where(inCampaign).toArray()).find(
+  const stored = visible(await readLibraryRows(campaignId, 'buildTemplates')).find(
     (row) => row.id === args.templateId,
   );
   if (!stored) throw new BuildUnavailableError('This build template is no longer available.');
@@ -116,15 +115,13 @@ export async function loadBuildInput(args: BuildInputArgs): Promise<BuildEvaluat
     tags: stored.tags ?? [],
   };
   const catalog: BuildEvaluationInput['catalog'] = {
-    sources: await db.campaignLibrarySources.where(inCampaign).toArray(),
-    modifiers: visible(await db.campaignLibraryModifiers.where(inCampaign).toArray()),
-    traits: visible(await db.campaignLibraryTraits.where(inCampaign).toArray()),
-    skills: visible(await db.campaignLibrarySkills.where(inCampaign).toArray()),
-    spells: visible(await db.campaignLibrarySpells.where(inCampaign).toArray()),
-    languages: visible(await db.campaignLibraryLanguages.where(inCampaign).toArray()),
-    items: visible(await db.campaignLibraryItems.where(inCampaign).toArray()).map(
-      normalizeLibraryItemRow,
-    ),
+    sources: await readLibraryRows(campaignId, 'sources'),
+    modifiers: visible(await readLibraryRows(campaignId, 'modifiers')),
+    traits: visible(await readLibraryRows(campaignId, 'traits')),
+    skills: visible(await readLibraryRows(campaignId, 'skills')),
+    spells: visible(await readLibraryRows(campaignId, 'spells')),
+    languages: visible(await readLibraryRows(campaignId, 'languages')),
+    items: visible(await readLibraryRows(campaignId, 'items')),
   };
   // A speculative character has no server rows to miss.
   const joined = joinCharacterMechanics(campaignId, traits, skills);

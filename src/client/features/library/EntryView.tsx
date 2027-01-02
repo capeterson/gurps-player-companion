@@ -10,6 +10,7 @@ import { markLine } from '../../../shared/domain/entryText/markLine.ts';
 import { ENTRY_LINES } from '../../../shared/domain/entryText/sections.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
 import type { LibraryMetadata } from '../../../shared/schemas/libraryMetadata.ts';
+import { LIBRARY_CLASS_BY_SECTION } from '../../../shared/schemas/sync.ts';
 import { Markdown } from '../../components/markdown/Markdown.tsx';
 import { DraftResumeButton } from '../../drafts/DraftUi.tsx';
 import { DRAFT_FIELD_CLASS } from '../../hooks/useDraftField.ts';
@@ -25,7 +26,6 @@ import {
   unwritableSummary,
 } from './entrySummaries.ts';
 import { nameEnd } from './printLayout.ts';
-import { LIBRARY_CLASSES } from './useLocalLibrary.ts';
 
 /** Said to the owner only: what players see never mentions what is kept from them. */
 const OWNER_LINES: readonly string[] = ['edition', 'access'];
@@ -58,7 +58,7 @@ export function EntryView({
   const { flashProps } = useFlashState(
     undefined,
     undefined,
-    typeof row.id === 'string' ? `${LIBRARY_CLASSES[section].entityClass}:${row.id}:` : undefined,
+    typeof row.id === 'string' ? `${LIBRARY_CLASS_BY_SECTION[section]}:${row.id}:` : undefined,
   );
   const prose = 'notes' in row ? row.notes : row.description;
   const evidence = isOwner ? (row.extraction as LibraryMetadata['extraction']) : null;

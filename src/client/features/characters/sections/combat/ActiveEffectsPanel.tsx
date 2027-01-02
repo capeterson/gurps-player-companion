@@ -1,13 +1,9 @@
 import { useEffect, useState } from 'react';
 import { effectExpired, instantiateEffect } from '../../../../../shared/domain/activeEffects.ts';
 import { conditionKey } from '../../../../../shared/domain/situations.ts';
-import type {
-  ActiveEffectDefinitionOut,
-  ActiveEffectInstance,
-} from '../../../../../shared/schemas/activeEffects.ts';
+import type { ActiveEffectInstance } from '../../../../../shared/schemas/activeEffects.ts';
 import type { CharacterDetail } from '../../../../../shared/schemas/character.ts';
 import { FoldSection } from '../../../../components/ui/FoldSection.tsx';
-import { LibraryAutocomplete } from '../../../../components/ui/LibraryAutocomplete.tsx';
 import { useDraftField } from '../../../../hooks/useDraftField.ts';
 import { useExperimentalActiveEffects } from '../../../../hooks/useExperimentalActiveEffects.ts';
 import { useFlashState } from '../../../../hooks/useFlashState.ts';
@@ -15,9 +11,9 @@ import { useToasts } from '../../../../lib/toast.tsx';
 import { newClientId } from '../../../../sync/outbox.ts';
 import { ActiveEffectForm } from '../../../library/ActiveEffectForm.tsx';
 import { effectPreview } from '../../../library/EffectsEditor.tsx';
+import { CampaignLibraryPicker } from '../CampaignLibraryPicker.tsx';
 import { mutateActiveEffects, readActiveEffectNotes } from '../activeEffectMutations.ts';
 import { SituationTag } from '../situations/SituationTag.tsx';
-import { useLibraryFetcher } from '../useLibraryFetcher.ts';
 
 function EffectNotes({ entry, characterId }: { entry: ActiveEffectInstance; characterId: string }) {
   const draft = useDraftField({
@@ -56,10 +52,6 @@ export function ActiveEffectsPanel({
   const [sourceInventoryId, setSourceInventoryId] = useState<string | null>(null);
   const [custom, setCustom] = useState(false);
   const [query, setQuery] = useState('');
-  const { fetchOptions, allSources, setAllSources } = useLibraryFetcher<ActiveEffectDefinitionOut>(
-    'activeEffects',
-    character.campaignId ?? null,
-  );
   const flash = useFlashState(`character:${character.id}:activeEffects`);
   const { push } = useToasts();
   async function change(
@@ -279,17 +271,11 @@ export function ActiveEffectsPanel({
                 ))}
               </select>
             </label>
-            <LibraryAutocomplete
+            <CampaignLibraryPicker
+              section="activeEffects"
+              campaignId={character.campaignId ?? null}
               value={query}
               onChange={setQuery}
-              fetchOptions={fetchOptions}
-              sourceSelection={
-                character.campaignId && setAllSources
-                  ? { allSources, onChange: setAllSources }
-                  : undefined
-              }
-              getOptionKey={(e) => e.id}
-              renderOption={(e) => e.name}
               onPick={(e) => {
                 const instance = {
                   ...instantiateEffect(e, newClientId(), new Date().toISOString()),

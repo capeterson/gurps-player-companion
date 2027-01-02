@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { groupInventoryByLocation } from '../../../../shared/domain/inventoryLocations.ts';
 import {
   CATEGORY_LABELS,
   INVENTORY_OTHER_TYPE,
@@ -11,7 +12,6 @@ import {
   descendantsOf,
   filterInventoryTree,
   flattenDFS,
-  groupInventoryByLocation,
   inventoryCostTotals,
   sortInventoryTree,
   stashLocationNames,

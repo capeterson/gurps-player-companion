@@ -573,6 +573,30 @@ describe('Inventory group by type', () => {
     return screen.getByRole('dialog', { name: 'Filter Item type' });
   }
 
+  it('keeps same-named stash and type folds independent and deselects hidden contents', () => {
+    const inventory = [
+      item(PACK_ID, 'Chest', null, { worn: false, container: true, location: 'Other' }),
+      item(LAMP_ID, 'Lamp', PACK_ID),
+    ];
+    renderPanel(undefined, { canWrite: true, inventory });
+    const stashed = within(screen.getByRole('table', { name: 'Stashed inventory' }));
+    fireEvent.click(within(row('Chest')).getByRole('button', { name: 'Expand contents' }));
+    fireEvent.click(stashed.getByText('Lamp'));
+    expect(screen.getByText('1 selected')).toBeVisible();
+    fireEvent.click(stashed.getByRole('button', { name: 'Collapse Other' }));
+    expect(screen.queryByText('1 selected')).not.toBeInTheDocument();
+    expect(stashed.getByLabelText('2 items')).toBeVisible();
+
+    const menu = openItemTypeMenu('Stashed inventory');
+    const toggle = within(menu).getByRole('switch', { name: 'Group by type' });
+    fireEvent.click(toggle);
+    expect(stashed.getByRole('button', { name: 'Collapse Other' })).toBeVisible();
+    expect(within(row('Lamp')).getByText('in Chest')).toBeVisible();
+    fireEvent.click(toggle);
+    expect(stashed.getByRole('button', { name: 'Expand Other' })).toBeVisible();
+    expect(stashed.getByText('Chest')).not.toBeVisible();
+  });
+
   it('groups each list into folding type sections that are not containers', () => {
     const first = renderPanel(undefined, { canWrite: true });
     const menu = openItemTypeMenu('Carried inventory');

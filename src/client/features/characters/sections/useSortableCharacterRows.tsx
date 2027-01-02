@@ -4,9 +4,14 @@ import type { TablePreferences } from './tablePreferences.ts';
 
 type Comparator<Row> = (left: Row, right: Row) => number;
 
-export function compareTableText(left: string, right: string): number {
-  return left.localeCompare(right, undefined, { sensitivity: 'base', numeric: true });
+export interface CharacterTableOrder<Sort extends string> {
+  preferences: TablePreferences<Sort>;
+  sortBy: (sort: Exclude<Sort, 'custom'>) => void;
+  saveFailed: boolean;
 }
+
+const textOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+export const compareTableText = textOrder.compare;
 
 export function compareOptionalLevel(left: number | null, right: number | null): number {
   if (left == null || right == null) {
@@ -16,7 +21,7 @@ export function compareOptionalLevel(left: number | null, right: number | null):
   return left - right;
 }
 
-/** Shared sorting, filtering, persistence and accessible reorder state for sheet tables. */
+/** Stored custom order still breaks ties, even though these tables no longer offer dragging. */
 export function useSortableCharacterRows<Row extends { id: string }, Sort extends string>({
   rows,
   characterId,
@@ -25,7 +30,6 @@ export function useSortableCharacterRows<Row extends { id: string }, Sort extend
   savePreferences,
   comparators,
   matchesSearch,
-  announcementName,
 }: {
   rows: readonly Row[];
   characterId: string;
@@ -34,20 +38,13 @@ export function useSortableCharacterRows<Row extends { id: string }, Sort extend
   savePreferences: (characterId: string, preferences: TablePreferences<Sort>) => boolean;
   comparators: Record<Exclude<Sort, 'custom'>, Comparator<Row>>;
   matchesSearch: (row: Row, normalizedQuery: string) => boolean;
-  announcementName: (row: Row) => string;
 }) {
   const [preferences, setPreferences] = useState(() => readPreferences(characterId));
   const [saveFailed, setSaveFailed] = useState(false);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState('');
-
-  const rowsById = new Map(rows.map((row) => [row.id, row]));
-  const customOrder = [
-    ...preferences.order.filter((id) => rowsById.has(id)),
-    ...rows.filter((row) => !preferences.order.includes(row.id)).map((row) => row.id),
-  ];
-  const customPosition = new Map(customOrder.map((id, index) => [id, index]));
-  const positionOf = (id: string) => customPosition.get(id) ?? Number.MAX_SAFE_INTEGER;
+  // Stable sort already keeps new entries in sheet order after the saved entries.
+  const positions = new Map<string, number>();
+  for (const [index, id] of preferences.order.entries()) positions.set(id, index);
+  const positionOf = (id: string) => positions.get(id) ?? Number.MAX_SAFE_INTEGER;
   const sortedRows = [...rows].sort((left, right) => {
     const tieBreak = positionOf(left.id) - positionOf(right.id);
     if (preferences.sort === 'custom') return tieBreak;
@@ -56,60 +53,22 @@ export function useSortableCharacterRows<Row extends { id: string }, Sort extend
     return (preferences.descending ? -result : result) || tieBreak;
   });
   const normalizedQuery = query.trim().toLocaleLowerCase();
-  const visibleRows = sortedRows.filter(
-    (row) => !normalizedQuery || matchesSearch(row, normalizedQuery),
-  );
+  const visibleRows = normalizedQuery
+    ? sortedRows.filter((row) => matchesSearch(row, normalizedQuery))
+    : sortedRows;
   const visibleIds = new Set(visibleRows.map((row) => row.id));
 
-  function save(next: TablePreferences<Sort>) {
+  function sortBy(sort: Exclude<Sort, 'custom'>) {
+    const next = {
+      ...preferences,
+      sort,
+      descending: preferences.sort === sort ? !preferences.descending : false,
+    };
     setPreferences(next);
     setSaveFailed(!savePreferences(characterId, next));
   }
 
-  function sortBy(sort: Exclude<Sort, 'custom'>) {
-    save({
-      ...preferences,
-      sort,
-      descending: preferences.sort === sort ? !preferences.descending : false,
-    });
-  }
-
-  function move(id: string, targetId: string) {
-    const movingRow = rowsById.get(id);
-    if (!movingRow) return;
-    const displayedOrder = sortedRows.map((row) => row.id);
-    const from = displayedOrder.indexOf(id);
-    const to = displayedOrder.indexOf(targetId);
-    if (from < 0 || to < 0 || from === to) return;
-    const next = [...displayedOrder];
-    next.splice(from, 1);
-    next.splice(to, 0, id);
-    save({ order: next, sort: 'custom' as Sort, descending: false });
-    const visiblePosition = visibleRows.findIndex((row) => row.id === targetId) + 1;
-    setAnnouncement(`${announcementName(movingRow)} moved to position ${visiblePosition}.`);
-  }
-
-  function moveBy(id: string, direction: -1 | 1) {
-    const visibleOrder = visibleRows.map((row) => row.id);
-    const current = visibleOrder.indexOf(id);
-    const target = current + direction;
-    if (current < 0 || target < 0 || target >= visibleOrder.length) return;
-    move(id, visibleOrder[target] ?? id);
-  }
-
-  return {
-    preferences,
-    saveFailed,
-    draggingId,
-    setDraggingId,
-    announcement,
-    sortedRows,
-    visibleRows,
-    visibleIds,
-    sortBy,
-    move,
-    moveBy,
-  };
+  return { preferences, saveFailed, sortedRows, visibleRows, visibleIds, sortBy };
 }
 
 export function SortableHeader<Sort extends string>({

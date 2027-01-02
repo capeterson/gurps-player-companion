@@ -3,16 +3,15 @@ import type { PricingResolution } from '../../../shared/schemas/calculation.ts';
 import type { LibraryItemOut } from '../../../shared/schemas/campaignLibrary.ts';
 import { type SharedGearDetails, sharedGearDetails } from '../../../shared/schemas/sharedGear.ts';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
-import { LibraryAutocomplete } from '../../components/ui/LibraryAutocomplete.tsx';
 import { draftValuesEqual } from '../../drafts/draftValues.ts';
-import { DraftStatus, draftAccentClass } from '../../drafts/index.ts';
+import { draftAccentClass } from '../../drafts/index.ts';
 import { useDialogState } from '../../hooks/useDialogState.ts';
 import { enqueueAddGroupGear } from '../../sync/groupGear.ts';
 import { newClientId } from '../../sync/outbox.ts';
-import { useLibraryFetcher } from '../characters/sections/useLibraryFetcher.ts';
+import { CampaignLibraryPicker } from '../characters/sections/CampaignLibraryPicker.tsx';
+import { ItemDialogActions } from '../characters/sections/SheetCreationControls.tsx';
 import type { SheetCreationDraft } from '../characters/sections/useSheetCreationDraft.ts';
 import { PricingResolver } from '../library/PricingResolver.tsx';
-import { pricingDisplayValue } from '../library/pricingDisplay.ts';
 
 export type GroupGearCreationValues = {
   name: string;
@@ -33,11 +32,6 @@ export const GROUP_GEAR_CREATION_DEFAULTS: GroupGearCreationValues = {
   pricing: null,
   pickedLibraryItem: null,
 };
-
-export function describeGroupGearDraft(values: GroupGearCreationValues): string {
-  const name = values.name.trim();
-  return name ? `new group gear item ${name}` : 'new group gear item';
-}
 
 type FieldKey = 'name' | 'qty' | 'weight' | 'cost' | 'notes';
 type FieldErrors = Partial<Record<FieldKey, string>>;
@@ -94,10 +88,6 @@ export function AddGroupGearDialog({
   const { name, qty, weight, cost, notes, pricing, pickedLibraryItem } = values;
   const liveValues = useRef(values);
   liveValues.current = values;
-  const { fetchOptions, allSources, setAllSources } = useLibraryFetcher<LibraryItemOut>(
-    'items',
-    campaignId,
-  );
 
   function edit<K extends FieldKey>(key: K, value: GroupGearCreationValues[K]) {
     setField(key, value);
@@ -243,7 +233,9 @@ export function AddGroupGearDialog({
             <label htmlFor={`${fieldId}-name`} className="label-eyebrow">
               Item name
             </label>
-            <LibraryAutocomplete<LibraryItemOut>
+            <CampaignLibraryPicker
+              section="items"
+              campaignId={campaignId}
               aria-label="Item name"
               value={name}
               onChange={(next) => {
@@ -254,22 +246,6 @@ export function AddGroupGearDialog({
                 if (errors.name) setErrors(({ name: _cleared, ...rest }) => rest);
               }}
               onPick={onPick}
-              fetchOptions={fetchOptions}
-              sourceSelection={{ allSources, onChange: setAllSources }}
-              getOptionKey={(option) => option.id}
-              renderOption={(option) => (
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-medium">{option.name}</span>
-                  <span className="text-xs text-base-content/60">
-                    {option.category} ·{' '}
-                    {pricingDisplayValue(option.calculation, 'weightLbs', option.weightLbs) ??
-                      'Calculated'}{' '}
-                    lb ·{' '}
-                    {pricingDisplayValue(option.calculation, 'cost', option.cost) ??
-                      'Calculated cost'}
-                  </span>
-                </div>
-              )}
               placeholder="Type to search the library"
               inputProps={{
                 id: `${fieldId}-name`,
@@ -325,28 +301,12 @@ export function AddGroupGearDialog({
             </p>
           )}
         </div>
-        <footer className="modal-action mt-0 flex-wrap items-center border-t border-base-300/60 px-4 py-3 sm:px-6">
-          <DraftStatus draft={draft} className="mr-auto" />
-          {draft.dirty && (
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost"
-              onClick={creation.requestDiscard}
-            >
-              Discard draft
-            </button>
-          )}
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>
-            Close
-          </button>
-          <button
-            type="submit"
-            disabled={submitting || !creation.ready}
-            className="btn btn-sm btn-primary"
-          >
-            Add
-          </button>
-        </footer>
+        <ItemDialogActions
+          className="mt-0 border-t border-base-300/60 px-4 py-3 sm:px-6"
+          creation={creation}
+          submitting={submitting}
+          onClose={onClose}
+        />
       </form>
     </dialog>
   );

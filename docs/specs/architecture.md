@@ -203,7 +203,7 @@ or dynamically registered and stores CIMD cache expiry.
 | Validation | Zod — shared across server, client, and service worker |
 | Database | PostgreSQL 18 + Drizzle ORM |
 | Client | React 19, React Router 7, TanStack Query 5 |
-| Local store | Dexie 4 package (IndexedDB), application schema version 10 |
+| Local store | Dexie 4 package (IndexedDB), application schema version 23 |
 | PWA | vite-plugin-pwa + Workbox |
 | Styling | Tailwind 4 + daisyUI 5; Heliolance and Daybreak Lens light palettes, Corona Obsidian dark palette (`src/client/styles/theme.css`) |
 | Auth | JWT (`jose`) + refresh tokens; WebAuthn passkeys verified by `@simplewebauthn/server`; API keys |
@@ -330,6 +330,11 @@ continues working; sync stays paused until the user loads a compatible build.
    so DB triggers can attribute the change. Sync writes use `dispatchOperation()` in `services/syncDispatch.ts`;
    character and campaign REST routes also write using shared services and
    their own handlers. Both paths wrap in `withAudit`.
+   In `routes/characterSubResources.ts`, `registerLinkedChild` gives traits,
+   skills, spells, languages and techniques the same create, patch and delete
+   lifecycle. It uses `services/characterChildren.ts` with the sync dispatcher.
+   Each resource keeps its request schemas, insert projection and public errors.
+   Inventory and combat have their own containment and state rules.
    Delegated mutations add a durable idempotency reservation and response in
    the same outer transaction and set OAuth client/grant audit provenance.
 5. **Response / propagation.** Shared mutation middleware takes pre/post access
@@ -337,6 +342,16 @@ continues working; sync stays paused until the user loads a compatible build.
    and delegated writes so every affected viewer pulls sooner.
 
 ## Library pricing and source editions
+
+`shared/schemas/campaignLibrary.ts` defines each section's create, update and
+output schemas in `LIBRARY_SCHEMAS`. The editor, text parser, server and OpenAPI
+use those schemas. `server/db/librarySections.ts` binds sections to tables for
+graph reads and CRUD. `routes/campaignLibraryEntities.ts` keeps the per-section
+mappers, natural keys and ordering. The list, YAML export and build catalog
+share the same viewer filter; owner-only validation reads the full graph.
+YAML import and the Sample seed merge content through the same writer. Book
+aliases resolve before content is saved, and omitted sections still differ
+from explicit empty lists in replace mode.
 
 The shared pure TypeScript calculation engine evaluates bounded declarative graphs with exact decimal arithmetic. Sources and modifiers join the existing library registry; campaign-scoped sourcebook UUID foreign keys keep live relationships independent of publication labels, while YAML translates portable keys at its boundary; metadata identifies canonical concepts and source editions independently of display names. Character pricing snapshots are immutable until explicit re-resolution, unlike live mechanics refresh. Typed rules, source evidence and snapshots are catalogued in [json-fields.md](json-fields.md). Full semantics and migration details: [library-calculation-rules.md](library-calculation-rules.md).
 
@@ -455,7 +470,7 @@ Key PG18 / trigger machinery, layered by migration:
 - **Encounters** use query keys scoped by campaign/encounter. The existing WS
   subscriber dispatches `encounter_invalidate` frames to that query cache; the
    frame contains no combat data. The `soloEncounters` store (introduced in
-   application schema version 6, currently schema version 10), keyed by
+   application schema version 6, currently schema version 23), keyed by
    `characterId`, is explicitly device-only and is included in the logout purge.
 - **Shared data tables**: `components/ui/Table.tsx` owns exact-value column
   filtering and browser-only preferences. `TableHeader` extends sort interactions;
@@ -466,6 +481,10 @@ Key PG18 / trigger machinery, layered by migration:
   `filterable={false}` disables the default behavior per table/header; utility
   headers use ordinary `th`. Source guards require future data tables to use the
   framework. Admin pagination applies filters to the current fetched page.
+  On the sheet, `RankedEntryTable` shares the skills and traits browsing
+  layout, and `PointEntryTable` shares the language and technique row editors.
+  `SheetCreationControls` owns the common add and discard interaction; each
+  section still defines its own fields, calculations and save payload.
 - **Draft inputs**: `useDraftField.ts` is the canonical draft-on-blur hook (do
   not fork it). It queues same-field edits, per-field syncs from the server only
   when clean, and fires toast+flash on rollback.

@@ -428,7 +428,8 @@ A new sync-participating entity class MUST be added to **all** of:
 2. A Dexie store + `LocalFoo` interface in
    [src/client/db/dexie.ts](src/client/db/dexie.ts), with `id` and
    `revision` columns. Add it to `ALL_STORE_NAMES` and give the class its
-   store in `STORE_BY_ENTITY_CLASS` (a `Record` over every class, so a
+   store in `STORE_BY_ENTITY_CLASS`, or a library section its store in
+   `LIBRARY_STORE_BY_SECTION` (exhaustive maps over every class, so a
    missing entry fails typechecking). That map drives the shared
    read/update/delete/stamp helpers in
    [src/client/db/syncEntityStore.ts](src/client/db/syncEntityStore.ts) and
@@ -437,7 +438,8 @@ A new sync-participating entity class MUST be added to **all** of:
    special parsing or keying (character active effects, trait/skill
    `libraryMechanics`, combat keyed by `characterId`, campaign
    definitions). Other classes use the generic merge.
-4. The outbox's `FIELD_PATCH_CLASSES` if the class takes per-field patches,
+4. `FIELD_PATCH_CLASSES` in `sync.ts` (shared by the outbox and the server
+   dispatcher's validators) if the class takes per-field patches,
    `applyLocalCreate` defaults, and `parentIdFor` if the new class is a
    child entity.
 5. The server dispatcher in

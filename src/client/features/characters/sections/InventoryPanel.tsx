@@ -4,11 +4,14 @@ import {
   inventoryAvailability,
   inventoryOnPlayer,
 } from '../../../../shared/domain/inventoryAvailability.ts';
+import {
+  type InventoryLocationGroup,
+  groupInventoryByLocation,
+} from '../../../../shared/domain/inventoryLocations.ts';
 import { formatEquipmentNumber } from '../../../../shared/format/number.ts';
 import type { PricingResolution } from '../../../../shared/schemas/calculation.ts';
 import { Table } from '../../../components/ui/Table.tsx';
 import { PricingResolver } from '../../library/PricingResolver.tsx';
-import { pricingDisplayValue } from '../../library/pricingDisplay.ts';
 /**
  * Inventory location and equipment workspace:
  *  - "On the player" / "Stashed" location uses the legacy `worn` root flag
@@ -51,7 +54,7 @@ import { ConfirmDialog } from '../../../components/ui/ConfirmDialog.tsx';
 import { InfoTooltip } from '../../../components/ui/InfoTooltip.tsx';
 import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.tsx';
 import { draftValuesEqual } from '../../../drafts/draftValues.ts';
-import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
+import { draftAccentClass } from '../../../drafts/index.ts';
 import { useAppHeaderBottom } from '../../../hooks/useAppHeaderBottom.ts';
 import { useDialogState } from '../../../hooks/useDialogState.ts';
 import { useFlashState } from '../../../hooks/useFlashState.ts';
@@ -65,10 +68,11 @@ import { GiveToGroupGearDialog } from '../../groupGear/GiveToGroupGearDialog.tsx
 import { groupGearPath } from '../../groupGear/groupGearRoute.ts';
 import type { EffectAwareCharacterDetail as CharacterDetail } from '../useCharacterDetail.ts';
 import { useMirroredCampaign } from '../useMirrorCampaigns.ts';
+import { CampaignLibraryPicker } from './CampaignLibraryPicker.tsx';
 import { FacetChipRow } from './FacetChips.tsx';
 import { InventoryRow } from './InventoryRow.tsx';
-import { InventoryLocationGroup } from './inventory/InventoryLocationGroup.tsx';
-import { InventoryTypeGroup } from './inventory/InventoryTypeGroup.tsx';
+import { ItemDialogActions } from './SheetCreationControls.tsx';
+import { InventoryGroup } from './inventory/InventoryGroup.tsx';
 import { LoadoutEditor } from './inventory/LoadoutEditor.tsx';
 import { LoadoutThreshold } from './inventory/LoadoutPreview.tsx';
 import { LoadoutsMenu } from './inventory/LoadoutsMenu.tsx';
@@ -89,11 +93,11 @@ import {
 } from './inventoryTablePreferences.ts';
 import {
   type InventorySort,
+  type InventoryTypeGroup,
   buildTree,
   descendantsOf,
   filterInventoryTree,
   flattenDFS,
-  groupInventoryByLocation,
   groupInventoryByType,
   inventoryComparator,
   inventoryCostTotals,
@@ -138,11 +142,6 @@ const ITEM_CREATION_DEFAULTS: ItemCreationValues = {
   pricing: null,
   pickedLibraryItem: null,
 };
-
-function describeItemDraft(values: ItemCreationValues): string {
-  const name = values.name.trim();
-  return name ? `new item ${name}` : 'new item';
-}
 
 const LEVEL_LABELS = ['None', 'Light', 'Medium', 'Heavy', 'X-Heavy'] as const;
 
@@ -341,9 +340,7 @@ export function InventoryPanel({
     return groupInventoryByType(listed, inventoryComparator(sort, descending, stashed, costTotals));
   }
   const wornGroups = typeGroups('worn');
-  const stashedGroups = typeGroups('stashed');
-  // Stashed groups by stash location unless grouped by type.
-  const stashedLocationGroups = stashedGroups ? [] : groupInventoryByLocation(stashedRoots);
+  const stashedGroups = typeGroups('stashed') ?? groupInventoryByLocation(stashedRoots);
 
   // Selection covers only rows the user can see. Container, type and location
   // folds and both filters hide rows in the DOM, so the rendered rows are the
@@ -408,7 +405,6 @@ export function InventoryPanel({
     campaignId,
     enabled: canWrite,
     defaults: ITEM_CREATION_DEFAULTS,
-    describe: describeItemDraft,
     onDiscarded: () => {
       setMoreOpen(false);
       setResolverOpen(false);
@@ -475,14 +471,7 @@ export function InventoryPanel({
   const newLocationExists =
     newLocation === '' || newLocation === 'stashed' || containers.some((c) => c.id === newLocation);
 
-  const { fetchOptions, allSources, setAllSources } = useLibraryFetcher<LibraryItemOut>(
-    'items',
-    campaignId,
-  );
-  const { fetchOptions: fetchEnchantments } = useLibraryFetcher<LibraryEnchantmentOut>(
-    'enchantments',
-    campaignId,
-  );
+  const { fetchOptions: fetchEnchantments } = useLibraryFetcher('enchantments', campaignId);
 
   function onPickLibraryItem(opt: LibraryItemOut) {
     setResolverOpen(true);
@@ -858,11 +847,14 @@ export function InventoryPanel({
     );
   }
 
-  function renderGroups(list: InventoryList, groups: ReturnType<typeof typeGroups>): ReactNode {
+  function renderGroups(
+    list: InventoryList,
+    groups: readonly (InventoryTypeGroup | InventoryLocationGroup<InventoryItemOut>)[],
+  ): ReactNode {
     const shared = rowProps(list === 'stashed');
-    return groups?.map((group) => (
-      <InventoryTypeGroup
-        key={group.type}
+    return groups.map((group) => (
+      <InventoryGroup
+        key={'type' in group ? group.type : `location:${group.key}`}
         characterId={characterId}
         list={list}
         group={group}
@@ -1378,20 +1370,7 @@ export function InventoryPanel({
                   className="table table-zebra inventory-table"
                 >
                   {tableHead('stashed')}
-                  {stashedGroups
-                    ? renderGroups('stashed', stashedGroups)
-                    : stashedLocationGroups.map((group) => (
-                        <InventoryLocationGroup
-                          key={group.key}
-                          characterId={characterId}
-                          group={group}
-                          byParent={stashedByParent}
-                          revealItemId={anchorItemId ?? null}
-                          forceOpen={filterActive}
-                          onCollapse={deselectWithin}
-                          rowProps={rowProps(true)}
-                        />
-                      ))}
+                  {renderGroups('stashed', stashedGroups)}
                 </Table>
               </div>
             )}
@@ -1469,7 +1448,9 @@ export function InventoryPanel({
                   Item name
                 </label>
                 {campaignId ? (
-                  <LibraryAutocomplete<LibraryItemOut>
+                  <CampaignLibraryPicker
+                    section="items"
+                    campaignId={campaignId}
                     value={name}
                     onChange={(v) => {
                       if (pickedLibraryItem && v !== pickedLibraryItem.name) {
@@ -1480,27 +1461,6 @@ export function InventoryPanel({
                       }
                     }}
                     onPick={onPickLibraryItem}
-                    fetchOptions={fetchOptions}
-                    sourceSelection={
-                      campaignId && setAllSources
-                        ? { allSources, onChange: setAllSources }
-                        : undefined
-                    }
-                    getOptionKey={(o) => o.id}
-                    renderOption={(o) => (
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-medium">{o.name}</span>
-                        <span className="text-xs text-base-content/60">
-                          {o.category} ·{' '}
-                          {pricingDisplayValue(o.calculation, 'weightLbs', o.weightLbs) ??
-                            'Calculated'}{' '}
-                          lb ·{' '}
-                          {pricingDisplayValue(o.calculation, 'cost', o.cost) == null
-                            ? 'Calculated cost'
-                            : `${pricingDisplayValue(o.calculation, 'cost', o.cost)}`}
-                        </span>
-                      </div>
-                    )}
                     placeholder="Type to search the library"
                     inputProps={{ id: `${addFieldId}-name` }}
                   />
@@ -1678,32 +1638,12 @@ export function InventoryPanel({
                 ))}
               </div>
             )}
-            <footer className="modal-action mt-1 items-center">
-              <DraftStatus draft={addDraft} className="mr-auto" />
-              {addDraft.dirty && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={creation.requestDiscard}
-                >
-                  Discard draft
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => setAddOpen(false)}
-              >
-                Close
-              </button>
-              <button
-                type="submit"
-                disabled={creating || !creation.ready}
-                className="btn btn-sm btn-primary"
-              >
-                Add
-              </button>
-            </footer>
+            <ItemDialogActions
+              className="mt-1"
+              creation={creation}
+              submitting={creating}
+              onClose={() => setAddOpen(false)}
+            />
           </form>
         </dialog>
       )}

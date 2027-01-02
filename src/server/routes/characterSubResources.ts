@@ -17,7 +17,7 @@ import {
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
-import { characterDetail } from '../../shared/schemas/character.ts';
+import { type CharacterDetail, characterDetail } from '../../shared/schemas/character.ts';
 import { combatStateOut, combatStateUpdate } from '../../shared/schemas/combat.ts';
 import { uuid } from '../../shared/schemas/common.ts';
 import {
@@ -25,11 +25,11 @@ import {
   inventoryItemOut,
   inventoryItemUpdate,
 } from '../../shared/schemas/inventory.ts';
-import { languageCreate, languageOut, languageUpdate } from '../../shared/schemas/language.ts';
-import { skillCreate, skillOut, skillUpdate } from '../../shared/schemas/skill.ts';
-import { spellCreate, spellOut, spellUpdate } from '../../shared/schemas/spell.ts';
-import { techniqueCreate, techniqueOut, techniqueUpdate } from '../../shared/schemas/technique.ts';
-import { traitCreate, traitOut, traitUpdate } from '../../shared/schemas/trait.ts';
+import { languageOut, languageUpdate } from '../../shared/schemas/language.ts';
+import { skillOut, skillUpdate } from '../../shared/schemas/skill.ts';
+import { spellOut, spellUpdate } from '../../shared/schemas/spell.ts';
+import { techniqueOut, techniqueUpdate } from '../../shared/schemas/technique.ts';
+import { traitOut, traitUpdate } from '../../shared/schemas/trait.ts';
 import { requireActiveUser } from '../auth/middleware.ts';
 import { assertWrite, loadCharacterOr403 } from '../auth/permissions.ts';
 import { withAudit } from '../db/auditContext.ts';
@@ -37,7 +37,9 @@ import type { getDb } from '../db/client.ts';
 import { characters, inventoryItems } from '../db/schema.ts';
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
 import {
+  type AnyLibraryLinkedChild,
   LIBRARY_LINKED_CHILDREN,
+  type LibraryLinkedChildConfig,
   deleteCharacterChild,
   insertCharacterChild,
   updateCharacterChild,
@@ -74,624 +76,200 @@ async function withWritableCharacterAudit<T>(
   return withAudit(userId, undefined, write);
 }
 
-// ===================== TRAITS =====================
+// ===================== LIBRARY-LINKED CHILDREN =====================
 
-router.openapi(
-  createRoute({
-    method: 'post',
-    path: '/characters/{id}/traits',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Add a trait to a character (owner only)',
-    request: {
-      params: z.object({ id: uuid }),
-      body: { required: true, content: { 'application/json': { schema: traitCreate } } },
-    },
-    responses: {
-      201: {
-        description: 'Trait created — response includes the refreshed character',
-        content: {
-          'application/json': {
-            schema: z.object({ trait: traitOut, character: characterDetail }),
-          },
-        },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      503: errorResponse('Character campaign changed; retry this edit'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id } = c.req.valid('param');
-    const body = c.req.valid('json');
-    await loadWritableCharacter(id, user.id);
-    const created = await withAudit(user.id, undefined, (tx) =>
-      insertCharacterChild(tx, user.id, LIBRARY_LINKED_CHILDREN.character_trait, id, body),
-    );
-    return c.json(
-      {
-        trait: buildTraitOut(created),
-        character: await loadCharacterDetail(id, undefined, user.id),
-      },
-      201,
-    );
-  },
-);
+type ChildWrite = 'created' | 'updated';
 
-router.openapi(
-  createRoute({
-    method: 'patch',
-    path: '/characters/{id}/traits/{traitId}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Update a trait (owner only)',
-    request: {
-      params: z.object({ id: uuid, traitId: uuid }),
-      body: { required: true, content: { 'application/json': { schema: traitUpdate } } },
-    },
-    responses: {
-      200: {
-        description: 'Updated trait + refreshed character',
-        content: {
-          'application/json': {
-            schema: z.object({ trait: traitOut, character: characterDetail }),
-          },
-        },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      503: errorResponse('Character campaign changed; retry this edit'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, traitId } = c.req.valid('param');
-    const body = c.req.valid('json');
-    await loadWritableCharacter(id, user.id);
-    const updates = buildPatchSet(body);
-    const updated = await withAudit(user.id, undefined, (tx) =>
-      updateCharacterChild(
-        tx,
-        user.id,
-        LIBRARY_LINKED_CHILDREN.character_trait,
-        id,
-        traitId,
-        updates,
-      ),
-    );
-    if (!updated) throw new HTTPException(404, { message: 'trait not found' });
-    return c.json(
-      {
-        trait: buildTraitOut(updated),
-        character: await loadCharacterDetail(id, undefined, user.id),
-      },
-      200,
-    );
-  },
-);
-
-router.openapi(
-  createRoute({
-    method: 'delete',
-    path: '/characters/{id}/traits/{traitId}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Delete a trait (owner only)',
-    request: { params: z.object({ id: uuid, traitId: uuid }) },
-    responses: {
-      200: {
-        description: 'Refreshed character (after deletion)',
-        content: { 'application/json': { schema: characterDetail } },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, traitId } = c.req.valid('param');
-    const removed = await withWritableCharacterAudit(id, user.id, (tx) =>
-      deleteCharacterChild(tx, LIBRARY_LINKED_CHILDREN.character_trait, id, traitId),
-    );
-    if (!removed) throw new HTTPException(404, { message: 'trait not found' });
-    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
-  },
-);
-
-// ===================== SKILLS =====================
-
-router.openapi(
-  createRoute({
-    method: 'post',
-    path: '/characters/{id}/skills',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Add a skill to a character (owner only)',
-    request: {
-      params: z.object({ id: uuid }),
-      body: { required: true, content: { 'application/json': { schema: skillCreate } } },
-    },
-    responses: {
-      201: {
-        description: 'Skill created — response includes the refreshed character',
-        content: {
-          'application/json': {
-            schema: z.object({ skill: skillOut, character: characterDetail }),
-          },
-        },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      503: errorResponse('Character campaign changed; retry this edit'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id } = c.req.valid('param');
-    const body = c.req.valid('json');
-    await loadWritableCharacter(id, user.id);
-    const created = await withAudit(user.id, undefined, (tx) =>
-      insertCharacterChild(tx, user.id, LIBRARY_LINKED_CHILDREN.character_skill, id, body),
-    );
-    const character = await loadCharacterDetail(id, undefined, user.id);
-    const skill = character.skills.find((skill) => skill.id === created.id);
-    if (!skill) throw new HTTPException(500, { message: 'created skill missing from detail' });
-    return c.json({ skill, character }, 201);
-  },
-);
-
-router.openapi(
-  createRoute({
-    method: 'patch',
-    path: '/characters/{id}/skills/{skillId}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Update a skill (owner only)',
-    request: {
-      params: z.object({ id: uuid, skillId: uuid }),
-      body: { required: true, content: { 'application/json': { schema: skillUpdate } } },
-    },
-    responses: {
-      200: {
-        description: 'Updated skill + refreshed character',
-        content: {
-          'application/json': {
-            schema: z.object({ skill: skillOut, character: characterDetail }),
-          },
-        },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      503: errorResponse('Character campaign changed; retry this edit'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, skillId } = c.req.valid('param');
-    const body = c.req.valid('json');
-    await loadWritableCharacter(id, user.id);
-    const updates = buildPatchSet(body);
-    const updated = await withAudit(user.id, undefined, (tx) =>
-      updateCharacterChild(
-        tx,
-        user.id,
-        LIBRARY_LINKED_CHILDREN.character_skill,
-        id,
-        skillId,
-        updates,
-      ),
-    );
-    if (!updated) throw new HTTPException(404, { message: 'skill not found' });
-    const character = await loadCharacterDetail(id, undefined, user.id);
-    const skill = character.skills.find((skill) => skill.id === updated.id);
-    if (!skill) throw new HTTPException(500, { message: 'updated skill missing from detail' });
-    return c.json({ skill, character }, 200);
-  },
-);
-
-router.openapi(
-  createRoute({
-    method: 'delete',
-    path: '/characters/{id}/skills/{skillId}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Delete a skill (owner only)',
-    request: { params: z.object({ id: uuid, skillId: uuid }) },
-    responses: {
-      200: {
-        description: 'Refreshed character (after deletion)',
-        content: { 'application/json': { schema: characterDetail } },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, skillId } = c.req.valid('param');
-    const removed = await withWritableCharacterAudit(id, user.id, (tx) =>
-      deleteCharacterChild(tx, LIBRARY_LINKED_CHILDREN.character_skill, id, skillId),
-    );
-    if (!removed) throw new HTTPException(404, { message: 'skill not found' });
-    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
-  },
-);
-
-// ===================== SPELLS =====================
-
-router.openapi(
-  createRoute({
-    method: 'post',
-    path: '/characters/{id}/spells',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Add a spell to a character (owner only)',
-    request: {
-      params: z.object({ id: uuid }),
-      body: { required: true, content: { 'application/json': { schema: spellCreate } } },
-    },
-    responses: {
-      201: {
-        description: 'Spell created — response includes the refreshed character',
-        content: {
-          'application/json': {
-            schema: z.object({ spell: spellOut, character: characterDetail }),
-          },
-        },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      503: errorResponse('Character campaign changed; retry this edit'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id } = c.req.valid('param');
-    const body = c.req.valid('json');
-    await loadWritableCharacter(id, user.id);
-    const created = await withAudit(user.id, undefined, (tx) =>
-      insertCharacterChild(tx, user.id, LIBRARY_LINKED_CHILDREN.character_spell, id, body),
-    );
-    const character = await loadCharacterDetail(id, undefined, user.id);
-    const spell = character.spells.find((spell) => spell.id === created.id);
-    if (!spell) throw new HTTPException(500, { message: 'created spell missing from detail' });
-    return c.json({ spell, character }, 201);
-  },
-);
-
-router.openapi(
-  createRoute({
-    method: 'patch',
-    path: '/characters/{id}/spells/{spellId}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Update a spell (owner only)',
-    request: {
-      params: z.object({ id: uuid, spellId: uuid }),
-      body: { required: true, content: { 'application/json': { schema: spellUpdate } } },
-    },
-    responses: {
-      200: {
-        description: 'Updated spell + refreshed character',
-        content: {
-          'application/json': {
-            schema: z.object({ spell: spellOut, character: characterDetail }),
-          },
-        },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      503: errorResponse('Character campaign changed; retry this edit'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, spellId } = c.req.valid('param');
-    const body = c.req.valid('json');
-    await loadWritableCharacter(id, user.id);
-    const updates = buildPatchSet(body);
-    const updated = await withAudit(user.id, undefined, (tx) =>
-      updateCharacterChild(
-        tx,
-        user.id,
-        LIBRARY_LINKED_CHILDREN.character_spell,
-        id,
-        spellId,
-        updates,
-      ),
-    );
-    if (!updated) throw new HTTPException(404, { message: 'spell not found' });
-    const character = await loadCharacterDetail(id, undefined, user.id);
-    const spell = character.spells.find((spell) => spell.id === updated.id);
-    if (!spell) throw new HTTPException(500, { message: 'updated spell missing from detail' });
-    return c.json({ spell, character }, 200);
-  },
-);
-
-router.openapi(
-  createRoute({
-    method: 'delete',
-    path: '/characters/{id}/spells/{spellId}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Delete a spell (owner only)',
-    request: { params: z.object({ id: uuid, spellId: uuid }) },
-    responses: {
-      200: {
-        description: 'Refreshed character (after deletion)',
-        content: { 'application/json': { schema: characterDetail } },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, spellId } = c.req.valid('param');
-    const removed = await withWritableCharacterAudit(id, user.id, (tx) =>
-      deleteCharacterChild(tx, LIBRARY_LINKED_CHILDREN.character_spell, id, spellId),
-    );
-    if (!removed) throw new HTTPException(404, { message: 'spell not found' });
-    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
-  },
-);
-
-// ===================== LANGUAGES =====================
-
-router.openapi(
-  createRoute({
-    method: 'post',
-    path: '/characters/{id}/languages',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Add a language to a character (owner only)',
-    request: {
-      params: z.object({ id: uuid }),
-      body: { required: true, content: { 'application/json': { schema: languageCreate } } },
-    },
-    responses: {
-      201: {
-        description: 'Language created — response includes the refreshed character',
-        content: {
-          'application/json': {
-            schema: z.object({ language: languageOut, character: characterDetail }),
-          },
-        },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      503: errorResponse('Character campaign changed; retry this edit'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id } = c.req.valid('param');
-    const body = c.req.valid('json');
-    await loadWritableCharacter(id, user.id);
-    const created = await withAudit(user.id, undefined, (tx) =>
-      insertCharacterChild(tx, user.id, LIBRARY_LINKED_CHILDREN.character_language, id, body),
-    );
-    return c.json(
-      {
-        language: buildLanguageOut(created),
-        character: await loadCharacterDetail(id, undefined, user.id),
-      },
-      201,
-    );
-  },
-);
-
-router.openapi(
-  createRoute({
-    method: 'patch',
-    path: '/characters/{id}/languages/{languageId}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Update a language (owner only)',
-    request: {
-      params: z.object({ id: uuid, languageId: uuid }),
-      body: { required: true, content: { 'application/json': { schema: languageUpdate } } },
-    },
-    responses: {
-      200: {
-        description: 'Updated language + refreshed character',
-        content: {
-          'application/json': {
-            schema: z.object({ language: languageOut, character: characterDetail }),
-          },
-        },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      503: errorResponse('Character campaign changed; retry this edit'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, languageId } = c.req.valid('param');
-    const body = c.req.valid('json');
-    await loadWritableCharacter(id, user.id);
-    const updates = buildPatchSet(body);
-    const updated = await withAudit(user.id, undefined, (tx) =>
-      updateCharacterChild(
-        tx,
-        user.id,
-        LIBRARY_LINKED_CHILDREN.character_language,
-        id,
-        languageId,
-        updates,
-      ),
-    );
-    if (!updated) throw new HTTPException(404, { message: 'language not found' });
-    return c.json(
-      {
-        language: buildLanguageOut(updated),
-        character: await loadCharacterDetail(id, undefined, user.id),
-      },
-      200,
-    );
-  },
-);
-
-router.openapi(
-  createRoute({
-    method: 'delete',
-    path: '/characters/{id}/languages/{languageId}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Delete a language (owner only)',
-    request: { params: z.object({ id: uuid, languageId: uuid }) },
-    responses: {
-      200: {
-        description: 'Refreshed character (after deletion)',
-        content: { 'application/json': { schema: characterDetail } },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, languageId } = c.req.valid('param');
-    const removed = await withWritableCharacterAudit(id, user.id, (tx) =>
-      deleteCharacterChild(tx, LIBRARY_LINKED_CHILDREN.character_language, id, languageId),
-    );
-    if (!removed) throw new HTTPException(404, { message: 'language not found' });
-    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
-  },
-);
-
-// ===================== TECHNIQUES =====================
-
-/**
- * Techniques default from a skill on the sheet, and the technique's own
- * `level` / `defaultSkillLevel` are derived from that skill's *effective*
- * level. Rather than re-deriving it here, read the freshly-built detail
- * payload (which already resolved every technique) and pick this row out
- * of it — REST and the local-first client then agree by construction.
- */
-function techniqueFromDetail(
-  detail: Awaited<ReturnType<typeof loadCharacterDetail>>,
-  techniqueId: string,
-) {
-  const found = detail.techniques.find((t) => t.id === techniqueId);
-  if (!found) throw new HTTPException(404, { message: 'technique not found' });
-  return found;
+// Hono widens the computed UUID key to a string index. Both validated keys are required.
+function childIds<K extends string>(
+  params: Record<'id' | K, string>,
+  paramName: K,
+): { id: string; childId: string } {
+  return { id: params.id, childId: params[paramName] };
 }
 
-router.openapi(
-  createRoute({
-    method: 'post',
-    path: '/characters/{id}/techniques',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Add a technique to a character (owner only)',
-    request: {
-      params: z.object({ id: uuid }),
-      body: { required: true, content: { 'application/json': { schema: techniqueCreate } } },
-    },
-    responses: {
-      201: {
-        description: 'Technique created — response includes the refreshed character',
-        content: {
-          'application/json': {
-            schema: z.object({ technique: techniqueOut, character: characterDetail }),
-          },
-        },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      503: errorResponse('Character campaign changed; retry this edit'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id } = c.req.valid('param');
-    const body = c.req.valid('json');
-    await loadWritableCharacter(id, user.id);
-    const created = await withAudit(user.id, undefined, (tx) =>
-      insertCharacterChild(tx, user.id, LIBRARY_LINKED_CHILDREN.character_technique, id, body),
-    );
-    const detail = await loadCharacterDetail(id, undefined, user.id);
-    return c.json({ technique: techniqueFromDetail(detail, created.id), character: detail }, 201);
+function registerLinkedChild<
+  TTable extends AnyLibraryLinkedChild['table'],
+  TCreate,
+  TResponse extends { character: CharacterDetail },
+>(
+  child: LibraryLinkedChildConfig<TTable, TCreate>,
+  route: {
+    name: Exclude<keyof TResponse, 'character'> & string;
+    title: string;
+    update: z.ZodType<{ [K in keyof TCreate]?: TCreate[K] | undefined }>;
+    response: z.ZodType<TResponse>;
+    project: (
+      row: TTable['$inferSelect'],
+      character: CharacterDetail,
+      write: ChildWrite,
+    ) => NoInfer<TResponse>;
   },
-);
+) {
+  const { name, title, update, response, project } = route;
+  const path = `/characters/{id}/${child.referenceKind}`;
+  const paramName = `${name}Id`;
+  const itemPath = `${path}/{${paramName}}`;
+  const itemParams = z.object({ id: uuid, [paramName]: uuid });
+  const errors = {
+    403: errorResponse('Forbidden'),
+    404: errorResponse('Not found'),
+  };
+  const writeErrors = {
+    ...errors,
+    503: errorResponse('Character campaign changed; retry this edit'),
+  };
+  const content = { 'application/json': { schema: response } };
 
-router.openapi(
-  createRoute({
-    method: 'patch',
-    path: '/characters/{id}/techniques/{techniqueId}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Update a technique (owner only)',
-    request: {
-      params: z.object({ id: uuid, techniqueId: uuid }),
-      body: { required: true, content: { 'application/json': { schema: techniqueUpdate } } },
-    },
-    responses: {
-      200: {
-        description: 'Updated technique + refreshed character',
-        content: {
-          'application/json': {
-            schema: z.object({ technique: techniqueOut, character: characterDetail }),
-          },
+  router.openapi(
+    createRoute({
+      method: 'post',
+      path,
+      tags: ['characters'],
+      security: [{ bearerAuth: [] }],
+      summary: `Add a ${name} to a character (owner only)`,
+      request: {
+        params: z.object({ id: uuid }),
+        body: { required: true, content: { 'application/json': { schema: child.createSchema } } },
+      },
+      responses: {
+        201: {
+          description: `${title} created — response includes the refreshed character`,
+          content,
         },
+        ...writeErrors,
       },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-      503: errorResponse('Character campaign changed; retry this edit'),
+    }),
+    async (c) => {
+      const userId = c.get('user').id;
+      const { id } = c.req.valid('param');
+      const body = c.req.valid('json');
+      const created = await withWritableCharacterAudit(id, userId, (tx) =>
+        insertCharacterChild(tx, userId, child, id, body),
+      );
+      const character = await loadCharacterDetail(id, undefined, userId);
+      return c.json(project(created, character, 'created'), 201);
     },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, techniqueId } = c.req.valid('param');
-    const body = c.req.valid('json');
-    await loadWritableCharacter(id, user.id);
-    const updates = buildPatchSet(body);
-    const updated = await withAudit(user.id, undefined, (tx) =>
-      updateCharacterChild(
-        tx,
-        user.id,
-        LIBRARY_LINKED_CHILDREN.character_technique,
-        id,
-        techniqueId,
-        updates,
-      ),
-    );
-    if (!updated) throw new HTTPException(404, { message: 'technique not found' });
-    const detail = await loadCharacterDetail(id, undefined, user.id);
-    return c.json({ technique: techniqueFromDetail(detail, updated.id), character: detail }, 200);
-  },
-);
+  );
 
-router.openapi(
-  createRoute({
-    method: 'delete',
-    path: '/characters/{id}/techniques/{techniqueId}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Delete a technique (owner only)',
-    request: { params: z.object({ id: uuid, techniqueId: uuid }) },
-    responses: {
-      200: {
-        description: 'Refreshed character (after deletion)',
-        content: { 'application/json': { schema: characterDetail } },
+  router.openapi(
+    createRoute({
+      method: 'patch',
+      path: itemPath,
+      tags: ['characters'],
+      security: [{ bearerAuth: [] }],
+      summary: `Update a ${name} (owner only)`,
+      request: {
+        params: itemParams,
+        body: { required: true, content: { 'application/json': { schema: update } } },
       },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
+      responses: {
+        200: { description: `Updated ${name} + refreshed character`, content },
+        ...writeErrors,
+      },
+    }),
+    async (c) => {
+      const userId = c.get('user').id;
+      const { id, childId } = childIds(c.req.valid('param'), paramName);
+      const body = c.req.valid('json');
+      const updated = await withWritableCharacterAudit(id, userId, (tx) =>
+        updateCharacterChild(tx, userId, child, id, childId, buildPatchSet(body)),
+      );
+      if (!updated) throw new HTTPException(404, { message: `${name} not found` });
+      const character = await loadCharacterDetail(id, undefined, userId);
+      return c.json(project(updated, character, 'updated'), 200);
     },
+  );
+
+  router.openapi(
+    createRoute({
+      method: 'delete',
+      path: itemPath,
+      tags: ['characters'],
+      security: [{ bearerAuth: [] }],
+      summary: `Delete a ${name} (owner only)`,
+      request: { params: itemParams },
+      responses: {
+        200: {
+          description: 'Refreshed character (after deletion)',
+          content: { 'application/json': { schema: characterDetail } },
+        },
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const userId = c.get('user').id;
+      const { id, childId } = childIds(c.req.valid('param'), paramName);
+      const removed = await withWritableCharacterAudit(id, userId, (tx) =>
+        deleteCharacterChild(tx, child, id, childId),
+      );
+      if (!removed) throw new HTTPException(404, { message: `${name} not found` });
+      return c.json(await loadCharacterDetail(id, undefined, userId), 200);
+    },
+  );
+}
+
+// Skills, spells and techniques need the levels resolved against the refreshed sheet.
+function fromDetail<T extends { id: string }>(
+  rows: readonly T[],
+  id: string,
+  name: 'skill' | 'spell' | 'technique',
+  write: ChildWrite,
+): T {
+  const found = rows.find((row) => row.id === id);
+  if (found) return found;
+  if (name === 'technique') throw new HTTPException(404, { message: 'technique not found' });
+  throw new HTTPException(500, { message: `${write} ${name} missing from detail` });
+}
+
+registerLinkedChild(LIBRARY_LINKED_CHILDREN.character_trait, {
+  name: 'trait',
+  title: 'Trait',
+  update: traitUpdate,
+  response: z.object({ trait: traitOut, character: characterDetail }),
+  project: (row, character) => ({ trait: buildTraitOut(row), character }),
+});
+
+registerLinkedChild(LIBRARY_LINKED_CHILDREN.character_skill, {
+  name: 'skill',
+  title: 'Skill',
+  update: skillUpdate,
+  response: z.object({ skill: skillOut, character: characterDetail }),
+  project: (row, character, write) => ({
+    skill: fromDetail(character.skills, row.id, 'skill', write),
+    character,
   }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, techniqueId } = c.req.valid('param');
-    const removed = await withWritableCharacterAudit(id, user.id, (tx) =>
-      deleteCharacterChild(tx, LIBRARY_LINKED_CHILDREN.character_technique, id, techniqueId),
-    );
-    if (!removed) throw new HTTPException(404, { message: 'technique not found' });
-    return c.json(await loadCharacterDetail(id, undefined, user.id), 200);
-  },
-);
+});
+
+registerLinkedChild(LIBRARY_LINKED_CHILDREN.character_spell, {
+  name: 'spell',
+  title: 'Spell',
+  update: spellUpdate,
+  response: z.object({ spell: spellOut, character: characterDetail }),
+  project: (row, character, write) => ({
+    spell: fromDetail(character.spells, row.id, 'spell', write),
+    character,
+  }),
+});
+
+registerLinkedChild(LIBRARY_LINKED_CHILDREN.character_language, {
+  name: 'language',
+  title: 'Language',
+  update: languageUpdate,
+  response: z.object({ language: languageOut, character: characterDetail }),
+  project: (row, character) => ({ language: buildLanguageOut(row), character }),
+});
+
+registerLinkedChild(LIBRARY_LINKED_CHILDREN.character_technique, {
+  name: 'technique',
+  title: 'Technique',
+  update: techniqueUpdate,
+  response: z.object({ technique: techniqueOut, character: characterDetail }),
+  project: (row, character, write) => ({
+    technique: fromDetail(character.techniques, row.id, 'technique', write),
+    character,
+  }),
+});
 
 // ===================== INVENTORY =====================
 
@@ -1009,101 +587,52 @@ const conditionGroupsResponse = z.object({
   character: characterDetail,
 });
 
-router.openapi(
-  createRoute({
-    method: 'post',
-    path: '/characters/{id}/conditions/{group}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'Leave a situation on for a character, by the group in its detail',
-    request: {
-      params: z.object({ id: uuid, group: conditionGroupParam }),
-    },
-    responses: {
-      200: {
-        description: 'Updated active group set + refreshed character',
-        content: { 'application/json': { schema: conditionGroupsResponse } },
+function registerConditionToggle(method: 'post' | 'delete', summary: string) {
+  const enabled = method === 'post';
+  router.openapi(
+    createRoute({
+      method,
+      path: '/characters/{id}/conditions/{group}',
+      tags: ['characters'],
+      security: [{ bearerAuth: [] }],
+      summary,
+      request: { params: z.object({ id: uuid, group: conditionGroupParam }) },
+      responses: {
+        200: {
+          description: 'Updated active group set + refreshed character',
+          content: { 'application/json': { schema: conditionGroupsResponse } },
+        },
+        403: errorResponse('Forbidden'),
+        404: errorResponse('Not found'),
       },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
+    }),
+    async (c) => {
+      const userId = c.get('user').id;
+      const { id, group } = c.req.valid('param');
+      const next = await withWritableCharacterAudit(id, userId, async (tx) => {
+        // Read after locking, not from the permission snapshot: concurrent
+        // changes to different groups must not overwrite one another.
+        const [row] = await tx
+          .select({ id: characters.id })
+          .from(characters) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
+          .where(eq(characters.id, id))
+          .for('update');
+        if (!row) throw new HTTPException(404, { message: 'character not found' });
+        const detail = await loadCharacterDetail(id, tx);
+        const updated = storedAfter(detail, detail.activeConditionGroups, group, enabled).sort();
+        await tx
+          .update(characters)
+          .set({ activeConditionGroups: updated, updatedAt: new Date() })
+          .where(eq(characters.id, id));
+        return updated;
+      });
+      const character = await loadCharacterDetail(id, undefined, userId);
+      return c.json({ activeConditionGroups: next, character }, 200);
     },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, group } = c.req.valid('param');
-    await loadWritableCharacter(id, user.id);
-    // Read-modify-write under a row lock INSIDE the audit transaction:
-    // deriving `next` from the permission-check snapshot would let two
-    // concurrent toggles (different groups, two tabs) overwrite each
-    // other — the later write would resurrect the earlier snapshot and
-    // silently drop the other tab's just-activated group.
-    const next = await withAudit(user.id, undefined, async (tx) => {
-      const [row] = await tx
-        .select({ id: characters.id })
-        .from(characters) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
-        .where(eq(characters.id, id))
-        .for('update');
-      if (!row) throw new HTTPException(404, { message: 'character not found' });
-      const detail = await loadCharacterDetail(id, tx);
-      const updated = storedAfter(detail, detail.activeConditionGroups, group, true).sort();
-      await tx
-        .update(characters)
-        .set({ activeConditionGroups: updated, updatedAt: new Date() })
-        .where(eq(characters.id, id));
-      return updated;
-    });
-    return c.json(
-      { activeConditionGroups: next, character: await loadCharacterDetail(id, undefined, user.id) },
-      200,
-    );
-  },
-);
+  );
+}
 
-router.openapi(
-  createRoute({
-    method: 'delete',
-    path: '/characters/{id}/conditions/{group}',
-    tags: ['characters'],
-    security: [{ bearerAuth: [] }],
-    summary: 'End a situation for a character (idempotent)',
-    request: {
-      params: z.object({ id: uuid, group: conditionGroupParam }),
-    },
-    responses: {
-      200: {
-        description: 'Updated active group set + refreshed character',
-        content: { 'application/json': { schema: conditionGroupsResponse } },
-      },
-      403: errorResponse('Forbidden'),
-      404: errorResponse('Not found'),
-    },
-  }),
-  async (c) => {
-    const user = c.get('user');
-    const { id, group } = c.req.valid('param');
-    await loadWritableCharacter(id, user.id);
-    // Same locked read-modify-write as the POST handler above — see the
-    // comment there for the concurrent-toggle race this prevents.
-    const next = await withAudit(user.id, undefined, async (tx) => {
-      const [row] = await tx
-        .select({ id: characters.id })
-        .from(characters) // recycle-bin: authorized by loadCampaignOr403/loadCharacterOr403, which hide binned rows
-        .where(eq(characters.id, id))
-        .for('update');
-      if (!row) throw new HTTPException(404, { message: 'character not found' });
-      const detail = await loadCharacterDetail(id, tx);
-      const updated = storedAfter(detail, detail.activeConditionGroups, group, false).sort();
-      await tx
-        .update(characters)
-        .set({ activeConditionGroups: updated, updatedAt: new Date() })
-        .where(eq(characters.id, id));
-      return updated;
-    });
-    return c.json(
-      { activeConditionGroups: next, character: await loadCharacterDetail(id, undefined, user.id) },
-      200,
-    );
-  },
-);
+registerConditionToggle('post', 'Leave a situation on for a character, by the group in its detail');
+registerConditionToggle('delete', 'End a situation for a character (idempotent)');
 
 export const characterSubResourcesRouter = router;

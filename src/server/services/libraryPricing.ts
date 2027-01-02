@@ -12,18 +12,7 @@ import {
   followLibraryIdentity,
 } from '../../shared/domain/libraryReferences.ts';
 import type { AuditTx } from '../db/auditContext.ts';
-import {
-  campaignLibraryActiveEffects,
-  campaignLibraryBuildTemplates,
-  campaignLibraryEnchantments,
-  campaignLibraryLanguages,
-  campaignLibraryManeuvers,
-  campaignLibraryRaces,
-  campaignLibrarySkills,
-  campaignLibrarySpells,
-  campaignLibraryStyles,
-  campaignLibraryTechniques,
-} from '../db/schema.ts';
+import { LIBRARY_TABLES } from '../db/librarySections.ts';
 import {
   campaignLibraryItems,
   campaignLibraryModifiers,
@@ -127,26 +116,10 @@ export async function validateLibraryPricingChange(
 }
 
 export async function loadLibraryGraph(tx: AuditTx, campaignId: string): Promise<LibraryGraph> {
-  const tables = {
-    traits: campaignLibraryTraits,
-    items: campaignLibraryItems,
-    modifiers: campaignLibraryModifiers,
-    sources: campaignLibrarySources,
-    skills: campaignLibrarySkills,
-    spells: campaignLibrarySpells,
-    languages: campaignLibraryLanguages,
-    techniques: campaignLibraryTechniques,
-    styles: campaignLibraryStyles,
-    enchantments: campaignLibraryEnchantments,
-    activeEffects: campaignLibraryActiveEffects,
-    races: campaignLibraryRaces,
-    maneuvers: campaignLibraryManeuvers,
-    buildTemplates: campaignLibraryBuildTemplates,
-  };
   // One transaction is one connection: issue the reads in turn. Overlapping
   // queries on a pg client are deprecated and become an error in pg 9.
   const graph: Record<string, unknown[]> = {};
-  for (const [key, table] of Object.entries(tables))
+  for (const [key, table] of Object.entries(LIBRARY_TABLES))
     graph[key] = await tx.select().from(table).where(eq(table.campaignId, campaignId));
   return graph as LibraryGraph;
 }

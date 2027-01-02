@@ -191,8 +191,11 @@ Missing snapshots remain explicitly unresolved after transfer. Variant, modifier
 level, skill specialty, and paid-point selections are unchanged. Sheet rows label
 live versus retained rules and their version; history names updates and detachment.
 
-The authoritative list of pulled classes is `ALL_ENTITY_CLASSES` in
-`src/client/sync/orchestrator.ts`. The `entityClass` enum in
+`ALL_ENTITY_CLASSES` in `src/client/sync/orchestrator.ts` uses
+`SYNCED_ENTITY_CLASSES` from `src/client/db/dexie.ts`: the classes with a
+local store. Separately, `FIELD_PATCH_CLASSES` in `src/shared/schemas/sync.ts`
+defines which classes can accept individual field edits. Both the outbox and
+the server validator map use this set. The `entityClass` enum in
 `src/shared/schemas/sync.ts` intentionally lists **more** classes than the
 orchestrator pulls — that is migration headroom, not a claim of coverage
 (`AGENTS.md` S0). **Always confirm a surface is sync-backed before assuming it
@@ -1134,6 +1137,13 @@ orchestrator test files are the working references.
 
 
 ## Campaign library
+
+`LIBRARY_CLASS_BY_SECTION` in `src/shared/schemas/sync.ts` maps section keys
+to wire classes and defines their protocol order. `LIBRARY_SECTION_BY_CLASS`
+is its inverse. `LIBRARY_STORE_BY_SECTION` in `src/client/db/dexie.ts` binds
+each section to its local store. `readLibraryRows` in `syncEntityStore.ts`
+scopes reads to the campaign and normalizes legacy decimal strings for
+the library, sheet pickers and build plans without changing cached rows.
 
 All library classes are sync-backed. Their `campaignLibrary*` stores are indexed
 by `campaignId`; Dexie v16 added races, v22 maneuvers and v23 build templates. Reads are local-first for every

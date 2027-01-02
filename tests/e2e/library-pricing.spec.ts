@@ -1,6 +1,10 @@
 import { expect } from '@playwright/test';
 import { test } from './authenticated-fixture';
-import { openAddItem, selectCharacterSection } from './character-navigation.ts';
+import {
+  expectItemDraftActions,
+  openAddItem,
+  selectCharacterSection,
+} from './character-navigation.ts';
 import {
   addEntry,
   descriptionField,
@@ -324,7 +328,7 @@ test('resolves and reopens an item price without clipping the modal at supported
   await expect(page.getByRole('button', { name: 'Recalculate points' })).toBeVisible();
   await selectCharacterSection(page, 'Inventory');
   const itemName = page.getByLabel('Item name');
-  await openAddItem(page);
+  const addItem = await openAddItem(page);
   await itemName.fill('Priced spear');
   await expect(page.getByRole('option', { name: /Priced spear/ })).toHaveCount(1);
   await itemName.fill('Unreviewed spear');
@@ -332,6 +336,13 @@ test('resolves and reopens an item price without clipping the modal at supported
   await itemName.fill('Priced spear');
   await expect(page.getByRole('option', { name: /Priced spear/ })).toHaveCount(1);
   await itemName.press('Escape');
+  for (const width of [320, 639, 640, 641, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expectItemDraftActions(addItem);
+    if (width === 320) {
+      await captureReviewScreenshot(page, { path: testInfo.outputPath('inventory-add-320.png') });
+    }
+  }
   await page.getByRole('button', { name: 'Other sources' }).click();
   const editionOptions = page.getByRole('option', { name: /Priced spear/ });
   await expect(editionOptions).toHaveCount(2);

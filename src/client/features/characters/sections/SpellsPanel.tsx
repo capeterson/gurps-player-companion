@@ -20,15 +20,16 @@ import {
 } from '../../../../shared/schemas/spell.ts';
 import { Markdown } from '../../../components/markdown/Markdown.tsx';
 import { AppIcon } from '../../../components/ui/AppIcon.tsx';
-import { LibraryAutocomplete } from '../../../components/ui/LibraryAutocomplete.tsx';
 import { RollLevelChip } from '../../../components/ui/RollLevelChip.tsx';
 import { Table, TableBody } from '../../../components/ui/Table.tsx';
-import { DraftStatus, draftAccentClass } from '../../../drafts/index.ts';
+import { draftAccentClass } from '../../../drafts/index.ts';
 import { useDialogState } from '../../../hooks/useDialogState.ts';
 import { DRAFT_FIELD_CLASS, useDraftField } from '../../../hooks/useDraftField.ts';
 import { useFlashGroup } from '../../../hooks/useFlashGroup.ts';
+import { SheetEntryName } from './CampaignLibraryPicker.tsx';
 import { CastSpellDialog } from './CastSpellDialog.tsx';
 import { RollSheet } from './RollSheet.tsx';
+import { AddButton, CreationDraftActions, InlineCreation } from './SheetCreationControls.tsx';
 import { ModifierBreakdownContent, skillEffectsForRow } from './combat/weaponEffectView.tsx';
 import {
   MAGIC_ACTION_CLASS,
@@ -41,7 +42,7 @@ import {
   readSpellTablePreferences,
   saveSpellTablePreferences,
 } from './spellTablePreferences.ts';
-import { useAddEntityForm } from './useAddEntityForm.ts';
+import { type UseAddEntityFormReturn, useAddEntityForm } from './useAddEntityForm.ts';
 import { useConfirmedEntityDelete } from './useConfirmedEntityDelete.tsx';
 import {
   useEntityEnumField,
@@ -49,12 +50,7 @@ import {
   useEntityPointsField,
   useEntityRowPatch,
 } from './useEntityRowPatch.ts';
-import { useLibraryFetcher } from './useLibraryFetcher.ts';
-import {
-  type SheetCreationDraft,
-  creationToggleLabel,
-  useSheetCreationDraft,
-} from './useSheetCreationDraft.ts';
+import type { SheetCreationDraft } from './useSheetCreationDraft.ts';
 import {
   SortableHeader,
   compareOptionalLevel,
@@ -66,7 +62,7 @@ interface AddSpellFormProps {
   characterId: string;
   campaignId: string | null;
   canWrite: boolean;
-  submission: ReturnType<typeof useAddEntityForm>;
+  submission: UseAddEntityFormReturn;
   creation: SheetCreationDraft<SpellCreationValues>;
 }
 
@@ -92,11 +88,6 @@ const SPELL_CREATION_DEFAULTS: SpellCreationValues = {
   library: null,
 };
 
-function describeSpellDraft(values: SpellCreationValues): string {
-  const name = values.name.trim();
-  return name ? `new spell ${name}` : 'new spell';
-}
-
 function AddSpellForm({
   characterId,
   campaignId,
@@ -107,10 +98,6 @@ function AddSpellForm({
   const { draft, values, setField, setValues } = creation;
   const { name, college, difficulty, points, baseEnergyCost } = values;
 
-  const { fetchOptions, allSources, setAllSources } = useLibraryFetcher<LibrarySpellOut>(
-    'spells',
-    campaignId,
-  );
   const { creating, submit: submitEntity, flashProps } = submission;
 
   async function submit(snapshot: SpellCreationValues, library: LibrarySpellOut | null) {
@@ -165,47 +152,22 @@ function AddSpellForm({
       }}
     >
       <div className="form-control col-span-2 min-w-0 sm:col-span-5">
-        <span className="label-text text-xs" id="add-spell-name-label">
-          Spell
-        </span>
-        {campaignId ? (
-          <LibraryAutocomplete<LibrarySpellOut>
-            value={name}
-            onChange={(v) => setValues({ name: v, library: null })}
-            onPick={(opt) =>
-              setValues({
-                name: opt.name,
-                college: opt.college ?? '',
-                difficulty: opt.difficulty,
-                baseEnergyCost: String(opt.baseEnergyCost),
-                library: opt,
-              })
-            }
-            fetchOptions={fetchOptions}
-            sourceSelection={
-              campaignId && setAllSources ? { allSources, onChange: setAllSources } : undefined
-            }
-            getOptionKey={(o) => o.id}
-            renderOption={(o) => (
-              <span className="flex items-baseline justify-between gap-2">
-                <span className="truncate">{o.name}</span>
-                <span className="num text-xs text-base-content/70">
-                  {o.college ?? '—'} · IQ/{o.difficulty}
-                </span>
-              </span>
-            )}
-            placeholder="e.g. Light"
-            inputProps={{ 'aria-labelledby': 'add-spell-name-label' }}
-          />
-        ) : (
-          <input
-            aria-labelledby="add-spell-name-label"
-            className="input input-bordered input-sm w-full min-w-0"
-            value={name}
-            onChange={(e) => setField('name', e.target.value)}
-            placeholder="e.g. Light"
-          />
-        )}
+        <SheetEntryName
+          section="spells"
+          campaignId={campaignId}
+          onStandaloneChange={(next) => setField('name', next)}
+          value={name}
+          onChange={(v) => setValues({ name: v, library: null })}
+          onPick={(opt) =>
+            setValues({
+              name: opt.name,
+              college: opt.college ?? '',
+              difficulty: opt.difficulty,
+              baseEnergyCost: String(opt.baseEnergyCost),
+              library: opt,
+            })
+          }
+        />
       </div>
       <label className="form-control col-span-2 min-w-0 sm:col-span-1">
         <span className="label-text text-xs">College</span>
@@ -245,19 +207,8 @@ function AddSpellForm({
         />
       </label>
       <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 sm:col-span-5">
-        <DraftStatus draft={draft} className="mr-auto" />
-        {draft.dirty && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={creation.requestDiscard}>
-            Discard draft
-          </button>
-        )}
-        <button
-          type="submit"
-          className="btn btn-sm btn-primary"
-          disabled={creating || !creation.ready}
-        >
-          {creating ? 'Adding…' : 'Add'}
-        </button>
+        <CreationDraftActions creation={creation} />
+        <AddButton creating={creating} ready={creation.ready} />
       </div>
     </form>
   );
@@ -850,7 +801,6 @@ function SpellsTable({
   );
   const [referenceId, setReferenceId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [showAdd, setShowAdd] = useState(false);
   const [revealedAnchor, setRevealedAnchor] = useState<string | null>(null);
   const revealingAnchor = !!anchorSpellId && anchorSpellId !== revealedAnchor;
   useEffect(() => {
@@ -863,20 +813,10 @@ function SpellsTable({
       setRevealedAnchor(anchorSpellId);
     }
   }, [anchorSpellId, revealingAnchor, setQuery]);
-  const addId = useId();
   const submission = useAddEntityForm({
     entityClass: 'character_spell',
     characterId: character.id,
     label: 'spell',
-  });
-  const creation = useSheetCreationDraft({
-    collection: 'spell',
-    characterId: character.id,
-    campaignId: character.campaignId ?? null,
-    enabled: canWrite,
-    defaults: SPELL_CREATION_DEFAULTS,
-    describe: describeSpellDraft,
-    onDiscarded: () => setShowAdd(false),
   });
   const { preferences, sortedRows, visibleIds, visibleRows, sortBy, saveFailed } =
     useSortableCharacterRows<SpellOut, SpellSort>({
@@ -898,7 +838,6 @@ function SpellsTable({
         `${spell.name} ${spell.college ?? ''} ${spell.notes ?? ''}`
           .toLocaleLowerCase()
           .includes(search),
-      announcementName: (spell) => spell.name,
     });
   const [pendingRoll, setPendingRoll] = useState<{ request: RollRequest; context: string } | null>(
     null,
@@ -921,40 +860,38 @@ function SpellsTable({
   const totalPoints = character.spells.reduce((sum, spell) => sum + spell.points, 0);
   return (
     <section className="min-w-0 space-y-3" aria-label="Spellbook">
-      <header
-        className="field-rollback-flash flex flex-wrap items-center justify-between gap-3"
-        {...submission.flashProps}
-      >
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h2 className="font-display text-xl">Spells</h2>
-          <p className="text-xs text-base-content/60">
-            {character.spells.length} {character.spells.length === 1 ? 'spell' : 'spells'} ·{' '}
-            {totalPoints} points
-            {magery != null && <> · Magery {magery}</>}
-          </p>
-        </div>
-        {canWrite && (
-          <button
-            type="button"
-            className="btn btn-sm min-h-11"
-            aria-expanded={showAdd}
-            aria-controls={addId}
-            onClick={() => setShowAdd((value) => !value)}
+      <InlineCreation
+        character={character}
+        collection="spell"
+        canWrite={canWrite}
+        defaults={SPELL_CREATION_DEFAULTS}
+        header={(toggle) => (
+          <header
+            className="field-rollback-flash flex flex-wrap items-center justify-between gap-3"
+            {...submission.flashProps}
           >
-            {creationToggleLabel(showAdd, creation.draft.dirty, 'spell')}
-          </button>
+            <div className="flex flex-wrap items-baseline gap-3">
+              <h2 className="font-display text-xl">Spells</h2>
+              <p className="text-xs text-base-content/60">
+                {character.spells.length} {character.spells.length === 1 ? 'spell' : 'spells'} ·{' '}
+                {totalPoints} points
+                {magery != null && <> · Magery {magery}</>}
+              </p>
+            </div>
+            {toggle}
+          </header>
         )}
-      </header>
-      <div id={addId} hidden={!showAdd || !canWrite}>
-        <AddSpellForm
-          characterId={character.id}
-          campaignId={character.campaignId ?? null}
-          canWrite={canWrite}
-          submission={submission}
-          creation={creation}
-        />
-      </div>
-      {creation.discardDialog}
+      >
+        {(creation) => (
+          <AddSpellForm
+            characterId={character.id}
+            campaignId={character.campaignId ?? null}
+            canWrite={canWrite}
+            submission={submission}
+            creation={creation}
+          />
+        )}
+      </InlineCreation>
       {notice && (
         <div className={`alert alert-soft py-2 text-sm ${notice.tone}`}>{notice.text}</div>
       )}

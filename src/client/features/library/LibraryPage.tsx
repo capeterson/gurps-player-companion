@@ -25,6 +25,7 @@ import { maneuverVariantKeyFromName } from '../../../shared/domain/entryText/man
 import type { LibraryGraph } from '../../../shared/domain/libraryGraph.ts';
 import { canonicalLibraryKey } from '../../../shared/domain/libraryIdentity.ts';
 import type { LibrarySectionKey } from '../../../shared/schemas/campaignLibrary.ts';
+import { LIBRARY_CLASS_BY_SECTION } from '../../../shared/schemas/sync.ts';
 import { AppIcon } from '../../components/ui/AppIcon.tsx';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog.tsx';
 import { getLocalDb } from '../../db/dexie.ts';
@@ -64,7 +65,6 @@ import { type LibraryRow, SECTION_ORDER, sectionInfo } from './librarySections.t
 import { useEntryContext } from './useEntryContext.ts';
 import { useLibraryGroupFolds } from './useLibraryGroupFolds.ts';
 import {
-  LIBRARY_CLASSES,
   createLibraryEntry,
   deleteLibraryEntries,
   emptyLibrary,
@@ -527,7 +527,7 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
   }
 
   const createFlash = useFieldFlash(
-    makeFlashKey(LIBRARY_CLASSES[section].entityClass, campaignId, 'create'),
+    makeFlashKey(LIBRARY_CLASS_BY_SECTION[section], campaignId, 'create'),
   );
   if (!localLibrary) return <p className="text-base-content/75">Loading library…</p>;
 

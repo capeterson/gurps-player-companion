@@ -54,7 +54,7 @@ describe('techniqueUpdate', () => {
     expect(techniqueUpdate.parse({})).toEqual({});
   });
 
-  it('exposes every writable field in its shape (sync WRITABLE_FOR_PATCH source)', () => {
+  it('exposes every writable field in its shape for sync patches', () => {
     expect(Object.keys(techniqueUpdate.shape).sort()).toEqual([
       'defaultModifier',
       'defaultSkillName',

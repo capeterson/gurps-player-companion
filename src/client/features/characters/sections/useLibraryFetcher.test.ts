@@ -1,6 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { LibrarySkillOut } from '../../../../shared/schemas/campaignLibrary.ts';
 import { editionOf } from '../../../components/ui/LibraryAutocomplete.tsx';
 import { getLocalDb, resetLocalDb } from '../../../db/dexie.ts';
 import { useLibraryFetcher } from './useLibraryFetcher.ts';
@@ -42,7 +41,7 @@ async function seed(
 }
 
 async function query(q: string, allSources = false) {
-  const { result } = renderHook(() => useLibraryFetcher<LibrarySkillOut>('skills', CAMPAIGN));
+  const { result } = renderHook(() => useLibraryFetcher('skills', CAMPAIGN));
   if (allSources) act(() => result.current.setAllSources(true));
   return result.current.fetchOptions(q);
 }
@@ -81,8 +80,30 @@ describe('useLibraryFetcher', () => {
       { id: 's2', name: 'Open Art', sourceId: 'x' },
     ]);
     expect((await query('art')).map((o) => o.name)).toEqual(['Open Art']);
-    const { result } = renderHook(() => useLibraryFetcher<LibrarySkillOut>('skills', null));
+    const { result } = renderHook(() => useLibraryFetcher('skills', null));
     expect(await result.current.fetchOptions('art')).toEqual([]);
+  });
+
+  it('uses numeric prices and weights from a legacy cache without rewriting it or mixing campaigns', async () => {
+    const item = {
+      id: 'lamp',
+      campaignId: CAMPAIGN,
+      name: 'Lamp',
+      status: 'complete',
+      role: 'definition',
+      cost: '12.30',
+      weightLbs: '0.5',
+      hideawayCapacityLbs: '0.00',
+      revision: 3,
+    };
+    // These are pre-normalization IndexedDB values, not the current TypeScript row type.
+    const table = getLocalDb().table('campaignLibraryItems');
+    await table.bulkPut([item, { ...item, id: 'other', campaignId: 'other-campaign' }]);
+    const { result } = renderHook(() => useLibraryFetcher('items', CAMPAIGN));
+    expect(await result.current.fetchOptions('Lamp')).toMatchObject([
+      { id: 'lamp', cost: 12.3, weightLbs: 0.5, hideawayCapacityLbs: 0 },
+    ]);
+    expect(await table.get('lamp')).toEqual(item);
   });
 
   it('keeps only the preferred edition until other sources are requested, then names publications', async () => {

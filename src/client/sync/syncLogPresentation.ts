@@ -1,24 +1,40 @@
 /** Presentation metadata for every protocol class, including reserved classes. */
-import type { EntityClass } from '../../shared/schemas/sync.ts';
+import type { LibrarySectionKey } from '../../shared/schemas/campaignLibrary.ts';
+import {
+  type EntityClass,
+  LIBRARY_SECTION_BY_CLASS,
+  type LibraryEntityClass,
+  isLibraryEntityClass,
+} from '../../shared/schemas/sync.ts';
 import type { RejectionRecord, SyncLogEntry } from '../db/dexie.ts';
 import { type SheetAnchorKind, sheetAnchorHash } from '../features/characters/sheetAnchors.ts';
 
 type EntityPresentation = {
   label: string;
-  destination:
-    | 'character'
-    | 'characterChild'
-    | 'campaign'
-    | 'library'
-    | 'campaignLog'
-    | 'groupGear';
+  destination: 'character' | 'characterChild' | 'campaign' | 'campaignLog' | 'groupGear';
   anchor?: SheetAnchorKind;
-  section?: string;
+};
+
+const LIBRARY_LABELS: Record<LibrarySectionKey, string> = {
+  traits: 'Library trait',
+  skills: 'Library skill',
+  spells: 'Library spell',
+  items: 'Library item',
+  languages: 'Library language',
+  techniques: 'Library technique',
+  maneuvers: 'Library maneuver',
+  styles: 'Library style',
+  enchantments: 'Library enchantment',
+  races: 'Library race',
+  buildTemplates: 'Library build template',
+  activeEffects: 'Library active effect',
+  sources: 'Library source',
+  modifiers: 'Library modifier',
 };
 
 // A new entity class must make an explicit choice here. Languages, techniques
 // and combat have no supported sheet anchor: their link opens the parent sheet.
-const ENTITIES: Record<EntityClass, EntityPresentation> = {
+const ENTITIES: Record<Exclude<EntityClass, LibraryEntityClass>, EntityPresentation> = {
   character: { label: 'Character', destination: 'character' },
   character_trait: { label: 'Trait', destination: 'characterChild', anchor: 'trait' },
   character_skill: { label: 'Skill', destination: 'characterChild', anchor: 'skill' },
@@ -34,49 +50,7 @@ const ENTITIES: Record<EntityClass, EntityPresentation> = {
   character_loadout: { label: 'Loadout', destination: 'characterChild' },
   campaign: { label: 'Campaign', destination: 'campaign' },
   campaign_membership: { label: 'Campaign member', destination: 'campaign' },
-  campaign_library_trait: { label: 'Library trait', destination: 'library', section: 'traits' },
-  campaign_library_skill: { label: 'Library skill', destination: 'library', section: 'skills' },
-  campaign_library_spell: { label: 'Library spell', destination: 'library', section: 'spells' },
-  campaign_library_item: { label: 'Library item', destination: 'library', section: 'items' },
-  campaign_library_language: {
-    label: 'Library language',
-    destination: 'library',
-    section: 'languages',
-  },
-  campaign_library_technique: {
-    label: 'Library technique',
-    destination: 'library',
-    section: 'techniques',
-  },
-  campaign_library_maneuver: {
-    label: 'Library maneuver',
-    destination: 'library',
-    section: 'maneuvers',
-  },
-  campaign_library_style: { label: 'Library style', destination: 'library', section: 'styles' },
-  campaign_library_enchantment: {
-    label: 'Library enchantment',
-    destination: 'library',
-    section: 'enchantments',
-  },
-  campaign_library_race: { label: 'Library race', destination: 'library', section: 'races' },
-  campaign_library_build_template: {
-    label: 'Library build template',
-    destination: 'library',
-    section: 'buildTemplates',
-  },
   character_build_application: { label: 'Build from template', destination: 'characterChild' },
-  campaign_library_active_effect: {
-    label: 'Library active effect',
-    destination: 'library',
-    section: 'activeEffects',
-  },
-  campaign_library_source: { label: 'Library source', destination: 'library', section: 'sources' },
-  campaign_library_modifier: {
-    label: 'Library modifier',
-    destination: 'library',
-    section: 'modifiers',
-  },
   campaign_shared_item: { label: 'Group gear', destination: 'groupGear' },
   adventure_log: { label: 'Adventure log entry', destination: 'campaignLog' },
 };
@@ -138,7 +112,9 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
 };
 
 export function syncEntityLabel(entityClass: EntityClass): string {
-  return ENTITIES[entityClass].label;
+  return isLibraryEntityClass(entityClass)
+    ? LIBRARY_LABELS[LIBRARY_SECTION_BY_CLASS[entityClass]]
+    : ENTITIES[entityClass].label;
 }
 
 /**
@@ -210,8 +186,14 @@ export function syncLogEntityLink(
   row?: Record<string, unknown>,
 ): string | undefined {
   if (!row || !entry.entityClass || !entry.entityId) return undefined;
-  const config = ENTITIES[entry.entityClass];
   const id = encodeURIComponent(entry.entityId);
+  if (isLibraryEntityClass(entry.entityClass)) {
+    const campaign = text(row.campaignId) ?? entry.parentId;
+    if (!campaign) return undefined;
+    const section = LIBRARY_SECTION_BY_CLASS[entry.entityClass];
+    return `/campaigns/${encodeURIComponent(campaign)}/library?section=${section}&open=${id}`;
+  }
+  const config = ENTITIES[entry.entityClass];
   switch (config.destination) {
     case 'character':
       return `/characters/${id}`;
@@ -229,11 +211,6 @@ export function syncLogEntityLink(
           ? entry.entityId
           : (text(row.campaignId) ?? entry.parentId);
       return campaign ? `/campaigns/${encodeURIComponent(campaign)}` : undefined;
-    }
-    case 'library': {
-      const campaign = text(row.campaignId) ?? entry.parentId;
-      if (!campaign || !config.section) return undefined;
-      return `/campaigns/${encodeURIComponent(campaign)}/library?section=${config.section}&open=${id}`;
     }
     case 'campaignLog': {
       const campaign = text(row.campaignId) ?? entry.parentId;

@@ -1,4 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react';
+import { liveQuery } from 'dexie';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixedCalculation } from '../../../shared/domain/calculation.ts';
 import { libraryTraitOut } from '../../../shared/schemas/campaignLibrary.ts';
@@ -125,6 +126,52 @@ describe('useLocalLibrary row reuse', () => {
       }),
     );
     expect(result.current?.traits.find((row) => row.id === OTHER_ID)).toBe(untouched);
+  });
+
+  it('never changes rows that other live queries on the same store are showing', async () => {
+    const OTHER_ID = '0193b3c0-f1f0-7000-8000-00000000f304';
+    const db = getLocalDb();
+    await db.campaignLibraryTraits.bulkPut([
+      trait(TRAIT_ID, 'Zeal'),
+      trait(OTHER_ID, 'Acute Vision'),
+    ]);
+    await db.outbox.put({
+      clientOpId: 'pending-edit',
+      entityClass: 'campaign_library_trait',
+      entityId: TRAIT_ID,
+      command: 'patch',
+      coalesceKey: `${TRAIT_ID}|entry`,
+      attemptedValue: { description: 'Original' },
+      prevValue: { description: 'Earlier' },
+      parentId: CAMPAIGN_ID,
+      validationVersion: 1,
+      status: 'pending',
+      enqueuedAt: '2026-01-01T00:00:01.000Z',
+      attemptCount: 0,
+    });
+    const seen = () => shown.map((row) => [row.name, row.revision]);
+    let shown: { name: string; revision: number }[] = [];
+    const other = liveQuery(() =>
+      db.campaignLibraryTraits.where('campaignId').equals(CAMPAIGN_ID).toArray(),
+    ).subscribe((rows) => {
+      shown = rows;
+    });
+    await waitFor(() => expect(shown).toHaveLength(2));
+    const stored = seen();
+
+    const { result } = renderHook(() => useLocalLibrary(CAMPAIGN_ID));
+    await waitFor(() =>
+      expect(result.current?.traits.map((row) => [row.name, row.revision])).toEqual([
+        ['Acute Vision', 4],
+        ['Zeal', -1],
+      ]),
+    );
+    expect(seen()).toEqual(stored);
+
+    // Only the outbox changes, so the trait rows come from the same cached read.
+    await db.outbox.delete('pending-edit');
+    await waitFor(() => expect(result.current?.traits[1]).toMatchObject({ revision: 4 }));
+    other.unsubscribe();
   });
 });
 

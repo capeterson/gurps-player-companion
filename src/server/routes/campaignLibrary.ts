@@ -1,73 +1,34 @@
-import {
-  type LibraryGraph,
-  libraryEditionDecisions,
-  mergeLibraryGraph,
-  validateLibraryGraph,
-} from '../../shared/domain/libraryGraph.ts';
-import { canAdoptLibraryEntry } from '../../shared/domain/libraryIdentity.ts';
-import {
-  describeLibraryImportConflicts,
-  libraryImportConflicts,
-} from '../../shared/domain/libraryImportConflicts.ts';
-import { activeEffectDefinitionOut } from '../../shared/schemas/activeEffects.ts';
-import { libraryBuildTemplateOut } from '../../shared/schemas/buildTemplate.ts';
-import { libraryModifierOut, librarySourceOut } from '../../shared/schemas/libraryMetadata.ts';
-import { libraryManeuverOut } from '../../shared/schemas/maneuver.ts';
-import { libraryRaceOut } from '../../shared/schemas/race.ts';
-import {
-  exportSourceReferences,
-  importSourceReferences,
-  sourceExportKeys,
-} from '../../shared/yaml/sourceReferences.ts';
-import { campaignLibrarySources } from '../db/schema.ts';
-import { buildTemplateEntity } from '../services/buildTemplateLibrary/entity.ts';
-import { loadLibraryGraph } from '../services/libraryPricing.ts';
-import { importSourcebooks } from '../services/librarySourceImport.ts';
-import { modifierEntity, sourceEntity } from './campaignLibraryEntities.ts';
 /**
- * Campaign library CRUD + YAML import/export.
- *
- * Reads require campaign membership; writes require ownership.  YAML
- * import/export lives at /campaigns/{id}/library/import|export.  The
- * shared YAML codec (src/shared/yaml/library.ts) handles parse,
- * validate, and round-trippable emit; this router glues it to the DB.
- *
- * Per-entity CRUD endpoints exist mainly to back the library editor
- * UI; the sync path doesn't yet drive library mutations through the
- * outbox.
- *
- * The four entity kinds (traits/skills/spells/items) are structurally
- * identical apart from their columns and schemas, so this file is
- * config-driven: `campaignLibraryEntities.ts` holds one
- * `LibraryEntityConfig` per kind (mappers, schemas, natural key), and
- * `campaignLibraryCrud.ts` has the generic `registerLibraryCrud`
- * (POST/PATCH/DELETE route triple) and `upsertByKey` (YAML
- * upsert-by-natural-key loop) factories that consume them. This file
- * wires those up and keeps the routes whose shape genuinely differs
- * per-kind (the combined GET list, and the YAML export/import bodies).
+ * Campaign library reads, per-section CRUD and audited YAML transfers.
+ * Sourcebooks are visible to every member and have their own import lifecycle.
  */
 
 import { createRoute, z } from '@hono/zod-openapi';
 import { and, eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { normalizeHouseRuleSettings } from '../../shared/domain/campaignRules.ts';
-import { canonicalLibraryKey } from '../../shared/domain/libraryIdentity.ts';
+import {
+  type LibraryGraph,
+  libraryEditionDecisions,
+  mergeLibraryGraph,
+  validateLibraryGraph,
+} from '../../shared/domain/libraryGraph.ts';
+import { canAdoptLibraryEntry, canonicalLibraryKey } from '../../shared/domain/libraryIdentity.ts';
+import {
+  describeLibraryImportConflicts,
+  libraryImportConflicts,
+} from '../../shared/domain/libraryImportConflicts.ts';
 import { campaignUpdate } from '../../shared/schemas/campaign.ts';
 import {
+  LIBRARY_SCHEMAS,
+  LIBRARY_SECTIONS,
   type LibraryImportConflict,
+  type LibrarySectionKey,
   type LibraryYamlDoc,
   importResult,
-  libraryEnchantmentOut,
   libraryImportConflictBody,
   libraryImportRequest,
-  libraryItemOut,
-  libraryLanguageOut,
   librarySectionKey,
-  librarySkillOut,
-  librarySpellOut,
-  libraryStyleOut,
-  libraryTechniqueOut,
-  libraryTraitOut,
 } from '../../shared/schemas/campaignLibrary.ts';
 import { uuid } from '../../shared/schemas/common.ts';
 import { librarySkillDetail } from '../../shared/schemas/details.ts';
@@ -77,41 +38,42 @@ import {
   parseLibraryYaml,
   sourceScopedLibrary,
 } from '../../shared/yaml/library.ts';
+import {
+  exportSourceReferences,
+  importSourceReferences,
+  sourceExportKeys,
+} from '../../shared/yaml/sourceReferences.ts';
 import { requireActiveUser } from '../auth/middleware.ts';
 import {
   lockCampaignOwner,
   requireCampaignMember,
   requireCampaignOwner,
 } from '../auth/permissions.ts';
-import { withAudit } from '../db/auditContext.ts';
+import { type AuditTx, withAudit } from '../db/auditContext.ts';
 import { getDb } from '../db/client.ts';
-import { campaigns } from '../db/schema.ts';
+import { campaignLibrarySources, campaigns } from '../db/schema.ts';
 import { createOpenApiApp, errorResponse } from '../openapi/app.ts';
 import {
   advanceLibraryCampaignRevision,
   publishLibraryInvalidation,
 } from '../services/libraryInvalidation.ts';
+import { loadLibraryGraph } from '../services/libraryPricing.ts';
+import { importSourcebooks } from '../services/librarySourceImport.ts';
 import { buildPatchSet } from '../services/patchSet.ts';
-import { registerLibraryCrud, selectLibrarySection, upsertByKey } from './campaignLibraryCrud.ts';
+import {
+  LIBRARY_CONTENT_SECTIONS,
+  registerLibraryCrud,
+  selectLibrarySection,
+  selectVisibleLibrarySection,
+  upsertLibraryContents,
+} from './campaignLibraryCrud.ts';
 import {
   LIBRARY_EXPORT_DESCRIPTION,
   LIBRARY_IMPORT_DESCRIPTION,
   LIBRARY_READ_DESCRIPTION,
   LIBRARY_SKILL_DESCRIPTION,
 } from './campaignLibraryDescriptions.ts';
-import {
-  activeEffectEntity,
-  enchantmentEntity,
-  itemEntity,
-  languageEntity,
-  maneuverEntity,
-  raceEntity,
-  skillEntity,
-  spellEntity,
-  styleEntity,
-  techniqueEntity,
-  traitEntity,
-} from './campaignLibraryEntities.ts';
+import { librarySectionConfig, skillEntity, sourceEntity } from './campaignLibraryEntities.ts';
 import { campaignLibraryTextRouter } from './campaignLibraryText.ts';
 
 const router = createOpenApiApp();
@@ -126,20 +88,47 @@ const libraryReadQuery = z.object({
   offset: z.coerce.number().int().min(0).max(100_000).optional().describe('Rows to skip.'),
 });
 
-function narrowLibraryRows<T extends { name: string }>(
-  rows: T[],
-  search: string | undefined,
-  limit: number | undefined,
-  offset: number | undefined,
-): T[] {
-  const matched = search
-    ? rows.filter((row) => row.name.toLowerCase().includes(search.toLowerCase()))
-    : rows;
-  const start = offset ?? 0;
-  return limit === undefined ? matched.slice(start) : matched.slice(start, start + limit);
-}
-
 // ===================== LIST =====================
+
+const libraryList = z.object(
+  Object.fromEntries(
+    LIBRARY_SECTIONS.map((key) => [key, z.array(LIBRARY_SCHEMAS[key].outSchema)]),
+  ) as { [K in LibrarySectionKey]: z.ZodArray<(typeof LIBRARY_SCHEMAS)[K]['outSchema']> },
+);
+
+// The JSON response historically puts active effects last, unlike the OpenAPI schema.
+const listOrder = [
+  ...LIBRARY_SECTIONS.filter((section) => section !== 'activeEffects'),
+  'activeEffects',
+] as const;
+
+async function listLibrary(
+  campaignId: string,
+  owner: boolean,
+  { section, search, limit, offset = 0 }: z.infer<typeof libraryReadQuery>,
+) {
+  const db = getDb();
+  const needle = search?.toLowerCase();
+  const result = {} as z.infer<typeof libraryList>;
+  // One request should not occupy the whole database pool.
+  for (const key of listOrder) {
+    if (section && section !== key) {
+      result[key] = [];
+      continue;
+    }
+    const cfg = librarySectionConfig(key);
+    const rows = await selectVisibleLibrarySection(db, cfg, campaignId, owner);
+    const output = rows.map(cfg.toOut);
+    const matched = needle
+      ? output.filter((entry) => entry.name.toLowerCase().includes(needle))
+      : output;
+    result[key] =
+      limit === undefined && offset === 0
+        ? matched
+        : matched.slice(offset, limit === undefined ? undefined : offset + limit);
+  }
+  return result;
+}
 
 router.openapi(
   createRoute({
@@ -153,26 +142,7 @@ router.openapi(
     responses: {
       200: {
         description: 'Library payload',
-        content: {
-          'application/json': {
-            schema: z.object({
-              sources: z.array(librarySourceOut),
-              modifiers: z.array(libraryModifierOut),
-              traits: z.array(libraryTraitOut),
-              skills: z.array(librarySkillOut),
-              spells: z.array(librarySpellOut),
-              items: z.array(libraryItemOut),
-              languages: z.array(libraryLanguageOut),
-              techniques: z.array(libraryTechniqueOut),
-              styles: z.array(libraryStyleOut),
-              enchantments: z.array(libraryEnchantmentOut),
-              activeEffects: z.array(activeEffectDefinitionOut),
-              races: z.array(libraryRaceOut),
-              maneuvers: z.array(libraryManeuverOut),
-              buildTemplates: z.array(libraryBuildTemplateOut),
-            }),
-          },
-        },
+        content: { 'application/json': { schema: libraryList } },
       },
       403: errorResponse('Forbidden'),
       404: errorResponse('Not found'),
@@ -181,94 +151,8 @@ router.openapi(
   async (c) => {
     const user = c.get('user');
     const { id } = c.req.valid('param');
-    const { section, search, limit, offset } = c.req.valid('query');
     const { campaign } = await requireCampaignMember(id, user.id);
-    const db = getDb();
-    const visible = <T extends { restricted?: boolean }>(rows: T[]): T[] =>
-      campaign.ownerId === user.id ? rows : rows.filter((row) => !row.restricted);
-    const includes = (candidate: string) => section === undefined || section === candidate;
-    const sources = includes('sources') ? await selectLibrarySection(db, sourceEntity, id) : [];
-    const modifiers = includes('modifiers')
-      ? await selectLibrarySection(db, modifierEntity, id)
-      : [];
-    const traits = includes('traits') ? await selectLibrarySection(db, traitEntity, id) : [];
-    const skills = includes('skills') ? await selectLibrarySection(db, skillEntity, id) : [];
-    const spells = includes('spells') ? await selectLibrarySection(db, spellEntity, id) : [];
-    const items = includes('items') ? await selectLibrarySection(db, itemEntity, id) : [];
-    const languages = includes('languages')
-      ? await selectLibrarySection(db, languageEntity, id)
-      : [];
-    const techniques = includes('techniques')
-      ? await selectLibrarySection(db, techniqueEntity, id)
-      : [];
-    const styles = includes('styles') ? await selectLibrarySection(db, styleEntity, id) : [];
-    const enchantments = includes('enchantments')
-      ? await selectLibrarySection(db, enchantmentEntity, id)
-      : [];
-    const races = includes('races') ? await selectLibrarySection(db, raceEntity, id) : [];
-    const maneuvers = includes('maneuvers')
-      ? await selectLibrarySection(db, maneuverEntity, id)
-      : [];
-    const buildTemplates = includes('buildTemplates')
-      ? await selectLibrarySection(db, buildTemplateEntity, id)
-      : [];
-    const activeEffects = includes('activeEffects')
-      ? await selectLibrarySection(db, activeEffectEntity, id)
-      : [];
-    return c.json(
-      {
-        sources: narrowLibraryRows(sources.map(sourceEntity.toOut), search, limit, offset),
-        modifiers: narrowLibraryRows(
-          visible(modifiers).map(modifierEntity.toOut),
-          search,
-          limit,
-          offset,
-        ),
-        traits: narrowLibraryRows(visible(traits).map(traitEntity.toOut), search, limit, offset),
-        skills: narrowLibraryRows(visible(skills).map(skillEntity.toOut), search, limit, offset),
-        spells: narrowLibraryRows(visible(spells).map(spellEntity.toOut), search, limit, offset),
-        items: narrowLibraryRows(visible(items).map(itemEntity.toOut), search, limit, offset),
-        languages: narrowLibraryRows(
-          visible(languages).map(languageEntity.toOut),
-          search,
-          limit,
-          offset,
-        ),
-        techniques: narrowLibraryRows(
-          visible(techniques).map(techniqueEntity.toOut),
-          search,
-          limit,
-          offset,
-        ),
-        styles: narrowLibraryRows(visible(styles).map(styleEntity.toOut), search, limit, offset),
-        enchantments: narrowLibraryRows(
-          visible(enchantments).map(enchantmentEntity.toOut),
-          search,
-          limit,
-          offset,
-        ),
-        races: narrowLibraryRows(visible(races).map(raceEntity.toOut), search, limit, offset),
-        maneuvers: narrowLibraryRows(
-          visible(maneuvers).map(maneuverEntity.toOut),
-          search,
-          limit,
-          offset,
-        ),
-        buildTemplates: narrowLibraryRows(
-          visible(buildTemplates).map(buildTemplateEntity.toOut),
-          search,
-          limit,
-          offset,
-        ),
-        activeEffects: narrowLibraryRows(
-          visible(activeEffects).map(activeEffectEntity.toOut),
-          search,
-          limit,
-          offset,
-        ),
-      },
-      200,
-    );
+    return c.json(await listLibrary(id, campaign.ownerId === user.id, c.req.valid('query')), 200);
   },
 );
 
@@ -313,22 +197,25 @@ router.openapi(
   },
 );
 
-registerLibraryCrud(router, sourceEntity);
-registerLibraryCrud(router, modifierEntity);
-registerLibraryCrud(router, traitEntity);
-registerLibraryCrud(router, skillEntity);
-registerLibraryCrud(router, spellEntity);
-registerLibraryCrud(router, itemEntity);
-registerLibraryCrud(router, languageEntity);
-registerLibraryCrud(router, techniqueEntity);
-registerLibraryCrud(router, styleEntity);
-registerLibraryCrud(router, enchantmentEntity);
-registerLibraryCrud(router, activeEffectEntity);
-registerLibraryCrud(router, raceEntity);
-registerLibraryCrud(router, maneuverEntity);
-registerLibraryCrud(router, buildTemplateEntity);
+for (const section of LIBRARY_SECTIONS) registerLibraryCrud(router, librarySectionConfig(section));
 
 // ===================== YAML EXPORT =====================
+
+async function exportContents(tx: AuditTx, campaignId: string, owner: boolean) {
+  // Preserve the concrete create shapes through the portable source-key translation.
+  const contents = {} as {
+    [K in (typeof LIBRARY_CONTENT_SECTIONS)[number]]: z.output<
+      (typeof LIBRARY_SCHEMAS)[K]['createSchema']
+    >[];
+  };
+  // One transaction uses one connection; read each section in turn.
+  for (const section of LIBRARY_CONTENT_SECTIONS) {
+    const cfg = librarySectionConfig(section);
+    const rows = await selectVisibleLibrarySection(tx, cfg, campaignId, owner);
+    contents[section] = rows.map(cfg.rowToCreate);
+  }
+  return contents;
+}
 
 function slugify(name: string): string {
   return (
@@ -385,101 +272,35 @@ router.openapi(
       }
     }
     const db = getDb();
-    const snapshot = await db.transaction(
+    const { campaign, sources, exportKeys, requestedKeys, contents } = await db.transaction(
       async (tx) => {
         const { campaign } = await requireCampaignMember(id, user.id, tx);
-        // A node-postgres transaction owns one connection; keep its statements
-        // sequential while REPEATABLE READ supplies the cross-section snapshot.
         const sources = await selectLibrarySection(tx, sourceEntity, id);
-        const modifiers = await selectLibrarySection(tx, modifierEntity, id);
-        const traits = await selectLibrarySection(tx, traitEntity, id);
-        const skills = await selectLibrarySection(tx, skillEntity, id);
-        const spells = await selectLibrarySection(tx, spellEntity, id);
-        const items = await selectLibrarySection(tx, itemEntity, id);
-        const languages = await selectLibrarySection(tx, languageEntity, id);
-        const techniques = await selectLibrarySection(tx, techniqueEntity, id);
-        const styles = await selectLibrarySection(tx, styleEntity, id);
-        const enchantments = await selectLibrarySection(tx, enchantmentEntity, id);
-        const activeEffects = await selectLibrarySection(tx, activeEffectEntity, id);
-        const races = await selectLibrarySection(tx, raceEntity, id);
-        const maneuvers = await selectLibrarySection(tx, maneuverEntity, id);
-        const buildTemplates = await selectLibrarySection(tx, buildTemplateEntity, id);
-        return {
-          buildTemplates,
-          campaign,
-          sources,
-          modifiers,
-          traits,
-          skills,
-          spells,
-          items,
-          languages,
-          techniques,
-          styles,
-          enchantments,
-          activeEffects,
-          races,
-          maneuvers,
-        };
+        const exportKeys = sourceExportKeys(sources);
+        const requestedKeys = requested?.map((sourceId) => {
+          const key = exportKeys.get(sourceId);
+          if (!key)
+            throw new HTTPException(400, {
+              message: 'Selected sourcebook does not belong to this campaign',
+            });
+          return key;
+        });
+        const contents = await exportContents(tx, id, campaign.ownerId === user.id);
+        return { campaign, sources, exportKeys, requestedKeys, contents };
       },
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
-    const {
-      campaign,
-      sources,
-      modifiers,
-      traits,
-      skills,
-      spells,
-      items,
-      languages,
-      techniques,
-      styles,
-      enchantments,
-      activeEffects,
-      races,
-      maneuvers,
-      buildTemplates,
-    } = snapshot;
-    const visible = <T extends { restricted?: boolean }>(rows: T[]): T[] =>
-      campaign.ownerId === user.id ? rows : rows.filter((row) => !row.restricted);
-    const exportKeys = sourceExportKeys(sources);
-    const requestedKeys = requested?.map((sourceId) => {
-      const key = exportKeys.get(sourceId);
-      if (!key)
-        throw new HTTPException(400, {
-          message: 'Selected sourcebook does not belong to this campaign',
-        });
-      return key;
-    });
     const allLibrary = {
-      ...exportSourceReferences(
-        {
-          modifiers: visible(modifiers).map(modifierEntity.rowToCreate),
-          traits: visible(traits).map(traitEntity.rowToCreate),
-          skills: visible(skills).map(skillEntity.rowToCreate),
-          spells: visible(spells).map(spellEntity.rowToCreate),
-          items: visible(items).map(itemEntity.rowToCreate),
-          languages: visible(languages).map(languageEntity.rowToCreate),
-          techniques: visible(techniques).map(techniqueEntity.rowToCreate),
-          styles: visible(styles).map(styleEntity.rowToCreate),
-          enchantments: visible(enchantments).map(enchantmentEntity.rowToCreate),
-          activeEffects: visible(activeEffects).map(activeEffectEntity.rowToCreate),
-          races: visible(races).map(raceEntity.rowToCreate),
-          maneuvers: visible(maneuvers).map(maneuverEntity.rowToCreate),
-          buildTemplates: visible(buildTemplates).map(buildTemplateEntity.rowToCreate),
-        },
-        sources,
-      ),
+      ...exportSourceReferences(contents, sources),
       sources: sources.map((row) => ({
         ...sourceEntity.rowToCreate(row),
         key: exportKeys.get(row.id) as string,
       })),
     };
     let exported: Parameters<typeof emitLibraryYaml>[0] = allLibrary;
-    if (requested) {
+    if (requestedKeys) {
       try {
-        const scoped = sourceScopedLibrary(allLibrary, requestedKeys as string[]);
+        const scoped = sourceScopedLibrary(allLibrary, requestedKeys);
         exported = {
           ...scoped,
           sources: scoped.sources ?? [],
@@ -499,9 +320,7 @@ router.openapi(
       }
     }
     const yamlText = emitLibraryYaml({
-      ...(requested
-        ? { scope: { kind: 'sources' as const, sourceKeys: requestedKeys as string[] } }
-        : {}),
+      ...(requestedKeys ? { scope: { kind: 'sources' as const, sourceKeys: requestedKeys } } : {}),
       ...(!requested
         ? {
             campaign: {
@@ -694,8 +513,6 @@ router.openapi(
         ? (liveIncoming.sources ?? []).map((book) => book.id as string)
         : undefined;
       const scopedSet = scopedIds && new Set(scopedIds);
-      const onlySelected = (row: { sourceId?: string | null }) =>
-        !!row.sourceId && !!scopedSet?.has(row.sourceId);
       // Compare with the pre-import snapshot: the reviewed rows must still be
       // exactly the rows in scope, or this import would overwrite newer work.
       if (expected) {
@@ -710,121 +527,12 @@ router.openapi(
       } catch (error) {
         throw new HTTPException(400, { message: (error as Error).message });
       }
-      const modifiers = await upsertByKey(
+      const { modifiers, ...counts } = await upsertLibraryContents(
         tx,
-        modifierEntity,
         id,
-        liveIncoming.modifiers?.map((entry) => modifierEntity.createSchema.parse(entry)),
+        liveIncoming,
         mode,
-        scopedSet ? onlySelected : undefined,
-      );
-      const traits = await upsertByKey(
-        tx,
-        traitEntity,
-        id,
-        liveIncoming.traits?.map((entry) => traitEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-      const skills = await upsertByKey(
-        tx,
-        skillEntity,
-        id,
-        liveIncoming.skills?.map((entry) => skillEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-      // Only prune spells when the document actually carried a spells
-      // section: pre-spell-library exports omit it entirely, and a
-      // replace-mode import of one of those files must not wipe the
-      // current spell library.  An explicit `spells: []` still deletes.
-      // (See upsertByKey's doc comment — this is generic behavior keyed
-      // off `incoming === undefined`.)
-      const spells = await upsertByKey(
-        tx,
-        spellEntity,
-        id,
-        liveIncoming.spells?.map((entry) => spellEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-      const items = await upsertByKey(
-        tx,
-        itemEntity,
-        id,
-        liveIncoming.items?.map((entry) => itemEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-      // Languages, like spells, are an optional YAML section: pre-v4
-      // exports omit it entirely and a replace-mode import of one of
-      // those files must not wipe the campaign's language library.
-      const languages = await upsertByKey(
-        tx,
-        languageEntity,
-        id,
-        liveIncoming.languages?.map((entry) => languageEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-      const techniques = await upsertByKey(
-        tx,
-        techniqueEntity,
-        id,
-        liveIncoming.techniques?.map((entry) => techniqueEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-      const styles = await upsertByKey(
-        tx,
-        styleEntity,
-        id,
-        liveIncoming.styles?.map((entry) => styleEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-      const enchantments = await upsertByKey(
-        tx,
-        enchantmentEntity,
-        id,
-        liveIncoming.enchantments?.map((entry) => enchantmentEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-
-      const activeEffects = await upsertByKey(
-        tx,
-        activeEffectEntity,
-        id,
-        liveIncoming.activeEffects?.map((entry) => activeEffectEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-
-      const races = await upsertByKey(
-        tx,
-        raceEntity,
-        id,
-        liveIncoming.races?.map((entry) => raceEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-
-      const maneuvers = await upsertByKey(
-        tx,
-        maneuverEntity,
-        id,
-        liveIncoming.maneuvers?.map((entry) => maneuverEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
-      );
-      const buildTemplates = await upsertByKey(
-        tx,
-        buildTemplateEntity,
-        id,
-        liveIncoming.buildTemplates?.map((entry) => buildTemplateEntity.createSchema.parse(entry)),
-        mode,
-        scopedSet ? onlySelected : undefined,
+        scopedSet,
       );
 
       // Prune books only after their old contents have been pruned. The FK
@@ -861,18 +569,7 @@ router.openapi(
         incomplete: Object.values(incoming)
           .flat()
           .filter((entry) => entry != null && !canAdoptLibraryEntry(entry)).length,
-        traits,
-        skills,
-        spells,
-        items,
-        languages,
-        techniques,
-        styles,
-        enchantments,
-        activeEffects,
-        races,
-        maneuvers,
-        buildTemplates,
+        ...counts,
         campaignSettingsApplied,
       };
     }).catch((error: unknown) => {

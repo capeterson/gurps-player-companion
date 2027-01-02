@@ -1,8 +1,16 @@
 import { z } from 'zod';
 import { MANA_LEVELS } from '../constants/magic.ts';
 import { portableLibraryEntry } from '../yaml/sourceReferences.ts';
-import { activeEffectDefinitionCreate } from './activeEffects.ts';
-import { libraryBuildTemplateCreate } from './buildTemplate.ts';
+import {
+  activeEffectDefinitionCreate,
+  activeEffectDefinitionOut,
+  activeEffectDefinitionUpdate,
+} from './activeEffects.ts';
+import {
+  libraryBuildTemplateCreate,
+  libraryBuildTemplateOut,
+  libraryBuildTemplateUpdate,
+} from './buildTemplate.ts';
 import { calculationDefinition } from './calculation.ts';
 import { campaignHouseRules } from './campaign.ts';
 import { patchOf, timestamps, uuid } from './common.ts';
@@ -23,10 +31,14 @@ import {
   libraryMetadata,
   libraryMetadataShape,
   libraryModifierCreate,
+  libraryModifierOut,
+  libraryModifierUpdate,
   librarySourceCreate,
+  librarySourceOut,
+  librarySourceUpdate,
 } from './libraryMetadata.ts';
-import { libraryManeuverCreate } from './maneuver.ts';
-import { libraryRaceCreate } from './race.ts';
+import { libraryManeuverCreate, libraryManeuverOut, libraryManeuverUpdate } from './maneuver.ts';
+import { libraryRaceCreate, libraryRaceOut, libraryRaceUpdate } from './race.ts';
 import {
   situationalModifier,
   skillAttributeEnum,
@@ -483,25 +495,49 @@ export const importResult = z.object({
   campaignSettingsApplied: z.boolean(),
 });
 
-/** Every category of a library document, in import order. */
-export const LIBRARY_SECTIONS = [
-  'sources',
-  'modifiers',
-  'traits',
-  'skills',
-  'spells',
-  'items',
-  'languages',
-  'techniques',
-  'styles',
-  'enchantments',
-  'activeEffects',
-  'races',
-  'maneuvers',
-  'buildTemplates',
-] as const;
+function entrySchemas<C extends z.ZodObject, U extends z.ZodObject, O extends z.ZodObject>(
+  createSchema: C,
+  updateSchema: U,
+  outSchema: O,
+) {
+  return { createSchema, updateSchema, outSchema };
+}
+
+/**
+ * The editor, outbox and server use the same schema triple for each section.
+ * Order matters: sourcebooks must exist before entries that refer to them.
+ */
+export const LIBRARY_SCHEMAS = {
+  sources: entrySchemas(librarySourceCreate, librarySourceUpdate, librarySourceOut),
+  modifiers: entrySchemas(libraryModifierCreate, libraryModifierUpdate, libraryModifierOut),
+  traits: entrySchemas(libraryTraitCreate, libraryTraitUpdate, libraryTraitOut),
+  skills: entrySchemas(librarySkillCreate, librarySkillUpdate, librarySkillOut),
+  spells: entrySchemas(librarySpellCreate, librarySpellUpdate, librarySpellOut),
+  items: entrySchemas(libraryItemCreate, libraryItemUpdate, libraryItemOut),
+  languages: entrySchemas(libraryLanguageCreate, libraryLanguageUpdate, libraryLanguageOut),
+  techniques: entrySchemas(libraryTechniqueCreate, libraryTechniqueUpdate, libraryTechniqueOut),
+  styles: entrySchemas(libraryStyleCreate, libraryStyleUpdate, libraryStyleOut),
+  enchantments: entrySchemas(
+    libraryEnchantmentCreate,
+    libraryEnchantmentUpdate,
+    libraryEnchantmentOut,
+  ),
+  activeEffects: entrySchemas(
+    activeEffectDefinitionCreate,
+    activeEffectDefinitionUpdate,
+    activeEffectDefinitionOut,
+  ),
+  races: entrySchemas(libraryRaceCreate, libraryRaceUpdate, libraryRaceOut),
+  maneuvers: entrySchemas(libraryManeuverCreate, libraryManeuverUpdate, libraryManeuverOut),
+  buildTemplates: entrySchemas(
+    libraryBuildTemplateCreate,
+    libraryBuildTemplateUpdate,
+    libraryBuildTemplateOut,
+  ),
+} as const;
+export type LibrarySectionKey = keyof typeof LIBRARY_SCHEMAS;
+export const LIBRARY_SECTIONS = Object.keys(LIBRARY_SCHEMAS) as readonly LibrarySectionKey[];
 export const librarySectionKey = z.enum(LIBRARY_SECTIONS);
-export type LibrarySectionKey = z.infer<typeof librarySectionKey>;
 
 /** Sourcebook records accompany their definitions, so they cannot be excluded. */
 export const libraryImportExcludableSection = librarySectionKey.exclude(['sources']);
