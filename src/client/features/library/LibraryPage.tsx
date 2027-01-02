@@ -112,8 +112,14 @@ export function LibraryPage({ campaignId }: { campaignId: string }) {
   const info = sectionInfo(section);
   const openId = params.get('open');
   const editing = isOwner && (openId === NEW || params.get('edit') !== null);
+  // The router renders a new URL later than other updates. Until it does, renders
+  // still carry the old one, which must not replace what `show` just asked for.
   const latestParams = useRef(params);
-  latestParams.current = params;
+  const renderedParams = useRef(params);
+  if (renderedParams.current !== params) {
+    renderedParams.current = params;
+    latestParams.current = params;
+  }
   const show = useCallback(
     (changes: Record<string, string | null>, replace = false) => {
       const next = new URLSearchParams(latestParams.current);
